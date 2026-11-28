@@ -1,12 +1,12 @@
 {
   "name": "factorio-enemy-director",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "title": "Enemy Director",
   "author": "Enemy Director contributors",
   "factorio_version": "2.0",
   "dependencies": [
     "base >= 2.0.77",
-    "+ RampantArsenalFork",
+    "? RampantArsenalFork",
     "? combat-mechanics-overhaul",
     "? bobwarfare",
     "? bobvehicleequipment",

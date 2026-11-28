@@ -30,6 +30,10 @@ def game_archive(game, baseline=None):
         assert all(name.startswith(prefix) and ".." not in PurePosixPath(name).parts for name in candidate.namelist())
         files = {name.removeprefix(prefix): candidate.read(name) for name in candidate.namelist()}
         assert len(files) == len(candidate.namelist())
+    manifest = json.loads(files["info.json"])
+    if tuple(map(int, manifest["factorio_version"].split("."))) < (2, 1):
+        unsupported = [dep for dep in manifest["dependencies"] if dep.lstrip().startswith("+")]
+        assert not unsupported, f"Mod Portal rejects recommended dependencies before Factorio 2.1: {unsupported}"
     changed = None
     if baseline:
         with ZipFile(baseline) as old:
@@ -44,7 +48,7 @@ def game_archive(game, baseline=None):
     expected = {path.relative_to(ROOT/"mod").as_posix(): path.read_bytes()
                 for path in (ROOT/"mod").rglob("*") if path.is_file()}
     assert files == expected
-    assert json.loads(files["info.json"])["name"] == "factorio-enemy-director"
+    assert manifest["name"] == "factorio-enemy-director"
     return dict(mod_sha256=digest(game), entries=len(files), modified_lua=changed,
                 extensions=dict(Counter(Path(n).suffix for n in files)))
 

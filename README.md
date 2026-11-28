@@ -10,7 +10,7 @@ I welcome bug reports, ideas and pull requests. If a group makes a surprising ch
 
 ## Playing
 
-This branch documents **Enemy Director 0.8.1**. It supports the Factorio **2.0 series from 2.0.77**. The server tests used 2.0.77. The Director operates on **Nauvis**, including with Space Age enabled. Back up your save before changing your mod set. On GitHub, choose the game mod and host package from the **same release**. Check its version before using these instructions. [Published releases](https://github.com/Peckerhacker10203/enemy-director/releases)
+This branch documents **Enemy Director 0.8.2**. It supports the Factorio **2.0 series from 2.0.77**. The server tests used 2.0.77. The Director operates on **Nauvis**, including with Space Age enabled. Back up your save before changing your mod set. On GitHub, choose the game mod and host package from the **same release**. Check its version before using these instructions. [Published releases](https://github.com/Peckerhacker10203/enemy-director/releases)
 
 - **Hosting or playing solo on Windows x64?** Choose the ZIP with `-host_` in its name. Close Factorio, extract the entire ZIP and run `Start.cmd`. It includes the game mod. On first setup the launcher checks for the Microsoft .NET 10 Desktop Runtime (x64), downloads the model weights and inference runtime, and starts Factorio through Steam. Use `Start.cmd` for later hosting sessions too.
 - **Joining from Windows or Linux?** Choose the smaller game ZIP, copy it into your Factorio mods folder, leave it zipped and enable Enemy Director. Match the host’s Factorio version, active mods and required DLC.
@@ -50,11 +50,13 @@ On **Hard** and **Nightmare**, nests can relay sightings and unlock tactics such
 To build both ZIPs, open PowerShell 7 at the repository root on Windows with the .NET 10 SDK installed. The first command invokes Windows PowerShell 5.1 to match the game ZIP’s release ordering and compression.
 
 ```powershell
-powershell.exe -NoProfile -File ./packaging/Build-Mod.ps1 -OutputDirectory ./out/publication/0.8.1/portal
+powershell.exe -NoProfile -File ./packaging/Build-Mod.ps1 -OutputDirectory ./out/publication/0.8.2/portal
 ./packaging/Build-Windows.ps1
 ./packaging/Build-PublicWindows.ps1
 ```
 
-The game ZIP is in `out/publication/0.8.1/portal`. The host ZIP and `SHA256SUMS.txt` are in `out/publication/0.8.1/windows`. Run `python qa/publication_archives.py` with Python 3.11 or later to check both packages against the source, including the copy of the game ZIP inside the host. [Reproduce the gameplay checks](docs/publication/Testing.md)
+The game ZIP is in `out/publication/0.8.2/portal`. The host ZIP and `SHA256SUMS.txt` are in `out/publication/0.8.2/windows`. Run `python qa/publication_archives.py` with Python 3.11 or later to check both packages against the source, including the copy of the game ZIP inside the host. [Reproduce the gameplay checks](docs/publication/Testing.md)
+
+A pull request that raises the version must update the mod manifest, the Factorio build target, both Windows projects and the changelog together. When the maintainer merges it into `main`, GitHub Actions builds the two ZIPs from that commit, verifies them and publishes the release with both ZIPs and their checksums. The workflow checks the public downloads after publication. [Release workflow](.github/workflows/release.yml)
 
 Enemy Director’s original code and documentation are provided as is under MIT. Mandatory rights and remedies under applicable law remain available. The game, third-party mods, libraries and models retain their own terms. [MIT license](LICENSE) · [Third-party notices](packaging/legal/Third-party-components.txt)

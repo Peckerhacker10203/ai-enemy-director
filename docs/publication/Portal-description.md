@@ -26,7 +26,7 @@ You have tools to respond. Radar can report moving groups, teammates can claim a
 
 ## Compatibility
 
-Enemy Director 0.8.1 requires **Factorio 2.0.77** or a later patch in the **2.0 series**. The game tests ran on 2.0.77. The Director manages enemies on **Nauvis**, including with Space Age enabled. All five integrations are optional to install.
+Enemy Director 0.8.2 requires **Factorio 2.0.77** or a later patch in the **2.0 series**. The game tests ran on 2.0.77. The Director manages enemies on **Nauvis**, including with Space Age enabled. All five integrations are optional to install.
 
 | Mod | What changes |
 |---|---|
