@@ -89,16 +89,15 @@ local function observe_nests(state,registry,rules,tick,payday)
   if not nests or #nests==0 then return 0 end
   if not payday and tick-(state.census_tick or state.income_tick)<census_interval then return 0 end
   local slot=math.min(state.census_next or 1,#nests)
-  local pollution=0
   for _=1,math.min(census_batch,#nests) do
     local entry=nests[slot]
     local n=entry.nest
-    entry.census=nil
+    entry.census,entry.air=nil,nil
     if usable(n) then
-      if payday and n.surface.get_pollution then
-        pollution=math.max(pollution,math.min(100,n.surface.get_pollution(n.position)))
+      if n.surface.get_pollution then
+        entry.air={tick=tick,value=math.min(100,n.surface.get_pollution(n.position))}
       end
-      if colonies.raid_allowed(n,nil,rules) then
+      if colonies.raid_allowed(n,tick,rules) then
         local units=recruitment.free_units(n,nil,48)
         if #units>0 then entry.census={tick=tick,units=units} end
       end
@@ -106,6 +105,14 @@ local function observe_nests(state,registry,rules,tick,payday)
     slot=slot%#nests+1
   end
   state.census_next,state.census_tick=slot,tick
+  if not payday then return 0 end
+  local pollution=0
+  for _,entry in ipairs(nests) do
+    local air=entry.air
+    if air and air.tick<=tick and tick-air.tick<census_lifetime and usable(entry.nest) then
+      pollution=math.max(pollution,air.value)
+    end
+  end
   return math.floor(pollution)
 end
 
@@ -215,14 +222,19 @@ function director.phase(state, rules, tick)
   return "build"
 end
 
-function director.pressure(state, tick, rules)
-  if state.last_pressure and tick - state.last_pressure < 60 then return end
-  if rules and director.phase(state, rules, tick) ~= "build" then return end
-  if not state.last_pressure or tick - state.last_pressure > 600 then
-    state.pressure_count = 0
+function director.pressure(state, tick, rules, impact)
+  impact=impact or 1
+  if impact<=0 or (rules and director.phase(state,rules,tick)~="build") then return end
+  local previous=0
+  if state.last_pressure and tick-state.last_pressure<60 then
+    previous=state.pressure_weight or 1
+    if previous>=impact then return end
+  else
+    if not state.last_pressure or tick-state.last_pressure>600 then state.pressure_count=0 end
+    state.last_pressure=tick
   end
-  state.last_pressure = tick
-  state.pressure_count = state.pressure_count + 1
+  state.pressure_weight=impact
+  state.pressure_count=state.pressure_count+impact-previous
   if state.pressure_count >= 3 then
     state.peak_tick = tick
     state.pressure_count = 0
@@ -232,13 +244,13 @@ end
 function director.offer(state, rules, tick, active_count, alarm)
   director.advance(state,rules,tick,storage and storage.fed_combat)
   local booked,units=ledger(state)
-  if math.max(active_count,booked)>=rules.front_limit or units>=rules.active_limit
-     or state.credits==0 or tick<state.next_wave then
-    return nil
-  end
+  if math.max(active_count,booked)>=rules.front_limit then return nil,"all_fronts_committed" end
+  if units>=rules.active_limit then return nil,"animal_limit" end
+  if state.credits==0 then return nil,"no_credits" end
+  if tick<state.next_wave then return nil,"wave_cooldown" end
   local defense_only = tick < state.grace_until or director.phase(state, rules, tick) ~= "build"
   local logistics = tick>=state.grace_until and rules.model_missions
-  if defense_only and not logistics and not (rules.reserve and alarm) then return nil end
+  if defense_only and not logistics and not (rules.reserve and alarm) then return nil,"recovery_or_grace" end
   local offer = {}
   for key, value in pairs(rules) do offer[key] = value end
   offer.defense_only = defense_only

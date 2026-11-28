@@ -127,6 +127,26 @@ deliver(ready(h))
 assert(iface.status().status=='ready','live role readiness unavailable')
 handlers.on_gui_click{player_index=1,element=buttons.enemy_director_open}
 local panel=assert(player.gui.screen.enemy_director_panel)
+local toggle=assert(panel.live_rules.fields['fed-native-map-pacing'],'native map pacing checkbox missing')
+assert(toggle.enabled and not toggle.state)
+toggle.state=true
+handlers.on_gui_checked_state_changed{player_index=1,element=toggle}
+assert(iface.status().native_map_pacing,'admin could not enable native map pacing')
+player.admin=false
+handlers.on_player_demoted{player_index=1}
+assert(not toggle.enabled and toggle.tooltip)
+toggle.state=false
+handlers.on_gui_checked_state_changed{player_index=1,element=toggle}
+assert(toggle.state and iface.status().native_map_pacing,'non-admin changed native map pacing')
+player.admin=true
+-- A panel that persisted in a pre-upgrade save has no native pacing control.
+toggle.destroy()
+handlers.on_player_promoted{player_index=1}
+panel=assert(player.gui.screen.enemy_director_panel)
+toggle=assert(panel.live_rules.fields['fed-native-map-pacing'])
+assert(toggle.enabled and toggle.state,'reopened panel lost current map pacing')
+toggle.state=false
+handlers.on_gui_checked_state_changed{player_index=1,element=toggle}
 assert(panel.host_detail and panel.host_detail.visible,'per-role host status missing')
 local picker=assert(panel.live_rules.fields['fed-brain-profile'],'profile selector missing')
 assert(picker.enabled and #picker.items>=2,'configured profile not selectable')
@@ -200,6 +220,7 @@ step(720)
 assert(group.command.target==targets[2],'escaped contact was not released immediately')
 handlers.on_entity_died{tick=game.tick,entity=units[2]}
 handlers.on_entity_damaged{tick=game.tick,cause=units[1],entity=targets[2],final_damage_amount=7,final_health=243}
+assert(iface.status().combat.paid_objective_hits==1,'confirmed paid hit missing from campaign ledger')
 targets[2].valid=false
 step(750)
 local ep=assert(latest('episode'),'missing observed group outcome')
@@ -365,7 +386,9 @@ miner.name,miner.type,miner.position='electric-mining-drill','mining-drill',{x=f
 miner.status=defines.entity_status.working
 local scan=surface.find_entities_filtered
 surface.find_entities_filtered=function(q)
-  if type(q.type)=='table' and q.type[1]=='mining-drill' and q.position.x==field.x and q.position.y==field.y then return {miner} end
+  if type(q.type)=='table' and q.position and q.position.x==field.x and q.position.y==field.y then
+    for _,kind in ipairs(q.type) do if kind=='mining-drill' then return {miner} end end
+  end
   return scan(q)
 end
 trip.scout.position={x=field.x,y=field.y}

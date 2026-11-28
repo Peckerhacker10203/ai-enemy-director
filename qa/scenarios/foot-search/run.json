@@ -1,0 +1,4 @@
+[
+  {"name":"return","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"medium","fed-dynamic-pauses":false}},
+  {"name":"takeover","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"medium","fed-dynamic-pauses":false}}
+]

@@ -51,6 +51,7 @@ local function count(role,field)
   local row=all[role] or {}
   all[role]=row
   row[field]=(row[field] or 0)+1
+  return row
 end
 
 function bridge.applied(role)
@@ -275,7 +276,11 @@ function bridge.receive(event,from_console)
       and (not m.tick or m.tick==p.tick) and (not m.expires or m.expires==p.expires)
       and p.rules==storage.fed_generation and p.options[m.option] and not p.choice then
       p.choice=m.option
-      count(m.role,'received')
+      local row=count(m.role,'received')
+      local recent=row.round_trip_ticks or {}
+      row.round_trip_ticks=recent
+      if #recent==32 then table.remove(recent,1) end
+      recent[#recent+1]=event.tick-p.tick
       s.last_reply=event.tick
     else
       count(m.role,'rejected_reply')
@@ -300,9 +305,32 @@ local function prefix(value,limit)
   return value:sub(1,limit)
 end
 
-function bridge.request(role, group, generation, tick, lifetime, state, options, sector, grid, evidence, front,fronts)
+local function report_text(state,notes,descriptions,limit)
+  if descriptions and #descriptions>0 then
+    local header=prefix(state,math.min(64,math.floor(limit/3)))
+    local each=math.max(2,math.floor((limit-#header)/#descriptions)-2)
+    local rows={header}
+    for i,description in ipairs(descriptions) do
+      local name='F'..i..' '
+      local facts={}
+      for _,note in ipairs(notes or {}) do
+        if note:sub(1,3)==name then facts[#facts+1]=note:sub(4) end
+      end
+      local width=#facts>0 and math.max(2,math.floor(each/2)) or each
+      local line=prefix(description,width)
+      if #facts>0 then line=line..' '..prefix(table.concat(facts,' '),math.max(0,each-#line-1)) end
+      rows[#rows+1]=line
+    end
+    return table.concat(rows,'; ')
+  end
+  return prefix(table.concat({state,table.concat(notes or {},' ')},' '):gsub(' $',''),limit)
+end
+
+function bridge.request(role, group, generation, tick, lifetime, state, options, sector, grid, evidence, front,fronts,panels,descriptions)
   local s=storage.fed_link
-  if not s.roles or not s.session or (role~="plan" and s.roles[role]~="ready") then
+  local brain=s.brainStatus
+  if not s.roles or not s.session or (role~="plan" and s.roles[role]~="ready") or
+      (role=='plan' and (brain=='off' or brain=='loading' or brain=='unknown-profile' or brain=='credentials-unavailable')) then
     count(role,'not_ready')
     return
   end
@@ -313,17 +341,13 @@ function bridge.request(role, group, generation, tick, lifetime, state, options,
   local allowed, public={},{}
   for i,o in ipairs(options) do
     allowed[o.id]=true
-    public[i]={id=o.id,label=prefix(o.label,240)}
+    public[i]={id=o.id,label=prefix(o.label,role=='plan' and 160 or 240)}
   end
   local packet={v=1,kind="observe",session=s.session,world=s.world,group=group,
     role=role,generation=generation,tick=tick,expires=tick+lifetime,request=next_id(s),
-    state=prefix(state,650),options=public,sector=compatibility.memory_sector(sector,front),fronts=fronts}
+    state=report_text(state,evidence,descriptions,650),options=public,sector=compatibility.memory_sector(sector,front),fronts=fronts}
   -- Compact the action labels before deciding whether a secondary visual fits.
   -- F1..F3 and the strategic intent precede optional detail in the text.
-  for _,note in ipairs(evidence or {}) do
-    local merged=packet.state.." "..note
-    if #merged<=650 then packet.state=merged end
-  end
   -- Keep the legal choices even when eight long descriptions share one datagram.
   for _,limit in ipairs{72,40} do
     if #helpers.table_to_json(packet)<=1200 then break end
@@ -331,13 +355,27 @@ function bridge.request(role, group, generation, tick, lifetime, state, options,
   end
   local bytes=#helpers.table_to_json(packet)
   if bytes>1200 then
-    packet.state=prefix(packet.state,math.max(48,#packet.state-(bytes-1200)))
+    packet.state=report_text(state,evidence,descriptions,math.max(48,#packet.state-(bytes-1200)))
   end
-  if #helpers.table_to_json(packet)>1200 then packet.fronts=nil end
+  if #helpers.table_to_json(packet)>1200 then
+    for _,item in ipairs(public) do item.label=prefix(item.label,22) end
+    count(role,'short_labels')
+  end
   if #helpers.table_to_json(packet)>1200 then count(role,'too_large') return end
   if grid then
-    packet.grid=grid
-    if #helpers.table_to_json(packet)>1200 then packet.grid=nil end
+    packet.grid,packet.panels=grid,panels
+    local overflow=#helpers.table_to_json(packet)-1200
+    if overflow>0 then
+      local limit=#packet.state-overflow-4
+      local original=packet.state
+      if descriptions and limit>=48+70*#descriptions then
+        packet.state=report_text(state,evidence,descriptions,limit)
+      end
+      if #helpers.table_to_json(packet)>1200 then
+        packet.grid,packet.panels,packet.state=nil,nil,original
+        count(role,'omitted_sketch')
+      end
+    end
   end
   s.pending[key]={request=packet.request,generation=generation,tick=tick,expires=packet.expires,
     rules=storage.fed_generation,options=allowed,sector=sector}
@@ -376,8 +414,12 @@ function bridge.flush()
   local s=storage.fed_link
   local ep=s.outbox[1]
   if not ep or not s.session or opening then return end
-  send{kind="episode",world=s.world,session=s.session,id=ep.id,checkpoint=ep.checkpoint,
-    parent=ep.parent,sector=ep.sector,outcome=ep.outcome,tick=ep.tick,summary=ep.summary,mission=ep.mission}
+  local packet={v=1,kind="episode",world=s.world,session=s.session,id=ep.id,checkpoint=ep.checkpoint,
+    parent=ep.parent,sector=ep.sector,outcome=ep.outcome,tick=ep.tick,summary=ep.summary,mission=ep.mission,order=ep.order}
+  while #helpers.table_to_json(packet)>1200 and #packet.summary>0 do
+    packet.summary=prefix(packet.summary,math.floor(#packet.summary/2))
+  end
+  send(packet)
 end
 
 function bridge.record(sector,outcome,tick,summary,front,scope,group,mission,confirmed_goal)
@@ -393,10 +435,16 @@ function bridge.record(sector,outcome,tick,summary,front,scope,group,mission,con
     group=group and tostring(group),mission=mission,plan=row and row.plan,order=row and row.order}
   if not s.episode_namespace or #s.outbox>=32 then return end
   local tail=s.outbox[#s.outbox]
+  local order
+  if row then
+    order={intent=(row.intent and row.intent:match('^[%w%-]+') or 'independent'),source=row.source or 'local',
+      credits=row.recruits}
+    if row.intent then order.followed=row.followed end
+  end
   s.seq=s.seq+1
   local key=s.episode_namespace..":"..s.seq
   s.outbox[#s.outbox+1]={id=key,checkpoint=key,parent=tail and tail.checkpoint or s.checkpoint,
-    sector=compatibility.memory_sector(sector,front,scope),outcome=outcome,tick=tick,summary=summary,mission=mission}
+    sector=compatibility.memory_sector(sector,front,scope),outcome=outcome,tick=tick,summary=summary,mission=mission,order=order}
   if #s.outbox==1 then bridge.flush() end
 end
 

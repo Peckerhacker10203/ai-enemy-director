@@ -1,12 +1,27 @@
+import hashlib
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from engine_model_run import joint_evidence, fought_on_all_fronts, campaign_links, reserve_evidence
+from engine_model_run import enable_combat_mods, joint_evidence, fought_on_all_fronts, campaign_links, reserve_evidence
 
 
 class JointEvidenceTests(unittest.TestCase):
+    def test_combat_content_archive_checksum_is_checked_before_install(self):
+        from compat_mods_matrix import SERIES_PINS
+        pins={'partner':('1.0',hashlib.sha1(b'pinned archive').hexdigest())}
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(SERIES_PINS,{'2.1':pins}):
+            folder=Path(temporary)
+            (folder/'world/mods').mkdir(parents=True)
+            archive=folder/'partner_1.0.zip'
+            archive.write_bytes(b'changed archive')
+            with self.assertRaisesRegex(ValueError,'Unexpected archive checksum'):
+                enable_combat_mods(folder,{'game_version':'2.1.25'},folder)
+            self.assertFalse((folder/'world/mods'/archive.name).exists())
+
     def test_reserve_measurement_uses_only_its_own_live_window(self):
         event=dict(tick=30,action='raid:7:33',reason='reserve',floor=75,available=6,offered=24)
         sample=dict(plan='p',tick=31,until_tick=630,floor=75,credits=81,constraint=event)

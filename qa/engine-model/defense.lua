@@ -1,3 +1,4 @@
+local active_mods=require('active-mods')
 -- Private live-host regression: the model chooses from a real alarm. Count a
 -- hit only if the paid group that received that choice delivered it.
 local function status() return remote.call("factorio-enemy-director","status") end
@@ -119,7 +120,7 @@ script.on_event(defines.events.on_tick,function(event)
     end
   end
   if storage.hit and storage.choice then
-    local report={phase="complete",choice=storage.choice,order=storage.order,hit=storage.hit,
+    local report={phase="complete",active_mods=active_mods(),choice=storage.choice,order=storage.order,hit=storage.hit,
       alarms=snap.combat.alarms,relief=storage.relief}
     helpers.write_file("engine-model.json",helpers.table_to_json(report),false,0)
     storage.finished=true

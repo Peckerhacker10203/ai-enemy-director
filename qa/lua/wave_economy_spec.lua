@@ -7,6 +7,25 @@ local poor=budget.rules{difficulty='hard',economy={start_credits=2,credit_cap=20
 assert(budget.new(0,poor).credits==2,'new map ignored its opening balance')
 assert(poor.front_limit==1 and rules.front_limit==3,'map and difficulty must both admit each front')
 
+do
+  local recovery=require("campaign.local_recovery")
+  local s=budget.new(0,rules)
+  local pacing={dynamic_pauses=true,recovery_ticks=1800}
+  local machine={type="assembling-machine",max_health=300,position={x=0,y=0},surface={index=1}}
+  assert(recovery.impact(machine,2,290)==1 and recovery.impact(machine,180,100)==2)
+  assert(recovery.impact(machine,250,0)==3 and recovery.impact({type="unit-spawner"},20,50)==0)
+  budget.pressure(s,60,pacing,1)
+  budget.pressure(s,62,pacing,1)
+  assert(not s.peak_tick,"a burst of minor hits is a single event")
+  budget.pressure(s,65,pacing,3)
+  assert(s.peak_tick==65,"a destroyed facility must count even immediately after a scratch")
+  local belt={type="transport-belt",prototype={is_building=true},position={x=0,y=0},surface=machine.surface}
+  recovery.loss(s,belt,99,1800)
+  assert(recovery.open(s,belt,100),"one isolated belt does not pause a front")
+  recovery.loss(s,belt,105,1800)
+  assert(not recovery.open(s,belt,106),"successive witnessed infrastructure losses earn local relief")
+end
+
 local enemy, pollute={},100
 storage={}
 game={forces={enemy=enemy}}
@@ -118,6 +137,21 @@ assert(not budget.spend_brood(constrained,500,1800,poor))
 local before=constrained.credits
 assert(budget.spend_brood(constrained,1,1800,poor) and constrained.credits==before-1)
 assert(constrained.spent==2 and budget.active_units(constrained)==2,'unhatched brood counted as deployed')
+
+-- One hot registered nest must contribute whichever census slot it occupies.
+do
+  local function peak(hot)
+    local indexed={nests={}}
+    local map={name='nauvis',find_entities_filtered=function() return {} end,
+      get_pollution=function(p) return p.x==hot and 100 or 0 end}
+    for id=1,120 do indexed.nests[id]={nest={valid=true,active=true,name='biter-spawner',unit_number=id,
+      force=enemy,surface=map,position={x=id,y=0}}} end
+    local s=budget.new(0,rules)
+    for t=15,18000,15 do budget.advance(s,rules,t,indexed) end
+    return s.last_income
+  end
+  assert(peak(1)==14 and peak(120)==14,'pollution disappeared when the census aligned with payday')
+end
 
 local polluted,clean=budget.new(0,rules),budget.new(0,rules)
 polluted.credits,clean.credits=0,0

@@ -22,6 +22,7 @@ local map_fields = {
 
 local live_fields = {
   { key = 'fed-difficulty', field = 'difficulty', values = {'easy', 'medium', 'hard', 'nightmare'} },
+  { key = 'fed-native-map-pacing', field = 'native_map_pacing' },
   { key = 'fed-dynamic-pauses', field = 'dynamic_pauses' },
   { key = 'fed-feints', field = 'feints' },
   { key = 'fed-experience', field = 'experience' },
@@ -132,16 +133,25 @@ local function update_panel(player, panel, snapshot, status)
     echoes=panel.add{type='flow',direction='vertical',name='fed_echoes'}
   end
   local contacts=watch.echoes(player.force,game.tick)
-  local frame={}
-  for i=1,math.min(3,#contacts) do
+  local pages=math.max(1,math.ceil(#contacts/3))
+  local page=math.max(1,math.min(pages,echoes.tags.page or 1))
+  local first,last=(page-1)*3+1,math.min(page*3,#contacts)
+  local frame={tostring(page),tostring(#contacts)}
+  for i=first,last do
     local e=contacts[i]
     frame[#frame+1]=table.concat({e.id,e.x,e.y,math.floor((game.tick-e.tick)/60),e.direction or '',e.owner or 0,e.action or ''},'/')
   end
   local fingerprint=table.concat(frame,'|')
   if echoes.tags.signature~=fingerprint then
     echoes.clear()
-    echoes.tags={signature=fingerprint}
-    for i=1,math.min(3,#contacts) do
+    echoes.tags={signature=fingerprint,page=page}
+    if pages>1 then
+      local nav=echoes.add{type='flow',direction='horizontal'}
+      nav.add{type='button',caption='<',enabled=page>1,tags={fed_page=page-1}}
+      nav.add{type='label',caption={'enemy-director.echo-page',page,pages}}
+      nav.add{type='button',caption='>',enabled=page<pages,tags={fed_page=page+1}}
+    end
+    for i=first,last do
       local e=contacts[i]
       local row=echoes.add{type='flow',direction='horizontal'}
       row.add{type='label',caption={'enemy-director.echo',e.x,e.y,e.direction or '–',math.floor((game.tick-e.tick)/60)}}
@@ -168,6 +178,10 @@ local function update_panel(player, panel, snapshot, status)
   end
 end
 
+local function current_panel(panel)
+  return panel.host_detail and panel.live_rules and panel.live_rules.fields['fed-native-map-pacing']
+end
+
 function ui.sync(player, status)
   if not player or not player.valid then return end
   local buttons = mod_gui.get_button_flow(player)
@@ -181,7 +195,7 @@ function ui.sync(player, status)
   local panel = player.gui.screen[panel_name]
   local snapshot = world.get()
   if panel and snapshot then
-    if not panel.host_detail then panel.destroy() ui.open(player,status)
+    if not current_panel(panel) then ui.open(player,status)
     else update_panel(player, panel, snapshot, status) end
   end
 end
@@ -192,7 +206,7 @@ function ui.open(player, status)
 
   local screen = player.gui.screen
   local panel = screen[panel_name]
-  if panel and not panel.host_detail then panel.destroy() panel=nil end
+  if panel and not current_panel(panel) then panel.destroy() panel=nil end
   if not panel then
     panel = screen.add{type = 'frame', name = panel_name, direction = 'vertical'}
     local titlebar = panel.add{type = 'flow', name = 'titlebar', direction = 'horizontal'}
@@ -229,7 +243,10 @@ function ui.click(event, status)
   if player_notice.click(player, element) then return end
 
   local panel = player.gui.screen[panel_name]
-  if panel and element.parent and element.parent.parent==panel.fed_echoes and element.tags.fed_echo then
+  if panel and element.parent and element.parent.parent==panel.fed_echoes and element.tags.fed_page then
+    panel.fed_echoes.tags={page=element.tags.fed_page}
+    update_panel(player,panel,world.get(),status)
+  elseif panel and element.parent and element.parent.parent==panel.fed_echoes and element.tags.fed_echo then
     watch.claim(player.force,element.tags.fed_echo,player.index,element.tags.fed_action,game.tick)
     update_panel(player,panel,world.get(),status)
   elseif element == mod_gui.get_button_flow(player)[open_name] then

@@ -95,20 +95,67 @@ local function prune(graph)
   for i,r in ipairs(graph.rules) do if kept[i] then retained[#retained+1]=r end end
   graph.rules=retained
 end
+-- Derive each projectile, turret mask and range from the species that must
+-- actually be hittable. A magazine restricted to Siege II proves nothing
+-- about a Reserve spitter or a worm standing at the same distance.
+local function compile_counters(raw,target,prototype,graph,add,building)
+  local resist,ground={},{}
+  for _,r in ipairs(prototype.resistances or {}) do resist[r.type]=r.percent or 0 end
+  for _,flag in ipairs(prototype.trigger_target_mask or {}) do ground[flag]=true end
+  local rounds={}
+  for _,name in ipairs(keys(raw.ammo)) do
+    local ammo=raw.ammo[name]
+    local modes=ammo.ammo_type and (ammo.ammo_type[1] and ammo.ammo_type or {ammo.ammo_type}) or {}
+    local selected
+    for _,mode in ipairs(modes) do
+      if mode.source_type=='turret' then selected=mode;break end
+      if not mode.source_type or mode.source_type=='default' then selected=mode end
+    end
+    local round=usable_round(raw,selected,resist,ground,target)
+    local cat=ammo.ammo_category
+    if round and cat then
+      round.requirement='round:'..target..':'..cat..':'..round.factor..':'..round.limit
+      rounds[cat]=rounds[cat] or {}
+      rounds[cat][round.requirement]=round
+      add({'item:'..name},{round.requirement})
+    end
+  end
+  for _,kind in ipairs{'ammo-turret','electric-turret','fluid-turret'} do
+    for _,name in ipairs(keys(raw[kind])) do
+      local p=raw[kind][name];local a=p.attack_parameters
+      if a and a.range and a.range>(a.min_range or 0) and (a.turn_range or 1)>0 and
+          (not p.attack_target_mask or hits(p.attack_target_mask,ground)) and not hits(p.ignore_target_mask,ground) then
+        local function register(round,input)
+          local range=math.min(a.range*round.factor,round.limit)
+          if range<=(a.min_range or 0) then return end
+          local key=target..':'..name..':'..range
+          graph.counters[key]={target=target,range=range,min=a.min_range or 0}
+          building(p,input,{'counter:'..key})
+        end
+        if kind=='ammo-turret' then
+          for _,cat in ipairs(a.ammo_categories or {a.ammo_category}) do
+            for _,key in ipairs(keys(rounds[cat])) do register(rounds[cat][key],{key}) end
+          end
+        else
+          local round=usable_round(raw,a.ammo_type,resist,ground,target)
+          if round then
+            if kind=='fluid-turret' then
+              for _,fluid in ipairs(a.fluids or {}) do register(round,{'fluid:'..fluid.type}) end
+            else register(round,{}) end
+          end
+        end
+      end
+    end
+  end
+end
+
 function catalog.build(raw)
-  local graph={rules={},counters={}}
+  local graph={schema=2,rules={},counters={}}
   local rules=graph.rules
   local function add(input,output,extra)
     if #output==0 then return end
     local r=extra or {};r.requires=input;r.yields=output;rules[#rules+1]=r
   end
-  local ground={}
-  local target=raw.unit['fed-siege-ii-spitter'] and 'fed-siege-ii-spitter' or 'fed-siege-spitter'
-  local siege=raw.unit[target]
-  if not siege then return graph end
-  local resist={}
-  for _,r in ipairs(siege.resistances or {}) do resist[r.type]=r.percent or 0 end
-  for _,flag in ipairs(siege.trigger_target_mask or {}) do ground[flag]=true end
   local planet=(raw.planet or {}).nauvis or {}
   local autoplace=(planet.map_gen_settings or {}).autoplace_settings or {}
   local on_nauvis=(autoplace.entity or {}).settings or {}
@@ -180,50 +227,15 @@ function catalog.build(raw)
     end
   end
   add({'wire','generation'},{'power'})
-  local rounds={}
-  for _,name in ipairs(keys(raw.ammo)) do
-    local ammo=raw.ammo[name]
-    local modes=ammo.ammo_type and (ammo.ammo_type[1] and ammo.ammo_type or {ammo.ammo_type}) or {}
-    local selected
-    for _,mode in ipairs(modes) do
-      if mode.source_type=='turret' then selected=mode;break end
-      if not mode.source_type or mode.source_type=='default' then selected=mode end
-    end
-    local round=usable_round(raw,selected,resist,ground,target)
-    local cat=ammo.ammo_category
-    if round and cat then
-      round.requirement='round:'..cat..':'..round.factor..':'..round.limit
-      rounds[cat]=rounds[cat] or {}
-      rounds[cat][round.requirement]=round
-      add({'item:'..name},{round.requirement})
-    end
+  local units=require('campaign.brood_units')
+  for _,branch in ipairs{'ranged','runner','armored','siege','siege-ii'} do
+    local node=units.nodes[branch]
+    local target=(raw.unit or {})[node.name]
+    if target then compile_counters(raw,node.name,target,graph,add,building) end
   end
-  for _,kind in ipairs{'ammo-turret','electric-turret','fluid-turret'} do
-    for _,name in ipairs(keys(raw[kind])) do
-      local p=raw[kind][name];local a=p.attack_parameters
-      if a and a.range and a.range>(a.min_range or 0) and (a.turn_range or 1)>0 and
-          (not p.attack_target_mask or hits(p.attack_target_mask,ground)) and not hits(p.ignore_target_mask,ground) then
-        local function register(round,input)
-          local range=math.min(a.range*round.factor,round.limit)
-          if range<=(a.min_range or 0) then return end
-          local key=name..':'..range
-          graph.counters[key]={range=range,min=a.min_range or 0}
-          building(p,input,{'counter:'..key})
-        end
-        if kind=='ammo-turret' then
-          for _,cat in ipairs(a.ammo_categories or {a.ammo_category}) do
-            for _,key in ipairs(keys(rounds[cat])) do register(rounds[cat][key],{key}) end
-          end
-        else
-          local round=usable_round(raw,a.ammo_type,resist,ground,target)
-          if round then
-            if kind=='fluid-turret' then
-              for _,fluid in ipairs(a.fluids or {}) do register(round,{'fluid:'..fluid.type}) end
-            else register(round,{}) end
-          end
-        end
-      end
-    end
+  for _,worm in ipairs(units.fortifications) do
+    local target=(raw.turret or {})[worm.name]
+    if target then compile_counters(raw,worm.name,target,graph,add,building) end
   end
   prune(graph)
   return graph

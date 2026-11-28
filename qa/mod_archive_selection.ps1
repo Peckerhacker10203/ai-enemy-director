@@ -24,6 +24,25 @@ function New-GameZip($Directory,$Version,$Series,$Id='factorio-enemy-director') 
 function Check([bool] $Ok,[string]$Message){ if(-not $Ok){throw $Message} }
 $scratch=[IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ("ai-director-archives-"+[guid]::NewGuid().ToString('N')))).FullName
 try {
+    . (Join-Path $PSScriptRoot '../packaging/Release-Target.ps1')
+    $project = Join-Path $scratch 'release-targets'
+    [void][IO.Directory]::CreateDirectory((Join-Path $project 'mod'))
+    [void][IO.Directory]::CreateDirectory((Join-Path $project 'packaging'))
+    $manifests = @('mod/info.json','packaging/Factorio-2.0.json','packaging/Factorio-2.1.json')
+    foreach ($file in $manifests) {
+        $value = Get-Content -LiteralPath (Join-Path "$PSScriptRoot/.." $file) -Raw | ConvertFrom-Json
+        $value.version = '0.100.' + $value.factorio_version.Replace('.','')
+        [IO.File]::WriteAllText((Join-Path $project $file), ($value | ConvertTo-Json -Depth 6))
+    }
+    foreach ($series in @('2.0','2.1')) {
+        $target = Get-DirectorReleaseTarget $project $series
+        Check ($target.version -eq ('0.100.' + $series.Replace('.',''))) 'Three-digit update changed track.'
+    }
+    $second = Join-Path $project 'packaging/Factorio-2.1.json'
+    [IO.File]::WriteAllText($second, [IO.File]::ReadAllText($second).Replace('0.100.21','0.99.21'))
+    $mismatch = $false
+    try { Get-DirectorReleaseTarget $project '2.0' } catch { $mismatch = $_.Exception.Message -match 'same major and update' }
+    Check $mismatch 'Two tracks from different updates were accepted.'
     $install=[IO.Directory]::CreateDirectory((Join-Path $scratch 'installed')).FullName
     $slot=[IO.Directory]::CreateDirectory((Join-Path $install 'bundles/compact-fixture')).FullName
     $weights=[IO.Directory]::CreateDirectory((Join-Path $slot 'weights')).FullName

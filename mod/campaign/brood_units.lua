@@ -8,6 +8,12 @@ units.nodes={
   siege={name="fed-siege-spitter",role="ranged",evolution=0.80,batch=2,price=3,delay=1800,research=8,study=3600},
   ["siege-ii"]={name="fed-siege-ii-spitter",role="ranged",evolution=0.80,batch=2,price=3,delay=1800,research=8,study=3600}
 }
+units.fortifications={
+  {name="small-worm-turret",evolution=0},
+  {name="medium-worm-turret",evolution=.3},
+  {name="big-worm-turret",evolution=.5},
+  {name="behemoth-worm-turret",evolution=.9}
+}
 local roles,prices,branches={},{},{}
 for _,size in ipairs{"small","medium","big","behemoth"} do
   roles[size.."-biter"]="melee"
@@ -18,7 +24,10 @@ for branch,n in pairs(units.nodes) do
 end
 function units.role(name) return roles[name] end
 function units.branch(name) return branches[name] end
-function units.is_siege(name) return name==units.nodes.siege.name or name==units.nodes["siege-ii"].name end
+function units.is_siege(name)
+  local branch=units.branch(name)
+  return branch=="siege" or branch=="siege-ii"
+end
 function units.siege_limit(total) return math.floor(total/8) end
 function units.origin(unit)
   local s=storage and storage.fed_brood
@@ -26,7 +35,8 @@ function units.origin(unit)
   return record and record.origin
 end
 function units.birth_cost(unit)
-  return prices[unit.name] and units.origin(unit) and prices[unit.name] or 0
+  local price=prices[unit.name]
+  return price and units.origin(unit) and price or 0
 end
 local function standby_duration(unit)
   return 2147480000+unit.unit_number%8191

@@ -1,6 +1,7 @@
 local intelligence=require('field.intelligence')
 local colonies=require('campaign.colonies')
 local recruits=require('field.recruitment')
+local flow=require('field.recruitment_flow')
 local contacts=require('field.contact_map')
 local bridge=require('inference.map_session')
 local combat=require('field.engagements')
@@ -52,6 +53,8 @@ local function owned(op)
   return command.type==defines.command.go_to_location and command.destination and near(command.destination,op.command_point or op.destination,0.01)
 end
 
+missions.owned=owned
+
 function missions.launch(s,spec,rules,tick)
   if not intelligence.eligible(s,spec,tick,rules) then return end
   s.missions=s.missions or {}
@@ -78,7 +81,7 @@ function missions.launch(s,spec,rules,tick)
       requested_ranged=requested_ranged,
       roster=brood.roster(group.members),struck={},approach_losses=0,engaged_losses=0,
       started=tick,melee=0,ranged=0,dead_melee=0,dead_ranged=0,cost=count,
-      uncertain=front=='unknown' or front:find('+',1,true)~=nil}
+      uncertain=front=='unknown'}
   end
   for _,unit in ipairs(group.members) do
     local role=large and brood.role(unit.name)
@@ -109,7 +112,7 @@ local function finish(s,op,tick,outcome,reason)
   local confirmed=route and op.field_notes and op.field_notes.approach and route.seen==op.field_notes.approach.seen
     and route.target==op.spec.contact_id and route.target
   bridge.record(op.sector,outcome,tick,string.format('%s. %d committed. %s',op.spec.kind,op.cost,reason):sub(1,384),
-    nil,op.legacy_profile,op.id,op.spec.kind,confirmed)
+    nil,op.legacy_profile,op.id,op.spec.kind,confirmed or op.confirmed_supply_goal)
   if owned(op) then op.group.destroy() end
   s.missions[op.id]=nil
 end
@@ -131,6 +134,7 @@ function missions.update(s,tick,rules)
     if not op.group.valid or not unit.valid or not unit.commandable or unit.commandable.parent_group~=op.group then
       result={outcome='failure',reason='carrier lost'}
     elseif not owned(op) then
+      flow.command_lost(s,tick,op.group,op.recruits)
       result={outcome='aborted',reason='group ownership changed'}
     elseif not op.nest.valid or not op.nest.active or op.nest.surface.peaceful_mode or op.nest.surface.no_enemies_mode then
       result={outcome='aborted',reason='origin unavailable'}

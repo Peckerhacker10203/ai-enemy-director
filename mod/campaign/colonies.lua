@@ -1,4 +1,6 @@
 local sites=require("campaign.colony_sites")
+local technology=require("campaign.brood_technology")
+local worms=require("campaign.brood_units").fortifications
 local groups=require("field.recruitment")
 local bridge=require("inference.map_session")
 local contacts=require("field.contact_map")
@@ -19,11 +21,17 @@ local function data(n)
   return n and n.valid and s and s.sites[n.unit_number]
 end
 
+local function supplied(e,tick)
+  -- Previous saves recorded the next scheduled convoy, one interval after arrival.
+  local expires=e.supply_until or ((e.next_supply or 0)+3600)
+  return e.supplied and (tick or game.tick or 0)<expires
+end
+
 function colonies.raid_allowed(n,tick,rules)
   if not sites.usable(n) then return false end
   local e=data(n)
   if (rules and not HIGH[rules.difficulty]) or not e or not e.parent or not sites.expanding() then return true end
-  return e.supplied==true
+  return supplied(e,tick)==true
 end
 
 function colonies.garrison(n)
@@ -100,7 +108,7 @@ local function nearby_supplier(e,tick)
         and not waiting_for_partner(e,other.unit_number,tick) then
       local donor=sites.get(other)
       local distance=sites.distance(n.position,other.position)
-      if (not donor.parent or donor.supplied) and #(donor.relief or {})<4
+      if (not donor.parent or colonies.raid_allowed(other,tick)) and #(donor.relief or {})<4
         and (not best or distance<best_distance or (distance==best_distance and donor.id<best.id)) then
         best,best_distance=donor,distance
       end
@@ -129,6 +137,15 @@ local function next_clearing(e,tick,previous)
     end
   end
   return fallback
+end
+
+local function fair_worm(n)
+  local allowed=technology.allowed(n.force,true)
+  local evolution=n.force.get_evolution_factor(n.surface)
+  for i=#worms,1,-1 do
+    local worm=worms[i]
+    if evolution>=worm.evolution and allowed[worm.name] then return worm.name end
+  end
 end
 
 function colonies.propose(s,n,tick,rules)
@@ -160,7 +177,11 @@ function colonies.propose(s,n,tick,rules)
       if b then add(list,e,"supply","Bring a living convoy to the daughter nest",b.nest.position,2,1,b) end
       local t=e.threat
       if not rules.defense_only and t and t.count>=3 and tick-t.tick<=3600 and not (e.worm and e.worm.valid) and tick>=(e.build_ready or 0) then
-        add(list,e,"fortify","Build a warned worm outpost on the side under fire",{x=p.x+t.x*12,y=p.y+t.y*12},3,2)
+        local worm=fair_worm(n)
+        if worm then
+          add(list,e,"fortify","Build a warned "..worm.." on the side under fire",{x=p.x+t.x*12,y=p.y+t.y*12},3,2)
+          list[#list].worm=worm
+        end
       end
       if not rules.defense_only and tick>=(st.settle_ready or 0) then
         local target=next_clearing(e,tick)
@@ -194,7 +215,7 @@ function colonies.valid(spec,tick,rules)
       and groups.capacity(spec.nest,math.min(spec.limit,rules.recruit_limit),1+colonies.garrison(spec.nest))>=spec.min_count
   end
   for _,current in ipairs(colonies.propose(nil,spec.nest,tick,rules)) do
-    if current.id==spec.id then
+    if current.id==spec.id and current.worm==spec.worm then
       return groups.capacity(spec.nest,math.min(spec.limit,rules.recruit_limit),1+colonies.garrison(spec.nest))>=spec.min_count
     end
   end
@@ -352,21 +373,13 @@ local function claim(m)
   return true
 end
 
-local function build_name(n,job)
-  if job=="settle" then return n.name end
-  local evo=n.force.get_evolution_factor(n.surface)
-  if evo>=0.9 then return "behemoth-worm-turret" end
-  if evo>=0.5 then return "big-worm-turret" end
-  if evo>=0.3 then return "medium-worm-turret" end
-  return "small-worm-turret"
-end
-
 local function place(m,e,at,tick)
   if not sites.expanding() or #at<m.spec.min_count then return false end
   local st=sites.state()
   local surface,n=e.nest.surface,e.nest
   local clearing=m.spec.job=="settle"
-  local name=build_name(n,m.spec.job)
+  local name=clearing and n.name or fair_worm(n)
+  if not name or (m.spec.worm and name~=m.spec.worm) then return false end
   if clearing then
     local nearby=surface.find_entities_filtered{type={"mining-drill","unit-spawner"},position=m.p,radius=16,limit=1}
     if #nearby>0 then return false end
@@ -472,7 +485,7 @@ local function progress(m,e,tick)
   if job=="seek-supply" then
     local donor=st.sites[m.spec.other]
     local parent=st.sites[e.parent]
-    if e.incoming or (e.failed<2 and parent and sites.usable(parent.nest)) or (donor.parent and not donor.supplied)
+    if e.incoming or (e.failed<2 and parent and sites.usable(parent.nest)) or (donor.parent and not supplied(donor,tick))
         or groups.capacity(donor.nest,1,1+colonies.garrison(donor.nest))<1 then
       finish(m,e,tick,false,true);return
     end
@@ -487,6 +500,7 @@ local function progress(m,e,tick)
     local child=st.sites[m.spec.other]
     if child.supplier==m.origin then child.supplier_until=tick+7200 end
     child.supplied=true;child.evacuated=false;child.failed=0;child.next_supply=tick+3600
+    child.supply_until=tick+7200
     if m.warning and tick-m.warning.tick<=3600 then child.route_warning=m.warning end
     st.counts.delivered=st.counts.delivered+1
     finish(m,e,tick,true,true)
@@ -561,7 +575,10 @@ function colonies.status()
   if not st then return result end
   for k,v in pairs(st.counts) do result[k]=v end
   for _,e in pairs(st.sites) do
-    if e.nest.valid and e.parent then result.daughters=result.daughters+1;if e.supplied then result.supplied=result.supplied+1 end end
+    if e.nest.valid and e.parent then
+      result.daughters=result.daughters+1
+      if supplied(e,game.tick) then result.supplied=result.supplied+1 end
+    end
     if e.mission then result.active=result.active+1 end
   end
   return result

@@ -55,7 +55,12 @@ static class ChatRouter
         bool useImage = false;
         if (grid.Length != 0)
         {
-            string raster = "\nObserved grid: " + SectorGrid.Legend + "\n" + string.Join("\n",grid);
+            string panels=Field.Text(packet,"panels");
+            string[] names=panels.Split('/');
+            string key=names.Length<=3 && names.Length*5==grid[0].Length &&
+                names.All(name=>name is "F1" or "F2" or "F3") && names.Distinct().Count()==names.Length
+                ? $" Five-column panels from left to right: {panels}." : "";
+            string raster = "\nObserved grid: " + SectorGrid.Legend + key + "\n" + string.Join("\n",grid);
             int extra = Encoding.UTF8.GetByteCount(raster);
             if (bytes + extra <= budget)
             {

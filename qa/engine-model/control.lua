@@ -1,3 +1,4 @@
+local active_mods=require('active-mods')
 -- This companion mod creates the private scene and observes the production
 -- director through its public status, real engine groups and UDP events.
 local configuration=require('qa-config')
@@ -195,6 +196,7 @@ script.on_event(defines.events.on_entity_died,function(e)
   end
 end)
 local function record(r,s,tick)
+  if not r.active_mods then r.active_mods=active_mods() end
   for _,trace in ipairs(s.recent_decisions or {}) do
     if trace.event=='choice' then
       if configuration.console_reply and game.is_multiplayer() and trace.observed>=r.ready then

@@ -37,18 +37,24 @@ def write_comparisons(path, layout, result, provenance):
     for front, outcomes in result["fronts"].items():
         measurements = outcomes["controlled"]
         # Only assign a preference if the same mix wins both balanced blocks.
-        # Penalize losing a paid animal, in units of normalized objective health.
+        # Use the utility actually assigned by the production learner.
         winners = []
         for start in (0, 3):
-            scores = sorted(((row["damage"]/row["max_health"] - row["lost"]/row["spent"], row["spitters"])
+            scores = sorted(((row["utility"], row["spitters"])
                              for row in measurements[start:start+3]), reverse=True)
             winners.append(scores[0][1] if scores[0][0] - scores[1][0] > .06 else None)
         preference = winners[0] if winners[0] == winners[1] else None
-        rows.append(dict(schema=1, task="brood-composition", layout=layout, terrain=front,
+        adaptive = outcomes["adaptive"]
+        reference = {row["spitters"]: sum(r["utility"] for r in measurements
+                     if r["spitters"] == row["spitters"]) / 2 for row in measurements}
+        best = max(reference.values())
+        regret = [best - reference[row["spitters"]] for row in adaptive]
+        rows.append(dict(schema=2, task="brood-composition", layout=layout, terrain=front,
                          split="holdout" if layout in HOLDOUT else "development",
                          split_group=layout, layout_parameters=LAYOUTS[layout],
                          game=provenance["game"], seed=provenance["seed"], mod_sha256=provenance["mod_sha256"],
-                         trials=measurements, preferred_spitters_of_eight=preference))
+                         trials=measurements, adaptive_trials=adaptive, mean_reference_regret=sum(regret)/len(regret),
+                         preferred_spitters_of_eight=preference))
     path.write_text("".join(json.dumps(row)+"\n" for row in rows), encoding="utf-8")
 
 
@@ -71,7 +77,7 @@ def engine(command, logfile):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--package", required=True, type=Path)
-    parser.add_argument("--exe", type=Path, required=True, help="Path to your Factorio 2.0.77 executable")
+    parser.add_argument("--exe", type=Path, required=True, help="Path to Factorio 2.0.77 or 2.1.25 for the corresponding release")
     parser.add_argument("--layout", choices=tuple(LAYOUTS), default="reference")
     args = parser.parse_args()
     folder = ROOT / "out/compat-matched-waves" / uuid4().hex[:12]
@@ -90,17 +96,19 @@ def main():
         parser.error("Expected an Enemy Director game mod ZIP.")
     game_data = exe.parents[2]/"data"
     base_version = json.loads((game_data/"base/info.json").read_bytes())["version"]
-    if base_version != "2.0.77":
-        parser.error(f"The measurements require Factorio 2.0.77 (found {base_version}).")
+    series=info["factorio_version"]
+    expected={"2.0":"2.0.77", "2.1":"2.1.25"}.get(series)
+    if not expected or base_version != expected:
+        parser.error(f"The {series} package requires the pinned engine {expected} (found {base_version}).")
     copyfile(package,mods/package.name)
     enabled = ["base", director, fixture]
     save_json(mods/"mod-list.json", {"mods":[{"name":name, "enabled":name in enabled} for name in
-                                           enabled+["quality","space-age","elevated-rails"]]})
+                                           enabled+["quality","space-age","elevated-rails"]+(["recycler"] if series=="2.1" else [])]})
     cfg=folder/"config.ini"
     cfg.write_text(f"[path]\nread-data={game_data.as_posix()}\nwrite-data={world.as_posix()}\n"
                    "[other]\nenable-crash-log-uploading=false\n",encoding="utf-8")
     cmd = [exe,"--config",cfg,"--mod-directory",mods]
-    save_json(mod / "info.json", dict(name=fixture, version="1.0.0", factorio_version="2.0",
+    save_json(mod / "info.json", dict(name=fixture, version="1.0.0", factorio_version=series,
               title="Matched brood trials", author="QA", dependencies=["base", director]))
     copyfile(Path(__file__).parent / "compat_mods_scenes/matched_waves.lua", mod / "control.lua")
     (mod/"trial-layout.lua").write_text(lua_table(LAYOUTS[args.layout]),encoding="ascii")

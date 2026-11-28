@@ -3,6 +3,7 @@ local contacts=require("field.contact_map")
 local intel=require("field.intelligence")
 local colonies=require("campaign.colonies")
 local brood=require("campaign.brood")
+local assembly=require('campaign.assembly_point')
 local front={}
 
 function front.enabled(rules)
@@ -158,10 +159,7 @@ function front.recruit(s,nest,target,tick,rules,offered,spec)
   if #selected<minimum then return end
   local point
   if #selected>6 then
-    local p,q=nest.position,target.position
-    local span=math.max(1,math.sqrt(distance(p,q)))
-    point={x=p.x+(q.x-p.x)/span*8,y=p.y+(q.y-p.y)/span*8}
-    if nest.surface.entity_prototype_collides(selected[1].name,point,false) then point=selected[1].position end
+    point=assembly.choose(nest,target,selected,rules.difficulty)
   end
   local group,scout,count=groups.form(nest,selected,rules.recruit_limit,point)
   if group then

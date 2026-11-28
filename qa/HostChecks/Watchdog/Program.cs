@@ -3,6 +3,9 @@ using System.Net;
 using System.Net.Sockets;
 using EnemyDirector.Host;
 
+DecisionQuestionChecks.Run();
+Console.WriteLine("Decision questions passed for local industry, strategic orders, alarms and squad tactics.");
+
 var cadence = TimeSpan.FromMilliseconds(20);
 var deadline = TimeSpan.FromMilliseconds(70);
 using var testLimit = new CancellationTokenSource(TimeSpan.FromSeconds(4));

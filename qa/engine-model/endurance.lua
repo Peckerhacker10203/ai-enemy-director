@@ -1,3 +1,4 @@
+local active_mods=require('active-mods')
 -- The companion and its GGUFs make every choice. This fixture creates two
 -- independent encounters and observes synchronized choices, paid groups and
 -- native distractions through the shipping read-only status interface.
@@ -121,7 +122,7 @@ local function sample(q,snap)
   end
 end
 local function result(phase,snap,message)
-  helpers.write_file('engine-model.json',helpers.table_to_json{phase=phase,error=message,scene='endurance',
+  helpers.write_file('engine-model.json',helpers.table_to_json{phase=phase,error=message,scene='endurance',active_mods=active_mods(),
     rounds=storage.total,ledger=storage.ledger,counters=snap.decision_counts,role_turret=snap.turret_reaction},false,0)
 end
 script.on_event(defines.events.on_tick,function(e)

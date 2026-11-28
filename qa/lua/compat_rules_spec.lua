@@ -8,6 +8,15 @@ local existing={signature=old_signature}
 local learned={fronts={west={trials=2}}}
 storage={fed_generation=9,fed_compatibility=existing,fed_brood_trials=learned}
 assert(package_profile('0.7.3').signature==old_signature)
+local mods_without_partners={base='2.0.77',['factorio-enemy-director']='0.10.20'}
+local function hatching_profile(preset)
+  return rules.describe(mods_without_partners,{['fed-native-hatching']={value=preset}})
+end
+for _,neutral in ipairs{'map-default','medium'} do
+  assert(not rules.install(hatching_profile(neutral),true),'default native hatching discarded an existing save memory profile')
+  assert(storage.fed_brood_trials==learned and storage.fed_generation==9)
+end
+assert(hatching_profile('hard').signature~=old_signature,'modified birth intervals reused the original profile')
 assert(not rules.install(package_profile('0.7.4'),true),'packaging-only upgrade invalidated existing research')
 assert(storage.fed_generation==9 and storage.fed_brood_trials==learned)
 assert(rules.memory_sector('nauvis/2,4','west')==rules.memory_sector('nauvis/2,4','west',old_signature))
@@ -36,6 +45,8 @@ local plasma='G0L0F0W0|plasma=3'
 local radar={name='radar',kind='radar',id=12,seen=23,position={x=55,y=2},front=plasma}
 local gone={name='removed-gun',kind='electric-turret',front=plasma}
 local book={cards={radar,gone},routes={{shape='old'}},approved={shape='old'}}
+book.opening={seen=23,facility='old-machine'}
+storage.fed_combat.origin_reports={{id=1,seen=23}}
 storage.fed_combat.nests={{notebook=book}}
 local trip={id=52,spec={kind='scout',payload=gone,front=plasma},sector=colony.sector,cost=1,group={valid=false},
   field_notes={stage='home',card={id=21,seen=30,name='radar',kind='radar',front=plasma},approach={shape='old'}}}
@@ -43,11 +54,13 @@ prototypes={entity={radar={}}}
 storage.fed_colonies={sites={},claims={},protected={},missions={[51]=colony}}
 storage.fed_combat.missions[52]=trip
 op.battle={last_effect={kind='line'},field_effects={line={direct=true}},blocked_hit={tick=15}}
+op.battle.opening_hit={seen=23}
 trial.effects={line=true}
 assert(rules.install(a))
 assert(#book.cards==1 and radar.id==12 and radar.seen==23 and radar.position.x==55 and not radar.front,
   'dated radar stays but its removed plasma cover must be scouted again')
 assert(not book.routes and not book.approved and not trip.field_notes.approach)
+assert(not book.opening and not op.battle.opening_hit and not storage.fed_combat.origin_reports)
 assert(trip.field_notes.card.id==21 and not trip.field_notes.card.front and not trip.spec.payload and trip.spec.front=='unknown',
   'a returning scout or a relay cannot republish the old weapon layout')
 assert(colony.legacy_profile==changed.signature and trip.legacy_profile==changed.signature,'all active missions retain their own ruleset')

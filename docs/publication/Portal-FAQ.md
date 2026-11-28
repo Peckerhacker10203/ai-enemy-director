@@ -1,11 +1,11 @@
 ## Which download do I need?
 
-Joining players install the game mod in Factorio. Only a Windows x64 host or solo player needs the companion. For manual installation on GitHub, select the row for your game. Each host ZIP contains its matching game ZIP.
+Joining players install the game mod in Factorio. Only a Windows x64 host or solo player needs the companion. For manual installation on GitHub, choose the edition for your game. Each host ZIP contains its matching game ZIP.
 
-| Factorio | Game mod for joining players | Windows x64 host for solo or hosting |
-|---|---|---|
-| 2.0.77 (Legacy) | [Game mod 0.9.20](https://github.com/Peckerhacker10203/enemy-director/releases/download/v0.9.20/factorio-enemy-director_0.9.20.zip) | [Windows host 0.9.20](https://github.com/Peckerhacker10203/enemy-director/releases/download/v0.9.20/factorio-enemy-director-host_0.9.20.zip) |
-| 2.1.25 and later 2.1 patches | [Game mod 0.9.21](https://github.com/Peckerhacker10203/enemy-director/releases/download/v0.9.21/factorio-enemy-director_0.9.21.zip) | [Windows host 0.9.21](https://github.com/Peckerhacker10203/enemy-director/releases/download/v0.9.21/factorio-enemy-director-host_0.9.21.zip) |
+* **Factorio 2.0.77** · [Game mod 0.10.20](https://github.com/Peckerhacker10203/ai-enemy-director/releases/download/v0.10.20/factorio-enemy-director_0.10.20.zip) · [Windows host 0.10.20](https://github.com/Peckerhacker10203/ai-enemy-director/releases/download/v0.10.20/factorio-enemy-director-host_0.10.20.zip)
+* **Factorio 2.1.25 and later patches in the 2.1 series** · [Game mod 0.10.21](https://github.com/Peckerhacker10203/ai-enemy-director/releases/download/v0.10.21/factorio-enemy-director_0.10.21.zip) · [Windows host 0.10.21](https://github.com/Peckerhacker10203/ai-enemy-director/releases/download/v0.10.21/factorio-enemy-director-host_0.10.21.zip)
+
+The middle number identifies the shared update. The final number identifies the Factorio series. For example, the updates after 0.10.20 and 0.10.21 are 0.11.20 and 0.11.21.
 
 Both hosts use the same model weights. Extract the complete host ZIP and run `Start.cmd` with Factorio closed. Everyone joining needs the same Factorio patch, mod versions, startup settings and required DLC as the host.
 
@@ -16,6 +16,23 @@ Both hosts use the same model weights. Extract the complete host ZIP and run `St
 Keep one game ZIP for the series you play in each mod directory. On Windows the default is `%APPDATA%\Factorio\mods`; on Linux it is `~/.factorio/mods`. If you have old copies from manual downloads, close Factorio and move those ZIPs outside the mod directory. Separate mod directories let you keep both game series installed. The Windows host setup moves superseded game ZIPs to a sibling directory named after your mod folder. For the standard `mods` folder, look in `mods.enemy-director-archive`. Restore an older ZIP from that archive when a save or server needs it.
 
 Before changing game series, make a copy of your save. Open the copy in the newer game and keep the original for your 2.0 installation.
+
+## How do the difficulty settings affect native enemies?
+
+Changing **Difficulty** on a running map changes the Director's decisions. Two optional controls also change how Factorio supplies enemies.
+
+* In the Director window, an admin can turn on **Scale native attack pollution cost and expansion cooldown (all surfaces)**. Easy uses 125% of the save's original cost and cooldowns, Medium 100%, Hard 80% and Nightmare 60%. A lower cost allows the same pollution to fund more native attackers. The game still needs eligible enemies and places to expand. Factorio stores these settings across the entire save, including other surfaces. Colonies directed by the mod operate on Nauvis. Disabled pollution or expansion stays disabled, and peaceful Nauvis pauses the scaling. Turn this option off and save **before removing the mod** to restore its managed settings. If an admin changes a managed value manually, the Director yields that part of the map settings until the option is switched off. A peaceful interval or a change of difficulty preserves the admin's edit.
+* Under **Settings → Mod settings → Startup**, the host can select **Native biter and spitter hatching interval** and restart Factorio. It scales the base biter and spitter nest types wherever they occur. **Map default** preserves the installed prototypes. This preset applies independently of the live difficulty. At zero evolution with room for new units, the measured median intervals on both supported engines were 451 ticks on Easy, 361 on Medium (also map default), 289 on Hard and 217 on Nightmare. Population limits and evolution still matter on a real map.
+
+The two controls start at map default or off. A host can raise tactical difficulty while preserving the save's population pacing. An admin support report records recent births, how many sampled newborns were eligible for recruitment and paid groups whose orders changed.
+
+## How do I tell whether a large wave actually attacked?
+
+In the Director panel, **Wave credits** are the colony's spending capacity. **Committed animals** counts animals assigned to funded operations. An offer for three fronts of 60 needs 180 credits, eligible recruits, enough open front slots and observed objectives. The colony may still hold its reserves or investigate a site. Even after Liquid selects a large raid, each departure checks the current recruits, guards and objective again. Look for paid departures to see what left the nests, and for hits credited to those groups to see which objectives they reached. Casualties between departures can make the largest living formation smaller than the total number sent.
+
+In an admin support report, compare the choices requested, received and taken for each model. Laya can choose to continue an existing order under fire. A consumed reply can therefore leave the squad moving toward the same target. The recruitment section distinguishes real births from the capped sample checked for eligibility. Its order-change count requires a living paid animal in a group that lost its command.
+
+In the controlled 2.0.77 megabase test, three groups of 60 shared a rear gathering point and all 180 were alive together for 281 ticks. In the ordinary 2.0.77 comparison, the same number left over time and the final build peaked at 102 living recruits. Both runs used specified bookings. [Conditions and measured outcomes](https://github.com/Peckerhacker10203/ai-enemy-director/blob/v0.10.20/docs/publication/Testing.md#three-groups-of-60-on-the-community-megabase)
 
 ## How do I update an existing host?
 
@@ -68,3 +85,13 @@ Use Factorio’s usual save and mod-sync workflow, keeping a backup before chang
 ## How do I report a problem?
 
 Open **AI Enemy Director → Save support report** on the affected map. Find `enemy-director-support.json` under Factorio’s `script-output` directory. Include the Factorio version, installed mod versions, difficulty, approximate tick and what happened. For a setup or model problem, run `.\Install-and-Play.ps1 -Action Diagnostics` in PowerShell from the extracted host folder. If you use a custom host directory, include `-HostDirectory` with that path. The command prints the location of the JSON report. Review attachments and remove any API keys, RCON credentials or Factorio account files before sharing.
+
+### How can I tell whether the models are keeping up?
+
+In an admin support report, `raid_reviews` covers up to twelve 600-tick windows. A scan counts the origins and observed objectives the planner examined. Menu counts show whether the operations worker could choose a direct raid, follow a scout report or launch a joint wave. Cooldowns, unavailable recruits and committed fronts can explain why no raid reached the model. A scan can inspect several candidates, so its counts need not match the number of menus.
+
+For a wall opening, compare `corridor_counts` with `paid_objective_hits`. A checked path, a group physically crossing the wall, an independent reinforcement and a paid recruit damaging its assigned building are separate events. Ordinary native enemy damage can still be visible in the game.
+
+Open **AI Enemy Director** on the map and save a support report. For each role, the game counts replies received, choices taken and actions applied separately. Recent round trips are measured in simulation ticks. A paused or overloaded map changes the relationship between ticks and wall time. Admin reports also include colony and campaign information.
+
+The Windows host support export groups recent observations by anonymous session, model mode and compute backend. Sent replies have wall-clock timing percentiles. Expired requests, requests dropped at capacity and superseded choices appear in separate counters. A reply sent by the host becomes a game action only after Factorio validates it.

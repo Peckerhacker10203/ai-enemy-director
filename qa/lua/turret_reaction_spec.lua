@@ -108,3 +108,10 @@ local isolated=fighter(12)
 local prev=#packets
 hit(isolated,3000);update(3015)
 assert(#packets==prev,'Laya was offered a withdrawal that crosses a second gun')
+-- After the first inspection the blockers move or are destroyed. The original
+-- witnesses are still in contact and should get the newly legal choice.
+facing.valid=false
+update(3030)
+assert(#packets==prev+1 and option(packets[#packets],'withdraw'),
+  'A safer route opened during contact, but the initial blocked inspection silenced Laya')
+assert(reaction.status().reopened==1,'Missing reopened contact in the support counters')

@@ -75,6 +75,15 @@ game={tick=200,forces={enemy=enemy,player=player},players={{force=player}},surfa
 prototypes={mod_data={['fed-nauvis-counter-supply']={data=graph}},entity={
  ['fed-reserve-spitter']={attack_parameters={range=14}},['fed-siege-spitter']={attack_parameters={range=20}},
  ['fed-siege-ii-spitter']={attack_parameters={range=22}}}}
+-- The physical supply fixture above uses abstract names. Give this gate a
+-- concrete derivation for each actual species, exactly as the compiler does.
+graph={schema=2,rules=graph.rules,counters=graph.counters}
+prototypes.mod_data['fed-nauvis-counter-supply'].data=graph
+for _,node in pairs(units.nodes) do
+  prototypes.entity[node.name]=prototypes.entity[node.name] or {attack_parameters={range=1}}
+  graph.counters[node.name]={target=node.name,min=0,range=35}
+  graph.rules[#graph.rules+1]={requires={'counter:sniper'},yields={'counter:'..node.name}}
+end
 local rules={model_missions=true,experience=true,siege_trial=true,difficulty='nightmare'}
 storage={fed_director={credits=20,booked={}}}
 local sector,front='nauvis/0,0','F'
@@ -158,6 +167,25 @@ equal(supply.maximum(compile(raw),force,surface),25,'magazine range modifier')
 raw.ammo.round.ammo_type.target_filter={'asteroid'}
 equal(supply.maximum(compile(raw),force,surface),0,'ammunition cannot select a ground spitter')
 print('PASS ammunition-specific range, projectile reach and target whitelist')
+do
+  local old_graph=prototypes.mod_data['fed-nauvis-counter-supply'].data
+  raw.unit['fed-reserve-spitter']={}
+  raw.unit['fed-siege-spitter']={}
+  force.index=12
+  game.players={{force=force}}
+  for _,target in ipairs{'fed-reserve-spitter','fed-siege-spitter','fed-siege-ii-spitter'} do
+    raw.ammo.round.ammo_type.target_filter={target}
+    prototypes.mod_data['fed-nauvis-counter-supply'].data=compile(raw)
+    tech.invalidate()
+    local allowed=tech.allowed(enemy,true)
+    for _,branch in ipairs{'ranged','siege','siege-ii'} do
+      equal(allowed[branch]==true,units.nodes[branch].name==target,'target-specific counter for '..target..'/'..branch)
+    end
+  end
+  prototypes.mod_data['fed-nauvis-counter-supply'].data=old_graph
+  game.players={{force=player}}
+  raw.unit['fed-reserve-spitter']=nil
+end
 raw.unit['fed-siege-ii-spitter']=nil
 raw.unit['fed-siege-spitter']={}
 raw.ammo.round.ammo_type.target_filter={'fed-siege-spitter'}

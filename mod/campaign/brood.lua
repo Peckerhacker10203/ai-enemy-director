@@ -5,6 +5,7 @@ local budget=require("campaign.wave_budget")
 local units=require("campaign.brood_units")
 local tech=require("campaign.brood_technology")
 local tactics=require("campaign.brood_manoeuvres")
+local families=require("compat.enemy_families")
 local groups=require("field.recruitment")
 local nodes=units.nodes
 local brood={record=trials.record,roster=trials.roster,role=units.role,is_siege=units.is_siege,siege_limit=units.siege_limit,
@@ -25,7 +26,7 @@ local function local_nest(n)
   return n and n.valid and n.active and n.unit_number and n.surface and n.surface.name=="nauvis"
     and not n.surface.peaceful_mode and not n.surface.no_enemies_mode and game and game.forces
     and n.force and n.force==game.forces.enemy and n.force.get_evolution_factor
-    and (n.name=="biter-spawner" or n.name=="spitter-spawner")
+    and families.is_nest(n.name)
 end
 
 local function branch_evidence(branch,e)
@@ -73,7 +74,9 @@ function brood.options(nest,sector,front,tick,rules,target,refresh)
     or not local_nest(nest) or not storage.fed_director or not trials.learning() then return result end
   local e=trials.evidence(sector,front,tick,target)
   local effects=trials.effects(sector,front,tick)
-  if e.samples==0 and not next(effects) then return result end
+  -- A bounded view can tune tomorrow's roster against the same machine, but it
+  -- cannot certify a new swarm-wide research branch.
+  if e.partial or (e.samples==0 and not next(effects)) then return result end
   local s=state(tick)
   local evolution=nest.force.get_evolution_factor(nest.surface)
   local allowed=tech.allowed(nest.force,refresh)

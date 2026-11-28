@@ -20,6 +20,14 @@ data:extend{
     default_value = 'medium', allowed_values = {'easy', 'medium', 'hard', 'nightmare'}, order = 'b-a'
   },
   {
+    type = 'string-setting', name = 'fed-native-hatching', setting_type = 'startup',
+    default_value = 'map-default', allowed_values = {'map-default', 'easy', 'medium', 'hard', 'nightmare'}, order = 'b-a-a'
+  },
+  {
+    type = 'bool-setting', name = 'fed-native-map-pacing', setting_type = 'runtime-global',
+    default_value = false, order = 'b-a-b'
+  },
+  {
     type = 'bool-setting', name = 'fed-dynamic-pauses', setting_type = 'runtime-global',
     default_value = true, order = 'b-b'
   },

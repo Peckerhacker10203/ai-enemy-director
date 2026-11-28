@@ -111,6 +111,7 @@ class ReplicaTest(unittest.TestCase):
         choice=dict(kind="choice",option="hold",**{k:observed[k] for k in
                     ("v","world","session","request","role","group","generation")})
         for p in (host,guest):
+            p.g.advance(19)
             p.g.console_input(json.dumps(choice), 2)
             self.assertIsNone(p.g.take())
             p.g.console_input(json.dumps(choice), None)
@@ -123,6 +124,7 @@ class ReplicaTest(unittest.TestCase):
         self.assertEqual((counts["requested"], counts["received"], counts["taken"]), (1, 1, 1))
         self.assertEqual(counts.get("applied", 0), 0)
         self.assertEqual(counts["rejected_reply"], 1)
+        self.assertEqual(counts["round_trip_ticks"], {1: 4})
 
     def test_only_safe_brain_detail_reaches_map(self):
         peer = Peer(True)
@@ -471,6 +473,36 @@ class ReplicaTest(unittest.TestCase):
         packet = next(p for _, p in reversed(peer.packets) if p["kind"] == "observe")
         self.assertEqual([o["id"] for o in packet["options"]], [f"research-{i}" for i in range(1, 9)])
         self.assertLessEqual(len(json.dumps(packet, separators=(",", ":")).encode()), 1200)
+
+    def test_balanced_front_text_and_unavailable_brain_leave_local_role_running(self):
+        peer = Peer(True)
+        peer.g.convert_to_multiplayer()
+        peer.g.advance(1)
+        peer.confirm("1" * 32, 0)
+        peer.lua.execute("""
+            local bridge=require('inference.map_session')
+            local options,fronts,facts,description={},{},{},{}
+            for i=1,3 do
+              fronts[i]='nauvis/'..i..',0'
+              facts[i]='F'..i..' T'..i..' observed on the route yesterday; '..('d'):rep(300)
+              description[i]='F'..i..' goal'..i..' '..('e'):rep(200)
+            end
+            for i=1,8 do options[i]={id='campaign-'..i,label=('checked approach '):rep(9)} end
+            local state='Budget 90. Ready 60.'
+            local grid={'?????.....#####','?????.....#####','?????.....#####','?????.....#####','?????.....#####'}
+            assert(bridge.request('plan','front',1,30,1800,state,options,fronts[1],grid,facts,nil,fronts,'F1/F2/F3',description))
+            bridge.cancel('plan','front')
+            storage.fed_link.brainStatus='credentials-unavailable'
+            assert(not bridge.request('plan','front',1,40,1800,state,options,fronts[1]))
+            assert(bridge.request('operation','front',1,40,180,state,options,fronts[1]))
+        """)
+        plan,local = [p for _,p in peer.packets if p["kind"]=="observe"]
+        self.assertEqual(local["role"],"operation")
+        self.assertLessEqual(len(json.dumps(plan,separators=(",",":")).encode()),1200)
+        self.assertEqual(len(plan["fronts"]),3)
+        for i in range(1,4):
+            self.assertIn(f"F{i} goal{i}",plan["state"])
+            self.assertIn(f"T{i} observed",plan["state"])
 
     def test_map_rule_change_releases_the_previous_mobilization_roster(self):
         peer = Peer(True)

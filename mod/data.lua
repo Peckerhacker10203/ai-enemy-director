@@ -1,3 +1,5 @@
+data:extend{{type="custom-input",name="fed-expand-target-families",key_sequence="",consuming="none"}}
+
 -- Powered arithmetic combinator with a script-owned output. The native
 -- circuit connectors and electric network handle signal transmission.
 local prototype='arithmetic-combinator'

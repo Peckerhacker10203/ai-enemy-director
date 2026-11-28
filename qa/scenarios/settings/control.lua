@@ -51,6 +51,21 @@ local function change_settings_from_gui(player)
   assert(settings.global['fed-difficulty'].value == 'hard', 'the GUI did not write the global difficulty')
   assert(status().difficulty == 'hard', 'the playing world did not take the new difficulty')
 
+  local pacing = assert(gui_child(panel, 'fed-native-map-pacing'), 'missing live native pacing control')
+  local cost = game.map_settings.pollution.enemy_attack_pollution_consumption_modifier
+  assert(pacing.enabled and not pacing.state)
+  pacing.state = true
+  gui_event('on_gui_checked_state_changed', player, pacing)
+  assert(status().native_map_pacing and math.abs(game.map_settings.pollution.enemy_attack_pollution_consumption_modifier-cost*0.8)<1e-6,
+    'admin checkbox did not update the live native attack cost')
+  -- Simulate the existing panel of a player who saved before the control existed.
+  pacing.destroy()
+  gui_event('on_player_promoted', player, difficulty)
+  panel = assert(player.gui.screen.enemy_director_panel)
+  pacing = assert(gui_child(panel, 'fed-native-map-pacing'))
+  difficulty = assert(gui_child(panel, 'fed-difficulty'))
+  assert(pacing.state and pacing.enabled, 'upgraded panel lost the active setting')
+
   local reference = assert(gui_child(panel, 'fed-reference-mode'), 'missing reference-mode control')
   assert(not reference.state and not status().reference, 'reference mode is enabled by default')
   reference.state = true
@@ -64,12 +79,34 @@ local function change_settings_from_gui(player)
   player.admin = false
   gui_event('on_player_demoted', player, difficulty)
   assert(not difficulty.enabled and difficulty.tooltip, 'non-admin live controls are not read-only')
+  pacing.state = false
+  gui_event('on_gui_checked_state_changed', player, pacing)
+  assert(not pacing.enabled and pacing.state and status().native_map_pacing, 'non-admin disabled native pacing')
   difficulty.selected_index = 4
   gui_event('on_gui_selection_state_changed', player, difficulty)
   assert(status().difficulty == 'hard', 'a non-admin changed shared difficulty')
   assert(difficulty.selected_index == 3, 'rejected GUI write did not restore the actual difficulty')
   player.admin = saved_admin
   gui_event(saved_admin and 'on_player_promoted' or 'on_player_demoted', player, difficulty)
+  settings.global['fed-native-map-pacing'] = {value=false}
+  assert(game.map_settings.pollution.enemy_attack_pollution_consumption_modifier==cost, 'native attack cost was not restored')
+
+  local pollution = game.map_settings.pollution
+  local surface = game.surfaces.nauvis
+  settings.global['fed-native-map-pacing'] = {value=true}
+  pollution.enemy_attack_pollution_consumption_modifier = 7
+  settings.global['fed-difficulty'] = {value='nightmare'}
+  surface.peaceful_mode = true
+  settings.global['fed-difficulty'] = {value='medium'}
+  surface.peaceful_mode = false
+  settings.global['fed-difficulty'] = {value='hard'}
+  assert(pollution.enemy_attack_pollution_consumption_modifier == 7, 'resuming overwrote the external map edit')
+  settings.global['fed-native-map-pacing'] = {value=false}
+  settings.global['fed-native-map-pacing'] = {value=true}
+  assert(math.abs(pollution.enemy_attack_pollution_consumption_modifier - 5.6) < 1e-6, 'new opt-in did not acquire the edited baseline')
+  settings.global['fed-native-map-pacing'] = {value=false}
+  assert(pollution.enemy_attack_pollution_consumption_modifier == 7)
+  pollution.enemy_attack_pollution_consumption_modifier = cost
 
   gui_event('on_gui_click', player, gui_child(panel, 'enemy_director_close'))
   assert(not player.gui.screen.enemy_director_panel, 'panel close button left a window open')

@@ -6,6 +6,10 @@ function Get-DirectorReleaseTarget([string]$Root, [ValidateSet('2.0','2.1')][str
         $game.version -cne $legacy.version -or ($game.dependencies -join '|') -cne ($legacy.dependencies -join '|')) {
         throw 'The shared mod manifest must match the Factorio 2.0 target.'
     }
+    $current = Get-Content -LiteralPath (Join-Path $Root 'packaging/Factorio-2.1.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    if (($legacy.version -replace '\.[^.]+$','') -cne ($current.version -replace '\.[^.]+$','')) {
+        throw 'Both editions must use the same major and update numbers.'
+    }
     $target = Get-Content -LiteralPath (Join-Path $Root "packaging/Factorio-$FactorioSeries.json") -Raw -Encoding UTF8 | ConvertFrom-Json
     $versionPattern = '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.' + $FactorioSeries.Replace('.','') + '$'
     if ($target.factorio_version -cne $FactorioSeries -or $target.version -cnotmatch $versionPattern -or

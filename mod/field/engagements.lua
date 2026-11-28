@@ -3,10 +3,13 @@ local observations = require("field.contact_map")
 local orders = require("field.squad_orders")
 local battle = require("field.battle")
 local rally = require("field.battle_rally")
+local corridor=require('field.breach_corridor')
 local bridge = require("inference.map_session")
 local fronts = require("campaign.front_recruits")
 local brood = require("campaign.brood")
 local intelligence = require("field.intelligence")
+local origin_reports=require('field.origin_reports')
+local flow=require("field.recruitment_flow")
 local engagements = {}
 
 local MAX_NESTS = 512
@@ -36,7 +39,13 @@ end
 
 function engagements.on_spawned(event)
   local nest = event.spawner or event.entity
-  if observations.is_nest(nest) then remember(engagements.state(),nest) end
+  if observations.is_nest(nest) then
+    local s=engagements.state()
+    if event.spawner then flow.birth(s,event.entity,nest,event.tick or game.tick) end
+    local fresh=not s.index[nest.unit_number]
+    local entry=remember(s,nest)
+    if fresh and not event.spawner then s.new_origin=entry.id end
+  end
 end
 
 -- Native units can report a field hit; away from the nest its position
@@ -105,6 +114,12 @@ function engagements.target_available(s,target,order_id)
   return engagements.goal_available(s,target.unit_number,nil,order_id)
 end
 
+local function changed_front(op,observer,target)
+  local front=observations.front_key(observer,target)
+  if op.field_observer then return not observations.same_destination(front,op.trial.front) end
+  return front~=op.trial.front
+end
+
 local function start(s,rules,tick,nest,target,kind,model,group,first,count,trip,front_key,requested_ranged)
   local op = {
     id=group.unique_id, group=group, scout=first, nest=nest, origin=nest.position,
@@ -124,7 +139,7 @@ local function start(s,rules,tick,nest,target,kind,model,group,first,count,trip,
     op.trial,op.field_observer,op.started=trip.trial,true,trip.started
     if op.trial then
       op.trial.initial_health,op.trial.max_health=target.health,target.max_health
-      op.trial.uncertain=op.trial.uncertain or observations.front_key(first,target)~=op.trial.front
+      op.trial.uncertain=op.trial.uncertain or changed_front(op,first,target)
     end
   elseif front_key and count>6 then
     battle.begin_muster(op,tick)
@@ -133,7 +148,7 @@ local function start(s,rules,tick,nest,target,kind,model,group,first,count,trip,
         started=tick,melee=0,ranged=0,dead_melee=0,dead_ranged=0,cost=count,max_health=target.max_health,initial_health=target.health,
         requested_ranged=requested_ranged,
         roster=brood.roster(group.members),struck={},approach_losses=0,engaged_losses=0,
-        uncertain=front_key=='unknown' or front_key:find('+',1,true)~=nil,observed=false}
+        uncertain=front_key=='unknown',observed=false}
       for _,member in ipairs(group.members) do
         local role=op.recruits[member.unit_number]
         trial[role]=trial[role]+1
@@ -145,6 +160,7 @@ local function start(s,rules,tick,nest,target,kind,model,group,first,count,trip,
   local options = orders.candidates(op,first,tick,rules)
   local first_order = model and options[#options] or options[1]
   if not first_order or not orders.apply_order(op,1,options,first_order.id,tick) then return end
+  intelligence.observe_industry(op,tick)
   s.operations[op.id] = op
   return op.id, count
 end
@@ -197,8 +213,16 @@ function engagements.hit(cause,target,damage,remaining)
   local op=engagements.owns_attacker(cause,target)
   if not op then return false end
   local command=op.group.command
+  if op.phase=='cross_opening' or op.phase=='gap_check' then return false end
+  if op.phase=='interior_attack' and (not command or command.type~=defines.command.attack or command.target~=target or
+      op.target_id~=op.objective_id or not corridor.hit(op,cause)) then return false end
   if op.model and command and command.type==defines.command.attack and command.target==target
     and op.target_id==op.objective_id then
+    if damage>0 and op.recruits and op.recruits[cause.unit_number] then
+      local s=storage.fed_combat
+      s.paid_objective_hits=(s.paid_objective_hits or 0)+1
+      if op.phase=='interior_attack' then intelligence.report_opening(s,op,cause,target,game.tick) end
+    end
     op.hits=op.hits+1
     op.damage=op.damage+damage
     if damage>0 and op.trial and op.trial.struck and op.recruits[cause.unit_number]=='melee' then
@@ -206,8 +230,9 @@ function engagements.hit(cause,target,damage,remaining)
     end
     battle.note_hit(op,game.tick,remaining)
     if remaining and remaining<=0 then
+      corridor.wall_lost(op,cause,target,game.tick)
       op.lethal_hit=true
-      if op.trial and observations.front_key(op.field_observer and cause or op.nest,target)~=op.trial.front then op.trial.uncertain=true end
+      if op.trial and changed_front(op,op.field_observer and cause or op.nest,target) then op.trial.uncertain=true end
     end
   end
   return true,op
@@ -310,7 +335,7 @@ function engagements.death(entity,cause)
   end
 end
 
-local function observe_nest(s,tick)
+local function observe_nest(s,tick,model_missions)
   local surface = game.surfaces.nauvis
   if not surface or surface.peaceful_mode or surface.no_enemies_mode then return end
   -- Existing maps can already have fully populated nests that never emit a
@@ -333,6 +358,21 @@ local function observe_nest(s,tick)
       e.targets = observations.structures(e.nest,tick)
     else
       e.targets = {}
+    end
+    if model_missions and tick>=(s.next_industry_look or 0) then
+      s.next_industry_look=tick+60
+      local entry=s.new_origin and s.nests[s.index[s.new_origin] or 0]
+      if entry and not s.last_industry_priority then
+        s.new_origin=nil
+        s.last_industry_priority=true
+      else
+        -- This once-per-second cursor must advance independently of the radar scan.
+        local slot=s.industry_scan or 1
+        entry=s.nests[slot]
+        s.industry_scan=slot%#s.nests+1
+        s.last_industry_priority=nil
+      end
+      origin_reports.inspect(s,entry,tick)
     end
   end
 end
@@ -412,10 +452,15 @@ end
 
 local function finish(s,op,tick,reason)
   if not op.model then return end
+  if reason=='ownership changed' and op.battle and op.battle.corridor and s.corridors then
+    local counters=s.corridors.counts
+    counters.ownership=(counters.ownership or 0)+1
+  end
   battle.release(op,false)
   battle.finish_whole_escort(op,reason)
   bridge.cancel("tactic",tostring(op.id))
   bridge.cancel("operation","muster:"..op.id)
+  bridge.cancel("operation","opening:"..op.id)
   if op.field_observer and ((op.deaths or 0)>=op.cost or reason=="group lost" or reason=="no surviving scout") then
     -- The home nest knows the paid departure. With no field witness it cannot
     -- attribute a kill, diagnose a weapon or train on the target's final health.
@@ -434,7 +479,7 @@ local function finish(s,op,tick,reason)
     trial.uncertain=trial.uncertain or outcome=="aborted" or repaired>0 or
       (reason=="group lost" and not op.lethal_hit and op.deaths<op.cost) or
       (op.nest.valid and (op.nest.surface.peaceful_mode or op.nest.surface.no_enemies_mode)) or
-      (not op.lethal_hit and observations.front_key(op.field_observer and op.scout or op.nest,op.objective)~=trial.front) or
+      (not op.lethal_hit and changed_front(op,op.field_observer and op.scout or op.nest,op.objective)) or
       (not op.objective.valid and not op.lethal_hit)
     trial.damage,trial.destroyed=math.max(0,op.damage-repaired),op.lethal_hit==true
     local accepted=brood.record(trial,tick)
@@ -443,6 +488,7 @@ local function finish(s,op,tick,reason)
       accepted and "Witnessed trial" or "Inconclusive trial",trial.damage)
   end
   intelligence.outcome(s,op,tick,outcome)
+  intelligence.deliver_opening(s,op,tick)
   if op.nest.valid then battle.deliver_danger(s.nests[s.index[op.nest.unit_number]],op,tick) end
   local note=string.format("%s damage goal. %d units committed, %d observed recruit deaths. %d observed objective hits, %.1f damage, %s. End: %s.",
     op.kind,op.cost,op.deaths or 0,op.hits,op.damage,op.lethal_hit and "lethal hit" or "no confirmed kill",reason)
@@ -481,7 +527,7 @@ end
 
 function engagements.update(tick, rules)
   local s = engagements.state()
-  observe_nest(s,tick)
+  observe_nest(s,tick,rules.model_missions)
   rally.update(s,tick,rules)
   local active = {}
   for id, op in pairs(s.operations) do
@@ -491,7 +537,7 @@ function engagements.update(tick, rules)
     local options
     if scout and not scout.surface.peaceful_mode and not scout.surface.no_enemies_mode and tick-op.started <= OPERATION_TICKS then
       if op.trial and not op.trial.uncertain and op.objective.valid and tick>=(op.next_front_check or op.started+120) then
-        op.trial.uncertain=observations.front_key(op.field_observer and op.scout or op.nest,op.objective)~=op.trial.front
+        op.trial.uncertain=changed_front(op,op.field_observer and op.scout or op.nest,op.objective)
         op.next_front_check=tick+120
       end
       if op.model then intelligence.sample_combat(op,scout,tick) end
@@ -516,6 +562,7 @@ function engagements.update(tick, rules)
         op.trial.uncertain=active[id]+op.deaths+(rescue and rescue.returned or 0)<op.cost
       end
     else
+      if op.model and not op.primary_end and not owned then flow.command_lost(s,tick,op.group,op.recruits) end
       local reason=not op.group.valid and "group lost" or (not owned and "ownership changed" or
         (not scout and "no surviving scout" or (tick-op.started>OPERATION_TICKS and "deadline reached" or "objective no longer eligible")))
       reason=op.primary_end or (op.battle and op.battle.finished) or reason
@@ -542,7 +589,8 @@ end
 
 function engagements.status()
   local s = storage.fed_combat
-  local result = {operations={},observed_structures=0,alarms=s and s.alarms or 0}
+  local result = {operations={},observed_structures=0,alarms=s and s.alarms or 0,
+    paid_objective_hits=s and s.paid_objective_hits or 0}
   if not s then return result end
   for _, e in ipairs(s.nests) do result.observed_structures=result.observed_structures+#e.targets end
   for _, op in pairs(s.operations) do

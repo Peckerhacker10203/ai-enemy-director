@@ -22,7 +22,7 @@ local function finite(n)
   return type(n)=="number" and n>=0 and n<math.huge
 end
 
-local effect_names={line=true,area=true,blocked=true,repair=true}
+local effect_names={line=true,area=true,blocked=true,repair=true,mixed_finish=true,clustered_losses=true}
 function trials.note(sector,front,kind,tick)
   local k=key(sector,front)
   if not k or front=="unknown" or front:find("+",1,true) or not effect_names[kind] or
@@ -119,10 +119,11 @@ end
 
 function trials.record(r,tick)
   if not trials.learning() or type(r)~="table" or type(r.front)~="string" or
-      r.front=="unknown" or r.front:find("+",1,true) then return false end
+      r.front=="unknown" then return false end
   local k=key(r.sector,r.front)
   local row=k and sample(r,tick)
   if not row then return false end
+  row.partial=r.front:sub(-1)=="+"
   local memory=storage.fed_brood_trials
   if not memory then memory={fronts={},order={}};storage.fed_brood_trials=memory end
   local rows=memory.fronts[k]
@@ -139,13 +140,14 @@ function trials.record(r,tick)
   for kind,seen in pairs(r.effects or {}) do
     if seen then trials.note(r.sector,r.front,kind,tick) end
   end
-  return true
+  return true,row.score
 end
 
 local function equivalent(a,b)
   -- Entity IDs identify individual kills. A fresh radar can face the same
   -- defense and terrain as its destroyed predecessor in this sector.
-  return a.objective==b.objective and math.abs((a.initial or 1)-(b.initial or 1))<=0.125
+  return (not (a.partial or b.partial) or (a.partial and b.partial and a.target and a.target==b.target))
+    and a.objective==b.objective and math.abs((a.initial or 1)-(b.initial or 1))<=0.125
     and a.health==b.health and a.size==b.size and a.cost==b.cost and similar_roster(a.roster,b.roster)
 end
 
@@ -218,6 +220,7 @@ local function evaluate(rows,tick,recent)
   local ranged=compare_arm(eligible,mixes,"ranged",e)
   local melee=compare_arm(eligible,mixes,"melee",e)
   if not recent then return e end
+  e.partial=recent.partial==true
   if recent.requested_ranged then
     e.shortage=recent.ranged<math.floor(recent.size*recent.requested_ranged+.5)
   else
@@ -265,7 +268,7 @@ function trials.evidence(sector,front,tick,target)
     if not known then return empty_evidence() end
     for i=#rows,1,-1 do
       local r=rows[i]
-      if fresh(r,tick) and (not target or (target.name==r.objective and target.max_health==r.health and
+      if fresh(r,tick) and (not target or (target.name==r.objective and (not r.partial or target.unit_number==r.target) and target.max_health==r.health and
           target.health and math.abs(target.health/target.max_health-(r.initial or 1))<=0.125)) then
         return evaluate(rows,tick,r)
       end
@@ -278,6 +281,8 @@ local function public_trial(row)
   return {melee=row.melee,ranged=row.ranged,dead_melee=row.dead_melee,dead_ranged=row.dead_ranged,
     approach_losses=row.approach_losses,engaged_losses=row.engaged_losses,
     cost=row.cost,birth_cost=row.cost-row.size,duration=row.elapsed,
+    utility=row.score,partial_view=row.partial==true,damage_per_credit=(row.damage or row.progress*row.health)/row.cost,
+    survivor_count=row.size-row.dead_melee-row.dead_ranged,
     confirmed_damage=row.damage or row.progress*row.health,max_health=row.health,
     initial_health=(row.initial or 1)*row.health,destroyed=row.destroyed}
 end

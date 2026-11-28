@@ -162,7 +162,7 @@ def run_case(exe,archives,out,key,profile,mask,overrides,missing,*,series="2.0")
             seen=set(re.findall(r"Checksum of ([\w-]+):",log))
             if code or active!=seen or not save.is_file() or "Map version "+PATCHES[series] not in log:
                 raise RuntimeError("unexpected mods or failed to create; see create.log")
-            code,log=engine([*command,"--benchmark",save,"--benchmark-ticks","180","--benchmark-runs","1"],here/"reload.log")
+            code,log=engine([*command,"--benchmark",save,"--benchmark-ticks","360","--benchmark-runs","1"],here/"reload.log")
             result["reload_exit"]=code
             rows=[json.loads(s.split("ED-MOD-MATRIX ",1)[1]) for s in log.splitlines() if "ED-MOD-MATRIX " in s]
             if code or len(rows)!=1 or rows[0]["tick"]<60:
@@ -228,6 +228,13 @@ def main():
         selected=[c for c in selected if c[0] in requested]
         if requested!={c[0] for c in selected}:
             parser.error("unknown case")
+    required = set().union(*(active_mods(profile, mask, series) for _, profile, mask, _, _ in selected))
+    data = exe.parents[2] / "data"
+    missing = sorted(name for name in required & {"quality", "recycler", "elevated-rails", "space-age"}
+                     if not (data / name / "info.json").is_file())
+    if missing:
+        parser.error("This engine installation lacks built-in test data: " + ", ".join(missing)
+                     + ". Supply the matching official headless or expansion installation.")
     print(out,flush=True)
     with ThreadPoolExecutor(args.workers) as pool:
         futures=[pool.submit(run_case,exe,archives,out,*c,series=series) for c in selected]

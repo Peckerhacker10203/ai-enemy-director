@@ -1,5 +1,5 @@
 package.path='mod/?.lua;'..package.path
-local first={valid=true,unit_number=11,position={x=0,y=0},commandable={}}
+local first={valid=true,health=100,unit_number=11,position={x=0,y=0},commandable={}}
 local group={valid=true,unique_id=9,is_script_driven=true,members={first}}
 first.commandable.parent_group=group
 group.set_command=function(cmd) group.command=cmd end
@@ -40,6 +40,14 @@ group.command={type=defines.command.go_to_location,destination={x=99,y=0}}
 trips.update(s,215,{})
 assert(group.valid and group.command.destination.x==99,'stole a commandeered group')
 assert(#reports==2 and reports[2][2]=='aborted')
+assert(s.recruitment_flow[1].changed_orders==1)
+trips.update(s,230,{})
+assert(s.recruitment_flow[1].changed_orders==1,'retired mission counted twice')
+trips.launch(s,spec,{recruit_limit=2},240)
+group.valid=false
+trips.update(s,255,{})
+assert(s.recruitment_flow[1].changed_orders==1,'carrier loss counted as a command change')
+group.valid=true
 trips.launch(s,spec,{recruit_limit=2,difficulty='easy'},300)
 assert(group.command.destination.x==0,'easy scout departed before warning window')
 trips.update(s,450,{})

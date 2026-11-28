@@ -68,12 +68,14 @@ local function measure(state, tick)
       if m.ranged then report.dead_ranged=report.dead_ranged+1 else report.dead_melee=report.dead_melee+1 end
     end
   end
-  assert(trials.record(report,tick))
+  local recorded,utility=trials.record(report,tick)
+  assert(recorded and utility)
   local next_choice=trials.evidence(sector,w.key,tick)
   local mode, front = modes[state.series], fronts[state.site]
   local run=state.results[front][mode]
   run[#run+1]={wave=state.round,biters=w.melee,spitters=w.ranged,damage=report.damage,max_health=w.health,
     lost=report.dead_melee+report.dead_ranged,spent=report.cost,requested=w.requested,
+    utility=utility,elapsed=tick-w.started,destroyed=report.destroyed,
     next_ranged=next_choice.ranged,preferred_ranged=next_choice.preferred_ranged}
   state.wave=nil
   state.round=state.round+1

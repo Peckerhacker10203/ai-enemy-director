@@ -3,34 +3,51 @@ using System.Text.Json;
 
 namespace GegnerKI.Brain;
 
-sealed record Episode(string Id, string Node, string Parent, string Sector, string Outcome, long Tick, string Summary, string Mission = "")
+sealed record OrderEvidence(string Intent, string Source, bool? Followed, int? Credits)
 {
+    public string Describe()
+    {
+        string decision = Followed switch { true => " followed", false => " declined", _ => "" };
+        return $"{Source} {Intent}{decision}" + (Credits is int cost ? $", {cost} credits" : ", cost unreported");
+    }
+}
+sealed record Episode(string Id, string Node, string Parent, string Sector, string Outcome, long Tick, string Summary, string Mission = "",
+    OrderEvidence? Order = null)
+{
+    public string StoredOrder => Order == null ? "" : JsonSerializer.Serialize(Order);
     public bool Same(string[] row) => row[0] == Parent && row[1] == Id && row[2] == Sector &&
-        row[3] == Outcome && row[4] == Tick.ToString(CultureInfo.InvariantCulture) && row[5] == Summary && row[6] == Mission;
+        row[3] == Outcome && row[4] == Tick.ToString(CultureInfo.InvariantCulture) && row[5] == Summary && row[6] == Mission &&
+        row[7] == StoredOrder;
 }
 
-sealed record Evidence(long Tick, string Outcome, string Summary, string Mission = "");
+sealed record Evidence(long Tick, string Outcome, string Summary, string Mission = "", OrderEvidence? Order = null);
 sealed record SectorCard(int Samples, int Successes, int Setbacks, Evidence[] Recent, Evidence? LastSuccess, Evidence? LastSetback,
-    Lesson? Lesson = null)
+    Lesson? Lesson = null,Evidence? LastWorking = null,Evidence? LastInterrupted = null)
 {
     public static SectorCard Empty => new(0, 0, 0, [], null, null);
     public SectorCard Observe(Episode e)
     {
         var previous = e.Outcome == "rebuilt" ? Empty : this;
-        var now = new Evidence(e.Tick, e.Outcome, e.Summary, e.Mission);
+        var now = new Evidence(e.Tick, e.Outcome, e.Summary, e.Mission, e.Order);
         bool success = e.Outcome == "success";
         bool setback = e.Outcome is "failure" or "aborted";
+        string? supply=AfterAction.SupplyResult(e.Mission,e.Outcome,e.Summary);
         return new(previous.Samples + 1, previous.Successes + (success ? 1 : 0), previous.Setbacks + (setback ? 1 : 0),
             previous.Recent.Prepend(now).Take(2).ToArray(), success ? now : previous.LastSuccess, setback ? now : previous.LastSetback,
-            previous.Lesson);
+            previous.Lesson,supply=="working"?now:previous.LastWorking,supply=="interrupted"?now:previous.LastInterrupted);
     }
     public string Describe(string sector)
     {
         var result = new List<string> { $"Observed sector {sector}. Reports {Samples}, successes {Successes}, setbacks {Setbacks}." };
         if (Lesson != null && (!string.IsNullOrEmpty(Lesson.Mission) || Lesson.Id!="repeat-pressure")) result.Add(Lesson.Describe());
         var contrary = Recent[0].Outcome == "success" ? LastSetback : LastSuccess;
-        foreach (var evidence in Recent.Append(contrary).OfType<Evidence>().Distinct())
-            result.Add($"Tick {evidence.Tick} [{(string.IsNullOrEmpty(evidence.Mission) ? "" : evidence.Mission+" ")}{evidence.Outcome}] {evidence.Summary}");
+        foreach (var evidence in Recent.Append(contrary).Append(LastWorking).Append(LastInterrupted).OfType<Evidence>().Distinct())
+        {
+            string? supply=AfterAction.SupplyResult(evidence.Mission,evidence.Outcome,evidence.Summary);
+            result.Add($"Tick {evidence.Tick} [{(string.IsNullOrEmpty(evidence.Mission) ? "" : evidence.Mission+" ")}{evidence.Outcome}] " +
+                (supply==null?"":$"machine {supply}. ") +
+                (evidence.Order == null ? "" : evidence.Order.Describe()+". ") + evidence.Summary);
+        }
         return string.Join("\n", result);
     }
 }
@@ -60,6 +77,8 @@ sealed class EpisodeStore : IDisposable
             {
                 if (db.One("SELECT 1 FROM pragma_table_info('episodes') WHERE name='mission'")==null)
                     db.One("ALTER TABLE episodes ADD COLUMN mission TEXT NOT NULL DEFAULT ''");
+                if (db.One("SELECT 1 FROM pragma_table_info('episodes') WHERE name='order_evidence'")==null)
+                    db.One("ALTER TABLE episodes ADD COLUMN order_evidence TEXT NOT NULL DEFAULT ''");
                 db.One("COMMIT");
             }
             catch { db.One("ROLLBACK"); throw; }
@@ -94,7 +113,7 @@ sealed class EpisodeStore : IDisposable
         db.One("BEGIN IMMEDIATE");
         try
         {
-            var prior = db.One("SELECT parent,id,sector,outcome,tick,summary,mission FROM episodes WHERE world=? AND node=?", world, e.Node);
+            var prior = db.One("SELECT parent,id,sector,outcome,tick,summary,mission,order_evidence FROM episodes WHERE world=? AND node=?", world, e.Node);
             bool advance = e.Parent == head;
             bool valid;
             if (prior != null)
@@ -143,9 +162,9 @@ sealed class EpisodeStore : IDisposable
         var old = refs.FirstOrDefault(r => r.Sector == e.Sector);
         var card = (ReadCard(world, old?.Node) ?? SectorCard.Empty).Observe(e);
         var next = refs.Where(r => r.Sector != e.Sector).Prepend(new SectorRef(e.Sector, e.Node)).Take(RetainedSectors);
-        db.One("INSERT INTO episodes(world,node,parent,id,sector,outcome,tick,summary,sector_refs,card,mission) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        db.One("INSERT INTO episodes(world,node,parent,id,sector,outcome,tick,summary,sector_refs,card,mission,order_evidence) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
             world, e.Node, e.Parent, e.Id, e.Sector, e.Outcome, e.Tick.ToString(CultureInfo.InvariantCulture), e.Summary,
-            JsonSerializer.Serialize(next), JsonSerializer.Serialize(card), e.Mission);
+            JsonSerializer.Serialize(next), JsonSerializer.Serialize(card), e.Mission,e.StoredOrder);
         return true;
     }
     public void Dispose() => db.Dispose();

@@ -33,7 +33,7 @@ def run(args):
                                  "--lease-seconds", "8", "--device", args.device, "--port", str(target[1]),
                                  *(["--model-mode", "compact"] if args.model_mode=="compact" else [])], env=env)
         def send(kind, **fields):
-            peer.sendto(json.dumps(dict(v=1, kind=kind, world="fixture", **fields)).encode(), target)
+            peer.sendto(json.dumps(dict(v=1, kind=kind, world="fixture", **fields), separators=(",", ":")).encode(), target)
 
         def read(deadline):
             while time.monotonic() < deadline:
@@ -100,6 +100,10 @@ def run(args):
                 assert read(time.monotonic()+1) is None, "Stale generation received a choice"
             load_result = None
             missed_front_deadlines = 0
+            if args.purpose_menus:
+                from purpose_cases import run_purpose
+                purpose = run_purpose(send, read, token, args.mod_zip)
+                (evidence / "purpose.json").write_text(json.dumps(purpose, indent=2), encoding="utf-8")
             if args.load:
                 from load_cases import run_bursts
                 load_result = run_bursts(send, read, token)
@@ -172,6 +176,7 @@ if __name__ == "__main__":
     parser.add_argument("--device", default="Vulkan0")
     parser.add_argument("--model-mode", choices=("compact","dual"), default="dual")
     parser.add_argument("--load", action="store_true", help="run 1/8/32-request deadline and choice measurements")
+    parser.add_argument("--purpose-menus", action="store_true", help="score actual mirrored industry menus and protected controls over UDP; needs lupa.lua52")
     parser.add_argument("--mod-zip", type=Path, help="use the shipped Lua modules in the group load test")
     parser.add_argument("--front-load", type=int, choices=range(1, 101), metavar="ROUNDS",
                         help="measure the mixed demand of three 60-unit fronts and their coordinator")

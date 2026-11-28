@@ -28,3 +28,36 @@ assert(not brief.for_target({front=first.front,report=card},701,true),'expired r
 first.target.name='stone-wall'
 assert(not brief.for_target(first,600,true),'unrelated objective inherited strategic evidence')
 print('PASS bounded strategic evidence, local counterexample and expiry')
+
+do
+  local intel=require('field.intelligence')
+  local entry={opening={seen=1200,x=30,y=40,facility='boiler'}}
+  local point={x=31,y=42}
+  assert(intel.opening_history(entry,point,1250):find('boiler',1,true))
+  assert(not intel.opening_history(entry,{x=90,y=40},1250))
+  assert(not intel.opening_history(entry,point,1199))
+  assert(not intel.opening_history(entry,point,2401))
+end
+
+do
+  local contacts=require('field.contact_map')
+  game={forces={neutral={}}}
+  local map={find_entities_filtered=function() return {} end}
+  local enemy={get_friend=function() return false end,get_cease_fire=function() return false end}
+  local function option(i)
+    local nest={valid=true,surface=map,unit_number=i,position={x=32*i,y=0},force=enemy}
+    local target={valid=true,surface=map,name='lab',unit_number=100+i,health=120,destructible=true,
+      position={x=32*i+16,y=0},force={}}
+    return {id='raid:'..i,kind='objective',target=target,nest=nest,capacity=8,area=contacts.sector(nest.position)}
+  end
+  local a,b,c=option(1),option(2),option(3)
+  -- The middle nest has a dated courier report and no current view of the remote goal.
+  b.report,b.target=b.target,nil
+  b.report.position.x=500
+  local keys,labels,descriptions,reps=brief.fronts({c,b,a})
+  local inv=brief.fronts({a,c,b})
+  assert(table.concat(keys,'|')==table.concat(inv,'|') and #keys==3)
+  local txt,grid,panels=brief.compare(reps,{nests={},index={}},900,false,true)
+  assert(panels=='F1/F3' and #grid==5 and #grid[3]==10,'missing local sketch borrowed another view')
+  assert(labels['raid:2']=='F2' and descriptions[2]:find('lab') and #txt==0)
+end
