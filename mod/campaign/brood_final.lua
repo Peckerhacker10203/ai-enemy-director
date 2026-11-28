@@ -7,7 +7,7 @@ local ancestors={
 
 local function ore(entries)
   for _,entry in ipairs(entries or {}) do
-    if entry.item=="artifact-ore" then return entry end
+    if (entry.name or entry.item)=="artifact-ore" then return entry end
   end
 end
 

@@ -1,15 +1,43 @@
 -- A profile describes what a loaded device can do. It carries no information
 -- about a particular entity's magazines, equipment grid, energy or target.
 local weapons={}
-local verified={RampantArsenalFork='1.1.1',['combat-mechanics-overhaul']='0.7.2',
-  bobwarfare='2.1.0',bobvehicleequipment='2.1.1',['alien-module']='2.1.8'}
-local stationary={['ammo-turret']=true,['electric-turret']=true,['fluid-turret']=true,['artillery-turret']=true}
+local verified={
+  RampantArsenalFork={['2.0']='1.1.1',['2.1']='1.2.0'},
+  ['combat-mechanics-overhaul']={['2.0']='0.7.2',['2.1']='0.8.0'},
+  bobwarfare={['2.0']='2.1.0',['2.1']='3.0.3'},
+  bobvehicleequipment={['2.0']='2.1.1',['2.1']='3.0.1'},
+  ['alien-module']={['2.0']='2.1.8',['2.1']='3.0.5'}
+}
+local stationary={turret=true,['ammo-turret']=true,['electric-turret']=true,['fluid-turret']=true,['artillery-turret']=true}
 local mobile={car=true,locomotive=true,['spider-vehicle']=true,['cargo-wagon']=true,
   ['fluid-wagon']=true,['artillery-wagon']=true}
-weapons.defenses={'ammo-turret','electric-turret','fluid-turret','artillery-turret','wall','gate'}
+weapons.defenses={'ammo-turret','electric-turret','fluid-turret','artillery-turret','turret','wall','gate'}
 weapons.carriers={'car','spider-vehicle','locomotive','cargo-wagon','fluid-wagon','artillery-wagon'}
-weapons.targets={'mining-drill','generator','boiler','radar','electric-pole','ammo-turret','electric-turret',
-  'fluid-turret','artillery-turret','wall','gate'}
+-- Entity types also cover modded machines such as oil refineries and chemical plants.
+weapons.facility_roles={['mining-drill']='production',['assembling-machine']='production',furnace='production',
+  lab='research',['rocket-silo']='launch',boiler='power',generator='power',['burner-generator']='power',
+  reactor='power',['solar-panel']='power',accumulator='power',['electric-pole']='power',roboport='logistics'}
+weapons.facilities={}
+for kind in pairs(weapons.facility_roles) do weapons.facilities[#weapons.facilities+1]=kind end
+table.sort(weapons.facilities)
+weapons.targets={'radar'}
+for _,list in ipairs{weapons.facilities,weapons.defenses} do
+  for _,kind in ipairs(list) do weapons.targets[#weapons.targets+1]=kind end
+end
+local primary_types,other_buildings={},nil
+for _,kind in ipairs(weapons.targets) do primary_types[kind]=true end
+function weapons.other_building_types()
+  if other_buildings then return other_buildings end
+  if not prototypes or not prototypes.get_entity_filtered then return {} end
+  local kinds={}
+  for _,p in pairs(prototypes.get_entity_filtered{{filter='building'}}) do
+    if p.is_building and not primary_types[p.type] then kinds[p.type]=true end
+  end
+  other_buildings={}
+  for kind in pairs(kinds) do other_buildings[#other_buildings+1]=kind end
+  table.sort(other_buildings)
+  return other_buildings
+end
 function weapons.active(name)
   return script and script.active_mods and script.active_mods[name]~=nil or false
 end
@@ -33,7 +61,7 @@ local bob={['sniper-turret']='sniper',['plasma-turret']='plasma',['gun-turret']=
 local shapes={railgun='line',plasma='area',pulse='area',lightning='line',repair='support',artillery='artillery',
   capsule='payload',rocket='payload',acid='pool',flame='stream',beam='beam',laser='beam',tesla='chain',
   gun='magazine',sniper='magazine',rifle='magazine',cannon='magazine',shotgun='magazine'}
-local family={['ammo-turret']='ammo-emplacement',['electric-turret']='electric-emplacement',
+local family={turret='emplacement',['ammo-turret']='ammo-emplacement',['electric-turret']='electric-emplacement',
   ['fluid-turret']='fluid-emplacement',['artillery-turret']='artillery',wall='wall',gate='gate',
   ['land-mine']='mine',['combat-robot']='drone'}
 local function identify(name,kind)
@@ -170,10 +198,12 @@ function weapons.summary()
   if published then return published end
   local result={integrations={},known=0,generic=0,classes={},ammunition_categories={},mobile_weapons=0,
     mobile_platforms=0,mines=0,active_defense_equipment=0}
-  for name,version in pairs(verified) do
+  local base_version=script and script.active_mods and script.active_mods.base or ''
+  local series=base_version:match('^(%d+%.%d+)%.')
+  for name,versions in pairs(verified) do
     if weapons.active(name) then
       local active=script.active_mods[name]
-      result.integrations[name]={version=active,verified_version=active==version}
+      result.integrations[name]={version=active,verified_version=active==versions[series]}
     end
   end
   if prototypes and prototypes.get_entity_filtered then

@@ -55,8 +55,9 @@ try
     var nvidia = new Adapter("RTX", 0x10de, 1, 16000);
     var amd = new Adapter("Radeon", 0x1002, 1, 8000);
     var compact = Catalog.Files("cpu", "compact");
-    Check(compact.Count(a => a.Name.EndsWith(".gguf")) == 1 && compact.Any(a => a.Name.StartsWith("d1-2B")),
-        "compact installation fetches just one Liquid model");
+    Check(compact.Where(a => a.Name.EndsWith(".gguf")).Select(a => (a.Name,a.Size))
+            .SequenceEqual([("Laya-Q8_0.gguf",449397728L)]),
+        "compact installation must fetch only the pinned Laya weights");
     Check(Catalog.Files("cpu").Count(a => a.Name.EndsWith(".gguf")) == 2, "default installation keeps both models");
     Check(Catalog.Select("auto", [nvidia], new Version(13,4)) == "cuda-13.4", "CUDA preference");
     Check(Catalog.Select("auto", [nvidia], new Version(12,6)) == "cuda-12.4", "older driver");
@@ -85,6 +86,12 @@ try
     Check(reportRoot.GetProperty("brain_calls").GetProperty("review").GetProperty("http-503").GetInt32()==1 &&
         reportRoot.GetProperty("roles").GetProperty("plan").GetProperty("state").GetString()=="response-refused","support classifies sanitized model errors");
     Check(!report.Contains("private") && !report.Contains("bearer-key") && !report.Contains("access-token"),"sensitive diagnostic details");
+    File.WriteAllText(Path.Combine(install.Root,"active.json"),System.Text.Json.JsonSerializer.Serialize(
+        new InstallationState(new Slot("bundles/fixture","cpu","cpu","compact"),null)));
+    File.AppendAllText(Path.Combine(install.Data,"host.log"),"2026-01-01T00:00:04Z tactic ready model=Laya-Q8_0.gguf\n");
+    var sharedRoles=System.Text.Json.JsonDocument.Parse(HostSupport.Export(install)).RootElement.GetProperty("roles");
+    Check(sharedRoles.GetProperty("tactic").GetProperty("state").GetString()=="ready" &&
+        sharedRoles.GetProperty("operation").GetProperty("state").GetString()=="ready","both Compact roles report Laya's state");
     Check(Catalog.Select("auto", [], null) == "cpu", "CPU fallback");
     Check(Catalog.Select("cpu", [nvidia], null) == "cpu", "explicit CPU");
     Console.WriteLine("PASS cache, offline repeat, wrong-range recovery, GPU selection");

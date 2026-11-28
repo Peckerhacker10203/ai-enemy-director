@@ -3,12 +3,13 @@
 param(
     [string] $Sdk,
     [string] $PackageSource,
-    [string] $OutputDirectory
+    [string] $OutputDirectory,
+    [ValidateSet('2.0','2.1')][string] $FactorioSeries = '2.0'
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'Windows-Payload.ps1')
-$version = Get-DirectorReleaseVersion $root
+$version = Get-DirectorReleaseVersion $root $FactorioSeries
 if (-not $Sdk) {
     $portable = Join-Path $root 'out/dotnet/dotnet.exe'
     $Sdk = if (Test-Path -LiteralPath $portable) { $portable } else { (Get-Command dotnet.exe).Source }
@@ -32,9 +33,9 @@ try {
     $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH='0'
     $env:DOTNET_NOLOGO='1'
     if (-not $PackageSource -and (Test-Path -LiteralPath (Join-Path $root 'out/package-feed'))) { $PackageSource=Join-Path $root 'out/package-feed' }
-    $options=@('-c','Release','-r','win-x64','--self-contained','false','-p:UseAppHost=false','-p:PublishSingleFile=false','-p:DebugType=None','-p:NuGetAudit=false','--nologo')
+    $options=@('--artifacts-path',(Join-Path $work 'artifacts'),'-c','Release','-r','win-x64','--self-contained','false','-p:UseAppHost=false','-p:PublishSingleFile=false','-p:DebugType=None','-p:NuGetAudit=false','--nologo')
     # A source archive and a Git checkout must produce the same host and embedded installer pins.
-    $options += '-p:IncludeSourceRevisionInInformationalVersion=false'
+    $options += @('-p:IncludeSourceRevisionInInformationalVersion=false', "-p:Version=$version")
     if ($PackageSource) { $options += @('--source',$PackageSource) }
     $hostOut=Join-Path $work 'host'
     & $Sdk publish (Join-Path $root 'host/EnemyDirector.Host.csproj') @options -o $hostOut

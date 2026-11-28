@@ -1,4 +1,4 @@
-"""Render the Enemy Director gallery with local Factorio fonts and recorded game data."""
+"""Render the AI Enemy Director gallery with local Factorio fonts and recorded game data."""
 import argparse
 from functools import lru_cache
 import json
@@ -39,11 +39,11 @@ def panel(view, caption):
     image=Image.new("RGB",(1280,720),BACKGROUND)
     draw=ImageDraw.Draw(image)
     plate(draw,(8,8,1271,711),FRAME)
-    text(draw,36,47,"Enemy Director",37,weight="Bold",color=AMBER)
-    for x in range(289,1022,8):
+    text(draw,36,47,"AI Enemy Director",37,weight="Bold",color=AMBER)
+    for x in range(350,1022,8):
         draw.line((x,34,x,55),fill="#302e2e",width=3)
         draw.line((x+3,34,x+3,55),fill="#504e4d")
-    text(draw,1240,46,"Factorio 2.0.77",23,color=SUBTLE,anchor="rm")
+    text(draw,1240,46,"Nauvis",23,color=SUBTLE,anchor="rm")
     draw.line((26,79,1253,79),fill=EDGE,width=2)
     text(draw,38,124,view,42,weight="Bold",color=AMBER)
     text(draw,40,174,caption,26)
@@ -52,15 +52,15 @@ def panel(view, caption):
 
 def decisions():
     image, d = panel("Who decides on Nauvis?",
-                     "On the Windows host, Dual runs two local workers. Compact uses one Liquid worker for both roles.")
+                     "Both roles run on the Windows host. Compact mode shares one Laya worker.")
     plate(d, (29, 209, 1250, 433), RECESS, recessed=True)
     for x, heading in ((50, "Decision"), (345, "Dual (default)"),
                        (558, "Compact"), (807, "Example choices")):
         text(d, x, 237, heading, 25, weight="SemiBold", color=AMBER)
     rows = [
-        ("Colony operations", "When a mission is available", "Liquid d1-2B",
+        ("Colony operations", "When the nest can act", "Liquid d1-2B",
          "Send a scout, fund a raid", "or save for a larger wave."),
-        ("Group tactics", "When a group faces danger", "Laya 421M",
+        ("Group tactics", "During a raid", "Laya 421M",
          "Attack through a breach,", "take a detour or retreat."),
     ]
     for i, (role, trigger, dual_model, first, second) in enumerate(rows):
@@ -69,15 +69,15 @@ def decisions():
         text(d, 50, y + 25, role, 30, weight="Bold")
         text(d, 50, y + 59, trigger, 22, color=SUBTLE)
         text(d, 345, y + 40, dual_model, 27, weight="SemiBold")
-        text(d, 558, y + 40, "Liquid d1-2B", 27, weight="SemiBold")
+        text(d, 558, y + 40, "Laya 421M", 27, weight="SemiBold")
         text(d, 807, y + 25, first, 25)
         text(d, 807, y + 56, second, 25)
     plate(d, (29, 448, 1250, 551), PANEL)
     text(d, 50, 477, "Mother Brain (optional)", 29, weight="Bold", color=AMBER)
-    text(d, 50, 519, "With either setup, a configured endpoint can focus a target, protect wave credits or ask for a scout.", 26)
+    text(d, 50, 519, "It compares known fronts, sets priorities and can ask the colony to save for a larger wave.", 26)
     plate(d, (29, 567, 1250, 684), RECESS, recessed=True)
-    text(d, 50, 601, "Factorio checks each order for the shared map", 29, weight="SemiBold", color=AMBER)
-    text(d, 50, 649, "A raid can proceed if the target is still valid, the colony can pay and the order arrived on time.", 26)
+    text(d, 50, 601, "When can an order go ahead?", 29, weight="SemiBold", color=AMBER)
+    text(d, 50, 649, "The target must still be valid, the colony must have the resources and the order must arrive in time.", 26)
     image.save(GALLERY / "decision-roles.png", optimize=True)
 
 
@@ -94,21 +94,21 @@ def reserve_order(trace):
     assert 0 < dispatched <= cap < possible and lowest >= protected
     assert trace["objective_hit"] and trace["first_hit_tick"] > trace["reserve_until_tick"]
 
-    image, d = panel("How a reserve order changed one raid",
-                     f'One recorded campaign with {trace["planner"]} as Mother Brain in Enemy Director {trace["mod"]}.')
+    image, d = panel("Why Liquid sent a smaller raid",
+                     f'In this campaign, {trace["planner"]} was the Mother Brain. Liquid chose the raid.')
     plate(d, (29, 209, 1250, 312), PANEL)
-    text(d, 50, 238, f'{trace["planner"]} chose to hold reserves', 29, weight="Bold", color=AMBER)
+    text(d, 50, 238, "Mother Brain set a reserve", 29, weight="Bold", color=AMBER)
     text(d, 50, 279, f"Factorio protected {protected} wave credits.", 27)
-    text(d, 832, 238, "Lowest observed balance", 25, color=SUBTLE)
+    text(d, 832, 238, "Lowest balance recorded", 25, color=SUBTLE)
     text(d, 832, 279, f"{lowest} wave credits", 29, weight="Bold")
 
     plate(d, (29, 327, 1250, 551), RECESS, recessed=True)
-    text(d, 50, 352, "Raid options and dispatch", 26, weight="SemiBold", color=AMBER)
+    text(d, 50, 352, "Two raid targets shared one spending limit", 26, weight="SemiBold", color=AMBER)
     text(d, 1224, 352, "Animals", 25, weight="SemiBold", color=AMBER, anchor="rm")
     rows = [
-        ("Possible raid at one target", possible),
-        (f"Limit on each of {len(options)} raid options", cap),
-        ("Liquid’s raid on the other target", dispatched),
+        ("Target A before the limit", possible),
+        ("Limit for either target", cap),
+        ("Group sent to target B", dispatched),
     ]
     slot_width = 598 / possible
     for i, (label, count) in enumerate(rows):
@@ -123,8 +123,8 @@ def reserve_order(trace):
         text(d, 1224, y + 26, str(count), 31, weight="Bold", anchor="rm")
 
     plate(d, (29, 567, 1250, 684), PANEL)
-    text(d, 50, 601, "The group hit its objective", 29, weight="SemiBold", color=AMBER)
-    text(d, 50, 649, f'It left at tick {trace["dispatch_tick"]:,}. The first hit came at tick {trace["first_hit_tick"]:,}, after the reserve expired.', 26)
+    text(d, 50, 601, "The smaller group damaged target B", 29, weight="SemiBold", color=AMBER)
+    text(d, 50, 649, "Liquid sent the group while the reserve was active. Its first hit came after the reserve expired.", 26)
     image.save(GALLERY / "reserve-order.png", optimize=True)
 
 
@@ -137,10 +137,10 @@ def trials(report):
     assert len(water)==len(dry)==6 and size==8
     cost=water[0]["spent"]
     assert all(w["spent"]==cost for w in water+dry)
-    image,d=panel("Group composition at two radar sites",
-                  f"Each wave had {elapsed} ticks to damage the radar and spent {cost} credits on {size} small units.")
+    image,d=panel("Which group dealt more damage?",
+                  f"Two radars served as test targets. Each wave had {size} units and {elapsed} ticks to deal damage.")
     plate(d,(29,209,1250,552),RECESS,recessed=True)
-    for x,label in ((51,"Wave"),(191,"Biters / Spitters"),(628,"Across water"),(944,"On dry ground")):
+    for x,label in ((51,"Wave"),(191,"Biters / Spitters"),(628,"Damage across water"),(944,"Damage on dry land")):
         text(d,x,239,label,26,color=AMBER,weight="SemiBold")
     for a,b in zip(water,dry,strict=True):
         assert (a["wave"],a["biters"],a["spitters"]) == (b["wave"],b["biters"],b["spitters"])
@@ -156,8 +156,8 @@ def trials(report):
         text(d,634,y+23,f'{a["damage"]:g} HP',27)
         text(d,950,y+23,f'{b["damage"]:g} HP',27)
     plate(d,(29,571,1250,685),PANEL)
-    text(d,50,606,"Preferred mix at these two sites",27,color=AMBER,weight="SemiBold")
-    text(d,50,648,"After two trials per mix",23,color=SUBTLE)
+    text(d,50,606,"Best mix at each site",27,color=AMBER,weight="SemiBold")
+    text(d,50,648,"Each mix was tested twice",23,color=SUBTLE)
     for x,site,caption in ((628,"water","Across water"),(944,"dry","On dry ground")):
         value=sites[site]["controlled"][-1]["preferred_ranged"]
         assert value in (.25,.5,.75)

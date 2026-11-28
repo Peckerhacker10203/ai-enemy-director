@@ -79,6 +79,18 @@ class PublicationTests(unittest.TestCase):
         self.assertIn("--draft", self.commands[1])
         self.assertIn("--latest=true", self.commands[-1])
 
+    def test_legacy_track_never_claims_latest(self):
+        publisher.publish("owner/repo", self.sha, self.tag[1:], self.directory,
+                          self.changelog, series="2.0", minimum="2.0.77")
+        self.assertIn("--latest=false", self.commands[-1])
+        self.assertIn("AI Enemy Director 0.8.2 — Factorio 2.0.77 (Legacy)", self.commands[1])
+
+    def test_select_notes_for_the_requested_series(self):
+        other = self.changelog.replace("0.8.2", "0.8.3").replace("New artwork.", "Other build.")
+        section = publisher.notes("owner/repo", "0.8.2", other + self.changelog)
+        self.assertIn("New artwork.", section)
+        self.assertNotIn("Other build.", section)
+
     def test_interrupted_draft_can_resume(self):
         self.existing_tag = self.sha
         self.record(self.tag, draft=True)

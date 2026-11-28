@@ -10,12 +10,21 @@ local joint={}
 function joint.option(legs)
   if not legs or #legs<2 then return end
   local size=legs[1].count
+  if legs[1].concentrated then
+    local target=legs[1].target
+    return {kind="joint",id="mass:"..target.unit_number,nest=legs[1].nest,target=target,legs=legs,
+      front=legs[1].front,label=string.format("Mass %d groups of %d on one flank: %s at %s",#legs,size,target.name:sub(1,32),contacts.sector(target.position):sub(8))}
+  end
   return {kind="joint",id="joint:"..#legs..":"..size,nest=legs[1].nest,legs=legs,
     label=string.format("Joint offensive: attack %d distinct objectives, %d units each (%d total)",#legs,size,size*#legs)}
 end
 
 function joint.brief(v,rules)
   local bank=storage.fed_director
+  if v.legs[1].concentrated then
+    return string.format("One observed flank at %s. Commit %d surplus units to the same objective; other nests keep guards.",
+      contacts.sector(v.target.position):sub(8),#v.legs*v.legs[1].count)
+  end
   local targets={}
   for _,leg in ipairs(v.legs) do
     targets[#targets+1]=string.format("%s %d HP at %s",leg.target.name:sub(1,32),
@@ -30,16 +39,18 @@ function joint.brief(v,rules)
 end
 
 local function funded(legs,offer)
+  if not legs or not legs[1] then return false end
   local cost=0
   for _,leg in ipairs(legs) do cost=cost+leg.count end
   return offer and not offer.defense_only and #legs<=offer.free_fronts and legs[1].count<=offer.recruit_limit
     and cost<=offer.bank_room and cost<=storage.fed_director.credits
 end
 
-function joint.ready(s,legs,offer,tick)
-  return funded(legs,offer) and not combat.has_alarm(tick) and
-    not directives.hold(storage.fed_link,nil,'objective',storage.fed_director.credits,tick,storage.fed_generation)
-    and mobilization.confirm(legs,s,tick,offer)
+function joint.ready(s,legs,offer,tick,id)
+  if not funded(legs,offer) or combat.has_alarm(tick) or
+      directives.hold(storage.fed_link,nil,'objective',storage.fed_director.credits,tick,storage.fed_generation) then return false end
+  if legs[1].concentrated then return mobilization.confirm_concentration(legs,s,tick,offer,id) end
+  return mobilization.confirm(legs,s,tick,offer)
 end
 
 local function release(s,order,after)
@@ -69,11 +80,12 @@ function joint.advance(s,offer,tick)
   end
   if not valid then release(s,order,nil) return end
   if not offer and tick<bank.next_wave then return end
-  if not joint.ready(s,order.legs,offer,tick) then release(s,order,nil) return end
+  if not joint.ready(s,order.legs,offer,tick,order.id) then release(s,order,nil) return end
   local leg=order.legs[1]
   local rules={}
   for k,v in pairs(offer) do rules[k]=v end
   rules.recruit_limit,rules.joint_roster=leg.count,leg.roster
+  if leg.concentrated then rules.joint_id,rules.concentrated=order.id,true end
   local id,count=combat.launch(s,rules,tick,leg.nest,leg.target,"objective",true,leg.count)
   if not id then release(s,order,nil) return end
   local op=s.operations[id]
@@ -87,7 +99,9 @@ function joint.advance(s,offer,tick)
 end
 
 function joint.accept(s,v,offer,tick,campaign)
-  s.joint={legs=v.legs,issued={},id="joint:"..storage.fed_generation..":"..tick,
+  local pending={}
+  for i,leg in ipairs(v.legs) do pending[i]=leg end
+  s.joint={legs=pending,issued={},id="joint:"..storage.fed_generation..":"..tick,
     session=storage.fed_link.session,generation=storage.fed_generation,deadline=tick+900,campaign=campaign}
   return joint.advance(s,offer,tick)
 end

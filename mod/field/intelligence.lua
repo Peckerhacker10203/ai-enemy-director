@@ -5,8 +5,9 @@ local experience = require("field.local_experience")
 local intel = {}
 local fresh_ticks, report_ticks = 1800, 9600
 local directions = {{x=1,y=0},{x=0,y=1},{x=-1,y=0},{x=0,y=-1}}
-local industry = {["mining-drill"]=true, generator=true, boiler=true}
-local objective_types = require('compat.weapons').targets
+local weapons=require('compat.weapons')
+local industry=weapons.facility_roles
+local objective_types=weapons.targets
 
 local function point(p) return {x=p.x,y=p.y} end
 local function dist(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
@@ -54,6 +55,7 @@ end
 local function inspect(unit,tick,origin,wanted)
   local sight=math.min(36,unit.prototype.vision_distance or 30)
   local seen=unit.surface.find_entities_filtered{position=unit.position,radius=sight,type=objective_types,limit=48}
+  for _,e in ipairs(contacts.infrastructure(unit,sight)) do seen[#seen+1]=e end
   local best,best_score,productive=nil,math.huge,false
   for _,e in ipairs(seen) do
     if contacts.is_objective(e) and contacts.hostile(unit,e) and dist(unit.position,e.position)<=sight^2 then

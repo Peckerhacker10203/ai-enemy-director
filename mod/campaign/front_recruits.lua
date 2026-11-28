@@ -9,9 +9,10 @@ function front.enabled(rules)
   return (rules.recruit_limit or 0)>6
 end
 
-function front.available(s,nest)
+function front.available(s,nest,order_id)
   for _,op in pairs(s.operations) do
-    if op.kind=="objective" and op.nest==nest and not op.primary_end then return false end
+    if op.kind=="objective" and op.nest==nest and not op.primary_end and
+        (not order_id or op.joint_order~=order_id) then return false end
   end
   for _,op in pairs(s.missions or {}) do
     if op.large_lead and op.nest==nest then return false end
@@ -45,7 +46,7 @@ local function sources(s,origin,target,tick,rules)
   local at=(e and e.donor_cursor or 0)
   -- Vanilla nests own at most seven animals. With three guards retained,
   -- a mature 60-animal front often needs considerably more than ten donors.
-  for i=1,math.min(31,#nearby) do list[#list+1]=nearby[(at+i-1)%#nearby+1].nest end
+  for i=1,math.min(rules.concentrated and 63 or 31,#nearby) do list[#list+1]=nearby[(at+i-1)%#nearby+1].nest end
   return list
 end
 
@@ -123,7 +124,7 @@ local function requested_mix(target,key,tick,rules)
 end
 
 function front.capacity(s,nest,target,tick,rules,cache,key)
-  if not front.available(s,nest) then return 0,{} end
+  if not front.available(s,nest,rules.joint_id) then return 0,{} end
   if not key and target and rules.experience~=false and storage.fed_brood_trials then
     key=contacts.front_key(nest,target)
   end
@@ -148,7 +149,7 @@ function front.lead_capacity(s,spec,tick,rules,cache)
 end
 
 function front.recruit(s,nest,target,tick,rules,offered,spec)
-  if not front.available(s,nest) then return end
+  if not front.available(s,nest,rules.joint_id) then return end
   local key=spec and spec.front or contacts.front_key(nest,target)
   local ratio=requested_mix(target,key,tick,rules)
   local selected=select_units(s,nest,target,tick,rules,ratio)
@@ -166,7 +167,7 @@ function front.recruit(s,nest,target,tick,rules,offered,spec)
   if group then
     if count<minimum then group.destroy() return end
     local e=s.nests[s.index[nest.unit_number]]
-    if e then e.donor_cursor=(e.donor_cursor or 0)+1 end
+    if e and not rules.concentrated then e.donor_cursor=(e.donor_cursor or 0)+1 end
   end
   return group,scout,count,key,ratio
 end

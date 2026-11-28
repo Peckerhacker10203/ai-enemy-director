@@ -1,4 +1,22 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.9.21
+Date: 2026-11-28
+  Features:
+    - AI Enemy Director now supports Factorio 2.1.25 and later patches in the 2.1 series. Rampant Arsenal (Fork) appears as recommended and remains optional.
+  Changes:
+    - The colony recognizes the fuel supply for electric defenses when deciding which siege upgrades opposing players can counter.
+    - Compact now runs both local decision roles on a single Laya 421M worker (449 MB of weights).
+    - Colonies compare observed turret coverage across production and infrastructure targets, including buildings from other mods. A funded colony can concentrate up to three full groups on one observed objective.
+    - The matching Windows host package keeps the game mod and local models in sync with the host. Joining players need only the game mod.
+---------------------------------------------------------------------------------------------------
+Version: 0.9.20
+Date: 2026-11-28
+  Changes:
+    - Enemy Director is now called AI Enemy Director. It keeps the same mod ID for existing saves and multiplayer.
+    - Compact now runs both local decision roles on a single Laya 421M worker (449 MB of weights).
+    - Colonies compare observed turret coverage across production and infrastructure targets, including buildings from other mods. A funded colony can concentrate up to three full groups on one observed objective.
+    - This release supports Factorio 2.0.77. The matching Windows host package and game mod use the same version number.
+---------------------------------------------------------------------------------------------------
 Version: 0.8.2
 Date: 2026-11-28
   Bugfixes:

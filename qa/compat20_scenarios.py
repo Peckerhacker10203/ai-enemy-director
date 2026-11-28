@@ -65,8 +65,6 @@ def digest(path):
 
 
 def client_package(series):
-    if series == '2.1':
-        return ROOT/'packaging/frozen/factorio-enemy-director_0.6.1.zip'
     info = json.loads((ROOT/'mod/info.json').read_bytes())
     if info['factorio_version'] != series:
         info.update(json.loads((ROOT/'packaging'/f'Factorio-{series}.json').read_bytes()))

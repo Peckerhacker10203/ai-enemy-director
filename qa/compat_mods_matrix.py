@@ -1,4 +1,4 @@
-"""Create and reload private Factorio 2.0.77 saves with the exact client release.
+"""Create and reload private Factorio 2.0.77 or 2.1.25 saves with the matching release.
 
 Pass --package, --exe and --originals (the directory containing the six pinned mod ZIPs).
 The original third-party ZIPs are user-supplied. Nothing is downloaded.
@@ -34,6 +34,15 @@ PINS = {
     "boblibrary": ("2.1.0", "c2f97c52bb45fc26643a397899bd6e269622940e"),
 }
 BUILTIN = {"base","quality","space-age","elevated-rails"}
+PATCHES = {"2.0": "2.0.77", "2.1": "2.1.25"}
+SERIES_PINS = {"2.0": PINS, "2.1": {
+    "RampantArsenalFork": ("1.2.0", "28ee2396bc93e47ef547ed86f71974a11cc3bde4"),
+    "combat-mechanics-overhaul": ("0.8.0", "bb3d3908412576ebf6db4e4f970a36236ca95416"),
+    "bobwarfare": ("3.0.3", "ea2ce5ef8bee4c7628c29e7b68b6807c554e16fa"),
+    "bobvehicleequipment": ("3.0.1", "ff8f715345d53fb164ca15d2524496273bc1110c"),
+    "alien-module": ("3.0.5", "bc4fecfbe98d52f1e2844d6ed6c60b3334f0673b"),
+    "boblibrary": ("3.0.2", "e353a15639b27f24b6599bb223208e66cb63ebe3"),
+}}
 
 
 def digest(path, algorithm="sha256"):
@@ -61,19 +70,20 @@ def link_file(source, target):
         shutil.copyfile(source, target)
 
 
-def setting_bytes(overrides):
+def setting_bytes(overrides, series="2.0"):
     def value(x):
         if isinstance(x,bool):
             return b'\1\0'+bytes([x])
         if isinstance(x,int):
             return b'\2\0'+struct.pack('<d',x)
         return b'\3\0'+prop_string(x)
-    return struct.pack("<4H?",2,0,77,0,False)+prop_dict({
+    version=map(int,PATCHES[series].split("."))
+    return struct.pack("<4H?",*version,0,False)+prop_dict({
         "startup":prop_dict({key:prop_dict({"value":value(x)}) for key,x in overrides.items()}),
         "runtime-global":prop_dict({}),"runtime-per-user":prop_dict({})})
 
 
-def active_mods(profile,mask):
+def active_mods(profile,mask,series="2.0"):
     active={"base",DIRECTOR}
     if profile not in ("base","quality","space-age") or not 0<=mask<32:
         raise ValueError("expected base, quality or space-age and a mask between 0 and 31")
@@ -82,6 +92,8 @@ def active_mods(profile,mask):
         active.add("boblibrary")
     if profile!="base":
         active.add("quality")
+        if series=="2.1":
+            active.add("recycler")
     if profile=="space-age":
         active.update(("space-age","elevated-rails"))
     return active
@@ -94,25 +106,26 @@ def engine(command, logfile, timeout=150):
     return result.returncode,logfile.read_text(encoding="utf8",errors="replace")
 
 
-def stage(here, exe, archives, active, overrides):
+def stage(here, exe, archives, active, overrides, series):
     mods=here/"mods"
     world=here/"world"
     mods.mkdir(parents=True, exist_ok=True)
     world.mkdir(exist_ok=True)
-    for name in sorted((active - BUILTIN) & set(archives)):
+    builtins=BUILTIN|{"recycler"} if series=="2.1" else BUILTIN
+    for name in sorted((active - builtins) & set(archives)):
         link_file(archives[name],mods/archives[name].name)
     save_json(mods/"mod-list.json",{"mods":[dict(name=name,enabled=name in active)
-        for name in sorted(BUILTIN|set(archives)|active)]})
-    (mods/"mod-settings.dat").write_bytes(setting_bytes(overrides))
+        for name in sorted(builtins|set(archives)|active)]})
+    (mods/"mod-settings.dat").write_bytes(setting_bytes(overrides,series))
     cfg=here/"config.ini"
     cfg.write_text(f"[path]\nread-data={exe.parents[2].as_posix()}/data\nwrite-data={world.as_posix()}\n"
                    "[other]\nenable-crash-log-uploading=false\n", encoding="utf8")
     return [exe,"--config",cfg,"--mod-directory",mods]
 
 
-def originals(folder):
+def originals(folder,series="2.0"):
     archives={}
-    for name,(version,expected) in PINS.items():
+    for name,(version,expected) in SERIES_PINS[series].items():
         source=folder/f"{name}_{version}.zip"
         if digest(source,"sha1")!=expected:
             raise ValueError(f"Unexpected {name} {version} archive")
@@ -120,24 +133,24 @@ def originals(folder):
     return archives
 
 
-def run_case(exe,archives,out,key,profile,mask,overrides,missing):
+def run_case(exe,archives,out,key,profile,mask,overrides,missing,*,series="2.0"):
     here=out/key
     receipt=here/"receipt.json"
     if receipt.exists():
         previous=json.loads(receipt.read_bytes())
         if previous.get("passed"):
             return previous
-    active=active_mods(profile,mask)
+    active=active_mods(profile,mask,series)
     active.add(FIXTURE)
     if missing:
         active.discard(missing)
     result=dict(key=key,profile=profile,mask=mask,active=sorted(active),settings=overrides,expected_missing=missing)
     try:
-        command=stage(here,exe,archives,active,overrides)
+        command=stage(here,exe,archives,active,overrides,series)
         mod=here/"mods"/(FIXTURE+"_1.0.0")
         mod.mkdir(exist_ok=True)
         save_json(mod/"info.json",dict(name=FIXTURE,version="1.0.0",title="Private compatibility probe",
-            author="QA",factorio_version="2.0",dependencies=["base = 2.0.77",DIRECTOR]))
+            author="QA",factorio_version=series,dependencies=["base = "+PATCHES[series],DIRECTOR]))
         shutil.copyfile(Path(__file__).with_name("compat_mods_fixture.lua"),mod/"control.lua")
         save=here/"initial.zip"
         code,log=engine([*command,"--create",save,"--map-gen-seed","104729"],here/"create.log")
@@ -147,7 +160,7 @@ def run_case(exe,archives,out,key,profile,mask,overrides,missing):
                 raise RuntimeError("expected missing "+missing+" in create.log")
         else:
             seen=set(re.findall(r"Checksum of ([\w-]+):",log))
-            if code or active!=seen or not save.is_file() or "Map version 2.0.77" not in log:
+            if code or active!=seen or not save.is_file() or "Map version "+PATCHES[series] not in log:
                 raise RuntimeError("unexpected mods or failed to create; see create.log")
             code,log=engine([*command,"--benchmark",save,"--benchmark-ticks","180","--benchmark-runs","1"],here/"reload.log")
             result["reload_exit"]=code
@@ -197,13 +210,14 @@ def main():
     args=parser.parse_args()
     release=args.package.resolve()
     info=read_manifest(release)
-    if info["name"]!=DIRECTOR or info["factorio_version"]!="2.0":
-        parser.error("requires a packed Factorio 2.0 Enemy Director ZIP")
-    archives=originals(args.originals.resolve())
+    series=info["factorio_version"]
+    if info["name"]!=DIRECTOR or series not in PATCHES:
+        parser.error("requires a packed Factorio 2.0 or 2.1 Enemy Director ZIP")
+    archives=originals(args.originals.resolve(),series)
     archives[DIRECTOR]=release
     exe=args.exe.resolve()
     if not exe.is_file():
-        parser.error("Supply the Factorio 2.0.77 executable with --exe or FACTORIO_EXE")
+        parser.error(f"Supply the Factorio {PATCHES[series]} executable with --exe or FACTORIO_EXE")
     runner=Path(__file__)
     identity=dict(archive=digest(release),engine=digest(exe),runner=digest(runner),fixture=digest(runner.with_name("compat_mods_fixture.lua")))
     key=hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()[:14]
@@ -216,7 +230,7 @@ def main():
             parser.error("unknown case")
     print(out,flush=True)
     with ThreadPoolExecutor(args.workers) as pool:
-        futures=[pool.submit(run_case,exe,archives,out,*c) for c in selected]
+        futures=[pool.submit(run_case,exe,archives,out,*c,series=series) for c in selected]
         results=[]
         for f in as_completed(futures):
             row=f.result()
@@ -225,7 +239,7 @@ def main():
                 print(len(results),row["key"],row.get("error","passed"),flush=True)
     passed=sum(row["passed"] for row in results)
     name="selection.json" if args.only else "matrix.json"
-    save_json(out/name,dict(archive=release.name,hashes=identity,pins=PINS,passed=passed,total=len(results),cases=sorted(results,key=lambda x:x["key"])))
+    save_json(out/name,dict(archive=release.name,engine=PATCHES[series],hashes=identity,pins=SERIES_PINS[series],passed=passed,total=len(results),cases=sorted(results,key=lambda x:x["key"])))
     print(f"{passed}/{len(selected)} passed",flush=True)
     return 0 if passed==len(selected) else 1
 

@@ -20,6 +20,21 @@ equal(raw.unit['fed-armored-biter'].loot[1].probability,.2)
 equal(raw.unit['fed-siege-ii-spitter'].attack_parameters.range,23)
 final.complete(data.raw,mods)
 equal(#own.loot,2)
+local native_drop={type='item',name='artifact-ore',amount_min=1,amount_max=6,independent_probability=.83}
+local tower_drop={type='item',name='artifact-ore',amount=1,independent_probability=.15}
+local native={unit={['big-biter']={loot={native_drop}},['fed-runner-biter']={loot={original}},
+  ['fed-armored-biter']={loot={tower_drop}}}}
+final.complete(native,{})
+equal(#native.unit['fed-runner-biter'].loot,1,'inactive Alien Loot')
+final.complete(native,{['alien-module']='3.0.5'})
+local copied=native.unit['fed-runner-biter'].loot[2]
+assert(copied,'2.1 late-added parent drop missing')
+assert(copied~=native_drop and copied.name=='artifact-ore' and copied.independent_probability==.83)
+equal(copied.amount_min,1);equal(copied.amount_max,6)
+final.complete(native,{['alien-module']='3.0.5'})
+equal(#native.unit['fed-runner-biter'].loot,2,'no duplicate added')
+equal(#native.unit['fed-armored-biter'].loot,1,'preserve existing 2.1 drop')
+equal(native.unit['fed-armored-biter'].loot[1],tower_drop)
 local trials=require('campaign.brood_trials')
 storage={}
 trials.note('nauvis/0,0','F','line',100)
@@ -149,3 +164,24 @@ raw.ammo.round.ammo_type.target_filter={'fed-siege-spitter'}
 equal(supply.maximum(compile(raw),force,surface),25,'base Nauvis counter needs the correct ground target')
 force.recipes.round.enabled=false
 equal(supply.maximum(compile(raw),force,surface),0,'gun without craftable ammo is not a counter on base Nauvis')
+
+-- A burner-powered counter is only reachable with a craftable, compatible fuel.
+force.recipes.round.enabled=true
+local round=raw.recipe.round.results[1]
+round.independent_probability=0
+equal(supply.maximum(compile(raw),force,surface),0,'2.1 ammunition with zero chance of production')
+round.independent_probability=.5
+round.shared_probability={min=.4,max=.4}
+equal(supply.maximum(compile(raw),force,surface),0,'empty shared roll cannot supply ammunition')
+round.shared_probability.max=.8
+equal(supply.maximum(compile(raw),force,surface),25,'a possible shared roll can supply ammunition')
+raw.item.coal={stack_size=50,fuel_value='4MJ',fuel_category='chemical'}
+raw.recipe.coal={results={{name='coal'}}}
+force.recipes.coal=recipe(true)
+raw['ammo-turret'].gun.energy_source={type='burner',fuel_categories={'chemical'}}
+equal(supply.maximum(compile(raw),force,surface),25,'2.0 single-category fuel')
+raw.item.coal.fuel_category=nil
+raw.item.coal.fuel_categories={'biofuel','chemical'}
+equal(supply.maximum(compile(raw),force,surface),25,'2.1 second compatible fuel category')
+raw.item.coal.fuel_categories={'biofuel'}
+equal(supply.maximum(compile(raw),force,surface),0,'incompatible fuel cannot supply a counter')

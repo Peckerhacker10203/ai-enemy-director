@@ -143,13 +143,13 @@ def run(args):
             deadline = time.monotonic()+12
             while time.monotonic()<deadline:
                 log = (evidence / "host.log").read_text(encoding="utf-8")
-                if "operation stopped" in log and (args.model_mode=="compact" or "tactic stopped" in log):
+                if "tactic stopped" in log and (args.model_mode=="compact" or "operation stopped" in log):
                     break
                 time.sleep(0.1)
             else:
                 raise AssertionError("Every owned process must exit after the last active map")
             if args.model_mode=="compact":
-                assert log.count("operation ready model=")==1 and "tactic ready model=" not in log and "tactic stopped" not in log
+                assert log.count("tactic ready model=Laya-Q8_0.gguf")==1 and "operation ready model=" not in log and "operation stopped" not in log
             result = dict(device=args.device, model_mode=args.model_mode, cold_ready_s=round(cold, 3), roles=results)
             for key,path in (("host_sha256",args.host),("mod_sha256",args.mod_zip),("runtime_sha256",args.server)):
                 if path:

@@ -1,7 +1,7 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-Installs Enemy Director and starts the local model host and Factorio through Steam.
+Installs AI Enemy Director and starts the local model host and Factorio through Steam.
 .DESCRIPTION
 Install verifies the host and its cache. Play reuses a matching installation. Stop,
 Profiles and Diagnostics manage this host without launching Factorio.
@@ -25,6 +25,8 @@ param(
     [version] $GameVersion,
     [ValidateRange(1,65535)][int] $HostPort = 61344,
     [switch] $HostOnly,
+    [switch] $InstallOnly,
+    [string] $InstallCancelEvent,
     [switch] $AcceptProjectNotice,
     [switch] $DeclineProjectNotice
 )
@@ -109,19 +111,24 @@ function Get-PackageHash([string] $File) {
     finally { $stream.Dispose(); $sha.Dispose() }
 }
 
-function Test-CurrentHost([string] $Root) {
+function Test-CurrentHost([string] $Root, [string] $PackageDirectory) {
     $stateFile = Join-Path $Root 'active.json'
     if (-not [IO.File]::Exists($stateFile)) { return $false }
     $state = [IO.File]::ReadAllText($stateFile) | ConvertFrom-Json
     $slot = $state.Current.Directory
     if ($slot -notmatch '^bundles[\\/][a-zA-Z0-9_-][a-zA-Z0-9_.-]*$') { return $false }
+    if ($state.Current.ModelMode -eq 'compact') {
+        $weights = Join-Path (Join-Path $Root $slot) 'weights'
+        $laya = Get-Item -LiteralPath (Join-Path $weights 'Laya-Q8_0.gguf') -ErrorAction SilentlyContinue
+        if (-not $laya -or $laya.Length -ne 449397728 -or [IO.File]::Exists((Join-Path $weights 'd1-2B-Q4_K_M.gguf'))) { return $false }
+    }
     if ($state.RolledBack -is [bool] -and $state.RolledBack) {
         return (Invoke-DirectorSetup @('--check-rollback','--root',$Root))
     }
     foreach ($name in @('EnemyDirector.Host.dll','EnemyDirector.Host.deps.json','EnemyDirector.Host.runtimeconfig.json')) {
         $installed = Join-Path (Join-Path $Root $slot) $name
         if (-not [IO.File]::Exists($installed) -or
-            (Get-PackageHash $installed) -ne (Get-PackageHash (Join-Path $PSScriptRoot $name))) { return $false }
+            (Get-PackageHash $installed) -ne (Get-PackageHash (Join-Path $PackageDirectory $name))) { return $false }
     }
     return $true
 }
@@ -148,7 +155,7 @@ function Confirm-GameClosed([string] $ModPath) {
     } finally { $search.Dispose() }
 }
 
-function Enable-GameMod([string] $Mods, [string] $Version) {
+function Enable-GameMod([string] $Mods, [string] $Version, [switch] $ValidateOnly) {
     $file = Join-Path $Mods 'mod-list.json'
     $name = 'factorio-enemy-director'
     $exists = [IO.File]::Exists($file)
@@ -160,7 +167,8 @@ function Enable-GameMod([string] $Mods, [string] $Version) {
         $list = [pscustomobject]@{mods=@([pscustomobject]@{name='base';enabled=$true})}
     }
     $matches = @($list.mods | Where-Object { $_.name -ceq $name })
-    if ($matches.Count -gt 1) { throw 'Enemy Director appears more than once in mod-list.json. Check its selection in the Factorio Mods menu.' }
+    if ($matches.Count -gt 1) { throw 'AI Enemy Director appears more than once in mod-list.json. Check its selection in the Factorio Mods menu.' }
+    if ($ValidateOnly) { return }
     if ($matches.Count -eq 0) {
         $list.mods += [pscustomobject]@{name=$name; enabled=$true; version=$Version}
     } else {
@@ -186,12 +194,87 @@ function Publish-Mod([string] $Source, [string] $Destination, [string] $Hash) {
     try {
         [IO.File]::Copy($Source, $temporary)
         if ((Get-PackageHash $temporary) -ne $Hash) { throw 'The copied mod ZIP failed its checksum.' }
-        if ([IO.File]::Exists($Destination)) {
-            [IO.File]::Replace($temporary, $Destination, [NullString]::Value)
-        } else {
-            [IO.File]::Move($temporary, $Destination)
-        }
+        [IO.File]::Move($temporary, $Destination)
     } finally { if ([IO.File]::Exists($temporary)) { [IO.File]::Delete($temporary) } }
+}
+
+function Read-GameArchive([string] $Path) {
+    $stem = [IO.Path]::GetFileNameWithoutExtension($Path)
+    if ($stem -cnotmatch '^factorio-enemy-director_([0-9]+\.[0-9]+\.[0-9]+)$') { return }
+    $version = $Matches[1]
+    $parsed = $null
+    if (-not [version]::TryParse($version,[ref]$parsed) -or $parsed.Major -gt 65535 -or $parsed.Minor -gt 65535 -or $parsed.Build -gt 65535) { return }
+    $item = Get-Item -LiteralPath $Path
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip = [IO.Compression.ZipFile]::OpenRead($Path)
+    try {
+        $entries = @($zip.Entries | Where-Object { $_.FullName -cmatch '^[^/\\]+/info\.json$' })
+        if ($entries.Count -ne 1 -or $entries[0].Length -gt 65536) { return }
+        $reader = [IO.StreamReader]::new($entries[0].Open())
+        try { $info = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+        if ($info.name -is [string] -and $info.name -ceq 'factorio-enemy-director' -and
+            $info.version -is [string] -and $info.version -ceq $version -and
+            $info.factorio_version -cin @('2.0','2.1')) {
+            return [pscustomobject]@{ Version = $parsed; Series = $info.factorio_version }
+        }
+    } finally { $zip.Dispose() }
+}
+
+function Get-SupersededMods([string] $Source, [string] $Mods, [string] $Hash, [string] $Series) {
+    $package = Read-GameArchive $Source
+    if (-not $package -or $package.Series -cne $Series -or (Get-PackageHash $Source) -cne $Hash) {
+        throw 'The packaged game ZIP does not match its release metadata and checksum.'
+    }
+    if (-not [IO.Directory]::Exists($Mods)) { return }
+    Enable-GameMod $Mods ($package.Version.ToString()) -ValidateOnly
+    if ((Get-Item -LiteralPath $Mods).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw 'Select the actual mod directory instead of a linked directory.'
+    }
+    $dest = Join-Path $Mods ([IO.Path]::GetFileName($Source))
+    if ([IO.File]::Exists($dest) -and (((Get-Item -LiteralPath $dest).Attributes -band [IO.FileAttributes]::ReparsePoint) -or (Get-PackageHash $dest) -cne $Hash)) {
+        throw "A different file already occupies the release filename. Preserve it elsewhere first: $dest"
+    }
+    foreach ($file in [IO.Directory]::EnumerateFiles($Mods,'factorio-enemy-director_*.zip')) {
+        if ($file -eq $dest) { continue }
+        try { $installed = Read-GameArchive $file }
+        catch [IO.InvalidDataException] { continue }
+        catch [ArgumentException] { continue }
+        if (-not $installed) { continue }
+        if ($installed.Series -ceq $Series -and $installed.Version -gt $package.Version) {
+            throw "A newer AI Enemy Director release ($($installed.Version)) for Factorio $Series is installed. Use its matching Windows package."
+        }
+        $file
+    }
+}
+
+function Sync-GameMod([string] $Source, [string] $Mods, [string] $Hash, [string] $Series) {
+    Confirm-GameClosed $Mods
+    $previous = @(Get-SupersededMods $Source $Mods $Hash $Series)
+    $parent = [IO.Directory]::GetParent($Mods)
+    if (-not $parent) { throw 'Select a mod folder below the volume root.' }
+    $archive = Join-Path $parent.FullName (([IO.Path]::GetFileName($Mods))+'.enemy-director-archive')
+    if ($previous.Count) {
+        $folder = [IO.Directory]::CreateDirectory($archive)
+        if ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'The backup folder is a link. Choose an ordinary backup folder.' }
+    }
+    [void][IO.Directory]::CreateDirectory($Mods)
+    $target = Join-Path $Mods ([IO.Path]::GetFileName($Source))
+    Publish-Mod $Source $target $Hash
+    Confirm-GameClosed $Mods
+    Enable-GameMod $Mods ([IO.Path]::GetFileNameWithoutExtension($Source).Substring('factorio-enemy-director_'.Length))
+    foreach ($file in $previous) {
+        Confirm-GameClosed $Mods
+        $installed = Read-GameArchive $file
+        if (-not $installed) { throw "The mod directory changed during setup. The archive was left in place: $file" }
+        $backup = Join-Path $archive ([IO.Path]::GetFileName($file))
+        if ([IO.File]::Exists($backup) -or [IO.Directory]::Exists($backup)) {
+            $collision = [IO.Directory]::CreateDirectory((Join-Path $archive ([guid]::NewGuid().ToString('N'))))
+            $backup = Join-Path $collision.FullName ([IO.Path]::GetFileName($file))
+        }
+        [IO.File]::Move($file,$backup)
+        Write-Host "Archived $([IO.Path]::GetFileName($file)) to $backup"
+    }
 }
 
 if (-not [IO.File]::Exists($setup)) { throw 'Extract the complete Windows host ZIP into a folder before running this script.' }
@@ -241,33 +324,55 @@ if ($manifest.factorioSeries) {
     $legacyReplies = $manifest.factorioSeries -eq '2.0' -or ($manifest.nativeMultiplayerUdpSince -and $installedGame -lt [version]$manifest.nativeMultiplayerUdpSince)
 }
 if ((Get-PackageHash $package) -ne $manifest.modSha256) { throw 'The mod ZIP failed its SHA-256 checksum.' }
-$mods = [IO.Path]::GetFullPath($ModDirectory)
-Confirm-GameClosed $mods
-Confirm-ProjectNotice
-if ($Action -eq 'Install' -or $ModelMode -or -not (Test-CurrentHost $installRoot)) {
-    Write-Host 'Checking the model host, models and runtime.'
-    $options = @('--install','--root',$installRoot,'--backend',$Backend)
-    if ($ModelMode) { $options += @('--model-mode',$ModelMode) }
-    if ($ImportDirectory) { $options += @('--import', (Resolve-Path -LiteralPath $ImportDirectory).Path) }
-    if ($Offline) { $options += '--offline' }
-    Invoke-DirectorSetup $options
-}
-Confirm-GameClosed $mods
-[void][IO.Directory]::CreateDirectory($mods)
-Publish-Mod $package (Join-Path $mods $manifest.modFile) $manifest.modSha256
-Enable-GameMod $mods ($manifest.modFile -replace '^factorio-enemy-director_|\.zip$','')
-if ($HostOnly) {
-    $launch = @('--start-host','--root',$installRoot,'--mod-directory',$mods)
-} else {
-    $launch = @('--play','--root',$installRoot,'--mod-directory',$mods)
-}
-if ($manifest.factorioSeries) { $launch += @('--factorio-series',$manifest.factorioSeries) }
-if ($legacyReplies -and $manifest.factorioSeries -eq '2.1') { $launch += '--legacy-rcon' }
-if ($HostOnly -and $manifest.factorioSeries) { $launch += @('--port',[string]$HostPort) }
-Invoke-DirectorSetup $launch
-if ($HostOnly) {
-    $flags='--enable-lua-udp 61345'
-    if ($legacyReplies) { $flags += ' --config "'+(Join-Path $installRoot "factorio-$($manifest.factorioSeries)-host\config.ini")+'"' }
-    if ($PSBoundParameters.ContainsKey('ModDirectory')) { $flags += ' --mod-directory "'+$mods+'"' }
-    Write-Host "Model host ready. Steam launch options for this host: $flags"
+$mods = [IO.Path]::GetFullPath($ModDirectory).TrimEnd([IO.Path]::DirectorySeparatorChar)
+if (-not [IO.Path]::IsPathRooted($mods) -or -not [IO.Directory]::GetParent($mods)) { throw 'Select a mod folder below the volume root.' }
+$hasher = [Security.Cryptography.SHA256]::Create()
+try { $key = [BitConverter]::ToString($hasher.ComputeHash([Text.Encoding]::UTF8.GetBytes($mods.ToUpperInvariant()))).Replace('-','') }
+finally { $hasher.Dispose() }
+$lock = [Threading.Mutex]::new($false,'Local\FactorioEnemyDirector-Mods-'+$key)
+$owned = $false
+try {
+    try { $owned = $lock.WaitOne(0) } catch [Threading.AbandonedMutexException] { $owned = $true }
+    if (-not $owned) { throw 'Another setup is updating the same Factorio mod folder.' }
+    Confirm-GameClosed $mods
+    [void]@(Get-SupersededMods $package $mods $manifest.modSha256 $manifest.factorioSeries)
+    Confirm-ProjectNotice
+    if ($Action -eq 'Install' -or $ModelMode -or -not (Test-CurrentHost $installRoot $PSScriptRoot)) {
+        Write-Host 'Checking the model host, models and runtime.'
+        $options = @('--install','--root',$installRoot,'--backend',$Backend)
+        if ($InstallCancelEvent) { $options += @('--cancel-event',$InstallCancelEvent) }
+        if ($ModelMode) { $options += @('--model-mode',$ModelMode) }
+        if ($ImportDirectory) { $options += @('--import', (Resolve-Path -LiteralPath $ImportDirectory).Path) }
+        if ($Offline) { $options += '--offline' }
+        Invoke-DirectorSetup $options
+    }
+    if ($InstallCancelEvent) {
+        $cancel = [Threading.EventWaitHandle]::OpenExisting($InstallCancelEvent)
+        try { if ($cancel.WaitOne(0)) { throw 'Setup canceled.' } } finally { $cancel.Dispose() }
+    }
+    Sync-GameMod $package $mods $manifest.modSha256 $manifest.factorioSeries
+    if ($InstallOnly) {
+        $selection = @('--remember-launch','--root',$installRoot,'--mod-directory',$mods,'--factorio-series',$manifest.factorioSeries,'--port',[string]$HostPort)
+        if ($legacyReplies -and $manifest.factorioSeries -eq '2.1') { $selection += '--legacy-rcon' }
+        Invoke-DirectorSetup $selection
+        return
+    }
+    if ($HostOnly) {
+        $launch = @('--start-host','--root',$installRoot,'--mod-directory',$mods)
+    } else {
+        $launch = @('--play','--root',$installRoot,'--mod-directory',$mods)
+    }
+    if ($manifest.factorioSeries) { $launch += @('--factorio-series',$manifest.factorioSeries) }
+    if ($legacyReplies -and $manifest.factorioSeries -eq '2.1') { $launch += '--legacy-rcon' }
+    if ($HostOnly -and $manifest.factorioSeries) { $launch += @('--port',[string]$HostPort) }
+    Invoke-DirectorSetup $launch
+    if ($HostOnly) {
+        $flags='--enable-lua-udp 61345'
+        if ($legacyReplies) { $flags += ' --config "'+(Join-Path $installRoot "factorio-$($manifest.factorioSeries)-host\config.ini")+'"' }
+        if ($PSBoundParameters.ContainsKey('ModDirectory')) { $flags += ' --mod-directory "'+$mods+'"' }
+        Write-Host "Model host ready. Steam launch options for this host: $flags"
+    }
+} finally {
+    if ($owned) { $lock.ReleaseMutex() }
+    $lock.Dispose()
 }

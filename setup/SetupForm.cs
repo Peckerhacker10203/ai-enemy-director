@@ -8,7 +8,7 @@ internal sealed class SetupForm : Form
     private readonly ComboBox backend = new() { DropDownStyle=ComboBoxStyle.DropDownList, Width=190 };
     private readonly Label hardware = new() { AutoSize=true, MaximumSize=new Size(630,0), Text="Detecting graphics adapters…" };
     private readonly Label amount = new() { AutoSize=true };
-    private readonly CheckBox compact = new() { Text="Compact mode — use Liquid for tactics and operations", AutoSize=true };
+    private readonly CheckBox compact = new() { Text="Compact mode — use Laya for tactics and operations", AutoSize=true };
     private readonly Label status = new() { AutoSize=true, MaximumSize=new Size(630,0) };
     private readonly ProgressBar progress = new() { Width=580, Height=12 };
     private readonly Button apply = new() { Text="Set up model host", AutoSize=true };
@@ -23,7 +23,7 @@ internal sealed class SetupForm : Form
     public SetupForm(Installation installation)
     {
         install=installation;
-        Text="Enemy Director for Factorio"; AutoScaleMode=AutoScaleMode.Dpi; StartPosition=FormStartPosition.CenterScreen;
+        Text="AI Enemy Director for Factorio"; AutoScaleMode=AutoScaleMode.Dpi; StartPosition=FormStartPosition.CenterScreen;
         ClientSize=new Size(690,540); MinimumSize=new Size(630,500);
         var panel=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,Padding=new Padding(20)};
         Controls.Add(panel);
@@ -69,10 +69,10 @@ internal sealed class SetupForm : Form
             var selected=(string)backend.SelectedItem!;
             var modelMode=compact.Checked?"compact":"dual";
             var notifications=new Progress<string>(message=>status.Text=message);
-            var slot=await Task.Run(()=>install.InstallBestAsync(selected,adapters,cuda,Program.Payload,null,false,notifications,token,modelMode),token);
+            await InstallGameAndHost(selected,modelMode,notifications,token);
             if (shortcut.Checked) install.Shortcut(false);
             if (autostart.Checked) install.Shortcut(true);
-            status.Text=$"Model host ready on {slot.Device}. Use Start.cmd in the extracted package to launch Factorio.";
+            status.Text="AI Enemy Director and its Windows host are installed. Use Start.cmd in the extracted package to launch Factorio.";
         });
         driver.Click+=async (_,_)=>await Work("driver",async token=>
         {
@@ -93,6 +93,43 @@ internal sealed class SetupForm : Form
         FormClosing+=(_,e)=>{ if(operation!=null){ operation.Cancel(); e.Cancel=true; } };
     }
 
+    private async Task InstallGameAndHost(string selected, string mode, IProgress<string> progress, CancellationToken token)
+    {
+        // Reuse the same Steam checks, archive selection and installation lock as Start.cmd.
+        string launcher = Path.Combine(AppContext.BaseDirectory, "Install-and-Play.ps1");
+        if (!File.Exists(launcher))
+            throw new FileNotFoundException("Open setup from the extracted Windows host package.");
+        var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"))
+        {
+            WorkingDirectory = AppContext.BaseDirectory, UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true, RedirectStandardError = true
+        };
+        string signalName = @"Local\FactorioEnemyDirector-Cancel-" + Guid.NewGuid().ToString("N");
+        using var signal = new EventWaitHandle(false,EventResetMode.ManualReset,signalName);
+        using var cancel = token.Register(() => signal.Set());
+        string[] arguments = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File",
+            launcher, "-InstallOnly", "-InstallCancelEvent", signalName, "-HostDirectory", install.Root, "-Backend", selected, "-ModelMode", mode];
+        foreach (string argument in arguments) start.ArgumentList.Add(argument);
+        if (install.SelectedModDirectory() is { } directory)
+        {
+            start.ArgumentList.Add("-ModDirectory");
+            start.ArgumentList.Add(directory);
+        }
+        using var child = Process.Start(start) ?? throw new IOException("Could not start Windows host setup.");
+        async Task ReadProgress()
+        {
+            while (await child.StandardOutput.ReadLineAsync() is { } line) progress.Report(line);
+        }
+        Task output = ReadProgress();
+        Task<string> error = child.StandardError.ReadToEndAsync();
+        await child.WaitForExitAsync();
+        await output;
+        string message = (await error).Trim();
+        token.ThrowIfCancellationRequested();
+        if (child.ExitCode != 0)
+            throw new IOException(message.Length == 0 ? "Windows host setup did not finish." : message);
+    }
+
     private async Task Detect()
     {
         adapters=await Task.Run(Hardware.Adapters);
@@ -107,7 +144,7 @@ internal sealed class SetupForm : Form
         var files=Catalog.Files(engine,compact.Checked?"compact":"dual");
         var missing=files.Where(a=>!File.Exists(Path.Combine(install.Root,"cache",a.Sha256)) ||
             new FileInfo(Path.Combine(install.Root,"cache",a.Sha256)).Length!=a.Size).Sum(a=>a.Size);
-        amount.Text=$"{engine}  ·  Estimated download {missing/1e9:F2} GB  ·  {(compact.Checked?"Liquid Q4":"Laya Q8 and Liquid Q4")}";
+        amount.Text=$"{engine}  ·  Estimated download {missing/1e9:F2} GB  ·  {(compact.Checked?"Laya Q8":"Laya Q8 and Liquid Q4")}";
     }
     private async Task Work(string name, Func<CancellationToken,Task> action)
     {

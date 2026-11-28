@@ -13,11 +13,15 @@ import time
 import uuid
 import zipfile
 
-from publication_archives import windows_archive
+from publication_archives import game_archive, windows_archive
 
 ROOT = Path(__file__).resolve().parents[1]
-PREVIOUS_MANAGED = ("7d5483518396ab2f3027460fc1a158f4a1a577acd43dc6535e71cb7f8c1c3d12",
-                    "86f0488dba592beb5c5e29daf48ea15c8898d366c3769f8d591edc5acd2fdbc7")
+PREVIOUS_MANAGED = {
+    "0.3.5": ("7d5483518396ab2f3027460fc1a158f4a1a577acd43dc6535e71cb7f8c1c3d12",
+              "86f0488dba592beb5c5e29daf48ea15c8898d366c3769f8d591edc5acd2fdbc7"),
+    "0.8.2": ("51a2aeb9fa0804b5dfe0f4fc8745832e6231d150e48d2892099eb9fe29d3090f",
+              "4232432a1e844ef24fd05aa77d801b803369a921762c3c7c45f32a8f8aab099e"),
+}
 
 
 def digest(path):
@@ -32,9 +36,9 @@ def check_contents(bundle):
         client_dir = bundle.parent.parent / "portal" if public else bundle.parent
         client = client_dir / manifest["modFile"]
         managed = "EnemyDirector.Setup.dll" in archive.namelist()
-        previous_managed = managed and manifest["hostVersion"] == "0.3.5"
+        previous_managed = managed and manifest["hostVersion"] in PREVIOUS_MANAGED
         if previous_managed:
-            assert public and (digest(bundle), digest(client)) == PREVIOUS_MANAGED
+            assert public and (digest(bundle), digest(client)) == PREVIOUS_MANAGED[manifest["hostVersion"]]
         elif managed:
             assert public and windows_archive(bundle, client)["identical_embedded_game"]
         else:
@@ -61,33 +65,19 @@ def check_contents(bundle):
     assert set(bundle.with_name("SHA256SUMS.txt").read_text().splitlines()) == expected
     if previous_managed:
         return client
-    if manifest["factorioSeries"] == "2.1":
-        frozen = ROOT / "packaging/frozen/factorio-enemy-director_0.6.1.zip"
-        assert client.name == frozen.name and digest(client) == digest(frozen)
+    if manifest["factorioSeries"] == "2.1" and client.name == "factorio-enemy-director_0.6.1.zip":
+        assert digest(client) == "6d028c3adb29572649565fcdc4de9407e374377a4abef5eb0821f4208328c2a2"
         return client
     if not managed:
         with zipfile.ZipFile(client) as archive:
             assert archive.testzip() is None
             assert json.loads(archive.read(client.stem + "/info.json"))["version"] == client.stem.rsplit("_",1)[1]
         return client
+    game_archive(client, series=manifest["factorioSeries"])
     with zipfile.ZipFile(client) as archive:
-        assert archive.testzip() is None
-        assert set(archive.namelist()) == {
-            client.stem + "/" + item.relative_to(ROOT / "mod").as_posix()
-            for item in (ROOT / "mod").rglob("*") if item.is_file()}
-        for entry in archive.namelist():
-            relative = entry.split("/", 1)[1]
-            source = ROOT / "mod" / relative
-            if relative == "info.json":
-                expected_info = json.loads(source.read_bytes())
-                if manifest["factorioSeries"] != expected_info["factorio_version"]:
-                    target = ROOT / "packaging" / f"Factorio-{manifest['factorioSeries']}.json"
-                    expected_info.update(json.loads(target.read_bytes()))
-                assert json.loads(archive.read(entry)) == expected_info
-                assert f"base >= {manifest['minimumFactorio']}" in expected_info["dependencies"]
-                assert client.stem == f"{expected_info['name']}_{expected_info['version']}"
-            else:
-                assert archive.read(entry) == source.read_bytes(), entry
+        info = json.loads(archive.read(client.stem + "/info.json"))
+    assert f"base >= {manifest['minimumFactorio']}" in info["dependencies"]
+    assert client.stem == f"{info['name']}_{info['version']}"
     return client
 
 
@@ -308,9 +298,9 @@ def installed(bundle, client, cache, report, download_laya, factorio, other=None
                 state = json.loads((host/"active.json").read_bytes())
                 assert state["Previous"] == old_slot and old_slot != first
                 assert stamps == old_stamps and profile_path.read_bytes() == profile
-            expected_weights = {"d1-2B-Q4_K_M.gguf"}
+            expected_weights = {"Laya-Q8_0.gguf"}
             if model_mode=="dual":
-                expected_weights.add("Laya-Q8_0.gguf")
+                expected_weights.add("d1-2B-Q4_K_M.gguf")
             assert first.get("ModelMode","dual")==model_mode
             assert expected_weights == {
                 p.name for p in (host / first["Directory"] / "weights").iterdir()}
@@ -354,7 +344,7 @@ def installed(bundle, client, cache, report, download_laya, factorio, other=None
             assert wait_models(port, model_mode) == roles
             if model_mode=="compact":
                 text = host_log.read_text()
-                assert "operation ready model=d1-2B" in text and "tactic ready model=" not in text
+                assert "tactic ready model=Laya-Q8_0.gguf" in text and "operation ready model=" not in text
             invoke("-Aktion", "Diagnose")
             support = json.loads(next(host.glob("Diagnos*-*.json")).read_text())
             assert support["backend"] == first["Backend"] and support["runtime"] == "b11960"
@@ -364,29 +354,43 @@ def installed(bundle, client, cache, report, download_laya, factorio, other=None
                 second.mkdir()
                 with zipfile.ZipFile(other) as archive:
                     archive.extractall(second)
-                original_series = json.loads(manifest_for(files).read_bytes())["factorioSeries"]
-                second_series = json.loads(manifest_for(second).read_bytes())["factorioSeries"]
+                original = json.loads(manifest_for(files).read_bytes())
+                alternate = json.loads(manifest_for(second).read_bytes())
+                original_series, second_series = original["factorioSeries"], alternate["factorioSeries"]
                 assert {original_series, second_series} == {"2.0", "2.1"}
                 kits = {original_series:(files,client), second_series:(second,second_client)}
-                restored = "2.0.77" if original_series=="2.0" else "2.1.25"
-                alternate = "2.0.77" if second_series=="2.0" else "2.1.7"
-                versions = list(dict.fromkeys((alternate,"2.1.7","2.1.25","2.1.26")))
-                if versions[-1] != restored:
-                    versions.append(restored)
-                for version in versions:
+                marker_before = marker.read_bytes()
+                for kit, version in ((kits["2.0"][0], "2.0.76"), (kits["2.1"][0], "2.1.24")):
+                    try:
+                        invoke("-Aktion", "Spielen", "-OhneSpiel", "-Offline", kit=kit, version=version)
+                    except subprocess.CalledProcessError:
+                        assert slot() == fixed and marker.read_bytes() == marker_before
+                    else:
+                        raise AssertionError(f"Setup accepted unsupported Factorio {version}")
+                last_target = client
+                for version in (alternate["minimumFactorio"], "2.1.26", original["minimumFactorio"]):
                     series = version.rsplit(".",1)[0]
                     kit, target = kits[series]
                     invoke("-Aktion", "Spielen", "-OhneSpiel", "-Offline", kit=kit, version=version)
-                    assert slot() == fixed and cache_stamps() == stamps
+                    assert cache_stamps() == stamps
+                    current = host / slot()["Directory"]
+                    for name in ("EnemyDirector.Host.dll", "EnemyDirector.Host.deps.json", "EnemyDirector.Host.runtimeconfig.json"):
+                        assert digest(current / name) == digest(kit / name)
                     mode = json.loads((host / "host-start.json").read_bytes())
-                    use_console = tuple(map(int, version.split("."))) < (2, 1, 25)
-                    assert mode == {"LegacyRcon":use_console, "Port":port, "LegacySeries":series if use_console else None}
+                    use_console = series == "2.0"
+                    assert mode == {"LegacyRcon":use_console, "Port":port, "LegacySeries":series if use_console else None,
+                                    "ModDirectory":str(mods.resolve())}
                     if use_console:
                         config = host / ("factorio-" + series + "-host") / "config.ini"
                         assert "local-rcon-socket=127.0.0.1:61346" in config.read_text(encoding="utf-8-sig")
                     selected_mode = next(m for m in json.loads(marker.read_bytes())["mods"] if m["name"]=="factorio-enemy-director")
                     assert selected_mode["version"] == target.stem.split("_")[-1]
-                    assert all((mods / z.name).read_bytes() == z.read_bytes() for z in (client, second_client))
+                    assert digest(mods / target.name) == digest(target)
+                    if last_target != target:
+                        backup = mods.with_name(mods.name + ".enemy-director-archive")
+                        assert not (mods / last_target.name).exists()
+                        assert any(digest(path) == digest(last_target) for path in backup.rglob(last_target.name))
+                    last_target = target
                     assert wait_models(port) == roles
         finally:
             if (host / "active.json").exists():

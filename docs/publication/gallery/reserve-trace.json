@@ -3,7 +3,7 @@
   "mod": "0.8.0",
   "mod_sha256": "7f94e0da6d7064ea995ce178b752eb946a42ff43aa25abc84293d7f61fcf7a27",
   "seed": 104729,
-  "planner": "Qwen",
+  "planner": "Qwen 3.8 27B",
   "choice": "reserve",
   "reserve_credits": 75,
   "reserve_from_tick": 39525,

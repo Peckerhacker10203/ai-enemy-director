@@ -224,4 +224,58 @@ function mobilization.confirm(legs,s,tick,offer)
   return true
 end
 
+-- A concentration uses one witnessed objective and a larger local donor census.
+-- Snapshot the exact animals before offering the order to either model.
+local function concentration_rules(offer,limit,id,roster)
+  local rules={}
+  for k,v in pairs(offer) do rules[k]=v end
+  rules.recruit_limit,rules.concentrated,rules.joint_id,rules.joint_roster=limit,true,id,roster
+  return rules
+end
+
+local function open_anchor(s,nest,target,tick,offer,id)
+  return visible(nest,target) and s.index[nest.unit_number] and front.available(s,nest,id) and
+    engagements.target_available(s,target,id) and colonies.raid_allowed(nest,tick,offer) and
+    recovery.open(s,target,tick) and intel.raid_allowed(s,nest,target,tick,offer)
+end
+
+function mobilization.concentrate(candidate,s,offer,tick,stock)
+  local size=offer.saving_limit or offer.recruit_limit
+  if not size or size<=6 or offer.defense_only or (candidate.ready or 0)<size then return end
+  local slots=math.min(3,offer.free_fronts or 0,math.floor(math.min(offer.bank_room,storage.fed_director.credits)/size))
+  if slots<2 or not open_anchor(s,candidate.nest,candidate.target,tick,offer) then return end
+  local rules=concentration_rules(offer,slots*size)
+  local count,units=front.capacity(s,candidate.nest,candidate.target,tick,rules,stock,candidate.front)
+  slots=math.floor(count/size)
+  if slots<2 then return end
+  local legs={}
+  for i=1,slots do
+    local roster={}
+    for j=(i-1)*size+1,i*size do local u=units[j];roster[u.unit_number]=u end
+    legs[i]={nest=candidate.nest,target=candidate.target,count=size,front=candidate.front,tick=tick,
+      area=contacts.sector(candidate.nest.position),roster=roster,concentrated=true,guns=candidate.guns}
+  end
+  return legs
+end
+
+function mobilization.confirm_concentration(legs,s,tick,offer,id)
+  local first=legs[1]
+  if not open_anchor(s,first.nest,first.target,tick,offer,id) or tick-first.tick>lifetime then return false end
+  if first.guns then
+    local _,_,guns=contacts.front_key(first.nest,first.target)
+    if guns and guns>first.guns then return false end
+  end
+  local roster,total={},0
+  for _,leg in ipairs(legs) do
+    if leg.nest~=first.nest or leg.target~=first.target then return false end
+    for number,unit in pairs(leg.roster) do
+      if roster[number] then return false end
+      roster[number]=unit
+    end
+    total=total+leg.count
+  end
+  local rules=concentration_rules(offer,total,id,roster)
+  return front.capacity(s,first.nest,first.target,tick,rules,{},first.front)==total
+end
+
 return mobilization

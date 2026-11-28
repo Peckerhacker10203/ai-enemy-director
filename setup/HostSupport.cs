@@ -81,7 +81,7 @@ public static class HostSupport
             var current=install.Read()?.Current;
             if (current!=null && Catalog.Engines.Contains(current.Backend)) backend=current.Backend;
             if (current?.ModelMode is "dual" or "compact") modelMode=current.ModelMode;
-            if (modelMode=="compact") states["tactic"]=states["operation"];
+            if (modelMode=="compact") states["operation"]=states["tactic"];
         }
         catch(Exception e) when(e is IOException or UnauthorizedAccessException or JsonException) { }
         return JsonSerializer.Serialize(new

@@ -201,6 +201,9 @@ public sealed class Installation(string root)
             Save(Path.Combine(stage,"receipt.json"), new Receipt(key, files.ToArray()));
             var previous = await PreviousForUpdate(state,token);
             var relative = Path.Combine("bundles", $"{Catalog.Build}-{backend}-{id}");
+            // A running host keeps the models from its old slot resident.
+            // Finish verifying the replacement before releasing that process.
+            if (state != null) StopHost();
             Directory.Move(stage, Child(Root, relative));
             var slot = new Slot(relative,backend,device,modelMode);
             Directory.CreateDirectory(Data);
@@ -268,7 +271,20 @@ public sealed class Installation(string root)
 
     public bool StopHost() => EnemyDirector.Shared.HostControl.RequestStop(Data);
 
-    private sealed record LaunchMode(bool LegacyRcon,int Port,string? LegacySeries=null,string? ModDirectory=null);
+    internal sealed record LaunchMode(bool LegacyRcon,int Port,string? LegacySeries=null,string? ModDirectory=null);
+
+    private string PreferencePath => Path.Combine(Root,"host-preference.json");
+    private LaunchMode? ReadMode(string path) => File.Exists(path)
+        ? JsonSerializer.Deserialize<LaunchMode>(File.ReadAllText(path)) : null;
+    internal LaunchMode? PreferredLaunch() => ReadMode(PreferencePath) ?? ReadMode(Path.Combine(Root,"host-start.json"));
+    internal string? SelectedModDirectory() => PreferredLaunch()?.ModDirectory;
+
+    internal void RememberLaunch(bool legacyRcon, int port, string series, string mods)
+    {
+        using var setupLock = Lock();
+        var selection = new LaunchMode(legacyRcon,port,legacyRcon ? series : null,Path.GetFullPath(mods));
+        if (ReadMode(PreferencePath) != selection) Save(PreferencePath,selection);
+    }
 
     // Rollbacks can select a user's verified, pre-0.3.5 single-file slot.
     // Re-check only the application files on launch. Full model checks belong to install and repair.
@@ -300,15 +316,23 @@ public sealed class Installation(string root)
     {
         using var setupLock = Lock();
         string modeFile = Path.Combine(Root,"host-start.json");
-        var previous = File.Exists(modeFile) ? JsonSerializer.Deserialize<LaunchMode>(File.ReadAllText(modeFile)) : null;
-        // A new shortcut belongs to the published Factorio 2.0 companion. Existing
-        // installations keep the transport selected by their Steam-aware launcher.
-        bool requiresRcon=legacyRcon ?? previous?.LegacyRcon ?? true;
-        var mode = new LaunchMode(requiresRcon,hostPort ?? previous?.Port ?? 61344,
-            requiresRcon ? series ?? previous?.LegacySeries ?? "2.0" : null,
-            modDirectory==null ? previous?.ModDirectory : Path.GetFullPath(modDirectory));
+        var previous = ReadMode(modeFile);
+        var preferred = ReadMode(PreferencePath) ?? previous;
+        // Older installations were shipped on 2.0 before the launcher stored a preference.
+        bool requiresRcon=legacyRcon ?? preferred?.LegacyRcon ?? true;
+        var mode = new LaunchMode(requiresRcon,hostPort ?? preferred?.Port ?? 61344,
+            requiresRcon ? series ?? preferred?.LegacySeries ?? "2.0" : null,
+            modDirectory==null ? preferred?.ModDirectory : Path.GetFullPath(modDirectory));
         var slot = Read()?.Current ?? throw new IOException("Run setup to install the model host first.");
         string dir = Child(Root, slot.Directory);
+        if (slot.ModelMode == "compact")
+        {
+            var expected = Catalog.Files(slot.Backend, "compact").Single(a => a.Name.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase));
+            var weights = Path.Combine(dir, "weights");
+            var installed = new FileInfo(Path.Combine(weights, expected.Name));
+            if (!installed.Exists || installed.Length != expected.Size || File.Exists(Path.Combine(weights, "d1-2B-Q4_K_M.gguf")))
+                throw new IOException("Open the current Windows host package and run Start.cmd to update the Compact model to Laya.");
+        }
         var info = SlotProcess(dir,out var entry);
         var local = mode.LegacyRcon ? LocalGameLink.Prepare(Root,series:mode.LegacySeries!) : null;
         var game = new GameLaunch(local?.Config,mode.ModDirectory);
@@ -316,6 +340,7 @@ public sealed class Installation(string root)
             EnemyDirector.Shared.HostControl.IsRunning(Data, entry))
         {
             if (previous!=mode) Save(modeFile,mode);
+            if (preferred!=mode) Save(PreferencePath,mode);
             return game;
         }
         StopHost(); // Switch only this installation's previous background host.
@@ -330,6 +355,7 @@ public sealed class Installation(string root)
         if (started.WaitForExit(700) && !EnemyDirector.Shared.HostControl.IsRunning(Data, entry))
             throw new IOException($"The model host exited with code {started.ExitCode}. See data/host.log for details.");
         Save(modeFile,mode);
+        if (preferred!=mode) Save(PreferencePath,mode);
         return game;
     }
 
@@ -383,7 +409,7 @@ public sealed class Installation(string root)
             link.TargetPath=dotnet;
             link.Arguments=arguments;
             link.WorkingDirectory=Root;
-            link.Description="Factorio with Enemy Director";
+            link.Description="Factorio with AI Enemy Director";
             link.WindowStyle=7;
             link.Save();
         }

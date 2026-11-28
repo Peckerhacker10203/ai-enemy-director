@@ -79,7 +79,7 @@ internal static class Program
         {
             Console.WriteLine("Copyright (c) 2026 Enemy Director contributors");
             Console.WriteLine("EnemyDirector.Host [--assets DIR] [--server llama-server.exe] [--weights DIR] [--device Vulkan0|CPU] [--port 61344] [--data DIR] [--lease-seconds 120] [--legacy-rcon-port PORT --legacy-rcon-password-file FILE]");
-            Console.WriteLine("--model-mode dual|compact selects Laya and Liquid or a single shared Liquid worker.");
+            Console.WriteLine("--model-mode dual|compact selects Laya and Liquid or a single shared Laya worker.");
             Console.WriteLine("First use: --show-project-notice displays the Windows host notice. Use setup to acknowledge it or pass --accept-project-notice before the host options.");
             return 0;
         }

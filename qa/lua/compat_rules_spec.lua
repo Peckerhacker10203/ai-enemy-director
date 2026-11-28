@@ -71,3 +71,14 @@ battle.damage(op,{entity=unit,cause=gun,tick=51})
 op.battle.field_effects={area={bearer=unit,direct=false,seen=51}}
 battle.deliver_effects(op,52)
 assert(not storage.fed_brood_observations,'fresh or returning evidence from a pre-migration cohort cannot repopulate current memory')
+
+local function verification(base,warfare)
+  script.active_mods={base=base,bobwarfare=warfare}
+  prototypes={}
+  return require('compat.weapons').summary().integrations.bobwarfare.verified_version
+end
+assert(verification('2.0.77','2.1.0'),'tested 2.0 combination')
+assert(verification('2.1.25','3.0.3'),'tested 2.1 combination')
+assert(not verification('2.1.25','2.1.0'),'version tested on 2.0 only')
+assert(not verification('2.1.25','3.1.0'),'unverified update')
+assert(not verification('2.2.0','3.0.3'),'unverified game series')

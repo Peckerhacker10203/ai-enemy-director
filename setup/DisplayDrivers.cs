@@ -39,7 +39,7 @@ public static class DisplayDrivers
     public static List<DriverOffer> Search(IReadOnlyList<Adapter> devices)
     {
         dynamic session = Create("Microsoft.Update.Session");
-        session.ClientApplicationID = "Enemy Director Setup";
+        session.ClientApplicationID = "AI Enemy Director Setup";
         List<(DriverOffer Offer,object Update)> matches = Applicable((object)session,devices);
         return matches.Select(x=>x.Offer).ToList();
     }

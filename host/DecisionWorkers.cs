@@ -65,11 +65,11 @@ internal sealed class DecisionWorkers : IAsyncDisposable
     private const string VulkanServerHash = "81f65c6681d66099e5d48757aa2c050ba958dc43816e584f0bb4181eb7c910d8";
     public DecisionWorkers(Settings settings, HostLog log)
     {
-        var liquid = new Worker(settings, log, "operation", "d1-2B-Q4_K_M.gguf", "adca5789ad30ae6027e8e936749bb9f19673097492ab26fa1c5b69643ca50b4b");
+        var laya = new Worker(settings, log, "tactic", "Laya-Q8_0.gguf", "ac6a51fd7a7907bc9dd61e85f7e6b989f57a635e2232a8f0345f5c51ca6cb3ea");
         workers = new()
         {
-            ["tactic"] = settings.ModelMode=="compact" ? liquid : new(settings, log, "tactic", "Laya-Q8_0.gguf", "ac6a51fd7a7907bc9dd61e85f7e6b989f57a635e2232a8f0345f5c51ca6cb3ea"),
-            ["operation"] = liquid,
+            ["tactic"] = laya,
+            ["operation"] = settings.ModelMode=="compact" ? laya : new(settings, log, "operation", "d1-2B-Q4_K_M.gguf", "adca5789ad30ae6027e8e936749bb9f19673097492ab26fa1c5b69643ca50b4b"),
         };
         tasks = workers.Values.Distinct().Select(w => Task.Run(() => w.SuperviseAsync(lifetime.Token))).ToArray();
     }

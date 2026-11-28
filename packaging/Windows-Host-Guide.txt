@@ -1,11 +1,11 @@
-Enemy Director for Factorio 2.0 | Windows x64 host guide
-Copyright (c) 2026 Enemy Director contributors. Enemy Director code is licensed
+AI Enemy Director | Windows x64 host guide
+Copyright (c) 2026 Enemy Director contributors. AI Enemy Director code is licensed
 under the MIT License in LICENSE.txt. Keep a backup before enabling, updating
 or removing the mod. The Windows host notice is in Host-notice.txt.
 
 Choosing a download
 
-Both archives carry the same Enemy Director version. The archive named
+Both archives carry the same AI Enemy Director version. The archive named
 factorio-enemy-director-host_<version>.zip is for a Windows x64 host or
 solo player. Extract it before running Start.cmd. The smaller archive named
 factorio-enemy-director_<version>.zip is the playable mod for Windows and
@@ -15,7 +15,9 @@ Hosting or playing alone
 
 1. Close Factorio. Extract the entire Windows host ZIP into a folder and open
    Start.cmd. The launcher detects Factorio in your Steam libraries and checks
-   that it belongs to the 2.0 series, patch 2.0.77 or later.
+   the series and minimum patch listed in the extracted Package.json.
+   Choose the 2.0 release for Factorio 2.0.77 or the 2.1 release for 2.1.25
+   and later supported patches in that series.
 2. This host requires Microsoft's .NET 10 Desktop Runtime for Windows x64.
    If it is missing, get the Desktop Runtime x64 directly from Microsoft at
    https://dotnet.microsoft.com/en-us/download/dotnet/10.0 and run Start.cmd
@@ -28,24 +30,26 @@ Hosting or playing alone
    its pinned SHA-256 and reuses verified files after an interruption.
 4. The launcher installs the included mod in %APPDATA%\Factorio\mods, selects
    its version and starts the model host and Factorio through Steam.
-5. Enable "Enemy Director for new maps" in the mod settings before starting
+5. Enable "AI Enemy Director for new maps" in the mod settings before starting
    a Nauvis map with enemies. Leave "Combat test without models" off for AI
-   play. Load the map and open Enemy Director. Laya and d1 should both
+   play. Load the map and open AI Enemy Director. Laya and d1 should both
    report "ready" after their first load. Mother Brain can stay off.
 
 Compact mode for a smaller installation
 
 From the extracted folder, run .\Install-and-Play.ps1 -Action Install -ModelMode compact.
 You can also select Compact mode in the setup window. This installs the original
-Liquid d1-2B Q4_K_M model only. A single worker handles operations and tactics.
+Laya 421M Q8_0 model (449,397,728 bytes) plus the selected llama.cpp runtime.
+A single Laya worker handles operations and tactics.
 During mixed requests it services up to three queued tactical calls before the
-next waiting operation. The game panel shows Liquid for both roles. Setup keeps
-the selection on repair and update. To restore separate Laya and Liquid workers,
+next waiting operation. The game panel shows Laya for both roles. Updating an
+older Compact installation switches it from Liquid to Laya. The model cache is
+reused across switches, repairs and updates. To restore separate Laya and Liquid workers,
 run the same command with -ModelMode dual. Both modes support Mother Brain.
 
 Joining another player's game
 
-Get the game mod ZIP for the host's Enemy Director release from GitHub.
+Get the game mod ZIP for the host's AI Enemy Director release from GitHub.
 Copy it unchanged to your mods folder and enable it in Factorio. Windows
 normally uses %APPDATA%\Factorio\mods and Linux uses ~/.factorio/mods.
 Match the host's Factorio patch, active mods and startup settings. The host
@@ -55,9 +59,19 @@ Updating an existing host
 
 Back up the save and close Factorio. Extract the new host ZIP into a fresh
 folder and open Start.cmd there. Setup reuses verified models and runtime
-files in your existing installation. If you previously chose a custom
+files in your existing installation. Both game series use the same model
+cache when you use the same HostDirectory. If you previously chose a custom
 installation or mod folder, supply the same -HostDirectory or -ModDirectory
 to Install-and-Play.ps1. Give guests the game ZIP from the same release.
+
+Updating the installed game mod
+
+With Factorio closed, setup verifies the packaged game ZIP, installs it and
+selects it in the mod list. Superseded AI Enemy Director ZIPs move into a
+sibling folder, for example Factorio\mods.enemy-director-archive. Each
+archive keeps its original ZIP bytes. To return to an earlier release, close
+Factorio, back up the active ZIP and use the matching game ZIP and host.
+An older package refuses to displace a newer mod for the same Factorio series.
 
 Running the launcher again
 
@@ -80,7 +94,8 @@ changes. To read the text again, open Host-notice.txt or run
   .\Install-and-Play.ps1 -HostOnly
       Install and start the host. The terminal prints the exact Steam launch
       options for manually starting this Factorio branch. For a separate
-      game instance, -GameVersion 2.0.77 sets the target explicitly.
+      game instance, pass its actual version, e.g. -GameVersion 2.0.77 for
+      the 2.0 package or -GameVersion 2.1.25 for the 2.1 package.
 
   .\Install-and-Play.ps1 -HostOnly -ImportDirectory "D:\Model cache" -Offline
       Use original GGUF files and runtime ZIPs with their upstream filenames.
@@ -100,7 +115,7 @@ Use "Save support report" in the mod window for in-game status and counters.
 Run "dotnet .\EnemyDirector.Setup.dll" for the advanced setup window.
 Its "Restore previous package" button reactivates a
 verified earlier host installation when one is available. The desktop shortcut
-remembers the selected mod folder and the private Factorio 2.0 configuration.
+remembers the mod folder and transport chosen by the last successful setup.
 
 Hardware and local connections
 
@@ -111,10 +126,11 @@ window can check for matching optional graphics drivers and open Windows Update,
 where you choose whether to install an update.
 
 The host and its logs normally live in %LOCALAPPDATA%\FactorioEnemyDirector.
-The launcher supplies --enable-lua-udp 61345 and a private config.ini. For a
-Factorio 2.0 multiplayer host the reply connection uses 127.0.0.1:61346.
-The private config.ini and rcon.key in factorio-2.0-host hold your local
-RCON password. Keep both on the host. Other players join through Factorio.
+The launcher supplies --enable-lua-udp 61345. On Factorio 2.1.25 the host
+and game exchange native loopback UDP. On 2.0.77 the game sends UDP and the
+host replies over local RCON at 127.0.0.1:61346. That series uses a private
+config.ini and rcon.key under factorio-2.0-host. Keep both files on the host.
+Other players join through Factorio.
 
 Mother Brain uses the base URL (normally ending in /v1) and model ID you
 assign to a profile. A selected profile can send observations to that endpoint.

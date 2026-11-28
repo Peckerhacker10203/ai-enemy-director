@@ -1,11 +1,11 @@
-Enemy Director
+AI Enemy Director
 
 The MIT License in LICENSE.txt covers the project's own software and its
-associated documentation. The mod icon was created for Enemy Director.
+associated documentation. The mod icon was created for AI Enemy Director.
 Factorio, its base-game content and Space Age belong to Wube Software Ltd.
 The game supplies its own assets when this mod runs.
 
-Rampant by Veden and Rampant, fixed by Dimm2101 inspired Enemy Director.
+Rampant by Veden and Rampant, fixed by Dimm2101 inspired AI Enemy Director.
 Rampant Arsenal (Fork), Combat
 mechanics overhaul, Bob's Warfare, Bob's Vehicle Equipment and Alien Loot
 Economy are independently published mods available through Factorio.

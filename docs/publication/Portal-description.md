@@ -1,20 +1,25 @@
-# Enemy Director
+# AI Enemy Director
 
-A scout spots a radar behind your wall. If it gets home, the colony can spend its next wave on that radar. If a turret starts cutting down the attackers, their group can change course before the colony plans another raid. Enemy Director gives the enemies on Nauvis both kinds of decision.
+Local AI models direct the enemy colonies on Nauvis. A scout that makes it home can reveal a gap in your defenses. Liquid can send a wave there, and Laya can redirect an exposed group while the fight is still happening. The colony compares damage and losses at that front before recruiting the next wave. An optional Mother Brain can compare observed fronts, concentrate several groups on one exposed factory or keep credits for a later operation.
 
-**Joining a game?** Match the host’s Enemy Director release. Copy its game mod ZIP unopened into your Factorio mods folder and enable it. Windows and Linux players use the same file. [Enemy Director releases](https://github.com/Peckerhacker10203/enemy-director/releases)
+**Joining on Windows or Linux?** Install **AI Enemy Director** from the in-game Mods menu and sync with the host. Only the Windows host or solo player needs the companion. Choose the downloads for your installed Factorio series.
 
-Enemy Director is a free, unofficial community mod. Keep a separate backup before adding, updating or removing it. The project's own code is provided as is under MIT. Mandatory rights and remedies under applicable law remain available. Each player can reopen the player notice in the Enemy Director window.
+- **Factorio 2.0.77 (Legacy)** · [Game mod and Windows host](https://github.com/Peckerhacker10203/enemy-director/releases/tag/v0.9.20)
+- **Factorio 2.1.25 and later 2.1 patches** · [Game mod and Windows host](https://github.com/Peckerhacker10203/enemy-director/releases/tag/v0.9.21)
 
-**Hosting or playing alone on Windows x64?** Choose the ZIP with `-host_` in its name from the same release. Extract the entire package and run `Start.cmd` with Factorio closed. It includes the matching game mod and starts Factorio through Steam. A fresh installation defaults to Dual mode and downloads about 1.55 GB of model weights plus the runtime. Compact mode needs about 1.10 GB of weights and runs both roles on one Liquid worker.
+Each release contains one game ZIP and one matching Windows host ZIP. **Active version** in Factorio lists the copies installed in your profile. Keep the game ZIP for your series in the mod directory. Older copies can be kept outside that directory for an older save or server.
+
+AI Enemy Director is a free, unofficial community mod. Keep a separate backup before adding, updating or removing it. The project's own code is provided as is under MIT. Mandatory rights and remedies under applicable law remain available. Each player can reopen the player notice in the AI Enemy Director window.
+
+**Hosting or playing alone on Windows x64?** Choose the ZIP with `-host_` in its name from the same release. Extract the entire package and run `Start.cmd` with Factorio closed. It includes the matching game mod and starts Factorio through Steam. A fresh installation defaults to Dual mode and downloads about 1.55 GB of model weights plus the runtime. Compact mode downloads 449 MB of Laya 421M weights and runs both roles on a single worker.
 
 The host needs Microsoft's separately installed **.NET 10 Desktop Runtime for Windows x64**. The launcher checks for it and shows the host notice before installing the models. [Microsoft .NET 10 downloads](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
 
 ## How the colonies fight
 
 * **Laya 421M** reacts for a group already in the field. It can hold its objective, take a feasible detour or withdraw under fire. Factorio verifies that the group, target and order are still valid when the answer arrives.
-* **Liquid d1-2B** decides what the colony can do with its available animals and wave credits. It can send a scout, defend a nest or coordinate attacks on different fronts. Pollution at known nests and witnessed nest losses can increase income. In a developed Nightmare game, the default limits allow up to three fronts of 60 animals each when the colony can afford them.
-* **Mother Brain** is an optional strategic planner. It receives a compact report when there is a planning opportunity. A host-approved endpoint can compare observed fronts, ask for a route probe or set a savings threshold, then review the outcome of a mission. Hosts can also enable small schematic maps of observed positions. Liquid can organize a campaign with Mother Brain off.
+* **Liquid d1-2B** decides what the colony can do with its available animals and wave credits. It can send a scout, defend a nest or coordinate attacks on different fronts. Pollution at known nests and witnessed nest losses can increase income. In a developed Nightmare game, the default limits allow up to three groups of 60 when enough recruits and credits are available. They can converge on one observed objective or attack separate fronts. A visible, destructible hostile building can be a target, including modded buildings, belts, pipes and rails. The colony considers observed turret coverage before choosing where to raid.
+* **Mother Brain** is an optional strategic planner. It receives a compact report when there is a planning opportunity. A host-approved endpoint can compare observed fronts, ask for a route probe or set a savings threshold, then review the outcome of a mission. Hosts can also enable small schematic maps of observed positions. The local operations worker can organize raids with Mother Brain off.
 
 ## What the swarm can learn
 
@@ -26,7 +31,7 @@ You have tools to respond. Radar can report moving groups, teammates can claim a
 
 ## Compatibility
 
-Enemy Director 0.8.2 requires **Factorio 2.0.77** or a later patch in the **2.0 series**. The game tests ran on 2.0.77. The Director manages enemies on **Nauvis**, including with Space Age enabled. All five integrations are optional to install.
+Both editions direct enemies on **Nauvis**, including when Space Age is enabled. The native compatibility tests covered Factorio **2.0.77** and **2.1.25** with the combat mods below installed individually and together. Each integration is optional. The 2.1 menu marks Rampant Arsenal (Fork) as recommended. On 2.0 the recommendation appears in the description.
 
 | Mod | What changes |
 |---|---|
@@ -36,4 +41,4 @@ Enemy Director 0.8.2 requires **Factorio 2.0.77** or a later patch in the **2.0 
 | Bob’s Vehicle Equipment | Visible mobile sources can be associated with observed hits. A vehicle’s equipment grid stays private. Requires Bob’s Library. |
 | Alien Loot Economy | Director brood inherit loot from their parent units. Alien Loot handles ore drops and kill progression. Requires Quality. |
 
-Open **Enemy Director** on the map to check model readiness or save a support report. Game admins can also adjust difficulty and other live settings there. The FAQ covers first launch, privacy and multiplayer.
+Open **AI Enemy Director** on the map to check model readiness or save a support report. Game admins can also adjust difficulty and other live settings there. The FAQ covers first launch, privacy and multiplayer.

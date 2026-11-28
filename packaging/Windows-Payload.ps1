@@ -1,17 +1,15 @@
 # Shared by the two Windows package builders (PowerShell 7).
-function Get-DirectorReleaseVersion([string] $Root) {
-    $game = Get-Content -Raw -LiteralPath (Join-Path $Root 'mod/info.json') | ConvertFrom-Json
-    $target = Get-Content -Raw -LiteralPath (Join-Path $Root 'packaging/Factorio-2.0.json') | ConvertFrom-Json
-    if ($game.version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+$' -or $target.version -cne $game.version) {
-        throw 'The Factorio target and mod/info.json must specify the same release version.'
-    }
+. (Join-Path $PSScriptRoot 'Release-Target.ps1')
+function Get-DirectorReleaseVersion([string]$Root, [ValidateSet('2.0','2.1')][string]$FactorioSeries = '2.0') {
+    $target = Get-DirectorReleaseTarget $Root $FactorioSeries
+    $sourceVersion = (Get-Content -Raw -LiteralPath (Join-Path $Root 'mod/info.json') | ConvertFrom-Json).version
     foreach ($project in @('host/EnemyDirector.Host.csproj','setup/EnemyDirector.Setup.csproj')) {
-        $version = ([xml](Get-Content -Raw -LiteralPath (Join-Path $Root $project))).Project.PropertyGroup.Version
-        if ($version -cne $game.version) {
-            throw "The release version in $project must match mod/info.json ($($game.version))."
+        $defaultVersion = ([xml](Get-Content -Raw -LiteralPath (Join-Path $Root $project))).Project.PropertyGroup.Version
+        if ($defaultVersion -cne $sourceVersion) {
+            throw "The default version in $project must match the shared source manifest."
         }
     }
-    return $game.version
+    return $target.version
 }
 
 function Get-DirectorPayloadFiles([string] $Name) {

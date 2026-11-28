@@ -20,7 +20,7 @@ static class Program
             using var running=new EnemyDirector.Shared.HostControl(data,typeof(Program).Assembly.Location,stop);
             Directory.CreateDirectory(data);
             string ready=Path.Combine(data,"fixture.pid");
-            File.WriteAllLines(ready+".tmp",[Environment.ProcessId.ToString(),typeof(Program).Assembly.Location]);
+            File.WriteAllLines(ready+".tmp",[Environment.ProcessId.ToString(),typeof(Program).Assembly.Location, args.Contains("--legacy-rcon-port") ? "rcon" : "udp"]);
             File.Move(ready+".tmp",ready,true);
             try { await Task.Delay(Timeout.Infinite,stop.Token); } catch(OperationCanceledException) { }
             return;
@@ -56,16 +56,18 @@ static class Program
             Check(secretAcl.GetAccessRules(true,true,typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>()
                 .All(rule=>rule.AccessControlType!=AccessControlType.Allow || rule.IdentityReference.Equals(user)),
                 "private secret can only be read by the installing Windows user");
-            await ShortcutLaunch(scratch);
+            PreferredSeries(scratch);
             await Install(scratch);
+            await ShortcutLaunch(scratch,false);
+            await ShortcutLaunch(scratch,true);
             await StalledDownload(scratch);
             Console.WriteLine("PASS managed payload pins and repair, legacy slot migration and rollback, verified launch paths, portable setup copies, receipt recovery, device rebinding, stalled HTTP and resumed downloads.");
         }
         finally { Directory.Delete(scratch,true); }
     }
-    static async Task ShortcutLaunch(string temp)
+    static async Task ShortcutLaunch(string temp,bool nativeUdp)
     {
-        var kit=new Installation(Path.Combine(temp,"shortcut launch"));
+        var kit=new Installation(Path.Combine(temp,nativeUdp ? "2.1 shortcut launch" : "2.0 shortcut launch"));
         const string relative="bundles/shortcut";
         var slot=Directory.CreateDirectory(Path.Combine(kit.Root,relative)).FullName;
         var fixture=Path.Combine(AppContext.BaseDirectory,"InstallRecoveryChecks");
@@ -80,25 +82,51 @@ static class Program
         File.WriteAllText(Path.Combine(slot,"receipt.json"),JsonSerializer.Serialize(new Receipt("fixture",files.ToArray())));
         File.WriteAllText(Path.Combine(kit.Root,"active.json"),JsonSerializer.Serialize(new InstallationState(new(relative,"cpu","cpu"),null)));
         var pid=Path.Combine(kit.Data,"fixture.pid");
-        kit.StartHost();
+        if (nativeUdp) kit.RememberLaunch(false,61344,"2.1",Path.Combine(temp,"fresh 2.1 mods"));
+        var first=kit.StartHost();
         Check(SpinWait.SpinUntil(()=>File.Exists(pid),TimeSpan.FromSeconds(15)),"managed fixture started");
         var readiness=File.ReadAllLines(pid);
         using var process=System.Diagnostics.Process.GetProcessById(int.Parse(readiness[0]));
+        System.Diagnostics.Process? replacement=null;
         try
         {
             Check(EnemyDirector.Shared.HostControl.IsRunning(kit.Data,Path.Combine(slot,"EnemyDirector.Host.dll")),
                 "fixture registered its matching running entry: "+readiness[1]);
-            Check(File.Exists(Path.Combine(kit.Root,"factorio-2.0-host","config.ini")),
-                "fresh unsuffixed shortcut prepares the public Factorio 2.0 multiplayer config");
+            Check(nativeUdp ? first.Config==null && readiness[2]=="udp" : File.Exists(first.Config) && readiness[2]=="rcon",
+                "fresh shortcut launches the transport selected at installation");
             string mods=Path.Combine(temp,"custom mod profile");
             kit.StartHost(modDirectory:mods);
             var next=new Installation(kit.Root).StartHost();
-            Check(next.ModDirectory==mods && next.Config==Path.Combine(kit.Root,"factorio-2.0-host","config.ini") &&
+            Check(next.ModDirectory==mods && next.Config==first.Config &&
                 !process.HasExited && Installation.SteamStart("steam.exe",next.ModDirectory,next.Config).ArgumentList.Contains(mods),
                 "shortcut reuses the selected Steam mod directory and host without restarting its process");
+            kit.RememberLaunch(nativeUdp,61344,nativeUdp ? "2.0" : "2.1",mods);
+            var switched=new Installation(kit.Root).StartHost();
+            Check(process.WaitForExit(15000) && (switched.Config!=null)==nativeUdp &&
+                SpinWait.SpinUntil(()=>File.ReadAllLines(pid)[2]==(nativeUdp ? "rcon" : "udp"),TimeSpan.FromSeconds(15)),
+                "after switching series the shortcut replaces the previous host with the selected transport");
+            replacement=System.Diagnostics.Process.GetProcessById(int.Parse(File.ReadAllLines(pid)[0]));
         }
-        finally {kit.StopHost(); Check(process.WaitForExit(15000),"fixture host stopped");}
+        finally {
+            kit.StopHost();
+            using(replacement) Check(process.WaitForExit(15000) && (replacement?.WaitForExit(15000) ?? true),"fixture hosts stopped");
+        }
     }
+    static void PreferredSeries(string temp)
+    {
+        var kit=new Installation(Path.Combine(temp,"fresh 2.1 shortcut"));
+        string mods=Path.Combine(temp,"factorio 2.1 mods");
+        kit.RememberLaunch(false,61344,"2.1",mods);
+        Check(kit.SelectedModDirectory()==mods && !File.Exists(Path.Combine(kit.Root,"host-start.json")),
+            "fresh install-only 2.1 stores a selection before a host is started");
+        var selection=kit.PreferredLaunch();
+        Check(!selection!.LegacyRcon && selection.ModDirectory==mods,"2.1 shortcut selects native UDP");
+        kit.RememberLaunch(true,61344,"2.0",mods);
+        Check(kit.PreferredLaunch() is {LegacyRcon:true,LegacySeries:"2.0"},"2.0 selects RCON after 2.1");
+        kit.RememberLaunch(false,61344,"2.1",mods);
+        Check(!kit.PreferredLaunch()!.LegacyRcon,"2.1 selects native UDP after 2.0");
+    }
+
     static async Task Install(string temp)
     {
         string source=Directory.CreateDirectory(Path.Combine(temp,"source")).FullName;
@@ -130,10 +158,29 @@ static class Program
         }
         var initial=await Build("A");
         var compactKit=new Installation(Path.Combine(temp,"compact kit"));
+        // A previous installation used the same 'compact' preference with Liquid-only weights.
+        Catalog.LegacyCompact=true;
+        var previousCompact=await compactKit.InstallAsync("vulkan",[],host,source,true,null,default,"compact");
+        Catalog.LegacyCompact=false;
+        string oldWeight=Path.Combine(compactKit.Root,previousCompact.Directory,"weights","d1-2B-Q4_K_M.gguf");
+        Check(File.Exists(oldWeight),"legacy Compact fixture has Liquid");
+        try { compactKit.StartHost(); throw new Exception("an outdated Compact shortcut started its old worker"); }
+        catch(IOException e) when(e.Message.Contains("update the Compact model to Laya")) {}
+        using var stop=new CancellationTokenSource();
+        var running=new EnemyDirector.Shared.HostControl(compactKit.Data,host,stop);
+        var untilStopped=Task.Run(async () => {
+            try { await Task.Delay(Timeout.Infinite,stop.Token); } catch (OperationCanceledException) { }
+            running.Dispose();
+        });
         var compact=await compactKit.InstallAsync("vulkan",[],host,source,true,null,default,"compact");
+        bool stopped=stop.IsCancellationRequested;
+        await stop.CancelAsync();
+        await untilStopped;
+        Check(stopped,"completed Compact migration must stop the old worker");
+        Check(compact.Directory!=previousCompact.Directory && File.Exists(oldWeight),"Compact migration must preserve the old slot");
         string[] compactWeights=Directory.GetFiles(Path.Combine(compactKit.Root,compact.Directory,"weights"));
-        Check(compactWeights.Length==1 && Path.GetFileName(compactWeights[0])=="d1-2B-Q4_K_M.gguf" &&
-            compact.ModelMode=="compact","compact installation contains only the pinned Liquid model");
+        Check(compactWeights.Length==1 && Path.GetFileName(compactWeights[0])=="Laya-Q8_0.gguf" &&
+            compact.ModelMode=="compact","compact installation must contain only the pinned Laya model");
         Check(await compactKit.InstallAsync("vulkan",[],host,source,true,null,default)==compact,
             "repair preserves compact mode and reuses the verified slot");
         var dual=await compactKit.InstallAsync("vulkan",[],host,source,true,null,default,"dual");

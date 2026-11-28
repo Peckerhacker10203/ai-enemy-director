@@ -86,6 +86,11 @@ assert(not weapons.of(repair).offensive)
 -- handled through damage events instead.
 local mine=device(7,'land-mine','land-mine',0,-10,5)
 assert(not contacts.is_objective(mine))
+local mod_turret=device(100,'modded-spit-emplacement','turret',2,-8,32)
+local generic_profile=weapons.of(mod_turret)
+assert(generic_profile.offensive and not generic_profile.known,'generic player-owned turret has a real attack')
+local key,risk,cover=contacts.front_key(observer,gun,{mod_turret})
+assert(risk>=1 and cover>=1 and key:find('emplacement',1,true),'unknown gun contributes measured coverage')
 -- CMO's separate spitter flag and the loaded delivery both matter.
 script.active_mods['combat-mechanics-overhaul']='0.7.2'
 settings={startup={['spitter-spit-blockable']={value=true}}}
