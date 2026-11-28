@@ -1,0 +1,13 @@
+/out/
+**/bin/
+**/obj/
+.vs/
+*.user
+*.suo
+__pycache__/
+*.pyc
+*.gguf
+*.log
+*.sqlite*
+.env
+.env.*
