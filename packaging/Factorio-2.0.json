@@ -1,0 +1,12 @@
+{
+  "version": "0.7.3",
+  "factorio_version": "2.0",
+  "dependencies": [
+    "base >= 2.0.77",
+    "+ RampantArsenalFork",
+    "? combat-mechanics-overhaul",
+    "? bobwarfare",
+    "? bobvehicleequipment",
+    "? alien-module"
+  ]
+}

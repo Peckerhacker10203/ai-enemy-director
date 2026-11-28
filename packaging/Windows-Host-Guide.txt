@@ -1,0 +1,95 @@
+Enemy Director for Factorio 2.0 | Windows x64 host guide
+Copyright (c) 2026 Enemy Director contributors. Enemy Director code is licensed
+under the MIT License in LICENSE.txt. Keep a backup before enabling, updating
+or removing the mod. The Windows host notice is in Host-notice.txt.
+
+Hosting or playing alone
+
+1. Close Factorio. Extract the entire Windows host ZIP into a folder and open
+   Start.cmd. The launcher detects Factorio in your Steam libraries and checks
+   that it belongs to the 2.0 series, patch 2.0.77 or later.
+2. This host requires Microsoft's .NET 10 Desktop Runtime for Windows x64.
+   If it is missing, get the Desktop Runtime x64 directly from Microsoft at
+   https://dotnet.microsoft.com/en-us/download/dotnet/10.0 and run Start.cmd
+   again. Read the project notice and choose "I understand and want to continue"
+   or "Exit setup". Setup remembers the exact text for this installation.
+3. The launcher downloads Laya 421M Q8_0, Liquid d1-2B Q4_K_M
+   and the selected llama.cpp runtime. The two models total 1.55 GB, plus
+   the runtime for your hardware. Review the model and runtime terms in
+   the legal folder before installation. Setup checks every download against
+   its pinned SHA-256 and reuses verified files after an interruption.
+4. The launcher installs the included mod in %APPDATA%\Factorio\mods, selects
+   its version and starts the model host and Factorio through Steam.
+5. Enable "Enemy Director for new maps" in the mod settings before starting
+   a Nauvis map with enemies. Leave "Combat test without models" off for AI
+   play. Load the map and open Enemy Director. Laya and d1 should both
+   report "ready" after their first load. Mother Brain can stay off.
+
+Joining another player's game
+
+Use Factorio's mod sync when joining, or copy factorio-enemy-director_<version>.zip
+unchanged to your mods folder. Windows normally uses %APPDATA%\Factorio\mods
+and Linux uses ~/.factorio/mods. Match the host's Factorio patch, active mods
+and startup settings. The host runs the models for every player.
+
+Running the launcher again
+
+Double-click Start.cmd to update or repair the selected installation. If a download stopped,
+run it again to resume. If Windows blocks the downloaded scripts, compare the
+archive's SHA-256 with the release checksum first. For a verified download,
+open the ZIP's Properties, select Unblock if offered, and extract again.
+
+PowerShell commands, run from the extracted folder
+
+For unattended first use, read Host-notice.txt and add -AcceptProjectNotice
+to acknowledge it. -DeclineProjectNotice exits before installation or game
+changes. To read the text again, open Host-notice.txt or run
+  dotnet .\EnemyDirector.Setup.dll --show-project-notice
+
+  .\Install-and-Play.ps1 -Action Play
+      Start the active installation. After restoring a previous package, this
+      keeps the restored version active. Start.cmd updates it to this release.
+
+  .\Install-and-Play.ps1 -HostOnly
+      Install and start the host. The terminal prints the exact Steam launch
+      options for manually starting this Factorio branch. For a separate
+      game instance, -GameVersion 2.0.77 sets the target explicitly.
+
+  .\Install-and-Play.ps1 -HostOnly -ImportDirectory "D:\Model cache" -Offline
+      Use original GGUF files and runtime ZIPs with their upstream filenames.
+      Offline mode requires every file for the selected backend locally.
+
+  .\Install-and-Play.ps1 -ModDirectory "D:\Factorio\mods" -HostDirectory "D:\Director"
+      Install in custom folders and launch Steam with the selected mod folder.
+      Supply the same -HostDirectory for subsequent maintenance commands.
+
+  .\Install-and-Play.ps1 -Action Stop
+  .\Install-and-Play.ps1 -Action Profiles
+  .\Install-and-Play.ps1 -Action Diagnostics
+
+The Profiles window manages optional Mother Brain endpoints, API keys and
+world memory. Diagnostics saves a local JSON report and prints its location.
+Use "Save support report" in the mod window for in-game status and counters.
+Run "dotnet .\EnemyDirector.Setup.dll" for the advanced setup window.
+Its "Restore previous package" button reactivates a
+verified earlier host installation when one is available. The desktop shortcut
+remembers the selected mod folder and the private Factorio 2.0 configuration.
+
+Hardware and local connections
+
+Setup automatically tries CUDA on a compatible NVIDIA driver, Vulkan on
+supported graphics hardware, and CPU as a fallback. -Backend cpu selects CPU
+explicitly. Compatible AMD systems can select -Backend rocm-10.0. The advanced
+window can check for matching optional graphics drivers and open Windows Update,
+where you choose whether to install an update.
+
+The host and its logs normally live in %LOCALAPPDATA%\FactorioEnemyDirector.
+The launcher supplies --enable-lua-udp 61345 and a private config.ini. For a
+Factorio 2.0 multiplayer host the reply connection uses 127.0.0.1:61346.
+The private config.ini and rcon.key in factorio-2.0-host hold your local
+RCON password. Keep both on the host. Other players join through Factorio.
+
+Mother Brain uses the base URL (normally ending in /v1) and model ID you
+assign to a profile. A selected profile can send observations to that endpoint.
+Sharing observed sector sketches is a separate option. API keys are stored in
+Windows Credential Manager. See legal/ for upstream terms and download sources.

@@ -1,0 +1,165 @@
+local groups=require("field.recruitment")
+local contacts=require("field.contact_map")
+local intel=require("field.intelligence")
+local colonies=require("campaign.colonies")
+local brood=require("campaign.brood")
+local front={}
+
+function front.enabled(rules)
+  return (rules.recruit_limit or 0)>6
+end
+
+function front.available(s,nest)
+  for _,op in pairs(s.operations) do
+    if op.kind=="objective" and op.nest==nest and not op.primary_end then return false end
+  end
+  for _,op in pairs(s.missions or {}) do
+    if op.large_lead and op.nest==nest then return false end
+  end
+  return true
+end
+
+local function distance(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
+
+-- Search registered neighbors only. A witnessed parent/daughter connection
+-- can contribute across a longer route. Rotate the bounded window on launch.
+local function sources(s,origin,target,tick,rules)
+  local nearby={}
+  local sites=storage.fed_colonies and storage.fed_colonies.sites or {}
+  local home=sites[origin.unit_number]
+  for _,entry in ipairs(s.nests) do
+    local n=entry.nest
+    if n~=origin and contacts.is_nest(n) and n.active and n.surface==origin.surface then
+      local d=distance(origin.position,n.position)
+      local site=sites[n.unit_number]
+      local family=home and site and (home.parent==site.id or site.parent==home.id)
+      if (d<=96^2 or (family and d<=224^2)) and colonies.raid_allowed(n,tick,rules)
+        and (not target or intel.report_allowed(s,n,target,tick,rules)) then
+        nearby[#nearby+1]={nest=n,d=d}
+      end
+    end
+  end
+  table.sort(nearby,function(a,b) return a.d<b.d or (a.d==b.d and a.nest.unit_number<b.nest.unit_number) end)
+  local list={origin}
+  local e=s.nests[s.index[origin.unit_number]]
+  local at=(e and e.donor_cursor or 0)
+  -- Vanilla nests own at most seven animals. With three guards retained,
+  -- a mature 60-animal front often needs considerably more than ten donors.
+  for i=1,math.min(31,#nearby) do list[#list+1]=nearby[(at+i-1)%#nearby+1].nest end
+  return list
+end
+
+local function supply(s,origin,target,tick,rules,cache)
+  local choices,sources_by_unit={},{}
+  for _,n in ipairs(sources(s,origin,target,tick,rules)) do
+    local free=cache[n.unit_number]
+    if not free then free=groups.free_units(n,nil,128) cache[n.unit_number]=free end
+    local bin={nest=n,free=free,remaining=0,melee={},ranged={},siege={}}
+    choices[#choices+1]=bin
+    for _,u in ipairs(free) do
+      -- Native animals have a home. Assign unclaimed overlapping animals
+      -- exactly once, including those that will stay home as the garrison.
+      local old=sources_by_unit[u.unit_number]
+      local d=distance(u.position,n.position)
+      if not old or d<old.d or (d==old.d and n.unit_number<old.id) then
+        sources_by_unit[u.unit_number]={d=d,id=n.unit_number}
+      end
+    end
+  end
+  for _,bin in ipairs(choices) do
+    for _,u in ipairs(bin.free) do
+      if sources_by_unit[u.unit_number].id==bin.nest.unit_number then
+        local role=brood.is_siege(u.name) and "siege" or brood.role(u.name)
+        bin[role][#bin[role]+1]=u
+        bin.remaining=bin.remaining+1
+      end
+    end
+    bin.remaining=math.max(0,bin.remaining-(rules.reserve and 3 or 2)-colonies.garrison(bin.nest))
+  end
+  return choices
+end
+
+local function select_units(s,nest,target,tick,rules,ratio,cache)
+  local bins=supply(s,nest,target,tick,rules,cache or {})
+  local chosen,ranged,siege,at={},0,0,1
+  local function take(role)
+    for offset=0,#bins-1 do
+      local i=(at+offset-1)%#bins+1
+      local bin=bins[i]
+      local bucket=bin[role]
+      while bin.remaining>0 and #bucket>0 do
+        local u=table.remove(bucket)
+        if not rules.joint_roster or rules.joint_roster[u.unit_number]==u then
+          bin.remaining=bin.remaining-1
+          at=i%#bins+1
+          return u
+        end
+      end
+    end
+  end
+  local function ranged_unit()
+    if siege<brood.siege_limit(#chosen+1) then
+      local u=take("siege")
+      if u then siege=siege+1 return u end
+    end
+    return take("ranged")
+  end
+  while #chosen<rules.recruit_limit do
+    local u
+    if ranged<math.floor((#chosen+1)*ratio+.5) then u=ranged_unit() or take("melee")
+    else u=take("melee") or ranged_unit() end
+    if not u then break end
+    if brood.role(u.name)=="ranged" then ranged=ranged+1 end
+    chosen[#chosen+1]=u
+  end
+  return chosen
+end
+
+function front.capacity(s,nest,target,tick,rules,cache)
+  if not front.available(s,nest) then return 0,{} end
+  local units=select_units(s,nest,target,tick,rules,.5,cache)
+  return #units,units
+end
+
+local function travel_ticks(spec,units)
+  local from=spec.nest.position
+  local length=math.sqrt(distance(from,spec.position))
+  if spec.final_position then length=length+math.sqrt(distance(spec.position,spec.final_position)) end
+  local speed=math.huge
+  for _,unit in ipairs(units) do speed=math.min(speed,unit.prototype.speed or .1) end
+  return math.ceil(length/math.max(.001,speed))
+end
+
+function front.lead_capacity(s,spec,tick,rules,cache)
+  if not spec.report or not front.enabled(rules) then return 0 end
+  local count,units=front.capacity(s,spec.nest,spec.report,tick,rules,cache)
+  if count>6 and tick+90+travel_ticks(spec,units)<=spec.fresh_until then return count end
+  return 0
+end
+
+function front.recruit(s,nest,target,tick,rules,offered,spec)
+  if not front.available(s,nest) then return end
+  local key=spec and spec.front or contacts.front_key(nest,target)
+  local ratio=.5
+  if rules.experience~=false and key then ratio=brood.mix(contacts.sector(target.position),key,tick,target) end
+  local selected=select_units(s,nest,target,tick,rules,ratio)
+  if spec and tick+90+travel_ticks(spec,selected)>spec.fresh_until then return end
+  local minimum=rules.joint_roster and offered or (offered and offered>6 and math.ceil(offered*.75) or 1)
+  if #selected<minimum then return end
+  local point
+  if #selected>6 then
+    local p,q=nest.position,target.position
+    local span=math.max(1,math.sqrt(distance(p,q)))
+    point={x=p.x+(q.x-p.x)/span*8,y=p.y+(q.y-p.y)/span*8}
+    if nest.surface.entity_prototype_collides(selected[1].name,point,false) then point=selected[1].position end
+  end
+  local group,scout,count=groups.form(nest,selected,rules.recruit_limit,point)
+  if group then
+    if count<minimum then group.destroy() return end
+    local e=s.nests[s.index[nest.unit_number]]
+    if e then e.donor_cursor=(e.donor_cursor or 0)+1 end
+  end
+  return group,scout,count,key
+end
+
+return front

@@ -1,0 +1,3 @@
+# The mod and companion archives include source files and notices byte for byte.
+# Preserve their original bytes when contributors clone with core.autocrlf enabled.
+* -text

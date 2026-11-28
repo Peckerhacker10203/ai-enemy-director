@@ -1,0 +1,362 @@
+-- All simulation changes come from ticks or Factorio-distributed input events.
+-- Local variables below affect only host-addressed transport (including on join).
+local bridge = {}
+local compatibility=require('compat.rules')
+local world=require("campaign.map_rules")
+local opening, local_boot, last_open = true, nil, nil
+-- Keep only recent game observations. Endpoint credentials and chat content
+-- never participate in a simulation trace.
+local function trace(entry)
+  local list=storage.fed_recent_decisions or {}
+  storage.fed_recent_decisions=list
+  list[#list+1]=entry
+  if #list>12 then table.remove(list,1) end
+end
+
+function bridge.booked(group,count,tick)
+  trace{event='departure',group=tostring(group),tick=tick,recruits=count}
+end
+
+-- Count synchronized game events only. Local UDP sends can differ on a joining peer.
+local function count(role,field)
+  local all=storage.fed_decision_counts or {}
+  storage.fed_decision_counts=all
+  local row=all[role] or {}
+  all[role]=row
+  row[field]=(row[field] or 0)+1
+end
+
+function bridge.applied(role)
+  count(role,'applied')
+end
+
+local function abandon(pending)
+  for key in pairs(pending) do count(key:match('^[^:]+'),'cancelled') end
+end
+
+local function id(value)
+  return type(value) == "string" and #value > 0 and #value <= 96 and value:match("^[%w_.:%-]+$")
+end
+
+function bridge.init()
+  if not storage.fed_link then
+    storage.fed_link={world="new", checkpoint="root", seq=0, outbox={}, pending={}, status="waiting", profiles={}}
+  end
+  storage.fed_link.host_port=settings.global["fed-host-port"].value
+  storage.fed_link.game_port=settings.global["fed-game-port"].value
+end
+
+local function address()
+  if game.is_multiplayer() then return 0 end
+  local player = game.connected_players[1]
+  return player and player.index
+end
+
+-- Use the synchronized server console on the older engine releases. Server UDP
+-- input is validated with Factorio 2.1.25 and enabled from that patch onward.
+local base_version = script and script.active_mods and script.active_mods.base or ""
+local patch_21 = tonumber(base_version:match("^2%.1%.(%d+)$"))
+local needs_console = base_version:match("^2%.0%.") ~= nil or (patch_21 ~= nil and patch_21 < 25)
+function bridge.console_input()
+  return needs_console and game.is_multiplayer()
+end
+
+local function send(packet)
+  local index = address()
+  if index == nil then return end
+  packet.v = 1
+  local data = helpers.table_to_json(packet)
+  if #data <= 1200 then helpers.send_udp(storage.fed_link.host_port,data,index) end
+end
+
+local function forget_plans(s)
+  s.plan,s.last_plan,s.plan_sector,s.plan_purchases=nil,nil,nil,nil
+  s.assessments,s.savings,s.mobilization=nil,nil,nil
+end
+
+function bridge.reset(notify)
+  local s = storage.fed_link
+  if not s then return end
+  if notify and s.session then send{kind="bye",world=s.world,boot=s.boot,session=s.session} end
+  if s.session then s.retired=s.session end
+  abandon(s.pending)
+  s.pending, s.roles, s.session, s.boot, s.status, s.brainStatus = {}, nil, nil, nil, "waiting", nil
+  s.brainDetail=nil
+  s.ticket=nil
+  s.last_reply,s.last_packet=nil,nil
+  forget_plans(s)
+  s.reset_tick = game.tick
+  opening, local_boot, last_open = true,nil,nil
+end
+
+function bridge.rules_changed()
+  local s=storage.fed_link
+  abandon(s.pending)
+  s.pending={}
+  forget_plans(s)
+  if opening then local_boot,last_open=nil,nil end
+end
+
+local function heartbeat(s, tick, options, boot, fresh, probe, challenge)
+  send{kind="hello",world=s.world, boot=boot, open=fresh, session=s.session,
+    checkpoint=s.checkpoint,brain=options.brain,experience=options.experience,images=options.images,
+    replyPort=s.game_port,replyTransport=bridge.console_input() and "rcon" or nil,
+    tick=tick,probe=probe,challenge=challenge}
+end
+
+function bridge.probe(options)
+  local s=storage.fed_link
+  local boot=opening and local_boot or s.boot
+  if boot and s.host_port~=s.game_port then heartbeat(s,game.tick,options,boot,opening,true) end
+end
+
+function bridge.tick(tick, options)
+  local s = storage.fed_link
+  if s.game_port==s.host_port then s.status="port-conflict" return end
+  -- In singleplayer a new runtime unambiguously means loading this save. A
+  -- multiplayer peer joining a running game must never change shared state.
+  if opening and not local_boot and not game.is_multiplayer() then bridge.reset(false) end
+  if opening then
+    local_boot = local_boot or ("b:"..tick..":"..storage.fed_generation)
+    if not last_open or tick-last_open >= 60 then
+      heartbeat(s,tick,options,local_boot,true)
+      last_open=tick
+    end
+  end
+  if tick % 120 == 0 and s.boot then
+    -- A joining client's local transport state can differ. Persistent
+    -- assignments below do not depend on that state.
+    if not opening then heartbeat(s,tick,options,s.boot,false) end
+  end
+  if s.last_packet and tick-s.last_packet>720 then
+    abandon(s.pending)
+    s.status,s.roles,s.pending,s.plan="waiting",nil,{},nil
+  end
+  if tick%60==0 then
+    for key,p in pairs(s.pending) do
+      if p.expires<tick then
+        count(key:match('^[^:]+'),'expired')
+        s.pending[key]=nil
+      end
+    end
+  end
+  local index=address()
+  if index ~= nil and not bridge.console_input() then helpers.recv_udp(index) end
+  if s.session and s.outbox[1] and tick%60==0 then bridge.flush() end
+end
+
+local function role_status(value)
+  if value=="ready" or value=="loading" or value=="error" or value=="off" then return value end
+  return "unknown"
+end
+local brain_status={off=true,ready=true,idle=true,planning=true,reviewing=true,busy=true,loading=true,error=true,
+  timeout=true,unavailable=true,["unknown-profile"]=true,["invalid-choice"]=true,
+  ["invalid-request"]=true,["credentials-unavailable"]=true,["memory-unavailable"]=true}
+
+local brain_details={["response-malformed"]=true,["response-too-large"]=true,["choice-not-offered"]=true,
+  ["response-truncated"]=true,["response-refused"]=true,["network-error"]=true,
+  ["credentials-unavailable"]=true,timeout=true,["invalid-request"]=true,busy=true}
+
+local function boot_tick(s,m,tick)
+  if m.world~=s.world or not id(m.boot) then return end
+  local start,gen=m.boot:match("^b:(%d+):(%d+)$")
+  start=tonumber(start)
+  if not start or start>tick then return end
+  if m.boot~=s.boot and (tonumber(gen)~=storage.fed_generation or
+    start<(s.reset_tick or 0) or (s.boot and start<s.boot_tick)) then return end
+  return start
+end
+
+function bridge.receive(event,from_console)
+  if from_console then
+    if not bridge.console_input() or event.player_index~=nil then return end
+  elseif bridge.console_input() or event.source_port~=storage.fed_link.host_port or event.player_index~=address() then
+    return
+  end
+  if type(event.payload)~="string" or #event.payload>1200 then return end
+  local ok,m=pcall(helpers.json_to_table,event.payload)
+  if not ok or type(m)~="table" or m.v~=1 then return end
+  local s=storage.fed_link
+  if m.kind=="challenge" then
+    if not boot_tick(s,m,event.tick) or type(m.challenge)~="string" or #m.challenge~=32 or
+      not m.challenge:match("^%x+$") then return end
+    local renewal=m.expiredSession~=nil
+    if renewal then
+      if not s.session or m.expiredSession~=s.session or m.boot~=s.boot then return end
+    elseif m.boot==s.boot and s.session then
+      return
+    end
+    -- This public ticket comes from a distributed input and is identical on
+    -- each peer. Only the machine currently opening the host socket echoes
+    -- an open challenge. A delayed HELLO cannot rotate a confirmed session.
+    s.ticket={nonce=m.challenge,boot=m.boot,tick=event.tick}
+    if (opening and m.boot==local_boot and not renewal) or (not opening and renewal) then
+      heartbeat(s,event.tick,world.get(),m.boot,not renewal,nil,m.challenge)
+    end
+    return
+  end
+  if m.kind=="ready" or m.kind=="loading" then
+    local start=boot_tick(s,m,event.tick)
+    if not start or not id(m.session) or m.session==s.retired then return end
+    local rotated=m.session~=s.session or m.boot~=s.boot
+    if rotated and (not s.ticket or s.ticket.boot~=m.boot or m.challenge~=s.ticket.nonce or
+      event.tick-s.ticket.tick>600) then return end
+    if s.world=="new" then
+      if not id(m.worldId) or m.worldId=="new" then return end
+      s.world=m.worldId
+    end
+    if rotated then
+      if s.session then s.retired=s.session end
+      abandon(s.pending)
+      s.pending,s.ticket={},nil
+      forget_plans(s)
+    end
+    s.boot,s.boot_tick,s.session,s.last_packet=m.boot,start,m.session,event.tick
+    s.episode_namespace=m.session
+    local roles=type(m.roles)=="table" and m.roles or {}
+    s.roles={tactic=role_status(roles.tactic),operation=role_status(roles.operation),brain=role_status(roles.brain)}
+    s.status=m.status=="degraded" and "degraded" or m.kind
+    s.brainStatus=brain_status[m.brainStatus] and m.brainStatus or nil
+    local detail=m.brainDetail
+    s.brainDetail=type(detail)=="string" and (brain_details[detail] or detail:match("^http%-[1-5]%d%d$")) and detail or nil
+    s.profiles={}
+    if type(m.profiles)=="table" then
+      for _,name in ipairs(m.profiles) do
+        if #s.profiles>=12 then break end
+        if id(name) and name~="off" then s.profiles[#s.profiles+1]=name end
+      end
+    end
+    if opening and local_boot==m.boot then
+      opening=false
+      heartbeat(s,event.tick,world.get(),s.boot,false)
+    end
+    return
+  end
+  if not s.session or m.session~=s.session or m.world~=s.world then return end
+  if m.kind=="ack" then
+    local ep=s.outbox[1]
+    if ep and ep.id==m.id and ep.checkpoint==m.checkpoint then
+      s.checkpoint=ep.checkpoint
+      table.remove(s.outbox,1)
+    end
+  elseif m.kind=="choice" and type(m.group)=="string" and
+    (m.role=="tactic" or m.role=="operation" or m.role=="plan") then
+    local p=s.pending[m.role..":"..m.group]
+    if p and p.request==m.request and p.generation==m.generation and event.tick<=p.expires
+      and (not m.tick or m.tick==p.tick) and (not m.expires or m.expires==p.expires)
+      and p.rules==storage.fed_generation and p.options[m.option] and not p.choice then
+      p.choice=m.option
+      count(m.role,'received')
+      s.last_reply=event.tick
+    else
+      count(m.role,'rejected_reply')
+    end
+  end
+end
+
+local function next_id(s)
+  s.seq=s.seq+1
+  return s.session..":"..s.seq
+end
+
+local function prefix(value,limit)
+  if #value<=limit then return value end
+  -- A modded prototype name may use UTF-8. The next byte must start a
+  -- character for the resulting substring to remain valid JSON text.
+  local next_byte=value:byte(limit+1)
+  while limit>0 and next_byte>=128 and next_byte<192 do
+    limit=limit-1
+    next_byte=value:byte(limit+1)
+  end
+  return value:sub(1,limit)
+end
+
+function bridge.request(role, group, generation, tick, lifetime, state, options, sector, grid, evidence, front)
+  local s=storage.fed_link
+  if not s.roles or not s.session or (role~="plan" and s.roles[role]~="ready") then
+    count(role,'not_ready')
+    return
+  end
+  local key=role..":"..group
+  local p=s.pending[key]
+  if p and p.expires>=tick then count(role,'pending_collision') return end
+  if p then s.pending[key]=nil count(role,'expired') end
+  local allowed, public={},{}
+  for i,o in ipairs(options) do
+    allowed[o.id]=true
+    public[i]={id=o.id,label=prefix(o.label,240)}
+  end
+  local packet={v=1,kind="observe",session=s.session,world=s.world,group=group,
+    role=role,generation=generation,tick=tick,expires=tick+lifetime,request=next_id(s),
+    state=prefix(state,650),options=public,sector=compatibility.memory_sector(sector,front),grid=grid}
+  if #helpers.table_to_json(packet)>1200 then packet.grid=nil end
+  -- Keep the legal choices even when eight long descriptions share one datagram.
+  for _,limit in ipairs{72,40} do
+    if #helpers.table_to_json(packet)<=1200 then break end
+    for _,item in ipairs(public) do item.label=prefix(item.label,limit) end
+  end
+  local bytes=#helpers.table_to_json(packet)
+  if bytes>1200 then
+    packet.state=prefix(packet.state,math.max(64,#packet.state-(bytes-1200)))
+  end
+  if #helpers.table_to_json(packet)>1200 then count(role,'too_large') return end
+  for _,note in ipairs(evidence or {}) do
+    local prior=packet.state
+    packet.state=prior.." "..note
+    if #packet.state>650 or #helpers.table_to_json(packet)>1200 then packet.state=prior end
+  end
+  s.pending[key]={request=packet.request,generation=generation,tick=tick,expires=packet.expires,
+    rules=storage.fed_generation,options=allowed,sector=sector}
+  count(role,'requested')
+  if not opening then send(packet) end
+  return true
+end
+
+function bridge.take(role,group,tick)
+  local s=storage.fed_link
+  local key=role..":"..group
+  local p=s.pending[key]
+  if not p then return end
+  if p.expires<tick or p.rules~=storage.fed_generation then
+    count(role,p.expires<tick and 'expired' or 'cancelled')
+    s.pending[key]=nil
+    return
+  end
+  if not p.choice then return end
+  local ids={}
+  for option in pairs(p.options) do ids[#ids+1]=option end
+  table.sort(ids)
+  trace{event='choice',tick=tick,observed=p.tick,sector=p.sector,role=role,group=group,options=ids,chosen=p.choice}
+  s.pending[key]=nil
+  count(role,'taken')
+  return p.choice,p.generation
+end
+
+function bridge.cancel(role,group)
+  local key=role..":"..group
+  if storage.fed_link.pending[key] then count(role,'cancelled') end
+  storage.fed_link.pending[key]=nil
+end
+
+function bridge.flush()
+  local s=storage.fed_link
+  local ep=s.outbox[1]
+  if not ep or not s.session or opening then return end
+  send{kind="episode",world=s.world,session=s.session,id=ep.id,checkpoint=ep.checkpoint,
+    parent=ep.parent,sector=ep.sector,outcome=ep.outcome,tick=ep.tick,summary=ep.summary}
+end
+
+function bridge.record(sector,outcome,tick,summary,front,scope)
+  summary=prefix(summary,384)
+  local s=storage.fed_link
+  trace{event='outcome',tick=tick,sector=sector,outcome=outcome,summary=summary:sub(1,384)}
+  if not s.episode_namespace or #s.outbox>=32 then return end
+  local tail=s.outbox[#s.outbox]
+  s.seq=s.seq+1
+  local key=s.episode_namespace..":"..s.seq
+  s.outbox[#s.outbox+1]={id=key,checkpoint=key,parent=tail and tail.checkpoint or s.checkpoint,
+    sector=compatibility.memory_sector(sector,front,scope),outcome=outcome,tick=tick,summary=summary}
+  if #s.outbox==1 then bridge.flush() end
+end
+
+return bridge

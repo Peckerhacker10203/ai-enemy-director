@@ -1,0 +1,37 @@
+## Which download do I need?
+
+Everyone installs **Enemy Director** in Factorio. Joining players on Windows or Linux can use Factorio’s built-in mod sync. The person hosting the game, including a solo player, also needs the **Windows x64 companion** for model-driven play. Open [GitHub Releases](https://github.com/Peckerhacker10203/enemy-director/releases) and choose the Windows host package matching the Factorio 2.0 mod. The supported player-facing launcher uses Windows and Steam.
+
+## What happens on first launch?
+
+Close Factorio, extract the host package and run `Start.cmd`. The host uses the separately installed Microsoft .NET 10 Desktop Runtime for Windows x64. If it is missing, follow the launcher instructions to Microsoft's download page. Read the Enemy Director host notice and choose whether to continue. Setup then checks existing files and downloads the pinned Laya and Liquid weights and a compatible llama.cpp runtime. Subsequent launches reuse verified files. The background host waits for an active map before starting the model workers. Use the launcher when hosting again so Factorio receives the required local connection settings.
+
+On the map, open **Enemy Director**. Look for **Decision models ready** and both **Laya** and **d1** ready. Keep **Combat test without models** off for model-driven play. That setting provides a separate rules-based mode for comparing combat behavior. A missing companion leaves model-driven play waiting for a host.
+
+## Does every player need a GPU or an AI account?
+
+Only the Windows host runs inference. The host setup supports local GPU runtimes and a CPU fallback. Reaction times vary with hardware and game load. A joining player needs the same Factorio patch, the same game mods and their required DLC. The two local models work without an account at an AI service.
+
+## How do I enable Mother Brain?
+
+On the Windows host, run `.\Install-and-Play.ps1 -Action Profiles` in PowerShell from the extracted companion folder. Save a profile containing the endpoint’s OpenAI-compatible base URL, model ID and any required credentials. In the game's map settings enter the saved alias under **Mother Brain host profile**. Use **off** to disable it. For live changes by multiplayer admins, enable **Allow game admins to select approved Mother Brain profiles** before the map first initializes the Director. An authorized server console can use `/enemy-director-profile <alias>` or `/enemy-director-profile off`.
+
+The planner runs when an eligible planning opportunity arises. Selecting a profile need not trigger an immediate request. For an endpoint that supports images, enable vision in the host profile and **Share observed sector sketches with Mother Brain** on the map.
+
+## What data leaves the computer?
+
+The Windows companion fetches model and runtime files from their upstream publishers during setup. Laya and Liquid process game observations on the host. The optional Mother Brain receives a compact game report at the endpoint the host selects. When enabled, image sharing sends a schematic of observed sectors. The endpoint operator can receive and retain what is sent to that service. The host stores API credentials in Windows Credential Manager. Other players select an approved profile by its alias.
+
+## How much control do the models have?
+
+Factorio builds a list of legal options for each decision and checks the selected option again before applying it. The models can direct existing groups within that list. A response that arrives after its deadline, or selects a move that has become impossible, is discarded. The simulation owns budgets, research prerequisites and movement commands.
+
+AI assistants were also used during development, documentation and testing. The gallery diagrams are drawn from the decision rules and from measurements in Factorio.
+
+## Can I add a combat mod to an existing save?
+
+Use Factorio’s usual save and mod-sync workflow, keeping a backup before changing your mod set. On load, Enemy Director reads the active prototypes and startup settings. Changing the combat rules invalidates earlier weapons knowledge. Rampant Arsenal (Fork) and Rampant, Fixed are separate mods. Rampant, Fixed 2.02.08 itself declares an incompatibility with Combat mechanics overhaul.
+
+## How do I report a problem?
+
+Open **Enemy Director → Save support report** on the affected map. Find `enemy-director-support.json` under Factorio’s `script-output` directory. Include the Factorio version, installed mod versions, difficulty, approximate tick and what happened. For a setup or model problem, the Windows host can also export companion diagnostics. Review any attachments before sharing them. Never post API keys, RCON credentials, or your Factorio account files.

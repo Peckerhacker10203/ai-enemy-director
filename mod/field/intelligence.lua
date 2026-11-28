@@ -1,0 +1,452 @@
+-- Field notes belong to the animal carrying them. A nest stores only coordinates
+-- and dated observations, never remote LuaEntity handles.
+local contacts = require("field.contact_map")
+local experience = require("field.local_experience")
+local intel = {}
+local fresh_ticks, report_ticks = 1800, 9600
+local directions = {{x=1,y=0},{x=0,y=1},{x=-1,y=0},{x=0,y=-1}}
+local industry = {["mining-drill"]=true, generator=true, boiler=true}
+local objective_types = require('compat.weapons').targets
+
+local function point(p) return {x=p.x,y=p.y} end
+local function dist(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
+local function chunk(p) return {x=math.floor(p.x/32),y=math.floor(p.y/32)} end
+local function key(p) return math.floor(p.x/32)..","..math.floor(p.y/32) end
+local function learning(rules)
+  if rules and rules.experience~=nil then return rules.experience end
+  local switch=settings and settings.global and settings.global["fed-experience"]
+  return not switch or switch.value
+end
+
+local function notebook(s,n)
+  if not contacts.is_nest(n) then return end
+  local entry=s.nests[s.index[n.unit_number] or 0]
+  if not entry or entry.nest~=n then return end
+  if not entry.notebook then entry.notebook={cards={},visits={},radars={},alarms={},connections={}} end
+  return entry.notebook
+end
+
+local function record(list,item,limit)
+  for i,old in ipairs(list) do
+    if old.id==item.id then
+      if old.seen>=item.seen then return false end
+      table.remove(list,i)
+      break
+    end
+  end
+  table.insert(list,1,item)
+  if #list>limit then table.remove(list) end
+  return true
+end
+
+local function get(list,id)
+  for _,item in ipairs(list) do if item.id==id then return item end end
+end
+
+local function live(n)
+  return contacts.is_nest(n) and n.active and not n.surface.peaceful_mode and not n.surface.no_enemies_mode
+end
+
+local function generated(surface,p)
+  return not surface.is_chunk_generated or surface.is_chunk_generated(chunk(p))
+end
+
+local function inspect(unit,tick,origin,wanted)
+  local sight=math.min(36,unit.prototype.vision_distance or 30)
+  local seen=unit.surface.find_entities_filtered{position=unit.position,radius=sight,type=objective_types,limit=48}
+  local best,best_score,productive=nil,math.huge,false
+  for _,e in ipairs(seen) do
+    if contacts.is_objective(e) and contacts.hostile(unit,e) and dist(unit.position,e.position)<=sight^2 then
+      local working=industry[e.type] and e.status==defines.entity_status.working
+      if working then productive=true end
+      local rank=working and 1 or (industry[e.type] and 2 or (e.type=="radar" and 3 or 4))
+      if wanted and e.unit_number==wanted then rank=0 end
+      local score=rank*10000+dist(unit.position,e.position)
+      if score<best_score or (score==best_score and e.unit_number<best.unit_number) then best,best_score=e,score end
+    end
+  end
+  if not best then return nil,nil end
+  local card={id=best.unit_number,kind=best.type,name=best.name,position=point(best.position),origin=origin,
+    seen=tick,hops=0,trail={origin},productive=productive,health=best.health,max_health=best.max_health,
+    force_index=best.force.index}
+  card.front=contacts.front_key(unit,best,seen)
+  -- A full scan has room for the complete eight-tile patch around this radar.
+  card.isolated=best.type=="radar" and #seen<48 and not productive and dist(unit.position,best.position)<=(sight-8)^2
+  return card,best
+end
+
+local function mark_radar(book,card)
+  if not card.productive and not card.isolated then return end
+  local sector=key(card.position)
+  local old=get(book.radars,sector)
+  if old and old.seen>=card.seen then return end
+  local previous=old and card.seen-old.seen<=report_ticks and old.count or 0
+  record(book.radars,{id=sector,seen=card.seen,count=card.productive and 0 or previous+1},8)
+end
+
+local function accept(book,card,learn)
+  if record(book.cards,card,4) and learn then mark_radar(book,card) end
+end
+
+local function field_hit(book,n,id,name,kind,position,health,seen)
+  record(book.cards,{id=id,name=name,kind=kind,impact=true,position=point(position),health=health,
+    seen=seen,origin=n.unit_number,hops=0,trail={n.unit_number}},4)
+end
+
+function intel.impact(s,n,target,tick,bearer)
+  local book=notebook(s,n)
+  if not book then return end
+  local profile=storage and storage.fed_compatibility
+  if profile and next(profile.integrations) then
+    if not (bearer and bearer.valid) then return end
+    book.returning_hits=book.returning_hits or {}
+    record(book.returning_hits,{id=bearer.unit_number,bearer=bearer,seen=tick,profile=profile.signature,
+      target=target.unit_number,name=target.name,kind=target.type,position=point(target.position),health=target.health},8)
+  else
+    field_hit(book,n,target.unit_number,target.name,target.type,target.position,target.health,tick)
+  end
+end
+
+local function migrate_hits(entry,book,n,tick)
+  local old=entry.contacts
+  if not old then return end
+  entry.contacts=nil
+  for i=#old,1,-1 do
+    local c=old[i]
+    if c.seen<=tick and tick-c.seen<=report_ticks then
+      -- In 0.2 the only trustworthy saved observations are id, health, x, y
+      -- and tick. Even reading c.entity.valid would disclose a later change.
+      field_hit(book,n,c.id,"reported structure","unknown",{x=c.x,y=c.y},c.health,c.seen)
+    end
+  end
+end
+
+local function frontier(n,book,tick)
+  local chosen,oldest
+  for k=0,3 do
+    local direction=directions[(n.unit_number+k)%4+1]
+    local dest={x=n.position.x+direction.x*48,y=n.position.y+direction.y*48}
+    local visited=get(book.visits,key(dest))
+    local missed=book.overdue_scouts and get(book.overdue_scouts,key(dest))
+    local last=visited and visited.seen or -1
+    if (not missed or tick-missed.seen>=3600) and (not visited or tick-last>=900)
+      and generated(n.surface,dest) and (not oldest or last<oldest) then
+      chosen,oldest=dest,last
+    end
+  end
+  return chosen
+end
+
+function intel.scout_timeout(s,v,tick)
+  if v.kind~="scout" then return end
+  local book=notebook(s,v.nest)
+  if not book then return end
+  book.overdue_scouts=book.overdue_scouts or {}
+  record(book.overdue_scouts,{id=key(v.position),seen=tick},4)
+end
+
+local function spec(n,kind,position,suffix,label,limit)
+  return {source="intel",nest=n,kind=kind,position=point(position),id=kind..":"..n.unit_number..":"..suffix,
+    label=label,limit=limit or 1}
+end
+
+local function contact_mission(n,card,tick)
+  local until_tick=card.seen+(card.impact and 900 or fresh_ticks)
+  local recent=tick<=until_tick
+  local kind=recent and "lead" or "search"
+  local v=spec(n,kind,card.position,card.id..":"..card.seen,
+    (recent and "Advance to last reported " or "Search old position of ")..card.name,recent and 3 or 1)
+  v.contact_id,v.seen,v.fresh_until=card.id,card.seen,until_tick
+  v.front=card.front or "unknown"
+  if recent and not card.impact and card.front and dist(n.position,card.position)>36^2 then
+    v.report={position=point(card.position),unit_number=card.id,name=card.name,type=card.kind,
+      health=card.health,max_health=card.max_health,force_index=card.force_index}
+  end
+  if card.front then v.label=v.label.." [last observed "..contacts.brief(card.front).."]" end
+  return v
+end
+
+local function visited(report,id)
+  for _,nest in ipairs(report.trail) do if nest==id then return true end end
+  return false
+end
+
+local function relay(s,n,book,tick,learn)
+  local reports={}
+  if learn then
+    for _,a in ipairs(book.alarms) do if a.origin==n.unit_number and tick-a.seen<1800 then reports[#reports+1]=a end end
+  end
+  for _,card in ipairs(book.cards) do if tick-card.seen<=report_ticks and card.hops<2 then reports[#reports+1]=card end end
+  if #reports==0 then return end
+  local nearby=n.surface.find_entities_filtered{type="unit-spawner",position=n.position,radius=144,force=n.force,limit=16}
+  table.sort(nearby,function(a,b)
+    local da,db=dist(a.position,n.position),dist(b.position,n.position)
+    return da<db or (da==db and a.unit_number<b.unit_number)
+  end)
+  for _,report in ipairs(reports) do
+    for _,other in ipairs(nearby) do
+      if live(other) and not visited(report,other.unit_number) then
+        local destination=notebook(s,other)
+        local copy=destination and get(report.alarm and destination.alarms or destination.cards,report.id)
+        if destination and (not copy or copy.seen<report.seen) then
+          local v=spec(n,"relay",other.position,other.unit_number..":"..report.id..":"..report.seen,
+            report.alarm and "Deliver a dated alarm to the neighboring nest" or "Carry a dated field report to the neighboring nest")
+          v.receiver,v.payload=other,report
+          return v
+        end
+      end
+    end
+  end
+end
+
+function intel.propose(s,n,tick,rules)
+  if not live(n) then return {} end
+  local book=notebook(s,n)
+  if not book then return {} end
+  migrate_hits(s.nests[s.index[n.unit_number]],book,n,tick)
+  local result={}
+  local learn=learning(rules)
+  local route=learn and rules.alternate_route and experience.probe(book,tick)
+  if route then
+    local v=spec(n,"probe",route.position,route.target..":"..route.side..":"..route.seen,
+      "Test the observed "..route.side.." approach to "..route.name.." with one scout")
+    v.contact_id,v.seen,v.route_side=route.target,route.seen,route.side
+    result[#result+1]=v
+  end
+  for _,card in ipairs(book.cards) do
+    local age=tick-card.seen
+    local recent=age<=(card.impact and 900 or fresh_ticks)
+    local bias=learn and get(book.radars,key(card.position))
+    if age>=0 and age<=report_ticks and (recent or rules.alternate_route)
+      and (not learn or not recent or (not experience.problem(book,card.id,tick) and experience.open_front(book,tick,rules)))
+      and not (card.kind=="radar" and bias and bias.count>=2 and tick-bias.seen<=report_ticks) then
+      local v=contact_mission(n,card,tick)
+      local approach=learn and v.kind=="lead" and experience.approved(book,card.id,tick)
+      if approach and dist(approach.goal,card.position)<=1 then
+        v.approach=approach
+        v.final_position=v.position
+        v.position=point(approach.position)
+        v.label="Advance via the scout's confirmed approach to "..card.name
+        v.id=v.id..":via:"..approach.seen
+      end
+      result[#result+1]=v
+      break
+    end
+  end
+  local runner=rules.reserve and relay(s,n,book,tick,learn)
+  if runner then result[#result+1]=runner end
+  local p=frontier(n,book,tick)
+  if p then
+    local cell=chunk(p)
+    local v=spec(n,"scout",p,cell.x..":"..cell.y,book.rising and "Scout neighboring ground for the source of rising pollution" or "Send one scout to explore and return")
+    result[#result+1]=v
+  end
+  return result
+end
+
+function intel.eligible(s,v,tick,rules)
+  if not live(v.nest) then return false end
+  for _,trip in pairs(s.missions or {}) do
+    if trip.spec.id==v.id then return false end
+  end
+  for _,candidate in ipairs(intel.propose(s,v.nest,tick,rules)) do
+    if v.id==candidate.id then return true end
+  end
+  return false
+end
+
+function intel.begin(s,op,tick)
+  local book=notebook(s,op.nest)
+  local p=op.nest.position
+  local baseline=op.nest.surface.get_pollution and op.nest.surface.get_pollution(p)
+  op.field_notes={stage="out",visits={},pollution=baseline,rising=book and book.rising}
+end
+
+local function deliver_relay(s,op,tick,learn)
+  local v=op.spec
+  local to=v.receiver
+  local source=v.payload
+  if not source or not live(to) or tick-source.seen>(source.alarm and 1800 or report_ticks) then return false end
+  local book=notebook(s,to)
+  if not book then return false end
+  local copy={}
+  for k,val in pairs(source) do copy[k]=val end
+  copy.trail={}
+  for _,id in ipairs(source.trail) do copy.trail[#copy.trail+1]=id end
+  copy.trail[#copy.trail+1]=to.unit_number
+  copy.hops=source.hops+1
+  if copy.alarm and learn then
+    copy.foreign=true
+    record(book.alarms,copy,4)
+  elseif not copy.alarm then accept(book,copy,learn) end
+  return true
+end
+
+local function deliver_home(book,notes,op,tick,learn)
+  for _,visit in ipairs(notes.visits) do record(book.visits,visit,12) end
+  if learn then experience.accept_changes(book,notes.changes) end
+  if notes.missing then
+    for i,card in ipairs(book.cards) do
+      if card.id==notes.missing and card.seen<=op.spec.seen then table.remove(book.cards,i) break end
+    end
+  end
+  if notes.card and tick-notes.card.seen<=report_ticks then accept(book,notes.card,learn) end
+  if learn and notes.invalidated and book.approved and book.approved.seen==notes.invalidated.seen
+      and book.approved.target==notes.invalidated.target then book.approved=nil end
+  if learn and notes.approach and tick-notes.approach.seen<=1800
+      and (not book.approved or notes.approach.seen>=book.approved.seen) then
+    book.approved=notes.approach
+  end
+  return {outcome="success",reason=notes.card and "Observed contact delivered by returning scout" or "Searched ground and delivered field survey"}
+end
+
+function intel.step(s,op,unit,tick,arrived,rules)
+  local v,notes=op.spec,op.field_notes
+  if not notes or not live(op.nest) or not unit or not unit.valid or not notebook(s,op.nest) then
+    return {outcome="failure",reason="Scout or reporting nest lost"}
+  end
+  if notes.bearer and notes.bearer~=unit.unit_number then return {outcome="failure",reason="Field report carrier lost"} end
+  if v.approach and notes.stage=="out" and not notes.next_position then
+    local expired=tick-v.approach.seen>1800
+    local open,reason=experience.check_approach(unit,v.approach)
+    if expired or open==false then
+      notes.stage="home"
+      notes.bearer=unit.unit_number
+      if reason=="changed" then notes.invalidated=v.approach end
+      return {position=point(op.nest.position)}
+    end
+  end
+  if op.large_lead and notes.stage=="out" then
+    local report=v.report
+    if tick>v.fresh_until then
+      notes.stage="home"
+      return {position=point(op.nest.position)}
+    end
+    if (not v.approach or notes.next_position) and (arrived or tick%30==0)
+        and dist(unit.position,report.position)<=math.min(36,unit.prototype.vision_distance or 30)^2 then
+      local card,entity=inspect(unit,tick,op.nest.unit_number,v.contact_id)
+      -- Water samples describe the observer's approach. The weapons and walls
+      -- covering the goal can be compared from the two actual sightings.
+      if card and card.id==v.contact_id and card.name==report.name and card.kind==report.type and
+          (not report.force_index or card.force_index==report.force_index) and dist(card.position,report.position)<=1 and
+          card.front:gsub("T%d+","")==v.front:gsub("T%d+","") then
+        return {attack=entity,reason="Paid scout confirmed the reported objective on site"}
+      end
+      if arrived or dist(unit.position,report.position)<=16^2 then
+        notes.stage,notes.missing,notes.card,notes.bearer="home",v.contact_id,card,unit.unit_number
+        return {position=point(op.nest.position)}
+      end
+      return
+    end
+  end
+  if not arrived then return end
+  local here=unit.position
+  local expected=notes.stage=="home" and op.nest.position or (notes.next_position or v.position)
+  if dist(here,expected)>8^2 then return end
+  local learn=learning(rules)
+  if notes.stage=="home" then return deliver_home(notebook(s,op.nest),notes,op,tick,learn) end
+  if v.kind=="relay" then
+    if deliver_relay(s,op,tick,learn) then return {outcome="success",reason="Dated report delivered to neighboring nest"} end
+    return {outcome="failure",reason="Receiver or dated report expired"}
+  end
+  local card,entity=inspect(unit,tick,op.nest.unit_number,v.contact_id)
+  notes.bearer=unit.unit_number
+  if learn and v.kind=="probe" and card and card.id==v.contact_id then
+    notes.approach=experience.witness_approach(unit,card,v.route_side)
+  end
+  if learn then notes.changes=experience.resight(notebook(s,op.nest),unit,tick) end
+  if not op.large_lead and card and card.id==v.contact_id and v.kind=="lead" and tick<=(v.fresh_until or v.seen+fresh_ticks) then
+    return {attack=entity,reason="Reported objective reacquired by the group on site"}
+  end
+  if v.final_position and not notes.next_position then
+    notes.next_position=point(v.final_position)
+    return {position=notes.next_position}
+  end
+  if v.kind~="probe" and v.contact_id and (not card or card.id~=v.contact_id) then notes.missing=v.contact_id end
+  notes.card=card
+  local pollution=unit.surface.get_pollution and unit.surface.get_pollution(here)
+  notes.visits[#notes.visits+1]={id=key(here),seen=tick,pollution=pollution}
+  if v.kind=="scout" and notes.rising and not card and #notes.visits==1 and pollution and notes.pollution
+    and pollution>notes.pollution+1 then
+    local dx,dy=v.position.x-op.origin.x,v.position.y-op.origin.y
+    local length=math.sqrt(dx*dx+dy*dy)
+    local next_pos={x=v.position.x+32*dx/length,y=v.position.y+32*dy/length}
+    if generated(unit.surface,next_pos) then notes.next_position=next_pos return {position=next_pos} end
+  end
+  notes.stage="home"
+  return {position=point(op.nest.position)}
+end
+
+function intel.observe(s,n,tick,rules)
+  if not live(n) then return end
+  local book=notebook(s,n)
+  if not book or (book.observed and tick-book.observed<60) then return end
+  book.observed=tick
+  for i=#(book.returning_hits or {}),1,-1 do
+    local row=book.returning_hits[i]
+    local unit=row.bearer
+    if tick-row.seen>report_ticks or row.profile~=storage.fed_compatibility.signature or not unit.valid
+        or unit.force~=n.force or unit.surface~=n.surface or (unit.health or 0)<=0 then
+      table.remove(book.returning_hits,i)
+    elseif dist(unit.position,n.position)<=8^2 then
+      field_hit(book,n,row.target,row.name,row.kind,row.position,row.health,row.seen)
+      table.remove(book.returning_hits,i)
+    end
+  end
+  if learning(rules) then experience.observe(book,n,tick) end
+  local pollution=n.surface.get_pollution and n.surface.get_pollution(n.position)
+  if pollution then
+    local old=book.pollution or pollution
+    book.rising=pollution>old+0.5 or (book.rising and pollution>=old)
+    book.pollution=pollution
+  end
+end
+
+function intel.alarm(s,n,tick,rules)
+  if not live(n) or not learning(rules) then return end
+  local book=notebook(s,n)
+  if book and (not book.last_alarm or tick-book.last_alarm>=300) then
+    record(book.alarms,{id="alarm-"..n.unit_number.."-"..tick,origin=n.unit_number,seen=tick,
+      alarm=true,hops=0,trail={n.unit_number}},4)
+    book.last_alarm=tick
+  end
+end
+
+function intel.sample_combat(op,unit,tick)
+  if learning() then experience.sample(op,unit,tick) end
+end
+
+function intel.tactical_approach(op,unit,tick,rules)
+  local s=storage and storage.fed_combat
+  if not s or not op.model or not unit or not unit.valid or not learning(rules) or not op.destination then return end
+  local book=notebook(s,op.nest)
+  local a=book and experience.approved(book,op.objective_id,tick)
+  if not a or dist(a.goal,op.destination)>1 or op.learned_reached==a.seen then return end
+  if dist(unit.position,a.position)<=3.5^2 then op.learned_reached=a.seen;return end
+  if experience.check_approach(unit,a) then return a end
+end
+
+function intel.outcome(s,op,tick,outcome)
+  local book=notebook(s,op.nest)
+  if book and learning() then experience.outcome(book,op,tick,outcome) end
+end
+
+function intel.raid_allowed(s,n,target,tick,rules)
+  if not target or not target.valid then return true end
+  return intel.report_allowed(s,n,target,tick,rules)
+end
+
+function intel.report_allowed(s,n,target,tick,rules)
+  local book=notebook(s,n)
+  if not book or not learning(rules) then return true end
+  if target.type=="radar" then
+    local bias=get(book.radars,key(target.position))
+    if bias and bias.count>=2 and tick-bias.seen<=report_ticks then return false end
+  end
+  if not rules and settings and settings.global and settings.global["fed-difficulty"] then
+    rules={difficulty=settings.global["fed-difficulty"].value}
+  end
+  return not experience.problem(book,target.unit_number,tick) and experience.open_front(book,tick,rules)
+end
+
+return intel

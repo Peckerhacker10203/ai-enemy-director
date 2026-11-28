@@ -1,0 +1,16 @@
+{
+  "name": "factorio-enemy-director",
+  "version": "0.7.3",
+  "title": "Enemy Director",
+  "author": "Enemy Director contributors",
+  "factorio_version": "2.0",
+  "dependencies": [
+    "base >= 2.0.77",
+    "+ RampantArsenalFork",
+    "? combat-mechanics-overhaul",
+    "? bobwarfare",
+    "? bobvehicleequipment",
+    "? alien-module"
+  ],
+  "description": "Biters on Nauvis scout your defenses, coordinate attacks and learn from their losses. Back up your save before enabling this free community mod. Everyone installs this mod in Factorio. The Windows host also needs the Enemy Director companion from GitHub Releases (see the mod page). It runs both local AI models. Mother Brain is optional. Recommended: Rampant Arsenal (Fork)."
+}

@@ -1,0 +1,526 @@
+local groups = require("field.recruitment")
+local observations = require("field.contact_map")
+local orders = require("field.squad_orders")
+local battle = require("field.battle")
+local rally = require("field.battle_rally")
+local bridge = require("inference.map_session")
+local fronts = require("campaign.front_recruits")
+local brood = require("campaign.brood")
+local intelligence = require("field.intelligence")
+local engagements = {}
+
+local MAX_NESTS = 512
+local ALARM_TICKS = 360
+local OPERATION_TICKS = 3600
+
+function engagements.state()
+  if not storage.fed_combat then
+    storage.fed_combat = {nests={}, index={}, scan=1, replace=1, offer=1, operations={}, alarms=0}
+  end
+  return storage.fed_combat
+end
+
+local function remember(s, nest)
+  local id = nest.unit_number
+  if s.index[id] then return s.nests[s.index[id]] end
+  local slot = #s.nests+1
+  if slot > MAX_NESTS then
+    slot = s.replace
+    s.replace = slot%MAX_NESTS+1
+    s.index[s.nests[slot].id] = nil
+  end
+  local entry = {id=id, nest=nest, targets={}}
+  s.nests[slot], s.index[id] = entry, slot
+  return entry
+end
+
+function engagements.on_spawned(event)
+  local nest = event.spawner or event.entity
+  if observations.is_nest(nest) then remember(engagements.state(),nest) end
+end
+
+-- Native units can report a field hit; away from the nest its position
+-- may later be investigated. No live entity handle enters remote knowledge.
+function engagements.report_contact(event)
+  local scout,target=event.cause,event.entity
+  if not observations.is_objective(target) or not scout or not scout.valid or scout.type~="unit"
+    or scout.force~=game.forces.enemy or not scout.commandable or not observations.hostile(scout,target) then return end
+  local ai=scout.commandable
+  local op=ai.parent_group and storage.fed_combat and storage.fed_combat.operations[ai.parent_group.unique_id]
+  local nest=ai.spawner or (op and op.nest)
+  if not observations.is_nest(nest) or not nest.active or nest.surface.peaceful_mode or nest.surface~=target.surface then return end
+  local dx,dy=scout.position.x-target.position.x,scout.position.y-target.position.y
+  local sight=math.min(36,scout.prototype.vision_distance or 30)
+  if dx*dx+dy*dy>sight*sight or observations.at_nest(nest,target) then return end
+  local s=engagements.state()
+  remember(s,nest)
+  intelligence.impact(s,nest,target,event.tick,scout)
+end
+
+function engagements.on_damage(event)
+  local n, attacker = event.entity,event.cause
+  if not observations.is_nest(n) or n.surface.peaceful_mode or n.surface.no_enemies_mode or not n.active or
+    event.final_damage_amount <= 0 or not observations.at_nest(n,attacker) or not attacker.unit_number then
+    return false
+  end
+  local s = engagements.state()
+  local entry=remember(s,n)
+  local burst=entry.damage_burst
+  if not burst or event.tick-burst.started>ALARM_TICKS then
+    burst={started=event.tick,hits=0,damage=0}
+    entry.damage_burst=burst
+  end
+  burst.hits=burst.hits+1
+  burst.damage=burst.damage+event.final_damage_amount
+  burst.remaining=event.final_health or n.health
+  if burst.held_at_damage then burst.damage_since_wait=burst.damage-burst.held_at_damage end
+  local last=s.alarm
+  local episode=last and last.nest==n and last.attacker==attacker and last.burst==burst and last.episode
+  s.alarm={nest=n,attacker=attacker,tick=event.tick,burst=burst,episode=episode or s.alarms+1}
+  s.alarms = s.alarms+1
+  return true
+end
+
+function engagements.has_alarm(tick)
+  local s = storage.fed_combat
+  local a = s and s.alarm
+  if not a then return false end
+  if tick-a.tick <= ALARM_TICKS and observations.is_nest(a.nest) and a.nest.active and
+    not a.nest.surface.peaceful_mode and not a.nest.surface.no_enemies_mode and observations.at_nest(a.nest,a.attacker) then return true end
+  s.alarm = nil
+  return false
+end
+
+function engagements.goal_available(s,id,except)
+  for _, op in pairs(s.operations) do
+    if not op.primary_end and op.objective_id==id then return false end
+  end
+  for _,trip in pairs(s.missions or {}) do
+    if trip~=except and trip.spec and trip.spec.kind=="lead" and trip.spec.contact_id==id then return false end
+  end
+  return true
+end
+
+function engagements.target_available(s,target)
+  return engagements.goal_available(s,target.unit_number)
+end
+
+local function start(s,rules,tick,nest,target,kind,model,group,first,count,trip,front_key)
+  local op = {
+    id=group.unique_id, group=group, scout=first, nest=nest, origin=nest.position,
+    destination=target.position, objective=target, objective_id=target.unit_number,
+    kind=kind, objective_name=target.name:sub(1,48), started=tick, generation=0, samples={}, retry_intercept=0,
+    model=model, cost=count, sector=observations.sector(nest.position), damage=0, hits=0,nest_hit=kind=="defend",
+    legacy_profile=trip and trip.legacy_profile
+  }
+  local nest_entry=s.index and s.nests[s.index[nest.unit_number]]
+  local note=nest_entry and nest_entry.danger
+  if note and tick-note.seen<=1800 then op.known_danger=note end
+  op.recruits,op.deaths=trip and trip.recruits or {},trip and trip.deaths or 0
+  if not trip then
+    for _,member in ipairs(group.members) do op.recruits[member.unit_number]=brood.role(member.name) or true end
+  end
+  if trip and trip.large_lead then
+    op.trial,op.field_observer,op.started=trip.trial,true,trip.started
+    if op.trial then
+      op.trial.initial_health,op.trial.max_health=target.health,target.max_health
+      op.trial.uncertain=op.trial.uncertain or observations.front_key(first,target)~=op.trial.front
+    end
+  elseif front_key and count>6 then
+    battle.begin_muster(op,tick)
+    if rules.experience~=false then
+      local trial={sector=observations.sector(target.position),front=front_key,objective=target.name,target_id=target.unit_number,
+        started=tick,melee=0,ranged=0,dead_melee=0,dead_ranged=0,cost=count,max_health=target.max_health,initial_health=target.health,
+        uncertain=front_key=='unknown' or front_key:find('+',1,true)~=nil,observed=false}
+      for _,member in ipairs(group.members) do
+        local role=op.recruits[member.unit_number]
+        trial[role]=trial[role]+1
+        trial.cost=trial.cost+brood.birth_cost(member)
+      end
+      op.trial=trial
+    end
+  end
+  local options = orders.candidates(op,first,tick,rules)
+  local first_order = model and options[#options] or options[1]
+  if not first_order or not orders.apply_order(op,1,options,first_order.id,tick) then return end
+  s.operations[op.id] = op
+  return op.id, count
+end
+
+function engagements.launch(s, rules, tick, nest, target, kind, model,offered,defense_garrison)
+  if not engagements.target_available(s,target) then return end
+  local garrison = kind == "defend" and (defense_garrison or 1) or (rules.garrison or (rules.reserve and 3 or 2))
+  local group,first,count,key
+  if model and kind=="objective" and fronts.enabled(rules) then
+    group,first,count,key=fronts.recruit(s,nest,target,tick,rules,offered)
+  else
+    group,first,count=groups.recruit(nest,rules.recruit_limit,garrison,kind=="defend" and target or nil)
+  end
+  if not group then return end
+  local id=start(s,rules,tick,nest,target,kind,model,group,first,count,nil,key)
+  if not id then group.destroy() return end
+  return id,count
+end
+
+-- Reuse a paid search party after it personally reacquires its objective.
+-- The caller retires the original trip only after this succeeds.
+function engagements.adopt(s,rules,tick,trip,target)
+  if not trip or not s.missions or s.missions[trip.id]~=trip or s.operations[trip.id] or
+    not trip.recruits or not observations.is_nest(trip.nest) or not trip.nest.active or
+    trip.nest.surface.peaceful_mode or trip.nest.surface.no_enemies_mode or not trip.group.valid or
+    not groups.owned{id=trip.id,group=trip.group,command_point=trip.command_point or trip.destination} then return end
+  local scout=trip.scout
+  if not scout.valid or not scout.commandable or scout.commandable.parent_group~=trip.group or
+    not trip.recruits[scout.unit_number] or not observations.is_objective(target) or
+    not observations.hostile(scout,target) or not engagements.goal_available(s,target.unit_number,trip) then return end
+  local dx,dy=scout.position.x-target.position.x,scout.position.y-target.position.y
+  if dx*dx+dy*dy>math.min(36,scout.prototype.vision_distance or 30)^2 then return end
+  for _,member in ipairs(trip.group.members) do
+    if not trip.recruits[member.unit_number] then return end
+  end
+  local id=start(s,rules,tick,trip.nest,target,"objective",true,trip.group,scout,trip.cost,trip)
+  return id
+end
+
+function engagements.owns_attacker(cause, target)
+  if not (cause and cause.valid and cause.type == "unit" and target and target.valid) then return false end
+  local group = cause.commandable and cause.commandable.parent_group
+  local s = storage.fed_combat
+  local op = group and s and s.operations[group.unique_id]
+  if op and (not op.recruits or op.recruits[cause.unit_number]) and
+    op.target_id == target.unit_number and groups.owned(op) then return op end
+end
+
+function engagements.hit(cause,target,damage,remaining)
+  local op=engagements.owns_attacker(cause,target)
+  if not op then return false end
+  local command=op.group.command
+  if op.model and command and command.type==defines.command.attack and command.target==target
+    and op.target_id==op.objective_id then
+    op.hits=op.hits+1
+    op.damage=op.damage+damage
+    battle.note_hit(op,game.tick,remaining)
+    if remaining and remaining<=0 then
+      op.lethal_hit=true
+      if op.trial and observations.front_key(op.field_observer and cause or op.nest,target)~=op.trial.front then op.trial.uncertain=true end
+    end
+  end
+  return true,op
+end
+
+function engagements.battle_damage(event)
+  local s=storage.fed_combat
+  if not s then return end
+  local victim=event.entity
+  if (victim.type=='wall' or victim.type=='gate') and event.cause and event.cause.valid and
+      event.cause.type=='unit' and event.cause.force==game.forces.enemy then
+    local attacker=event.cause
+    local group=attacker.commandable and attacker.commandable.parent_group
+    local op=group and s.operations[group.unique_id]
+    local command=group and group.command
+    if op and groups.owned(op) and (not op.recruits or op.recruits[attacker.unit_number]) and command and
+        command.type==defines.command.attack and command.target==op.objective and victim~=op.objective then
+      battle.wall_hit(op,attacker,victim,event.tick)
+    end
+  end
+  if victim.unit_number and victim.type~="unit" then
+    for _,op in pairs(s.operations) do
+      if op.trial and op.objective_id==victim.unit_number and not engagements.owns_attacker(event.cause,victim)
+        and ((op.field_observer and observations.front_key(op.scout,victim)~="unknown") or
+          (observations.is_nest(op.nest) and observations.at_nest(op.nest,victim))) then op.trial.uncertain=true end
+    end
+  end
+  if victim.type=="unit" and victim.force==game.forces.enemy then
+    local group=victim.commandable and victim.commandable.parent_group
+    local op=group and s.operations[group.unique_id]
+    if op and groups.owned(op) and (not op.recruits or op.recruits[victim.unit_number]) then battle.damage(op,event) end
+    if group and not op then
+      for _,parent in pairs(s.operations) do
+        local reserve=parent.battle and parent.battle.reserve
+        if reserve and reserve.group==group and groups.owned(reserve) and
+          (not parent.recruits or parent.recruits[victim.unit_number]) then battle.damage(parent,event) break end
+      end
+    end
+  elseif event.cause and event.cause.valid and event.cause.force==game.forces.enemy and event.cause.type=="turret" then
+    for _,op in pairs(s.operations) do battle.worm_hit(op,event) end
+  end
+end
+
+function engagements.death(entity)
+  local s=storage.fed_combat
+  if not s or not entity.valid then return end
+  for _,op in pairs(s.operations) do
+    if op.recruits and op.recruits[entity.unit_number] then
+      if op.trial then
+        local g=entity.commandable and entity.commandable.parent_group
+        local b=op.battle or {}
+        local owned=(g==op.group and groups.owned(op)) or (b.reserve and g==b.reserve.group and groups.owned(b.reserve))
+          or (b.rescue and g==b.rescue.group and groups.owned(b.rescue))
+        local role=op.recruits[entity.unit_number]
+        if owned then op.trial["dead_"..role]=op.trial["dead_"..role]+1 else op.trial.uncertain=true end
+      end
+      op.recruits[entity.unit_number]=nil
+      op.deaths=op.deaths+1
+      local escort=op.battle and (op.battle.rescue or op.battle.rescue_all)
+      if escort and escort.members[entity.unit_number] then escort.deaths=escort.deaths+1 end
+      return
+    end
+  end
+  for _,trip in pairs(s.missions or {}) do
+    if trip.recruits and trip.recruits[entity.unit_number] then
+      if trip.trial then
+        local role=trip.recruits[entity.unit_number]
+        if entity.commandable and entity.commandable.parent_group==trip.group and
+            groups.owned{id=trip.id,group=trip.group,command_point=trip.command_point or trip.destination} then
+          trip.trial["dead_"..role]=trip.trial["dead_"..role]+1
+        else trip.trial.uncertain=true end
+      end
+      trip.recruits[entity.unit_number]=nil
+      trip.deaths=(trip.deaths or 0)+1
+      return
+    end
+  end
+end
+
+local function observe_nest(s,tick)
+  local surface = game.surfaces.nauvis
+  if not surface or surface.peaceful_mode or surface.no_enemies_mode then return end
+  -- Existing maps can already have fully populated nests that never emit a
+  -- new spawn event. Look in one generated chunk per second to bootstrap them.
+  if tick%60 == 0 then
+    local c = surface.get_random_chunk()
+    if c then
+      local x,y = c.x*32,c.y*32
+      for _, nest in ipairs(surface.find_entities_filtered{
+        area={{x,y},{x+32,y+32}},type="unit-spawner",force="enemy",limit=4
+      }) do
+        if observations.is_nest(nest) then remember(s,nest) end
+      end
+    end
+  end
+  if #s.nests > 0 then
+    local e = s.nests[s.scan]
+    s.scan = s.scan%#s.nests+1
+    if observations.is_nest(e.nest) and e.nest.active then
+      e.targets = observations.structures(e.nest,tick)
+    else
+      e.targets = {}
+    end
+  end
+end
+
+local function model_order(op, options, tick)
+  local group=tostring(op.id)
+  local current
+  local public,signature={},{}
+  for i,v in ipairs(options) do
+    if v.id==op.choice_id then current=v end
+    local label
+    if v.label then label=v.label
+    elseif v.phase=="intercept" then label="Intercept approaching occupied car in "..math.ceil(v.time).." ticks"
+    elseif v.phase=="feint" then label="Feint toward second visible radar for up to 90 ticks"
+    elseif v.phase=="detour" then label="Take visible side route around obstruction"
+    elseif v.phase=="defend" then label="Protect the threatened nest"
+    else label="Continue to observed "..op.objective.name end
+    if i<=3 or v.id==op.choice_id or i==#options then
+      public[#public+1]={id=v.id,label=label}
+      signature[#signature+1]=v.id
+    end
+  end
+  -- Restore a legal base order immediately when a detour or intercept expires.
+  if not current then
+    local base=options[#options]
+    orders.apply_order(op,op.generation+1,options,base.id,tick)
+    bridge.cancel("tactic",group)
+    op.mask=nil
+  end
+  local chosen,generation=bridge.take("tactic",group,tick)
+  if chosen and generation==op.generation and (not op.last_model_order or tick-op.last_model_order>=45) then
+    -- A proposal cannot prolong a chase, replace another script's command,
+    -- or select an option that disappeared between observation and reply.
+    if orders.apply_order(op,op.generation+1,options,chosen,tick) then
+      bridge.applied("tactic")
+      op.last_model_order=tick
+      if chosen=="evacuate" and op.battle and op.battle.rescue then
+        bridge.cancel("tactic",group)
+        op.mask=nil
+        return
+      end
+    end
+  end
+  local mask=table.concat(signature,";")
+  if #options<2 then bridge.cancel("tactic",group) op.mask=nil return end
+  if mask~=op.mask then bridge.cancel("tactic",group)
+  elseif tick-(op.asked or 0)<120 then return end
+  local condition=battle.condition(op,tick)
+  local prompt="Current order "..op.phase..". "..condition
+  for _,v in ipairs(options) do
+    if v.phase=='exploit_gap' then
+      prompt="The mission is to reach the "..op.objective.name:sub(1,48)..
+        ". The scout confirmed the breach is open for the reserve. "..condition
+    end
+  end
+  local danger=op.known_danger
+  if danger and tick-danger.seen<=1800 and op.scout.valid then
+    local p,q=op.scout.position,danger.position
+    if (p.x-q.x)^2+(p.y-q.y)^2<=24^2 then
+      prompt=prompt..(danger.source_class and (" A survivor reported "..danger.source_class.." fire here.")
+        or danger.turret_seen and " A survivor saw turret fire here." or " A survivor reported damage here; source unknown.")
+    end
+  end
+  if bridge.request("tactic",group,op.generation,tick,75,prompt,
+    public,op.sector) then op.mask,op.asked=mask,tick end
+end
+
+local function finish(s,op,tick,reason)
+  if not op.model then return end
+  battle.release(op,false)
+  battle.finish_whole_escort(op,reason)
+  bridge.cancel("tactic",tostring(op.id))
+  local outcome=battle.outcome(op,reason)
+  bridge.cancel("operation","muster:"..op.id)
+  local comparison
+  if op.trial then
+    battle.deliver_effects(op,tick)
+    local trial=op.trial
+    local repaired=op.battle and op.battle.repaired or 0
+    trial.observed=op.lethal_hit or op.hits>0 or (op.deaths==op.cost and op.nest.valid and op.objective.valid)
+    trial.uncertain=trial.uncertain or outcome=="aborted" or repaired>0 or
+      (reason=="group lost" and not op.lethal_hit and op.deaths<op.cost) or
+      (op.nest.valid and (op.nest.surface.peaceful_mode or op.nest.surface.no_enemies_mode)) or
+      (not op.lethal_hit and observations.front_key(op.field_observer and op.scout or op.nest,op.objective)~=trial.front) or
+      (not op.objective.valid and not op.lethal_hit)
+    trial.damage,trial.destroyed=math.max(0,op.damage-repaired),op.lethal_hit==true
+    local accepted=brood.record(trial,tick)
+    comparison=string.format("Mix %d melee/%d ranged, deaths %d/%d, cost %d. %s. Net goal damage %.1f. ",
+      trial.melee,trial.ranged,trial.dead_melee,trial.dead_ranged,trial.cost,
+      accepted and "Witnessed trial" or "Inconclusive trial",trial.damage)
+  end
+  intelligence.outcome(s,op,tick,outcome)
+  if op.nest.valid then battle.deliver_danger(s.nests[s.index[op.nest.unit_number]],op,tick) end
+  local note=string.format("%s damage goal. %d units committed, %d observed recruit deaths. %d observed objective hits, %.1f damage, %s. End: %s.",
+    op.kind,op.cost,op.deaths or 0,op.hits,op.damage,op.lethal_hit and "lethal hit" or "no confirmed kill",reason)
+  local counts=op.tactical_counts or {}
+  note=note..string.format(" Objective %s. Interceptions %d, detours %d, feints %d.",
+    op.objective_name or "unrecorded",counts.intercept or 0,counts.detour or 0,counts.feint or 0)
+  local b=op.battle or {}
+  note=note..string.format(" Last order %s. Repairs seen %d. Later effect unknown.",op.phase or "unknown",b.repairs or 0)
+  if comparison then note=comparison..note end
+  if b.rescue_result then
+    local r=b.rescue_result
+    local statement=string.format(" Escort %s. %d/%d home, %d/%d wounded home, %d deaths.",
+      r.status,r.returned,r.sent,r.injured_returned,r.injured,r.deaths)
+    note=note:sub(1,384-#statement)..statement
+  end
+  if op.trial and op.trial.front and op.trial.front:find('|',1,true) then
+    note=observations.brief(op.trial.front):sub(1,128)..'. '..note
+  end
+  bridge.record(op.sector,outcome,tick,note,op.trial and op.trial.front,op.legacy_profile)
+end
+
+local function paid_strength(op)
+  local count=0
+  local function add(part)
+    if not part or not groups.owned(part) then return end
+    for _,u in ipairs(part.group.members) do
+      if u.valid and u.commandable.parent_group==part.group and (not op.recruits or op.recruits[u.unit_number]) then
+        count=count+1
+      end
+    end
+  end
+  add(op)
+  if op.battle then add(op.battle.reserve) add(op.battle.rescue) end
+  return count
+end
+
+function engagements.update(tick, rules)
+  local s = engagements.state()
+  observe_nest(s,tick)
+  rally.update(s,tick,rules)
+  local active = {}
+  for id, op in pairs(s.operations) do
+    local escort_pending=battle.update_rescue(op,tick)
+    local owned = not op.primary_end and groups.owned(op)
+    local scout = owned and groups.scout(op)
+    local options
+    if scout and not scout.surface.peaceful_mode and not scout.surface.no_enemies_mode and tick-op.started <= OPERATION_TICKS then
+      if op.trial and not op.trial.uncertain and op.objective.valid and tick>=(op.next_front_check or op.started+120) then
+        op.trial.uncertain=observations.front_key(op.field_observer and op.scout or op.nest,op.objective)~=op.trial.front
+        op.next_front_check=tick+120
+      end
+      if op.model then intelligence.sample_combat(op,scout,tick) end
+      options = orders.candidates(op,scout,tick,rules)
+    end
+    if options and options[1] then
+      if op.model then
+        model_order(op,options,tick)
+      else
+        local choice = options[1]
+        -- Stay on the same vehicle while the existing intercept is still valid.
+        if op.phase == "intercept" then
+          for _, option in ipairs(options) do
+            if option.id == op.choice_id then choice=option break end
+          end
+        end
+        if choice.id ~= op.choice_id then orders.apply_order(op,op.generation+1,options,choice.id,tick) end
+      end
+      active[id] = paid_strength(op)
+      if op.trial and not op.trial.uncertain then
+        local rescue=op.battle and op.battle.rescue_result
+        op.trial.uncertain=active[id]+op.deaths+(rescue and rescue.returned or 0)<op.cost
+      end
+    else
+      local reason=not op.group.valid and "group lost" or (not owned and "ownership changed" or
+        (not scout and "no surviving scout" or (tick-op.started>OPERATION_TICKS and "deadline reached" or "objective no longer eligible")))
+      reason=op.primary_end or (op.battle and op.battle.finished) or reason
+      if escort_pending then
+        if not op.primary_end then
+          op.primary_end=reason
+          bridge.cancel("tactic",tostring(id))
+          battle.release(op,false)
+          if owned then op.group.destroy() end
+          for member in pairs(op.recruits) do
+            if not op.battle.rescue.members[member] then op.recruits[member]=nil end
+          end
+        end
+        active[id]=paid_strength(op)
+      else
+        finish(s,op,tick,reason)
+        if owned then op.group.destroy() end
+        s.operations[id] = nil
+      end
+    end
+  end
+  return active
+end
+
+function engagements.status()
+  local s = storage.fed_combat
+  local result = {operations={},observed_structures=0,alarms=s and s.alarms or 0}
+  if not s then return result end
+  for _, e in ipairs(s.nests) do result.observed_structures=result.observed_structures+#e.targets end
+  for _, op in pairs(s.operations) do
+    result.operations[#result.operations+1] = {
+      id=op.id, generation=op.generation, phase=op.primary_end and "escort_return" or op.phase, target_id=op.target_id,
+      base_target_id=op.objective_id, started=op.started, committed=op.cost, present=paid_strength(op),joint_order=op.joint_order,
+      order_tick=op.since,choice=op.choice_id,
+      arrived=op.battle and op.battle.muster_arrived
+    }
+  end
+  table.sort(result.operations,function(a,b) return a.id < b.id end)
+  return result
+end
+
+function engagements.suspend()
+  local s = storage.fed_combat
+  if s then
+    for _, op in pairs(s.operations) do
+      battle.update_rescue(op,game.tick,"mode changed")
+      finish(s,op,game.tick,"mode changed")
+      if groups.owned(op) then op.group.destroy() end
+    end
+    storage.fed_combat = nil
+  end
+end
+
+return engagements

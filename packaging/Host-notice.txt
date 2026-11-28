@@ -1,0 +1,24 @@
+Enemy Director | Windows host notice
+
+Enemy Director is a free, unofficial community mod for Factorio. Back up your
+save before adding, updating or removing the mod. The mod changes enemy
+behaviour. The project's own code is provided as is under the MIT License.
+We offer no guarantee of compatibility with every save, mod or computer.
+Mandatory rights and remedies under applicable law remain available.
+
+Setup uses the Microsoft .NET 10 Desktop Runtime x64 installed on this PC.
+It can download two model files (about 1.55 GB together) and a compatible
+llama.cpp runtime from their publishers. These components have their own
+licenses. Read the component guide in the package's legal folder.
+Setup installs the game mod in the selected Factorio profile and can launch
+the game and model host. The models use local disk, memory and compute.
+Joining players only need the game mod.
+
+Mother Brain is optional. Enabling a profile sends selected game observations
+to its configured endpoint. Sector sketches have a separate sharing setting.
+Check the provider's data handling and charges, and tell other players about
+this choice. Continuing setup does not enable Mother Brain or sketch sharing.
+
+Choose whether to continue with setup. Acknowledgment stores the fingerprint
+of this notice in this installation's data folder. You can read it again in
+Host-notice.txt or with --show-project-notice.

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>EnemyDirector.Setup</AssemblyName>
+    <Version>0.3.5</Version>
+    <UseAppHost>false</UseAppHost>
+    <Copyright>Copyright (c) 2026 Enemy Director contributors</Copyright>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(HostPinFile)' != ''">
+    <EmbeddedResource Include="$(HostPinFile)" LogicalName="EnemyDirector.Host.sha256" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../shared/HostControl.cs" Link="HostControl.cs" />
+    <Compile Include="../shared/ProjectNotice.cs" Link="ProjectNotice.cs" />
+    <EmbeddedResource Include="../packaging/Host-notice.txt" LogicalName="EnemyDirector.HostNotice" />
+    <Compile Include="../host/Brain/Profiles.cs" Link="Brain/Profiles.cs" />
+    <Compile Include="../host/Brain/Sqlite.cs" Link="Brain/Sqlite.cs" />
+    <Compile Include="../host/Brain/WorldMemory.cs" Link="Brain/WorldMemory.cs" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,346 @@
+local map_rules = require("campaign.map_rules")
+local compatibility=require('compat.rules')
+local weapons=require('compat.weapons')
+local technology=require('campaign.brood_technology')
+local panel = require("interface.director_panel")
+local player_notice = require("interface.player_notice")
+local budget = require("campaign.wave_budget")
+local brood = require("campaign.brood")
+local planner = require("campaign.operation_planner")
+local engagements = require("field.engagements")
+local session = require("inference.map_session")
+local intelligence = require("field.intelligence")
+local missions = require("field.missions")
+local colonies = require("campaign.colonies")
+local recovery = require("campaign.local_recovery")
+local watch = require("interface.front_watch")
+local recruitment = require("field.recruitment")
+local battle = require("field.battle")
+local turret_reaction = require("field.turret_reaction")
+
+local function mode(world_options)
+  if not world_options.enabled then return "disabled" end
+  return world_options.reference and "reference" or (storage.fed_link and storage.fed_link.status or "waiting")
+end
+
+local function refresh_reference_mode()
+  local options = map_rules.get()
+  storage.fed_reference_active = options.enabled and options.reference and options.recruitment == "free-units"
+end
+
+local function sync_players()
+  local status = mode(map_rules.get())
+  for _, player in pairs(game.connected_players) do panel.sync(player, status) end
+end
+
+local function initialize()
+  local existing=storage.fed_director~=nil
+  local options=map_rules.init()
+  session.init()
+  battle.reindex_escorts(storage.fed_combat)
+  if not storage.fed_director then storage.fed_director = budget.new(game.tick,budget.rules(options)) end
+  if not storage.fed_generation then storage.fed_generation = 1 end
+  if technology.invalidate then technology.invalidate() end
+  local profile=compatibility.describe(script.active_mods,settings.startup)
+  profile.profiles=weapons.summary()
+  if compatibility.install(profile,existing) then session.reset(false) end
+  refresh_reference_mode()
+  if not storage.fed_sensor_unlocked then
+    for _,force in pairs(game.forces or {}) do
+      local tech=force.technologies and force.technologies['circuit-network']
+      if tech and tech.researched and force.recipes['fed-motion-sensor'] then force.recipes['fed-motion-sensor'].enabled=true end
+    end
+    storage.fed_sensor_unlocked=true
+  end
+  sync_players()
+  for _, player in pairs(game.connected_players) do player_notice.show(player) end
+end
+
+script.on_init(initialize)
+script.on_configuration_changed(initialize)
+for _,event_name in ipairs{'on_research_finished','on_research_reversed','on_technology_effects_reset','on_forces_merged'} do
+  local event=defines.events[event_name]
+  if event then script.on_event(event,function()
+    if technology.invalidate then technology.invalidate() end
+  end) end
+end
+
+-- Factorio raises this synchronized event when hosting a loaded map. Client
+-- joins use on_player_joined_game and never invalidate a running host session.
+script.on_event(defines.events.on_multiplayer_init,function()
+  session.init()
+  session.reset(false)
+end)
+
+local function model_enabled(options)
+  return options and options.enabled and not options.reference and not game.simulation
+end
+
+script.on_event(defines.events.on_tick,function(event)
+  local options=map_rules.get()
+  if not model_enabled(options) then return end
+  local before=storage.fed_link.status
+  session.tick(event.tick,options)
+  if before~=storage.fed_link.status or event.tick%120==0 then sync_players() end
+end)
+
+local function model_input(event,from_console)
+  if not model_enabled(map_rules.get()) then return end
+  local before=storage.fed_link.status
+  session.receive(event,from_console)
+  if before~=storage.fed_link.status then sync_players() end
+end
+
+script.on_event(defines.events.on_udp_packet_received,function(event)
+  model_input(event,false)
+end)
+commands.add_command("enemy-director-input",nil,function(command)
+  if command.player_index~=nil or not session.console_input() then return end
+  model_input({payload=command.parameter,tick=command.tick},true)
+end)
+
+local function sync_player(event)
+  local player = game.get_player(event.player_index)
+  if player then panel.sync(player, mode(map_rules.get())) end
+end
+
+script.on_event({defines.events.on_player_created, defines.events.on_player_joined_game}, function(event)
+  sync_player(event)
+  player_notice.show(game.get_player(event.player_index))
+end)
+script.on_event({defines.events.on_player_promoted, defines.events.on_player_demoted}, sync_player)
+
+script.on_event(defines.events.on_gui_click, function(event) panel.click(event, mode(map_rules.get())) end)
+script.on_event(defines.events.on_gui_closed, function(event) panel.closed(event) end)
+script.on_event({defines.events.on_player_left_game,defines.events.on_player_changed_force,defines.events.on_player_removed},function(e)
+  watch.leave(e.player_index)
+  if e.name == defines.events.on_player_removed then player_notice.forget(e.player_index) end
+end)
+script.on_event({
+  defines.events.on_gui_checked_state_changed, defines.events.on_gui_selection_state_changed
+}, function(event) panel.changed(event, mode(map_rules.get())) end)
+
+local live_settings = {
+  ["fed-difficulty"] = true, ["fed-dynamic-pauses"] = true, ["fed-feints"] = true,
+  ["fed-experience"] = true, ["fed-reference-mode"] = true,
+  ["fed-brain-profile"] = true, ["fed-brain-images"] = true,
+  ["fed-siege-trial"] = true,
+  ["fed-host-port"]=true,["fed-game-port"]=true
+}
+script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
+  if not (live_settings[event.setting] or map_rules.economy_setting[event.setting]) or not storage.fed_director then return end
+  if not map_rules.accept_change(event.setting,event.player_index) then return end
+  storage.fed_generation = storage.fed_generation + 1
+  if event.setting == "fed-reference-mode" then
+    turret_reaction.suspend()
+    brood.suspend()
+    missions.suspend(storage.fed_combat,game.tick)
+    colonies.suspend()
+    engagements.suspend()
+    budget.release_missing(storage.fed_director, {})
+    refresh_reference_mode()
+    session.reset(true)
+  elseif event.setting=="fed-host-port" or event.setting=="fed-game-port" then
+    session.reset(true)
+    session.init()
+  elseif event.setting=="fed-brain-profile" or event.setting=="fed-brain-images" or event.setting=="fed-experience" then
+    session.reset(false)
+  else
+    if map_rules.economy_setting[event.setting] then
+      budget.advance(storage.fed_director,budget.rules(map_rules.get()),game.tick,storage.fed_combat)
+    end
+    session.rules_changed()
+  end
+  sync_players()
+end)
+
+-- Dedicated/listen server console or server RCON. Public Lua API has no
+-- reliable multiplayer "host player" index. Normal player commands always
+-- carry a player_index, including commands issued by an admin.
+commands.add_command("enemy-director-profile",{"enemy-director.profile-command"},function(command)
+  if command.player_index~=nil or not storage.fed_link then return end
+  local selected=command.parameter
+  if map_rules.advertised_profile(selected) then settings.global["fed-brain-profile"]={value=selected} end
+end)
+
+local function registration(event)
+  local o=map_rules.get()
+  watch.built(event.destination or event.entity)
+  if o and o.enabled and o.recruitment=="free-units" and not game.simulation then
+    if event.name==defines.events.on_biter_base_built and not o.reference then colonies.on_built(event) end
+    engagements.on_spawned(event)
+  end
+end
+script.on_event({defines.events.on_entity_spawned,defines.events.on_biter_base_built,defines.events.script_raised_built,
+  defines.events.script_raised_revive},registration)
+script.on_event({defines.events.on_built_entity,defines.events.on_robot_built_entity,defines.events.on_entity_cloned},
+  function(e) watch.built(e.destination or e.entity) end)
+script.on_event(defines.events.on_build_base_arrived,function(e)
+  local o=map_rules.get()
+  if o and o.enabled and not o.reference and o.recruitment=="free-units" and not game.simulation then colonies.on_build_arrived(e) end
+end)
+
+script.on_event(defines.events.on_entity_damaged, function(event)
+  local o=map_rules.get()
+  if not o or not o.enabled or o.recruitment~="free-units" or game.simulation or event.final_damage_amount <= 0 then return end
+  local observed
+  local s=storage.fed_combat
+  if not o.reference then
+    engagements.battle_damage(event)
+    turret_reaction.hit(event)
+    colonies.on_damage(event)
+  end
+  if event.entity.type == "unit-spawner" then
+    observed = engagements.on_damage(event)
+    if observed and not o.reference then intelligence.alarm(engagements.state(),event.entity,event.tick,o) end
+  else
+    local trip=missions.attacker(s,event.cause)
+    if not trip then
+      if not o.reference then engagements.report_contact(event) end
+      observed=engagements.hit(event.cause,event.entity,event.final_damage_amount,event.final_health)
+    end
+    if observed and not o.reference and o.dynamic_pauses and event.final_health and event.final_health<=0 then
+      recovery.loss(engagements.state(),event.entity,event.tick,budget.rules(o).recovery_ticks)
+    end
+  end
+  if observed then budget.pressure(storage.fed_director, event.tick, budget.rules(map_rules.get())) end
+end, {{filter="type",type="unit-spawner"},{filter="type",type="radar"},{filter="vehicle"},
+      {filter="turret"},{filter="type",type="character"},{filter="type",type="combat-robot"},
+      {filter="type",type="mining-drill"},{filter="type",type="electric-pole"},{filter="type",type="generator"},
+      {filter="type",type="boiler"},{filter="type",type="wall"},{filter="type",type="gate"},
+      {filter="type",type="unit"},{filter="type",type="inserter"}})
+
+script.on_event(defines.events.on_entity_died,function(event)
+  if event.entity.type=="unit-spawner" then
+    local o=map_rules.get()
+    if o and o.enabled and o.recruitment=="free-units" and not game.simulation then
+      budget.nest_lost(storage.fed_director,storage.fed_combat,event.entity,event.tick,budget.rules(o))
+    end
+  else engagements.death(event.entity) end
+end,{{filter="type",type="unit"},{filter="type",type="unit-spawner"}})
+
+script.on_event(defines.events.on_ai_command_completed,battle.command_completed)
+
+local function paid_party_size(job,roster)
+  local count=0
+  if job.group.valid then
+    for _,u in ipairs(job.group.members) do
+      if u.valid and (not roster or roster[u.unit_number]) and u.commandable and u.commandable.parent_group==job.group then
+        count=count+1
+      end
+    end
+  end
+  return count
+end
+
+script.on_nth_tick(15, function(event)
+  local options = map_rules.get()
+  if not options or not options.enabled or options.recruitment~="free-units" or game.simulation then return end
+  local state = storage.fed_director
+  if not options.reference then turret_reaction.update(event.tick,options) end
+  if not options.reference and event.tick%60==0 then
+    local all=colonies.active_groups()
+    local s=storage.fed_combat
+    for _,op in pairs(s and s.operations or {}) do
+      if recruitment.owned(op) then all[#all+1]=op.group end
+      local reserve=op.battle and op.battle.reserve
+      if reserve and recruitment.owned(reserve) then all[#all+1]=reserve.group end
+      local rescue=op.battle and op.battle.rescue
+      if rescue and recruitment.owned(rescue) then all[#all+1]=rescue.group end
+    end
+    for _,op in pairs(s and s.missions or {}) do all[#all+1]=op.group end
+    watch.tick(event.tick,all,true)
+  elseif options.reference and event.tick%60==0 then watch.tick(event.tick,{},false) end
+  local rules = budget.rules(options)
+  rules.model_missions=not options.reference
+  if event.tick%60==0 and (rules.model_missions or storage.fed_brood) then brood.update(event.tick,rules) end
+  if not options.reference and not storage.fed_link.roles and next(state.booked)==nil then return end
+  local live = engagements.update(event.tick, rules)
+  if rules.model_missions then
+    local s=engagements.state()
+    for id in pairs(missions.update(s,event.tick,rules)) do
+      -- A returning lead can be adopted under the same paid group ID this tick.
+      local job=s.missions[id] or s.operations[id]
+      live[id]=paid_party_size(job,job.recruits)
+    end
+    for id in pairs(colonies.update(event.tick,rules)) do
+      local job=storage.fed_colonies.missions[id]
+      live[id]=paid_party_size(job,job.members)
+    end
+    if #s.nests>0 then
+      s.watch_nests=s.watch_nests or {}
+      local function see(nest)
+        if nest and nest.valid and nest.active and not nest.surface.peaceful_mode and not nest.surface.no_enemies_mode then
+          intelligence.observe(s,nest,event.tick,rules)
+          colonies.sample(nest,event.tick)
+          local slot=s.index[nest.unit_number]
+          local book=slot and s.nests[slot].notebook
+          if book and (next(book.cars or {}) or (book.last_alarm and event.tick-book.last_alarm<=900)) then
+            s.watch_nests[nest.unit_number]=event.tick
+          end
+        end
+      end
+      -- Prioritize the few currently observed fronts. Even with 96 quiet nests
+      -- the background cursor revisits a nest within 180 simulation ticks.
+      if event.tick%60==0 then
+        for _,op in pairs(s.operations) do see(op.nest) end
+        for id,seen in pairs(s.watch_nests) do
+          if event.tick-seen>600 or not s.index[id] then s.watch_nests[id]=nil
+          else see(s.nests[s.index[id]].nest) end
+        end
+      end
+      for _=1,math.min(8,#s.nests) do
+        local i=math.min(s.ecology_cursor or 1,#s.nests)
+        s.ecology_cursor=i%#s.nests+1
+        see(s.nests[i].nest)
+      end
+    end
+  end
+  budget.release_missing(state, live)
+  if options.reference and event.tick % 60 ~= 0 then return end
+  local offer = budget.offer(state, rules, event.tick, table_size(live), engagements.has_alarm(event.tick))
+  local id,count
+  if options.reference then
+    if offer then id,count=planner.try_operation(offer,event.tick) end
+  else
+    id,count=planner.model_operation(offer,event.tick,options)
+  end
+  if id and budget.book(state,id,count,event.tick,offer) and not options.reference then session.booked(id,count,event.tick) end
+end)
+
+remote.add_interface("factorio-enemy-director", {
+  status = function()
+    local result = map_rules.get()
+    local state = storage.fed_director
+    if not result or not state then return {status="initializing",active_fronts=0} end
+    result.status = mode(result)
+    result.generation = storage.fed_generation
+    result.active_fronts = table_size(state.booked)
+    result.operation_count = state.operations
+    result.units_committed = state.spent
+    result.active_units = budget.active_units(state)
+    result.credit_cap = budget.cap(state,budget.rules(result))
+    result.last_income = state.last_income
+    result.local_pollution = state.local_pollution
+    result.recent_nest_losses = state.recent_losses
+    result.brood_spent = state.brood_spent or 0
+    result.credits = state.credits
+    result.pacing = budget.phase(state, budget.rules(result), game.tick)
+    result.combat = engagements.status()
+    result.turret_reaction = turret_reaction.status()
+    result.colonies=colonies.status()
+    result.brood=brood.status(nil,nil,game.tick)
+    local profile=storage.fed_compatibility
+    if profile then
+      result.compatibility={signature=profile.signature,integrations=profile.integrations,profiles=profile.profiles}
+    end
+    result.recent_decisions=storage.fed_recent_decisions
+    result.decision_counts=storage.fed_decision_counts
+    local link=storage.fed_link
+    if link and link.roles then
+      result.host={roles=link.roles,brain_status=link.brainStatus,brain_detail=link.brainDetail,last_reply=link.last_reply,
+        pending=table_size(link.pending),episodes=#link.outbox}
+    end
+    return result
+  end
+})

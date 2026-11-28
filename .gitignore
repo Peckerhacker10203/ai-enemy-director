@@ -1,10 +1,11 @@
 /out/
+/.superpowers/
 **/bin/
 **/obj/
+__pycache__/
 .vs/
 *.user
 *.suo
-__pycache__/
 *.pyc
 *.gguf
 *.log

@@ -1,0 +1,533 @@
+local contacts = require("field.contact_map")
+local recruitment = require("field.recruitment")
+local engagements = require("field.engagements")
+local session = require("inference.map_session")
+local intelligence = require("field.intelligence")
+local missions = require("field.missions")
+local colonies = require("campaign.colonies")
+local recovery = require("campaign.local_recovery")
+local strategy = require("campaign.strategy_brief")
+local directives=require("campaign.directives")
+local actions=require("campaign.strategy_actions")
+local front_recruits = require("campaign.front_recruits")
+local mobilization = require("campaign.mobilization")
+local joint=require("campaign.coordinated_operation")
+local planner = {}
+
+local function relief_capacity(s,nest,alarm,rules)
+  if nest==alarm.nest or not contacts.is_nest(nest) or not nest.active or nest.surface~=alarm.nest.surface
+      or not s.index[nest.unit_number] or not contacts.at_nest(nest,alarm.attacker) then return 0 end
+  local a,b=nest.position,alarm.nest.position
+  if (a.x-b.x)^2+(a.y-b.y)^2>48^2 then return 0 end
+  return recruitment.capacity(nest,math.min(6,rules.recruit_limit),3+colonies.garrison(nest),alarm.attacker)
+end
+
+local function relief_candidate(s,alarm,rules)
+  local home=alarm.nest
+  local neighbors=home.surface.find_entities_filtered{position=home.position,radius=48,type="unit-spawner",force=home.force,limit=16}
+  local function distance(n)
+    return (n.position.x-home.position.x)^2+(n.position.y-home.position.y)^2
+  end
+  table.sort(neighbors,function(a,b)
+    local da,db=distance(a),distance(b)
+    return da<db or (da==db and a.unit_number<b.unit_number)
+  end)
+  for _,n in ipairs(neighbors) do
+    local count=relief_capacity(s,n,alarm,rules)
+    if count>0 then
+      return {id="relieve:"..home.unit_number..":"..n.unit_number..":"..alarm.attacker.unit_number,
+        label=string.format("Send %d surplus defenders from nearby nest #%d to engage the attacker now.",count,n.unit_number),
+        kind="defend",nest=n,target=alarm.attacker,capacity=count,defended_nest=home,alarm_episode=alarm.episode}
+    end
+  end
+end
+
+local function opportunity(list,s,nest,target,kind,capacity,tick,contact)
+  if not contacts.is_nest(nest) or not nest.active or nest.surface.peaceful_mode or
+    not engagements.target_available(s,target) then return end
+  local defense=kind=="defend"
+  if defense then
+    if not contacts.at_nest(nest,target) then return end
+  elseif not contacts.confirmed(nest,target,tick,contact) then return end
+  if capacity<1 then return end
+  local prefix=defense and "defend" or "raid"
+  local p,q=nest.position,target.position
+  local distance=math.floor(math.sqrt((p.x-q.x)^2+(p.y-q.y)^2))
+  list[#list+1]={id=prefix..":"..nest.unit_number..":"..target.unit_number,
+    label=string.format("%s: %s, %d tiles, observed %d HP, %d units",prefix,target.name:sub(1,48),distance,math.ceil(contact and contact.health or target.health),capacity),
+    kind=kind,nest=nest,target=target,contact=contact,capacity=capacity}
+end
+
+local function eligible(s,v,rules,tick)
+  if v.kind=="joint" then return joint.ready(s,v.legs,rules,tick) end
+  if not rules or not contacts.is_nest(v.nest) or not v.nest.active or v.nest.surface.peaceful_mode
+    or v.nest.surface.no_enemies_mode then return false end
+  if storage.fed_director and directives.hold(storage.fed_link,contacts.sector(v.nest.position),v.kind,
+    storage.fed_director.credits,tick,storage.fed_generation) then return false end
+  if v.source=='brood' then return actions.current(v,tick,rules) end
+  if v.kind=='colony' then return colonies.valid(v,tick,rules) end
+  if v.source=='intel' then
+    if not rules.model_missions then return false end
+    if v.kind=='lead' and (rules.defense_only or not colonies.raid_allowed(v.nest,tick,rules) or
+      not recovery.open(s,{position=v.final_position or v.position,surface=v.nest.surface},tick)) then return false end
+    return intelligence.eligible(s,v,tick,rules)
+  end
+  if not v.target or not v.target.valid or not engagements.target_available(s,v.target) then return false end
+  if v.kind=='defend' then
+    if v.defended_nest then
+      return rules.reserve and engagements.has_alarm(tick) and s.alarm.nest==v.defended_nest
+        and s.alarm.attacker==v.target and s.alarm.episode==v.alarm_episode
+        and relief_capacity(s,v.nest,s.alarm,rules)>=v.capacity
+        and recruitment.capacity(v.defended_nest,1,1,v.target)==0
+    end
+    return rules.reserve and engagements.has_alarm(tick) and s.alarm.nest==v.nest and s.alarm.attacker==v.target
+  end
+  return not rules.defense_only and (not front_recruits.enabled(rules) or front_recruits.available(s,v.nest))
+    and colonies.raid_allowed(v.nest,tick,rules) and recovery.open(s,v.target,tick)
+    and intelligence.raid_allowed(s,v.nest,v.target,tick,rules) and contacts.confirmed(v.nest,v.target,tick,v.contact)
+end
+
+local function wait_key(wire,brief,session_id,alarms)
+  local choices={}
+  for _,v in ipairs(wire) do choices[#choices+1]=v.id..' '..v.label end
+  table.sort(choices)
+  return table.concat({session_id or '',storage.fed_generation or 0,alarms or 0,brief,table.concat(choices,'\n')},'\n')
+end
+
+-- Give a just-funded origin one place in the normal four-nest window. The
+-- other places continue rotating, and an unvisited origin gives no negative
+-- evidence about an otherwise live promise.
+local function origins(s,priority)
+  local entries=priority and {priority} or {}
+  for _=1,math.min(4,#s.nests) do
+    if #entries==4 then break end
+    local e=s.nests[s.offer]
+    s.offer=s.offer%#s.nests+1
+    if e~=priority then entries[#entries+1]=e end
+  end
+  return entries
+end
+
+local function submit_wave(s,draft,link,tick,rules)
+  local brief=draft.brief
+  local candidates={}
+  for _,v in ipairs(draft.candidates) do
+    if v.id=="wait" or eligible(s,v,rules,tick) then
+      candidates[#candidates+1]=v
+    end
+  end
+  if #candidates<2 then return end
+  local developments=not draft.alarm and actions.brood_candidates(candidates,tick,rules) or {}
+  local seen={}
+  for _,v in ipairs(candidates) do seen[v.id]=true end
+  for _,v in ipairs(developments) do
+    if #candidates<8 and not seen[v.id] and eligible(s,v,rules,tick) then candidates[#candidates+1]=v;seen[v.id]=true end
+  end
+  if not draft.alarm and link.plan and link.plan.expires>=tick and link.plan.sector==draft.sector then
+    local intent=link.plan.id
+    if intent=='test-route' then
+      intent=nil
+      for _,v in ipairs(candidates) do
+        if v.kind=='probe' and contacts.sector(v.nest.position)==draft.sector then
+          intent='Test the alternative approach using '..v.id
+          break
+        end
+      end
+    elseif intent:sub(1,6)=="focus:" then
+      local target_id=intent:sub(7)
+      intent=nil
+      for _,v in ipairs(candidates) do
+        if v.target and v.target.valid and tostring(v.target.unit_number)==target_id then
+          intent="Favor "..v.id.." ("..v.target.name:sub(1,48)..") if still viable"
+          break
+        end
+      end
+    end
+    if intent then brief=brief.." Strategic intent: "..intent.."." end
+  end
+  local wire={}
+  local mixed=false
+  local observed
+  for i,v in ipairs(candidates) do
+    local origin=v.nest and v.kind~="joint" and contacts.sector(v.nest.position)
+    if v.kind=="joint" then
+      mixed=true
+      brief=joint.brief(v,rules).." "..brief
+    end
+    if origin and origin~=draft.sector then mixed=true end
+    if not observed and v.front and v.front:find('|',1,true) then
+      observed=v.id.." "..contacts.brief(v.front)
+    end
+    local location=origin and (" @"..origin:sub(8)) or ""
+    wire[i]={id=v.id,label=v.label..location..(v.front and " "..contacts.brief(v.front) or "")}
+  end
+  if observed then brief="Observed for "..observed..". "..brief end
+  local key=wait_key(wire,brief,link.session,s.alarms)
+  local waits=s.liquid_waits or {}
+  for i=#waits,1,-1 do
+    if tick>=waits[i].expires then table.remove(waits,i)
+    elseif waits[i].key==key then return end
+  end
+  if session.request("operation","front",storage.fed_generation,tick,180,brief,wire,
+      mixed and "multi-front" or draft.sector,nil,nil,not mixed and candidates[1].front or nil) then
+    s.proposed=candidates
+    s.proposed_wait_key=key
+    s.proposed_alarm=draft.alarm
+  end
+end
+
+local function defend_now(s,list,link,alarm,tick,rules)
+  local full=list[1]
+  local n,burst=full.capacity,alarm.burst
+  local a,b=alarm.nest.position,alarm.attacker.position
+  local distance=math.floor(math.sqrt((a.x-b.x)^2+(a.y-b.y)^2))
+  local brief=string.format("Protect this nest from the attacker. %d hits, %d damage in %d ticks; nest has %d HP. %d available defenders. %s is %d tiles away with %d HP.",
+    burst.hits,math.ceil(burst.damage),alarm.tick-burst.started,math.ceil(burst.remaining),full.defended_nest and 0 or n,
+    alarm.attacker.name:sub(1,48),distance,math.ceil(alarm.attacker.health))
+  if burst.damage_since_wait then
+    brief=brief..string.format(" Since holding reserves, the nest took %d more damage.",math.ceil(burst.damage_since_wait))
+  end
+  if full.defended_nest then
+    brief=brief..string.format(" Nearby nest #%d also sees the attacker and can spare %d defenders.",full.nest.unit_number,n)
+  else
+    full.label=string.format("Deploy %d defenders now to stop the attacker hitting this nest.",n)
+  end
+  if not full.defended_nest and n>=2 then
+    local partial=math.ceil(n/2)
+    list[#list+1]={id="screen:"..full.nest.unit_number..":"..full.target.unit_number,
+      label=string.format("Engage with %d defenders now and keep %d more in reserve.",partial,n-partial),
+      kind="defend",nest=full.nest,target=full.target,capacity=partial}
+  end
+  list[#list+1]={id="wait",label="Hold the entire reserve while the attacker remains unchallenged."}
+  submit_wave(s,{brief=brief,candidates=list,sector=contacts.sector(alarm.nest.position),alarm=burst},link,tick,rules)
+end
+
+-- No entities, commands, or credits are committed while d1 is considering a wave.
+local function launched(id,count)
+  if id then session.applied("operation") end
+  return id,count
+end
+
+function planner.model_operation(offer,tick,options)
+  local s=engagements.state()
+  local link=storage.fed_link
+  local plan=session.take("plan","front",tick)
+  if plan and link.plan_sector then
+    local subject=link.plan_purchases and link.plan_purchases[plan]
+    if subject and subject.source=='brood' then
+      if actions.purchase(subject,tick,offer) then
+        session.applied("plan")
+        directives.accept(link,'reserve',storage.fed_generation,tick,link.plan_sector)
+        offer.recruit_limit=math.min(offer.recruit_limit,storage.fed_director.credits)
+        if offer.recruit_limit==0 then offer=nil end
+      end
+    else
+      directives.accept(link,plan,storage.fed_generation,tick,link.plan_sector,subject)
+      session.applied("plan")
+    end
+    link.plan_purchases=nil
+  end
+  if s.joint then return joint.advance(s,offer,tick) end
+  local chosen=session.take("operation","front",tick)
+  if chosen then
+    local snapshot=s.proposed
+    local key=s.proposed_wait_key
+    local alarm=s.proposed_alarm
+    s.proposed,s.proposed_wait_key,s.proposed_alarm=nil,nil,nil
+    if not offer or not snapshot then return end
+    if chosen=='wait' then
+      session.applied("operation")
+      if alarm then alarm.held_at_damage=alarm.damage end
+      if key then
+        local waits=s.liquid_waits or {}
+        if #waits>=12 then table.remove(waits,1) end
+        waits[#waits+1]={key=key,expires=tick+600}
+        s.liquid_waits=waits
+      end
+      return
+    end
+    for _,v in ipairs(snapshot) do
+      if v.id==chosen and v.kind=="joint" then
+        local id,count=joint.accept(s,v,offer,tick)
+        if id then
+          session.cancel("plan","front")
+          link.plan_purchases,s.awaiting_plan=nil,nil
+        end
+        return launched(id,count)
+      end
+      if v.id==chosen and v.source=='brood' and eligible(s,v,offer,tick) then
+        if actions.purchase(v,tick,offer) then session.applied("operation") end
+        return
+      end
+      if v.id==chosen and v.id~='wait' and eligible(s,v,offer,tick) then
+        if v.kind=='colony' then return launched(colonies.launch(v,offer,tick)) end
+        offer.garrison=(offer.reserve and 3 or 2)+colonies.garrison(v.nest)
+        if v.source=='intel' then return launched(missions.launch(s,v,offer,tick)) end
+        local defense=v.kind=="defend"
+        if v.capacity then
+          offer.recruit_limit=math.min(offer.recruit_limit,v.capacity)
+          if not defense and v.capacity>6 and offer.recruit_limit<math.ceil(v.capacity*.75) then return end
+        end
+        local protected=v.defended_nest and (3+colonies.garrison(v.nest))
+        local id,count=engagements.launch(s,offer,tick,v.nest,v.target,v.kind,true,v.capacity,protected)
+        if id and defense then s.alarm=nil end
+        return launched(id,count)
+      end
+    end
+    return
+  end
+  local draft=s.awaiting_plan
+  if draft then
+    if not offer or draft.generation~=storage.fed_generation or draft.session~=link.session then
+      s.awaiting_plan=nil
+    elseif plan or tick>=draft.deadline then
+      s.awaiting_plan=nil
+      submit_wave(s,draft,link,tick,offer)
+    end
+    return
+  end
+  if tick%60~=0 or not offer or not link.roles or link.roles.operation~="ready" then return end
+  local pending=link.pending["operation:front"]
+  if pending and pending.expires>=tick then return end
+  local list={}
+  if offer.reserve and engagements.has_alarm(tick) then
+    local alarm=s.alarm
+    local capacity=recruitment.capacity(alarm.nest,offer.recruit_limit,1,alarm.attacker)
+    opportunity(list,s,alarm.nest,alarm.attacker,"defend",capacity,tick)
+    if capacity==0 and alarm.burst and alarm.burst.hits>=2 and engagements.target_available(s,alarm.attacker) then
+      list[1]=relief_candidate(s,alarm,offer)
+    end
+    if list[1] and alarm.burst and alarm.burst.hits>=2 then
+      defend_now(s,list,link,alarm,tick,offer)
+      return
+    end
+  end
+  local raids,intel,building,nursery={},{},{},{}
+  local nurseries={}
+  local stock={}
+  local forecast=offer
+  local watching=options.brain~="off" and link.savings
+  local priority
+  if watching and watching.source then
+    local n,t=watching.source.nest,watching.source.target
+    local slot=contacts.is_nest(n) and s.index[n.unit_number]
+    if not slot or s.nests[slot].nest~=n or not n.active or not contacts.is_objective(t)
+        or not contacts.at_nest(n,t) then
+      link.savings,watching=nil,nil
+    elseif storage.fed_director.credits>=watching.points then priority=s.nests[slot] end
+  end
+  local pool_enabled=(offer.free_fronts or 0)>=2 and (offer.saving_limit or 0)>6
+  local observed_origin
+  if (options.brain~="off" or pool_enabled) and (offer.saving_limit or 0)>offer.recruit_limit then
+    forecast={}
+    for k,v in pairs(offer) do forecast[k]=v end
+    forecast.recruit_limit=offer.saving_limit
+  end
+  local window=s.nests[s.offer]
+  local checked_colonies={}
+  local function colony_offers(nest)
+    local id=nest.unit_number
+    if checked_colonies[id] then return end
+    checked_colonies[id]=true
+    for _,spec in ipairs(colonies.propose(s,nest,tick,offer)) do
+      if eligible(s,spec,offer,tick) then building[#building+1]=spec end
+    end
+  end
+  if not offer.defense_only or offer.model_missions then
+    for _,e in ipairs(origins(s,priority)) do
+      if contacts.is_nest(e.nest) and e.nest.active and not e.nest.surface.peaceful_mode and not e.nest.surface.no_enemies_mode then
+        local area=contacts.sector(e.nest.position)
+        if not offer.defense_only and watching and watching.source and watching.source.nest==e.nest then
+          observed_origin=e.nest
+        end
+        local capacity=recruitment.capacity(e.nest,offer.recruit_limit,(offer.reserve and 3 or 2)+colonies.garrison(e.nest))
+        if not offer.defense_only and colonies.raid_allowed(e.nest,tick,offer) then
+            local local_targets=contacts.model_targets(e.nest,tick)
+            local recorded=false
+            for rank,v in ipairs(local_targets) do
+              if recovery.open(s,v.entity,tick) and intelligence.raid_allowed(s,e.nest,v.entity,tick,offer) then
+                local previous=#raids
+                local strength,selected=capacity,nil
+                if front_recruits.enabled(forecast) then
+                  strength,selected=front_recruits.capacity(s,e.nest,v.entity,tick,forecast,stock)
+                elseif forecast~=offer then
+                  strength=recruitment.capacity(e.nest,forecast.recruit_limit,(offer.reserve and 3 or 2)+colonies.garrison(e.nest))
+                end
+                opportunity(raids,s,e.nest,v.entity,"objective",math.min(strength,offer.recruit_limit),tick,v.contact)
+                if #raids>previous then
+                  local raid=raids[#raids]
+                  raid.rank,raid.front,raid.ready,raid.area=rank,v.front,strength,area
+                  if pool_enabled and not recorded and selected and #selected>0 then
+                    mobilization.observe(link,e.nest,v.entity,selected,tick,storage.fed_generation)
+                    recorded=true
+                  end
+                elseif strength==0 and not nurseries[e.nest.unit_number] then
+                  local place={kind='objective',nest=e.nest,target=v.entity,front=v.front}
+                  local orders=actions.brood_candidates({place},tick,offer)
+                  for _,order in ipairs(orders) do nursery[#nursery+1]=order end
+                  if #orders>0 then nurseries[e.nest.unit_number]=true end
+                end
+              end
+            end
+          end
+        if capacity>0 or front_recruits.enabled(offer) then
+          for _,spec in ipairs(intelligence.propose(s,e.nest,tick,offer)) do
+            if eligible(s,spec,offer,tick) then
+              if spec.report and engagements.goal_available(s,spec.contact_id) then
+                local count=front_recruits.lead_capacity(s,spec,tick,offer,stock)
+                if count>6 then
+                  spec.capacity,spec.limit=count,count
+                  spec.label=string.format("Muster %d for reported %s at %d,%d; confirm on arrival",count,
+                    spec.report.name,math.floor(spec.report.position.x),math.floor(spec.report.position.y))
+                end
+              end
+              if capacity>0 or spec.capacity then intel[#intel+1]=spec end
+            end
+          end
+        end
+        colony_offers(e.nest)
+      end
+    end
+    if offer.model_missions and (offer.difficulty=="hard" or offer.difficulty=="nightmare") then
+      for _=1,2 do
+        local nest=colonies.next_origin(tick)
+        if nest then colony_offers(nest) end
+      end
+    end
+  end
+  local joint_legs
+  if pool_enabled and (options.brain~="off" or storage.fed_director.credits>=2*offer.saving_limit) then
+    offer.mobilizable,offer.mobilized_fronts,joint_legs=mobilization.capacity(link,offer,tick,storage.fed_generation)
+  else
+    offer.mobilizable,offer.mobilized_fronts=0,0
+  end
+  if watching then
+    directives.reconcile(link,offer,raids,observed_origin,tick,storage.fed_generation)
+    if link.savings and storage.fed_director.credits>=watching.points and #list==0 then
+      for _,raid in ipairs(raids) do
+        local source=watching.source
+        if watching.multiple or (raid.area==watching.area and raid.ready>=watching.points and
+            (not source or (raid.nest==source.nest and raid.target==source.target))) then
+          list[1]=raid
+          break
+        end
+      end
+    end
+  end
+  -- Keep a choice from each domain. Rotate competing missions on subsequent
+  -- drafts so a permanent easy target cannot hide every other opportunity.
+  table.sort(raids,function(a,b)
+    return a.rank<b.rank or (a.rank==b.rank and a.nest.unit_number<b.nest.unit_number)
+  end)
+  local round=1
+  if window then
+    round=(window.draft_round or 0)+1
+    window.draft_round=round
+  end
+  for pass=1,3 do
+    for _,pool in ipairs{raids,intel,building,nursery} do
+      if pass<=#pool and #list<3 then
+        local index=(round+pass-2)%#pool+1
+        local pick=pool[index]
+        local duplicate=false
+        for _,existing in ipairs(list) do if existing.id==pick.id then duplicate=true break end end
+        if not duplicate then list[#list+1]=pick end
+      end
+    end
+  end
+  if joint_legs and not engagements.has_alarm(tick) then
+    local single=false
+    for _,v in ipairs(list) do if v.kind=="objective" then single=true break end end
+    if not single then
+      local leg=joint_legs[1]
+      opportunity(list,s,leg.nest,leg.target,"objective",leg.count,tick)
+    end
+    list[#list+1]=joint.option(joint_legs)
+  end
+  if #list==0 then return end
+  local first=list[1]
+  local area=contacts.sector(first.nest.position)
+  list[#list+1]={id="wait",label="Hold units at nests"}
+  draft={brief="Choose one feasible mission or hold reserves. Difficulty "..options.difficulty..".",
+    candidates=list,sector=area,session=link.session,generation=storage.fed_generation,deadline=tick+45}
+  if options.brain~="off" and directives.due(link,storage.fed_director,list,offer,area,tick,storage.fed_generation) then
+    local position=first.position or first.destination or (first.target and first.target.position)
+    local grid=options.images and position and contacts.grid(first.nest,position) or nil
+    local description=string.format("Observed: %s. Budget %d. Ready up to %d. %s",
+      first.front and contacts.brief(first.front) or "unknown defenses",storage.fed_director.credits,offer.recruit_limit,first.label)
+    local intents={{id="pressure",label="Favor a visible objective"},{id="reserve",label="Favor holding reserves"}}
+    local offered={}
+    local purchases={}
+    local bank=storage.fed_director.credits
+    local threshold,origin=directives.threshold(bank,list,offer,area)
+    if threshold then
+      local id='save:'..threshold
+      intents[#intents+1]={id=id,label='Save for '..threshold..' points and a ready group; ask again then'}
+      purchases[id]={nest=origin.nest,target=origin.target}
+    end
+    if offer.mobilized_fronts>=2 and offer.mobilizable>math.max(bank,offer.saving_limit or 0) then
+      intents[#intents+1]={id='save-fronts:'..offer.mobilizable,
+        label=string.format('Bank %d credits for %d observed fronts; reassess when funded.',offer.mobilizable,offer.mobilized_fronts)}
+    end
+    for _,v in ipairs(list) do
+      if v.kind=='probe' and contacts.sector(v.nest.position)==area and not offered.probe then
+        intents[#intents+1]={id='test-route',label='Spend one scouting group to test the observed alternative approach'}
+        offered.probe=true
+      end
+      if v.target and contacts.sector(v.nest.position)==area and not offered[v.target.unit_number] then
+        intents[#intents+1]={id="focus:"..v.target.unit_number,label="Prioritize "..v.label}
+        offered[v.target.unit_number]=true
+      end
+    end
+    local entry=s.nests[s.index[first.nest.unit_number]]
+    local evidence=strategy.for_nest(entry and entry.notebook,tick,options.experience)
+    local comparison=strategy.for_target(first,tick,options.experience)
+    if comparison then table.insert(evidence,1,comparison) end
+    for _,v in ipairs(list) do
+      if v.source=='brood' and #intents<7 then
+        intents[#intents+1]={id=v.id,label=v.label}
+        purchases[v.id]=v
+      end
+    end
+    for _,v in ipairs(actions.brood_candidates(list,tick,offer)) do
+      if #intents>=7 then break end
+      if not purchases[v.id] then
+        intents[#intents+1]={id=v.id,label=v.label}
+        purchases[v.id]=v
+      end
+    end
+    if session.request("plan","front",storage.fed_generation,tick,1800,description,intents,area,grid,evidence,first.front) then
+      directives.sent(link,list,area,tick,storage.fed_generation,offer)
+      link.plan_sector,link.plan_purchases=area,purchases
+      s.awaiting_plan=draft
+      return
+    end
+  end
+  submit_wave(s,draft,link,tick,offer)
+end
+
+function planner.try_operation(rules, tick)
+  local s = engagements.state()
+  if rules.recruit_limit < 1 then return end
+  if rules.reserve and engagements.has_alarm(tick) then
+    local a = s.alarm
+    local id, count = engagements.launch(s,rules,tick,a.nest,a.attacker,"defend")
+    if id then s.alarm=nil return id,count end
+  end
+  if rules.defense_only then return end
+  for _=1,math.min(4,#s.nests) do
+    local e = s.nests[s.offer]
+    s.offer = s.offer%#s.nests+1
+    if contacts.is_nest(e.nest) and e.nest.active and not e.nest.surface.peaceful_mode and not e.nest.surface.no_enemies_mode then
+      -- Wave and observation cursors can diverge during cooldowns. Refresh
+      -- these at most four origins to keep a busy world from starving a front.
+      e.targets = contacts.structures(e.nest,tick)
+      for _, t in ipairs(e.targets) do
+        local id, count = engagements.launch(s,rules,tick,e.nest,t.entity,"objective")
+        if id then return id,count end
+      end
+    end
+  end
+end
+
+return planner

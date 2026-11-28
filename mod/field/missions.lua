@@ -1,0 +1,195 @@
+local intelligence=require('field.intelligence')
+local colonies=require('campaign.colonies')
+local recruits=require('field.recruitment')
+local contacts=require('field.contact_map')
+local bridge=require('inference.map_session')
+local combat=require('field.engagements')
+local fronts=require('campaign.front_recruits')
+local battle=require('field.battle')
+local brood=require('campaign.brood')
+local missions={}
+
+local function near(a,b,radius)
+  local x,y=a.x-b.x,a.y-b.y
+  return x*x+y*y<=radius*radius
+end
+
+local function march(op,point)
+  op.command_point={x=point.x,y=point.y}
+  op.group.set_command{type=defines.command.go_to_location,destination=op.command_point,radius=2,
+    distraction=defines.distraction.none}
+  op.group.start_moving()
+end
+
+local function walk(op,position)
+  op.destination={x=position.x,y=position.y}
+  op.approaches,op.last_approach=0,nil
+  march(op,op.destination)
+end
+
+-- The engine sometimes completes a group walk with the actual courier ten
+-- tiles short. Aim through the waypoint using only the courier's local view.
+local function close_distance(op,unit,tick)
+  if op.group.command or (op.approaches or 0)>=3 or (op.last_approach and tick-op.last_approach<60) then return end
+  local p=op.destination
+  local dx,dy=p.x-unit.position.x,p.y-unit.position.y
+  local length=math.sqrt(dx*dx+dy*dy)
+  if length<=4 or length+10>math.min(36,unit.prototype.vision_distance or 30) then return end
+  local past={x=p.x+10*dx/length,y=p.y+10*dy/length}
+  if unit.surface.entity_prototype_collides(unit.name,past,false) then past=p end
+  op.approaches,op.last_approach=(op.approaches or 0)+1,tick
+  march(op,past)
+end
+
+local function owned(op)
+  local g=op.group
+  if not (g.valid and g.is_script_driven and not g.parent_group and g.unique_id==op.id) then return false end
+  if op.large_lead then
+    for _,member in ipairs(g.members) do if not op.recruits[member.unit_number] then return false end end
+  end
+  local command=g.command
+  if not command then return true end
+  return command.type==defines.command.go_to_location and command.destination and near(command.destination,op.command_point or op.destination,0.01)
+end
+
+function missions.launch(s,spec,rules,tick)
+  if not intelligence.eligible(s,spec,tick,rules) then return end
+  s.missions=s.missions or {}
+  if spec.kind=='lead' and spec.contact_id and not combat.goal_available(s,spec.contact_id) then return end
+  local limit=math.min(spec.limit or 1,rules.recruit_limit)
+  local large=spec.kind=='lead' and spec.report and (spec.capacity or 0)>6
+  local group,scout,count
+  if large then
+    local local_rules={}
+    for key,value in pairs(rules) do local_rules[key]=value end
+    local_rules.recruit_limit=limit
+    if rules.defense_only or not colonies.raid_allowed(spec.nest,tick,rules) then return end
+    group,scout,count=fronts.recruit(s,spec.nest,spec.report,tick,local_rules,spec.capacity,spec)
+  else
+    group,scout,count=recruits.recruit(spec.nest,limit,rules.garrison or (rules.reserve and 3 or 2))
+  end
+  if not group then return end
+  local op={id=group.unique_id,group=group,scout=scout,spec=spec,nest=spec.nest,cost=count,
+    sector=contacts.sector(spec.nest.position),origin=spec.nest.position,started=tick,recruits={},deaths=0}
+  op.large_lead=large
+  if large and rules.experience~=false then
+    local report=spec.report
+    op.trial={sector=contacts.sector(report.position),front=spec.front,objective=report.name,target_id=report.unit_number,
+      started=tick,melee=0,ranged=0,dead_melee=0,dead_ranged=0,cost=count,
+      uncertain=spec.front=='unknown' or spec.front:find('+',1,true)~=nil}
+  end
+  for _,unit in ipairs(group.members) do
+    local role=large and brood.role(unit.name)
+    op.recruits[unit.unit_number]=role or true
+    if op.trial then
+      op.trial[role]=op.trial[role]+1
+      op.trial.cost=op.trial.cost+brood.birth_cost(unit)
+    end
+  end
+  local start=intelligence.begin(s,op,tick)
+  if start and start.outcome then group.destroy() return end
+  local departure=start and start.position or spec.position
+  if large then
+    battle.begin_muster(op,tick)
+    op.destination,op.first_leg=op.battle.muster.point,departure
+  elseif rules.difficulty=='easy' and spec.kind=='scout' then
+    op.leave_after,op.first_leg=tick+180,departure
+    walk(op,op.origin)
+  else walk(op,departure) end
+  s.missions[op.id]=op
+  return op.id,count
+end
+
+local function finish(s,op,tick,outcome,reason)
+  if op.large_lead then bridge.cancel('operation','muster:'..op.id) end
+  bridge.record(op.sector,outcome,tick,string.format('%s. %d committed. %s',op.spec.kind,op.cost,reason):sub(1,384),nil,op.legacy_profile)
+  if owned(op) then op.group.destroy() end
+  s.missions[op.id]=nil
+end
+
+function missions.update(s,tick,rules)
+  local active={}
+  for id,op in pairs(s.missions or {}) do
+    local result
+    local unit=op.scout
+    if op.large_lead and op.group.valid and not op.field_notes.bearer and
+        (not unit.valid or not unit.commandable or unit.commandable.parent_group~=op.group) then
+      for _,member in ipairs(op.group.members) do
+        if member.valid and op.recruits[member.unit_number] and member.commandable.parent_group==op.group then
+          op.scout,unit=member,member
+          break
+        end
+      end
+    end
+    if not op.group.valid or not unit.valid or not unit.commandable or unit.commandable.parent_group~=op.group then
+      result={outcome='failure',reason='carrier lost'}
+    elseif not owned(op) then
+      result={outcome='aborted',reason='group ownership changed'}
+    elseif not op.nest.valid or not op.nest.active or op.nest.surface.peaceful_mode or op.nest.surface.no_enemies_mode then
+      result={outcome='aborted',reason='origin unavailable'}
+    elseif tick-op.started>=3600 then
+      intelligence.scout_timeout(s,op.spec,tick)
+      result={outcome='failure',reason='mission deadline'}
+    elseif op.large_lead and op.battle.muster then
+      local decision=battle.muster_decision(op,tick,tick<=op.spec.fresh_until)
+      if decision=='advance' then walk(op,op.first_leg)
+      elseif decision=='recall' then
+        op.field_notes.stage='home'
+        walk(op,op.origin)
+      end
+    elseif op.leave_after then
+      if tick>=op.leave_after then
+        walk(op,op.first_leg)
+        op.leave_after,op.first_leg=nil,nil
+      end
+    else
+      local arrived=near(unit.position,op.destination,op.field_notes and op.field_notes.stage=='home' and 6 or 4)
+      if op.large_lead and op.field_notes.stage=='home' then
+        local present,alive=battle.at_muster(op,op.destination)
+        arrived=near(unit.position,op.destination,8) and present>=math.ceil(.75*alive)
+      end
+      if arrived or tick%60==0 then
+        op.colony_report=colonies.observe(op.nest,unit,tick) or op.colony_report
+      end
+      result=intelligence.step(s,op,unit,tick,arrived,rules)
+      if result and result.attack and result.attack.valid and contacts.hostile(unit,result.attack) and
+        near(unit.position,result.attack.position,math.min(36,unit.prototype.vision_distance or 30)) then
+        if combat.adopt(s,rules,tick,op,result.attack) then
+          s.missions[id]=nil
+        elseif op.large_lead then
+          op.field_notes.stage='home'
+          walk(op,op.origin)
+        else
+          result={outcome='aborted',reason='observed objective unavailable for handover'}
+        end
+      elseif result and result.position then
+        walk(op,result.position)
+      elseif not arrived and not result then
+        close_distance(op,unit,tick)
+      end
+    end
+    if result and result.outcome then
+      if result.outcome=='success' and op.colony_report and unit.valid and op.nest.valid and near(unit.position,op.nest.position,6) then
+        colonies.deliver(op.nest,op.colony_report,tick)
+      end
+      finish(s,op,tick,result.outcome,result.reason or op.spec.kind)
+    else
+      active[id]=true
+    end
+  end
+  return active
+end
+
+function missions.attacker(s,cause)
+  if not (s and s.missions and cause and cause.valid and cause.type=='unit') then return end
+  local ai=cause.commandable
+  local group=ai and ai.parent_group
+  local op=group and s.missions[group.unique_id]
+  return op and owned(op) and op.recruits[cause.unit_number] and op
+end
+
+function missions.suspend(s,tick)
+  for _,op in pairs(s and s.missions or {}) do finish(s,op,tick,'aborted','mode changed') end
+end
+
+return missions

@@ -1,0 +1,13 @@
+---------------------------------------------------------------------------------------------------
+Version: 0.7.3
+Date: 2026-11-28
+  Features:
+    - Each player can read the save backup and optional Mother Brain sharing notice when joining a map, or reopen it from the Enemy Director panel. The notice is also included in the mod ZIP.
+---------------------------------------------------------------------------------------------------
+Version: 0.7.2
+Date: 2026-11-28
+  Features:
+    - Enemy colonies on Nauvis scout defenses and spend wave credits on coordinated operations. Two local decision models run on the Windows host. An optional Mother Brain helps plan and review operations.
+    - Observed defenses and available counterweapons guide brood research. Rampant Arsenal (Fork) is recommended. Combat mechanics overhaul, Bob's Warfare, Bob's Vehicle Equipment and Alien Loot Economy are optional.
+  Changes:
+    - The mod interface, settings, descriptions and changelog are in English. The mod browser explains which players need the separate Windows companion.

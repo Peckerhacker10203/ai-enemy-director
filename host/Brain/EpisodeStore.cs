@@ -1,0 +1,143 @@
+using System.Globalization;
+using System.Text.Json;
+
+namespace GegnerKI.Brain;
+
+sealed record Episode(string Id, string Node, string Parent, string Sector, string Outcome, long Tick, string Summary)
+{
+    public bool Same(string[] row) => row[0] == Parent && row[1] == Id && row[2] == Sector &&
+        row[3] == Outcome && row[4] == Tick.ToString(CultureInfo.InvariantCulture) && row[5] == Summary;
+}
+
+sealed record Evidence(long Tick, string Outcome, string Summary);
+sealed record SectorCard(int Samples, int Successes, int Setbacks, Evidence[] Recent, Evidence? LastSuccess, Evidence? LastSetback,
+    Lesson? Lesson = null)
+{
+    public static SectorCard Empty => new(0, 0, 0, [], null, null);
+    public SectorCard Observe(Episode e)
+    {
+        var previous = e.Outcome == "rebuilt" ? Empty : this;
+        var now = new Evidence(e.Tick, e.Outcome, e.Summary);
+        bool success = e.Outcome == "success";
+        bool setback = e.Outcome is "failure" or "aborted";
+        return new(previous.Samples + 1, previous.Successes + (success ? 1 : 0), previous.Setbacks + (setback ? 1 : 0),
+            previous.Recent.Prepend(now).Take(2).ToArray(), success ? now : previous.LastSuccess, setback ? now : previous.LastSetback,
+            previous.Lesson);
+    }
+    public string Describe(string sector)
+    {
+        var result = new List<string> { $"Observed sector {sector}. Reports {Samples}, successes {Successes}, setbacks {Setbacks}." };
+        if (Lesson != null) result.Add(Lesson.Describe());
+        var contrary = Recent[0].Outcome == "success" ? LastSetback : LastSuccess;
+        foreach (var evidence in Recent.Append(contrary).OfType<Evidence>().Distinct())
+            result.Add($"Tick {evidence.Tick} [{evidence.Outcome}] {evidence.Summary}");
+        return string.Join("\n", result);
+    }
+}
+
+sealed record SectorRef(string Sector, string Node);
+
+sealed class EpisodeStore : IDisposable
+{
+    const int RetainedSectors = 32;
+    readonly Sqlite db;
+    public EpisodeStore(string directory)
+    {
+        Directory.CreateDirectory(directory);
+        db = new(Path.Combine(directory, "experience.sqlite3"));
+        try
+        {
+            db.One("PRAGMA journal_mode=WAL");
+            db.One("""
+                CREATE TABLE IF NOT EXISTS episodes (
+                    world TEXT NOT NULL, node TEXT NOT NULL, parent TEXT, id TEXT,
+                    sector TEXT, outcome TEXT, tick INTEGER NOT NULL, summary TEXT,
+                    sector_refs TEXT NOT NULL, card TEXT, PRIMARY KEY(world,node)) WITHOUT ROWID
+                """);
+            db.One("CREATE INDEX IF NOT EXISTS episode_ids ON episodes(world,id)");
+        }
+        catch { db.Dispose(); throw; }
+    }
+
+    // A missing saved checkpoint starts an opaque branch. Reserving it as an
+    // immutable anchor prevents a subsequently arriving packet from grafting history.
+    public void Anchor(string world, string node) =>
+        db.One("INSERT OR IGNORE INTO episodes(world,node,tick,sector_refs) VALUES(?,?,-1,'[]')", world, node);
+
+    static SectorRef[] References(string json) => JsonSerializer.Deserialize<SectorRef[]>(json) ?? [];
+    SectorCard? ReadCard(string world, string? node)
+    {
+        if (node == null) return null;
+        string[]? row = db.One("SELECT card FROM episodes WHERE world=? AND node=?", world, node);
+        return row == null ? null : JsonSerializer.Deserialize<SectorCard>(row[0]);
+    }
+    public string History(string world, string node, string sector)
+    {
+        string[]? row = db.One("SELECT sector_refs FROM episodes WHERE world=? AND node=?", world, node);
+        var reference = row == null ? null : References(row[0]).FirstOrDefault(r => r.Sector == sector);
+        return ReadCard(world, reference?.Node)?.Describe(sector) ?? "";
+    }
+
+    // Insertion and all collision checks share a write transaction across host instances.
+    public bool Append(string world, ref string head, Episode e, out bool inserted)
+    {
+        inserted = false;
+        db.One("BEGIN IMMEDIATE");
+        try
+        {
+            var prior = db.One("SELECT parent,id,sector,outcome,tick,summary FROM episodes WHERE world=? AND node=?", world, e.Node);
+            bool advance = e.Parent == head;
+            bool valid;
+            if (prior != null)
+                valid = e.Same(prior) && (advance || IsAncestor(world, head, "node", e.Node));
+            else
+                valid = advance && AddNew(world, head, e);
+            db.One("COMMIT");
+            inserted = valid && prior == null;
+            if (valid && advance) head = e.Node;
+            return valid;
+        }
+        catch { db.One("ROLLBACK"); throw; }
+    }
+
+    // A review adds one bounded annotation to its exact source checkpoint.
+    // Child cards contain their own snapshots; siblings never read each other's cards.
+    public void Remember(string world, string node, Lesson lesson)
+    {
+        var row = db.One("SELECT card FROM episodes WHERE world=? AND node=?", world, node);
+        if (row == null) return;
+        var card = JsonSerializer.Deserialize<SectorCard>(row[0]);
+        if (card == null) return;
+        db.One("UPDATE episodes SET card=? WHERE world=? AND node=? AND card=?",
+            JsonSerializer.Serialize(card with { Lesson = lesson }), world, node, row[0]);
+    }
+
+    // Only needed on id collisions / delayed acks. Normal writes and every
+    // planning query use indexed point lookups independent of branch length.
+    bool IsAncestor(string world, string head, string key, string value)
+    {
+        string predicate = key == "node" ? "node=?" : "id=?";
+        return db.One($"""
+            WITH RECURSIVE lineage(node,parent,id) AS (
+                SELECT node,parent,id FROM episodes WHERE world=? AND node=?
+                UNION ALL
+                SELECT e.node,e.parent,e.id FROM episodes e JOIN lineage a ON e.node=a.parent WHERE e.world=?
+            ) SELECT 1 FROM lineage WHERE {predicate} LIMIT 1
+            """, world, head, world, value) != null;
+    }
+    bool AddNew(string world, string head, Episode e)
+    {
+        var parent = db.One("SELECT tick,sector_refs FROM episodes WHERE world=? AND node=?", world, head);
+        if (parent == null || e.Tick < long.Parse(parent[0], CultureInfo.InvariantCulture)) return false;
+        if (db.One("SELECT 1 FROM episodes WHERE world=? AND id=? LIMIT 1", world, e.Id) != null && IsAncestor(world, head, "id", e.Id)) return false;
+        var refs = References(parent[1]);
+        var old = refs.FirstOrDefault(r => r.Sector == e.Sector);
+        var card = (ReadCard(world, old?.Node) ?? SectorCard.Empty).Observe(e);
+        var next = refs.Where(r => r.Sector != e.Sector).Prepend(new SectorRef(e.Sector, e.Node)).Take(RetainedSectors);
+        db.One("INSERT INTO episodes(world,node,parent,id,sector,outcome,tick,summary,sector_refs,card) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            world, e.Node, e.Parent, e.Id, e.Sector, e.Outcome, e.Tick.ToString(CultureInfo.InvariantCulture), e.Summary,
+            JsonSerializer.Serialize(next), JsonSerializer.Serialize(card));
+        return true;
+    }
+    public void Dispose() => db.Dispose();
+}
