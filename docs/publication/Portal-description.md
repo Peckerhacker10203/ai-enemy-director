@@ -6,7 +6,7 @@ A scout spots a radar behind your wall. If it gets home, the colony can spend it
 
 Enemy Director is a free, unofficial community mod. Keep a separate backup before adding, updating or removing it. The project's own code is provided as is under MIT. Mandatory rights and remedies under applicable law remain available. Each player can reopen the player notice in the Enemy Director window.
 
-**Hosting or playing alone on Windows x64?** Choose the ZIP with `-host_` in its name from the same release. Extract the entire package and run `Start.cmd` with Factorio closed. It includes the matching game mod and starts Factorio through Steam. A fresh installation defaults to Dual mode and downloads about 1.55 GB of model weights plus the runtime. Version 0.8.0 also offers Compact mode, which needs about 1.10 GB of weights and runs both roles on one Liquid worker.
+**Hosting or playing alone on Windows x64?** Choose the ZIP with `-host_` in its name from the same release. Extract the entire package and run `Start.cmd` with Factorio closed. It includes the matching game mod and starts Factorio through Steam. A fresh installation defaults to Dual mode and downloads about 1.55 GB of model weights plus the runtime. Compact mode needs about 1.10 GB of weights and runs both roles on one Liquid worker.
 
 The host needs Microsoft's separately installed **.NET 10 Desktop Runtime for Windows x64**. The launcher checks for it and shows the host notice before installing the models. [Microsoft .NET 10 downloads](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
 
@@ -26,7 +26,7 @@ You have tools to respond. Radar can report moving groups, teammates can claim a
 
 ## Compatibility
 
-Enemy Director 0.8.0 requires **Factorio 2.0.77** or a later patch in the **2.0 series**. The game tests ran on 2.0.77. The Director manages enemies on **Nauvis**, including with Space Age enabled. All five integrations are optional to install.
+Enemy Director 0.8.1 requires **Factorio 2.0.77** or a later patch in the **2.0 series**. The game tests ran on 2.0.77. The Director manages enemies on **Nauvis**, including with Space Age enabled. All five integrations are optional to install.
 
 | Mod | What changes |
 |---|---|
