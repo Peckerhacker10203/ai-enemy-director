@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.8.2
+Date: 2026-11-28
+  Bugfixes:
+    - Declare Rampant Arsenal (Fork) as an optional dependency for the Factorio 2.0 Mod Portal. It remains the recommended combat integration.
+---------------------------------------------------------------------------------------------------
 Version: 0.8.1
 Date: 2026-11-28
   Graphics:
