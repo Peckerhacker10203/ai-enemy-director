@@ -1,0 +1,354 @@
+{
+  "game": "2.0.77",
+  "mod": "0.7.4",
+  "seed": 104729,
+  "mod_sha256": "0f3dc066865b0330cfd47278a135990df24ee60e1aba83ed55ce96af8d69431e",
+  "engine_sha256": "38d946de7b89edb48c76e0c02f86146b56f266e5fc5737bfa5219a7034dcf392",
+  "fronts": {
+    "water": {
+      "controlled": [
+        {
+          "wave": 1,
+          "biters": 4,
+          "spitters": 4,
+          "damage": 48,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.5,
+          "next_ranged": 0.75,
+          "preferred_ranged": 0.5
+        },
+        {
+          "wave": 2,
+          "biters": 2,
+          "spitters": 6,
+          "damage": 72,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.75,
+          "next_ranged": 0.25,
+          "preferred_ranged": 0.5
+        },
+        {
+          "wave": 3,
+          "biters": 6,
+          "spitters": 2,
+          "damage": 24,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.25,
+          "next_ranged": 0.5,
+          "preferred_ranged": 0.5
+        },
+        {
+          "wave": 4,
+          "biters": 4,
+          "spitters": 4,
+          "damage": 48,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.5,
+          "next_ranged": 0.75,
+          "preferred_ranged": 0.5
+        },
+        {
+          "wave": 5,
+          "biters": 2,
+          "spitters": 6,
+          "damage": 72,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.75,
+          "next_ranged": 0.75,
+          "preferred_ranged": 0.75
+        },
+        {
+          "wave": 6,
+          "biters": 6,
+          "spitters": 2,
+          "damage": 24,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.75,
+          "next_ranged": 0.75,
+          "preferred_ranged": 0.75
+        }
+      ],
+      "adaptive": [
+        {
+          "wave": 1,
+          "biters": 4,
+          "spitters": 4,
+          "damage": 48,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.5,
+          "next_ranged": 0.75,
+          "preferred_ranged": 0.5
+        },
+        {
+          "wave": 2,
+          "biters": 2,
+          "spitters": 6,
+          "damage": 72,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.75,
+          "next_ranged": 0.25,
+          "preferred_ranged": 0.5
+        },
+        {
+          "wave": 3,
+          "biters": 6,
+          "spitters": 2,
+          "damage": 24,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.25,
+          "next_ranged": 0.5,
+          "preferred_ranged": 0.5
+        },
+        {
+          "wave": 4,
+          "biters": 4,
+          "spitters": 4,
+          "damage": 48,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.5,
+          "next_ranged": 0.75,
+          "preferred_ranged": 0.5
+        },
+        {
+          "wave": 5,
+          "biters": 2,
+          "spitters": 6,
+          "damage": 72,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.75,
+          "next_ranged": 0.75,
+          "preferred_ranged": 0.75
+        },
+        {
+          "wave": 6,
+          "biters": 2,
+          "spitters": 6,
+          "damage": 72,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.75,
+          "next_ranged": 0.75,
+          "preferred_ranged": 0.75
+        },
+        {
+          "wave": 7,
+          "biters": 2,
+          "spitters": 6,
+          "damage": 72,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.75,
+          "next_ranged": 0.5,
+          "preferred_ranged": 0.75
+        },
+        {
+          "wave": 8,
+          "biters": 4,
+          "spitters": 4,
+          "damage": 48,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.5,
+          "next_ranged": 0.25,
+          "preferred_ranged": 0.75
+        },
+        {
+          "wave": 9,
+          "biters": 6,
+          "spitters": 2,
+          "damage": 24,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.25,
+          "next_ranged": 0.75,
+          "preferred_ranged": 0.75
+        }
+      ]
+    },
+    "dry": {
+      "controlled": [
+        {
+          "wave": 1,
+          "biters": 4,
+          "spitters": 4,
+          "damage": 160,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.5,
+          "next_ranged": 0.75,
+          "preferred_ranged": 0.5
+        },
+        {
+          "wave": 2,
+          "biters": 2,
+          "spitters": 6,
+          "damage": 128,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.75,
+          "next_ranged": 0.25,
+          "preferred_ranged": 0.5
+        },
+        {
+          "wave": 3,
+          "biters": 6,
+          "spitters": 2,
+          "damage": 192,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.25,
+          "next_ranged": 0.5,
+          "preferred_ranged": 0.5
+        },
+        {
+          "wave": 4,
+          "biters": 4,
+          "spitters": 4,
+          "damage": 160,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.5,
+          "next_ranged": 0.75,
+          "preferred_ranged": 0.5
+        },
+        {
+          "wave": 5,
+          "biters": 2,
+          "spitters": 6,
+          "damage": 128,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.75,
+          "next_ranged": 0.5,
+          "preferred_ranged": 0.5
+        },
+        {
+          "wave": 6,
+          "biters": 6,
+          "spitters": 2,
+          "damage": 192,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.5,
+          "next_ranged": 0.25,
+          "preferred_ranged": 0.25
+        }
+      ],
+      "adaptive": [
+        {
+          "wave": 1,
+          "biters": 4,
+          "spitters": 4,
+          "damage": 160,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.5,
+          "next_ranged": 0.75,
+          "preferred_ranged": 0.5
+        },
+        {
+          "wave": 2,
+          "biters": 2,
+          "spitters": 6,
+          "damage": 128,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.75,
+          "next_ranged": 0.25,
+          "preferred_ranged": 0.5
+        },
+        {
+          "wave": 3,
+          "biters": 6,
+          "spitters": 2,
+          "damage": 192,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.25,
+          "next_ranged": 0.5,
+          "preferred_ranged": 0.5
+        },
+        {
+          "wave": 4,
+          "biters": 4,
+          "spitters": 4,
+          "damage": 160,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.5,
+          "next_ranged": 0.75,
+          "preferred_ranged": 0.5
+        },
+        {
+          "wave": 5,
+          "biters": 2,
+          "spitters": 6,
+          "damage": 128,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.75,
+          "next_ranged": 0.5,
+          "preferred_ranged": 0.5
+        },
+        {
+          "wave": 6,
+          "biters": 4,
+          "spitters": 4,
+          "damage": 160,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.5,
+          "next_ranged": 0.25,
+          "preferred_ranged": 0.5
+        },
+        {
+          "wave": 7,
+          "biters": 6,
+          "spitters": 2,
+          "damage": 192,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.25,
+          "next_ranged": 0.25,
+          "preferred_ranged": 0.25
+        },
+        {
+          "wave": 8,
+          "biters": 6,
+          "spitters": 2,
+          "damage": 192,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.25,
+          "next_ranged": 0.25,
+          "preferred_ranged": 0.25
+        },
+        {
+          "wave": 9,
+          "biters": 6,
+          "spitters": 2,
+          "damage": 192,
+          "lost": 0,
+          "spent": 8,
+          "requested": 0.25,
+          "next_ranged": 0.5,
+          "preferred_ranged": 0.25
+        }
+      ]
+    }
+  },
+  "ticks": 145,
+  "units": 8,
+  "unseen_front": 0.5
+}

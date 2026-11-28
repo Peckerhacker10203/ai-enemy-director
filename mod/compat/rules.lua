@@ -1,5 +1,8 @@
 -- Profile keys isolate observations and host lessons across mod/setting changes.
 local rules={}
+-- 0.7.3 saves already use this value in their combat and Mother Brain memory keys.
+-- Advance it when Director changes the rules that interpret those observations.
+local director_rules_revision='0.7.3'
 local partners={RampantArsenalFork=true,['combat-mechanics-overhaul']=true,bobwarfare=true,
   bobvehicleequipment=true,['alien-module']=true}
 
@@ -20,7 +23,8 @@ end
 function rules.describe(active,startup)
   local rows,integrations={},{}
   for name,version in pairs(active or {}) do
-    rows[#rows+1]='mod/'..name..'='..version
+    local revision=name=='factorio-enemy-director' and director_rules_revision or version
+    rows[#rows+1]='mod/'..name..'='..revision
     if partners[name] then integrations[name]=version end
   end
   for name,setting in pairs(startup or {}) do

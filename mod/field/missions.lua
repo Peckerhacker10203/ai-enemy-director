@@ -58,13 +58,13 @@ function missions.launch(s,spec,rules,tick)
   if spec.kind=='lead' and spec.contact_id and not combat.goal_available(s,spec.contact_id) then return end
   local limit=math.min(spec.limit or 1,rules.recruit_limit)
   local large=spec.kind=='lead' and spec.report and (spec.capacity or 0)>6
-  local group,scout,count
+  local group,scout,count,front,requested_ranged
   if large then
     local local_rules={}
     for key,value in pairs(rules) do local_rules[key]=value end
     local_rules.recruit_limit=limit
     if rules.defense_only or not colonies.raid_allowed(spec.nest,tick,rules) then return end
-    group,scout,count=fronts.recruit(s,spec.nest,spec.report,tick,local_rules,spec.capacity,spec)
+    group,scout,count,front,requested_ranged=fronts.recruit(s,spec.nest,spec.report,tick,local_rules,spec.capacity,spec)
   else
     group,scout,count=recruits.recruit(spec.nest,limit,rules.garrison or (rules.reserve and 3 or 2))
   end
@@ -74,9 +74,10 @@ function missions.launch(s,spec,rules,tick)
   op.large_lead=large
   if large and rules.experience~=false then
     local report=spec.report
-    op.trial={sector=contacts.sector(report.position),front=spec.front,objective=report.name,target_id=report.unit_number,
+    op.trial={sector=contacts.sector(report.position),front=front,objective=report.name,target_id=report.unit_number,
+      requested_ranged=requested_ranged,
       started=tick,melee=0,ranged=0,dead_melee=0,dead_ranged=0,cost=count,
-      uncertain=spec.front=='unknown' or spec.front:find('+',1,true)~=nil}
+      uncertain=front=='unknown' or front:find('+',1,true)~=nil}
   end
   for _,unit in ipairs(group.members) do
     local role=large and brood.role(unit.name)

@@ -3,6 +3,14 @@ Copyright (c) 2026 Enemy Director contributors. Enemy Director code is licensed
 under the MIT License in LICENSE.txt. Keep a backup before enabling, updating
 or removing the mod. The Windows host notice is in Host-notice.txt.
 
+Choosing a download
+
+Both archives carry the same Enemy Director version. The archive named
+factorio-enemy-director-host_<version>.zip is for a Windows x64 host or
+solo player. Extract it before running Start.cmd. The smaller archive named
+factorio-enemy-director_<version>.zip is the playable mod for Windows and
+Linux guests. The host archive already includes the same game mod.
+
 Hosting or playing alone
 
 1. Close Factorio. Extract the entire Windows host ZIP into a folder and open
@@ -27,10 +35,19 @@ Hosting or playing alone
 
 Joining another player's game
 
-Use Factorio's mod sync when joining, or copy factorio-enemy-director_<version>.zip
-unchanged to your mods folder. Windows normally uses %APPDATA%\Factorio\mods
-and Linux uses ~/.factorio/mods. Match the host's Factorio patch, active mods
-and startup settings. The host runs the models for every player.
+Get the game mod ZIP for the host's Enemy Director release from GitHub.
+Copy it unchanged to your mods folder and enable it in Factorio. Windows
+normally uses %APPDATA%\Factorio\mods and Linux uses ~/.factorio/mods.
+Match the host's Factorio patch, active mods and startup settings. The host
+runs the models for every player.
+
+Updating an existing host
+
+Back up the save and close Factorio. Extract the new host ZIP into a fresh
+folder and open Start.cmd there. Setup reuses verified models and runtime
+files in your existing installation. If you previously chose a custom
+installation or mod folder, supply the same -HostDirectory or -ModDirectory
+to Install-and-Play.ps1. Give guests the game ZIP from the same release.
 
 Running the launcher again
 

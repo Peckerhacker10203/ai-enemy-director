@@ -6,7 +6,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'Windows-Payload.ps1')
 $target = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'Factorio-2.0.json') | ConvertFrom-Json
-$hostVersion = ([xml](Get-Content -Raw -LiteralPath (Join-Path $root 'setup/EnemyDirector.Setup.csproj'))).Project.PropertyGroup.Version
+$hostVersion = Get-DirectorReleaseVersion $root
 $stageRoot = Join-Path $root "out/publication/$($target.version)"
 if (-not $WindowsRelease) { $WindowsRelease = Join-Path $root "out/windows-release/EnemyDirector-Windows-x64-$hostVersion" }
 $modFile = "factorio-enemy-director_$($target.version).zip"
@@ -71,7 +71,7 @@ $manifest = [ordered]@{
     minimumFactorio=$minimum[0].Substring(8); nativeMultiplayerUdpSince='2.1.25'
 } | ConvertTo-Json
 $directory = [IO.Directory]::CreateDirectory($OutputDirectory).FullName
-$name = "EnemyDirector-Host-Windows-x64-$hostVersion-Factorio-$series.zip"
+$name = "$($info.name)-host_${hostVersion}.zip"
 $temp = Join-Path $directory ('.' + [guid]::NewGuid().ToString('N') + '.zip')
 $zip = Join-Path $directory $name
 $timestamp = [DateTimeOffset]::new(2000,1,1,0,0,0,[TimeSpan]::Zero)
@@ -95,5 +95,5 @@ try {
     [IO.File]::Move($temp,$zip,$true)
 } finally { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
 $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
-[IO.File]::WriteAllText((Join-Path $directory SHA256SUMS.txt),"$hash  $name" + [Environment]::NewLine)
+[IO.File]::WriteAllLines((Join-Path $directory SHA256SUMS.txt),@("$hash  $name", "$modHash  $modFile"))
 Write-Output $zip

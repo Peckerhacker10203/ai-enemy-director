@@ -11,6 +11,9 @@ if ($FactorioSeries -eq '2.1') {
     $name = 'factorio-enemy-director_0.6.1.zip'
     $archive = Join-Path $PSScriptRoot "frozen/$name"
     $hash = '6d028c3adb29572649565fcdc4de9407e374377a4abef5eb0821f4208328c2a2'
+    if (-not [IO.File]::Exists($archive)) {
+        throw 'This source release builds Factorio 2.0. The optional 2.1 target requires the archived 0.6.1 game ZIP in packaging/frozen.'
+    }
     if ((Get-FileHash -LiteralPath $archive).Hash -ne $hash) { throw 'Invalid archived 2.1 release.' }
     $destination = Join-Path ([IO.Directory]::CreateDirectory($OutputDirectory).FullName) $name
     if (-not [IO.File]::Exists($destination) -or (Get-FileHash -LiteralPath $destination).Hash -ne $hash) {

@@ -349,7 +349,7 @@ function planner.model_operation(offer,tick,options)
                 local previous=#raids
                 local strength,selected=capacity,nil
                 if front_recruits.enabled(forecast) then
-                  strength,selected=front_recruits.capacity(s,e.nest,v.entity,tick,forecast,stock)
+                  strength,selected=front_recruits.capacity(s,e.nest,v.entity,tick,forecast,stock,v.front)
                 elseif forecast~=offer then
                   strength=recruitment.capacity(e.nest,forecast.recruit_limit,(offer.reserve and 3 or 2)+colonies.garrison(e.nest))
                 end

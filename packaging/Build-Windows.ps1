@@ -8,6 +8,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'Windows-Payload.ps1')
+$version = Get-DirectorReleaseVersion $root
 if (-not $Sdk) {
     $portable = Join-Path $root 'out/dotnet/dotnet.exe'
     $Sdk = if (Test-Path -LiteralPath $portable) { $portable } else { (Get-Command dotnet.exe).Source }
@@ -16,7 +17,6 @@ $Sdk = (Resolve-Path -LiteralPath $Sdk).Path
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $root 'out/windows-release' }
 $out = [IO.Directory]::CreateDirectory($OutputDirectory).FullName
 $work = [IO.Directory]::CreateDirectory((Join-Path $root ('out/publish-' + [guid]::NewGuid().ToString('N')))).FullName
-$version = ([xml](Get-Content -Raw -LiteralPath (Join-Path $root 'setup/EnemyDirector.Setup.csproj'))).Project.PropertyGroup.Version
 $label = "EnemyDirector-Windows-x64-$version"
 
 # Scope the SDK profile to this build, and restore it if invoked from an interactive shell.
