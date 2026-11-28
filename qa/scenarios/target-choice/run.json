@@ -3,5 +3,6 @@
   {"name":"factory-guarded","inMod":true},
   {"name":"without-radar","inMod":true},
   {"name":"three-fortified-sides","inMod":true},
-  {"name":"infrastructure-only","inMod":true}
+  {"name":"infrastructure-only","inMod":true},
+  {"name":"reinforced","inMod":true}
 ]

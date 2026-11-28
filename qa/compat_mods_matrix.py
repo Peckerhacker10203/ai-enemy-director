@@ -162,7 +162,7 @@ def run_case(exe,archives,out,key,profile,mask,overrides,missing,*,series="2.0")
             seen=set(re.findall(r"Checksum of ([\w-]+):",log))
             if code or active!=seen or not save.is_file() or "Map version "+PATCHES[series] not in log:
                 raise RuntimeError("unexpected mods or failed to create; see create.log")
-            code,log=engine([*command,"--benchmark",save,"--benchmark-ticks","180","--benchmark-runs","1"],here/"reload.log")
+            code,log=engine([*command,"--benchmark",save,"--benchmark-ticks","360","--benchmark-runs","1"],here/"reload.log")
             result["reload_exit"]=code
             rows=[json.loads(s.split("ED-MOD-MATRIX ",1)[1]) for s in log.splitlines() if "ED-MOD-MATRIX " in s]
             if code or len(rows)!=1 or rows[0]["tick"]<60:

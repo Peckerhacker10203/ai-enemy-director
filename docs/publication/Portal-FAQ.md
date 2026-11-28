@@ -4,8 +4,10 @@ Joining players install the game mod in Factorio. Only a Windows x64 host or sol
 
 | Factorio | Game mod for joining players | Windows x64 host for solo or hosting |
 |---|---|---|
-| 2.0.77 (Legacy) | [Game mod 0.9.20](https://github.com/Peckerhacker10203/enemy-director/releases/download/v0.9.20/factorio-enemy-director_0.9.20.zip) | [Windows host 0.9.20](https://github.com/Peckerhacker10203/enemy-director/releases/download/v0.9.20/factorio-enemy-director-host_0.9.20.zip) |
-| 2.1.25 and later 2.1 patches | [Game mod 0.9.21](https://github.com/Peckerhacker10203/enemy-director/releases/download/v0.9.21/factorio-enemy-director_0.9.21.zip) | [Windows host 0.9.21](https://github.com/Peckerhacker10203/enemy-director/releases/download/v0.9.21/factorio-enemy-director-host_0.9.21.zip) |
+| 2.0.77 (Legacy) | [Game mod 0.10.20](https://github.com/Peckerhacker10203/ai-enemy-director/releases/download/v0.10.20/factorio-enemy-director_0.10.20.zip) | [Windows host 0.10.20](https://github.com/Peckerhacker10203/ai-enemy-director/releases/download/v0.10.20/factorio-enemy-director-host_0.10.20.zip) |
+| 2.1.25 and later 2.1 patches | [Game mod 0.10.21](https://github.com/Peckerhacker10203/ai-enemy-director/releases/download/v0.10.21/factorio-enemy-director_0.10.21.zip) | [Windows host 0.10.21](https://github.com/Peckerhacker10203/ai-enemy-director/releases/download/v0.10.21/factorio-enemy-director-host_0.10.21.zip) |
+
+The middle number identifies the shared update. The final number identifies the Factorio series. For example, the updates after 0.10.20 and 0.10.21 are 0.11.20 and 0.11.21.
 
 Both hosts use the same model weights. Extract the complete host ZIP and run `Start.cmd` with Factorio closed. Everyone joining needs the same Factorio patch, mod versions, startup settings and required DLC as the host.
 
@@ -68,3 +70,9 @@ Use Factorio’s usual save and mod-sync workflow, keeping a backup before chang
 ## How do I report a problem?
 
 Open **AI Enemy Director → Save support report** on the affected map. Find `enemy-director-support.json` under Factorio’s `script-output` directory. Include the Factorio version, installed mod versions, difficulty, approximate tick and what happened. For a setup or model problem, run `.\Install-and-Play.ps1 -Action Diagnostics` in PowerShell from the extracted host folder. If you use a custom host directory, include `-HostDirectory` with that path. The command prints the location of the JSON report. Review attachments and remove any API keys, RCON credentials or Factorio account files before sharing.
+
+### How can I tell whether the models are keeping up?
+
+Open **AI Enemy Director** on the map and save a support report. For each role, the game counts replies received, choices taken and actions applied separately. Recent round trips are measured in simulation ticks. A paused or overloaded map changes the relationship between ticks and wall time. Admin reports also include colony and campaign information.
+
+The Windows host support export groups recent observations by anonymous session, model mode and compute backend. Sent replies have wall-clock timing percentiles. Expired requests, requests dropped at capacity and superseded choices appear in separate counters. A reply sent by the host becomes a game action only after Factorio validates it.

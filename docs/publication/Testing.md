@@ -7,14 +7,25 @@ Use a separate mod directory and a disposable save. The native fixtures create t
 Use Python 3.12 or later on Linux or WSL. For Factorio 2.1.25, pass the original Wube headless archive and the released game ZIP to the scenario runner. Omit `--case` to run the whole suite. The runner prints the report directory.
 
 ```sh
-python3 qa/compat21_scenarios.py --headless-archive factorio-headless_linux_2.1.25.tar.xz --package factorio-enemy-director_0.9.21.zip --case mass-fronts
+python3 qa/compat21_scenarios.py --headless-archive factorio-headless_linux_2.1.25.tar.xz --package factorio-enemy-director_0.10.21.zip --case mass-fronts
 ```
 
 For Factorio 2.0.77 use `qa/compat20_scenarios.py --help` for the private-server and compatible player-save inputs. The optional-mod matrix also exercises required third-party dependencies: removing Bob's Library or Quality from a combination that requires it must produce the game's dependency error. A separate save migration check carried wave credits, a marked structure and its inventory from 0.8.2 on 2.0.77 through save and reload on 2.1.25, with and without Rampant Arsenal (Fork).
 
+## Check an existing factory
+
+Use a copy of the save. The Linux or WSL runner can migrate the copy with the original Wube headless archive. A paired run loads the same world in vanilla and with the release ZIP, reverses their order in the next round and records native whole-update percentiles. The local model host stays off during this timing test.
+
+```sh
+python3 qa/megabase_save.py --engine factorio-headless_linux_2.0.77.tar.xz --save old-world.zip --output migration --convert
+python3 qa/megabase_save.py --engine factorio-headless_linux_2.0.77.tar.xz --save migration/converted.zip --package factorio-enemy-director_0.10.20.zip --output paired-20 --paired --runs 2 --ticks 600
+```
+
+Use `qa/megabase_live.py --help` on Windows to run the actual Dual host on a separate copy. The default observes the unchanged layout on Medium. For a controlled encounter, `--encounter` adds a nest and recruits beside an existing production building. A separate `--turret-contact` places an autonomous group near an existing powered turret. Both fixtures leave the model free to choose. An operational reply, a paid scout, a paid raid and a hit attributed to that group are distinct observations. Keep private saves and their detailed logs local.
+
 ## Compare decisions on the same map
 
-`qa/engine_policy_arena.py` starts a private Windows Factorio 2.0.77 server. Each run uses the same seed, initial forces, structures and observation period. The fixed controller chooses from the same legal menu as the models. The vanilla run uses the game's own enemies. The ordinary starting units remain active in every run, so structure damage measures the whole encounter.
+`qa/engine_policy_arena.py` starts a private Factorio 2.0.77 or 2.1.25+ server. Each matched case uses the same map seed, buildings, gun ammunition, wall positions, starting health and 24 starting animals. The fixed controller chooses from the same legal menu as the models. The vanilla run uses the game's own enemies. The ordinary starting units remain active in every run, so structure damage measures the whole encounter. Linux and WSL can run the vanilla, reference and fixed controls using the matching official archive with `--headless-archive` in place of `--factorio`.
 
 In one 1,500-tick encounter on seed 104729, vanilla and the fixed controller dealt zero radar damage. The earlier Liquid-only Compact mode and Dual each dealt 275 radar damage and lost 13 of the 24 starting animals. All four destroyed the gun turret. The separate controlled strategic endpoint changed Liquid's raid target, increased wall damage and dealt zero radar damage. The real Qwen endpoint had a plan pending at cutoff. This encounter demonstrated that a plan can change an order. Ranking the models for play would require repeated runs on different maps and defenses. The results record the exact prerelease ZIP used for all six arms. [Paired observations](policy-trials.json)
 
@@ -29,6 +40,14 @@ python qa/engine_policy_arena.py --mode dual --factorio $factorio --zip $mod --h
 
 Use `--mode brain` with the same host arguments for the controlled strategy endpoint. To measure your own service, also supply `--profiles` and `--alias` for a host profile you own. The host reads its credential through Windows Credential Manager. Keep the synthetic map, input settings and tick window the same when comparing runs. The result collector rejects mismatched seeds, archive hashes, arena definitions and opening states. [Arena runner](../../qa/engine_policy_arena.py) · [Compare runs](../../qa/compare_policy_arena.py)
 
+To run one complete matched case, pass `--mode vanilla fixed compact dual brain --family offset-factory --rotation 1` with the executable, archive, host and assets. The runner copies the game ZIP and host into the test directory, warms the required models in an empty session, and releases each host before starting the next arm. It writes `comparison.json` beside the individual results. Use `--output-dir` to choose a drive with room for the disposable saves and `--expected-zip-sha256` to pin a candidate. The host reports wall-clock p50 and p95 for replies it sent and counts expired jobs separately. The game records which choices it consumed and how many paid animals departed.
+
+Use `--family reference` or `--family smelter` while developing a policy. Keep the entire `offset-factory` and `offset-lab` families for evaluation. Each has three predefined seeds and orientations (`--rotation 0`, `1`, `2`). The roster and defenses transform together. For each engine version, run the same five arms on all six maps: vanilla, fixed, Compact (Laya in both roles), Dual (Laya and Liquid), and Dual with Mother Brain. The optional `reference` arm exercises the game's model-free combat-test setting. Use a separate output set for each game version and keep the same host build and device throughout a comparison.
+
+`python qa/compare_policy_arena.py --held-out REPORTS...` checks that every arm finished every map with the declared opening. It reports matched changes from Dual in objective HP fraction and animals lost, including the number of maps that improved, tied or declined. Check the individual rows for exposed and guarded objectives, animal losses, actual paid orders and the decisions consumed before the cutoff. A deterministic HTTP endpoint tests that a strategic choice can influence play. To measure model quality, include a separately named real endpoint across the same six maps. Six related encounters can reveal a regression, but do not establish a general ranking.
+
+Six native control runs exercised these maps during 0.10 development. On the mirrored 2.0.77 lab map, both vanilla and the fixed controller destroyed the exposed lab and lost 12 of 24 animals. On the rotated 2.1.25 factory map, both destroyed the turret and neither damaged an assembler. The fixed controller spent two recruits and caused 14.4 additional wall damage. Vanilla and the model-free reference recorded identical damage on the development smelter map. These runs verify reproducible openings and scoring. The full five-policy comparison needs 30 engine runs per track. [Control results and exact candidate ZIP hashes](arena-controls-010.json)
+
 ## Test what the brood learns
 
 Run the real game engine against each of the five layouts. Every layout contains an open approach and a water approach. Six controlled waves and nine adaptive waves visit each front. The controlled groups spend eight animals every time. The files named `comparisons.jsonl` retain the damage, losses and cost for each mix. The exporter assigns a preference only when two controlled blocks agree by a sufficient margin.
@@ -40,7 +59,7 @@ foreach ($layout in 'reference','narrow-bank','covered-bank','offset-gun','long-
 }
 ```
 
-The entire offset-gun and long-bank layouts are held back for evaluation. Keep all waves from either layout together when evaluating a change. Across five layouts the engine played 150 waves. Seven of ten fronts had a repeatable preference by the scoring rule. Three yielded insufficient evidence. The shipped GGUFs use their original weights. The game supplies Factorio-specific observations, action descriptions and front history. A LoRA adapter would require a separate training set, fresh evaluation maps and a result that beats these baselines. [Controlled wave data and held-out layouts](brood-comparisons.jsonl)
+The entire offset-gun and long-bank layouts are held back for evaluation. Keep all waves from either layout together when evaluating a change. Across five layouts the engine played 150 waves. Seven of ten fronts had a repeatable preference by the scoring rule. Three yielded insufficient evidence. The shipped GGUFs use their original weights. The game supplies Factorio-specific observations, action descriptions and front history. Before shipping a LoRA adapter, train on separate map families, freeze the candidate and its prompts, and compare it against the original weights on fresh unseen families with the same action menus, host, device and budgets. Record timeouts and p95 latency alongside paid losses and objective damage. Once a holdout has informed tuning, reserve new layouts for the next evaluation. [Controlled wave data and held-out layouts](brood-comparisons.jsonl)
 
 ## Check campaign behavior and timing
 

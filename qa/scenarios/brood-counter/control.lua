@@ -97,6 +97,7 @@ script.on_event(defines.events.on_tick,function(e)
     game.surfaces.nauvis.peaceful_mode=false
     storage.lanes={
       {label="ordinary-vs-gun",weapon="gun-turret",brood="big-spitter",x=320,y=0,dx=1,dy=0},
+      {label="reserve-vs-gun",weapon="gun-turret",brood="fed-reserve-spitter",x=320,y=-96,dx=1,dy=0},
       {label="siege-vs-gun",weapon="gun-turret",brood="fed-siege-spitter",x=320,y=96,dx=1,dy=0},
       {label="siege-vs-laser",weapon="laser-turret",brood="fed-siege-spitter",x=320,y=192,dx=1,dy=0,wall=true},
       {label="siege-vs-flame-east",weapon="flamethrower-turret",brood="fed-siege-spitter",x=320,y=288,dx=1,dy=0,wall=true},

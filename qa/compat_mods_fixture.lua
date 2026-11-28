@@ -2,6 +2,7 @@
 -- final runtime prototypes after a freshly created map has been saved/reloaded.
 local product = "factorio-enemy-director"
 local rules
+local supply=require("__factorio-enemy-director__/campaign/brood_supply")
 local kits = {"RampantArsenalFork","combat-mechanics-overhaul","bobwarfare","bobvehicleequipment","alien-module"}
 local function enabled(mod) return script.active_mods[mod] ~= nil end
 local function option(key)
@@ -108,8 +109,69 @@ end
 -- Lua's control loader is closed after startup. Resolve optional require here
 -- and skip it on the historical candidate so the RED reason is observable.
 if script.active_mods[product]~="0.6.0" then rules=require("__factorio-enemy-director__/compat/weapons") end
+-- Physically fire a supplied stock counter at each present ranged specialist.
+-- Keep the hit distance and separately record whether the proven recipe chain
+-- and prescribed two-tile margin allowed this counter under the loaded mods.
+local function prepare_counters()
+  local surface=game.surfaces.nauvis
+  surface.request_to_generate_chunks({0,64},4)
+  surface.force_generate_chunk_requests()
+  storage.probes={}
+  local test_force=game.create_force("counter-research-qa")
+  test_force.research_all_technologies()
+  local graph=prototypes.mod_data["fed-nauvis-counter-supply"].data
+  local _,known=supply.maximum(graph,test_force,surface)
+  for i,species in ipairs{"fed-reserve-spitter","fed-siege-spitter","fed-siege-ii-spitter"} do
+    local target=prototypes.entity[species]
+    if target then
+      local x=(i-2)*64
+      for _,entity in ipairs(surface.find_entities_filtered{area={{x-7,57},{x+33,71}}}) do
+        if entity.type~="character" then entity.destroy() end
+      end
+      local tiles={}
+      for a=x-7,x+33 do for b=57,71 do tiles[#tiles+1]={name="grass-1",position={a,b}} end end
+      surface.set_tiles(tiles)
+      local function place(name,dx,dy,force,direction)
+        return assert(surface.create_entity{name=name,position={x+dx,64+dy},force=force,direction=direction})
+      end
+      place("substation",-3,0,"player")
+      local source=place("electric-energy-interface",-5,3,"player")
+      source.power_production=1000000
+      local enemy_range=target.attack_parameters.range
+      local weapon,proved="laser-turret",false
+      for _,name in ipairs{"laser-turret","flamethrower-turret"} do
+        for id,c in pairs(graph.counters) do
+          if c.target==species and id:sub(1,#species+#name+2)==species..":"..name..":" and
+              known["counter:"..id] and c.range>=enemy_range+2 and c.min<=enemy_range then
+            weapon,proved=name,true;break
+          end
+        end
+        if proved then break end
+      end
+      local gun=place(weapon,0,0,"player",defines.direction.east)
+      if weapon=="flamethrower-turret" then assert(gun.insert_fluid{name="crude-oil",amount=100}>0) end
+      local distance=math.min(gun.prototype.attack_parameters.range-1,enemy_range+1)
+      local alien=place(species,distance,0,"enemy")
+      alien.commandable.set_command{type=defines.command.stop,distraction=defines.distraction.none,ticks_to_wait=600}
+      storage.probes[alien.unit_number]={species=species,weapon=weapon,damage=0,distance=distance,
+        covers_standoff=proved}
+    end
+  end
+end
+script.on_event(defines.events.on_entity_damaged,function(event)
+  local probe=storage.probes and storage.probes[event.entity.unit_number]
+  if probe and event.force==game.forces.player then probe.damage=probe.damage+event.final_damage_amount end
+end)
 script.on_nth_tick(60,function(e)
-  if e.tick<120 or storage.done then return end
+  if storage.done then return end
+  if not storage.probes then prepare_counters();return end
+  if e.tick<300 then return end
+  local result=verify()
+  result.counter_hits={}
+  for _,probe in pairs(storage.probes) do
+    assert(probe.damage>0,"no physical "..probe.weapon.." hit on "..probe.species)
+    result.counter_hits[probe.species]=probe
+  end
   storage.done=true
-  log("ED-MOD-MATRIX "..helpers.table_to_json(verify()))
+  log("ED-MOD-MATRIX "..helpers.table_to_json(result))
 end)

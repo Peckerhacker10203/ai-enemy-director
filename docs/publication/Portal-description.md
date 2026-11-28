@@ -4,8 +4,8 @@ Local AI models direct the enemy colonies on Nauvis. A scout that makes it home 
 
 **Joining on Windows or Linux?** Install **AI Enemy Director** from the in-game Mods menu and sync with the host. Only the Windows host or solo player needs the companion. Choose the downloads for your installed Factorio series.
 
-- **Factorio 2.0.77 (Legacy)** · [Game mod and Windows host](https://github.com/Peckerhacker10203/enemy-director/releases/tag/v0.9.20)
-- **Factorio 2.1.25 and later 2.1 patches** · [Game mod and Windows host](https://github.com/Peckerhacker10203/enemy-director/releases/tag/v0.9.21)
+- **Factorio 2.0.77 (Legacy)** · [Game mod and Windows host](https://github.com/Peckerhacker10203/ai-enemy-director/releases/tag/v0.10.20)
+- **Factorio 2.1.25 and later 2.1 patches** · [Game mod and Windows host](https://github.com/Peckerhacker10203/ai-enemy-director/releases/tag/v0.10.21)
 
 Each release contains one game ZIP and one matching Windows host ZIP. **Active version** in Factorio lists the copies installed in your profile. Keep the game ZIP for your series in the mod directory. Older copies can be kept outside that directory for an older save or server.
 
@@ -18,7 +18,7 @@ The host needs Microsoft's separately installed **.NET 10 Desktop Runtime for Wi
 ## How the colonies fight
 
 * **Laya 421M** reacts for a group already in the field. It can hold its objective, take a feasible detour or withdraw under fire. Factorio verifies that the group, target and order are still valid when the answer arrives.
-* **Liquid d1-2B** decides what the colony can do with its available animals and wave credits. It can send a scout, defend a nest or coordinate attacks on different fronts. Pollution at known nests and witnessed nest losses can increase income. In a developed Nightmare game, the default limits allow up to three groups of 60 when enough recruits and credits are available. They can converge on one observed objective or attack separate fronts. A visible, destructible hostile building with a stable Factorio entity ID can be a target, including modded buildings, belts, pipes and rails. The colony considers observed turret coverage before choosing where to raid.
+* **Liquid d1-2B** decides what the colony can do with its available animals and wave credits. It can send a scout, defend a nest or coordinate attacks on different fronts. Pollution at known nests and witnessed nest losses can increase income. In a developed Nightmare game, the default limits allow up to three groups of 60 when enough recruits and credits are available. They can converge on one observed objective or attack separate fronts. A visible, destructible hostile building with a stable Factorio entity ID can be a target, including modded buildings, belts, pipes and rails. The colony compares cover along the approach and at the objective. Newly observed defenses can send a proposed raid back for another decision. A returning scout can check whether striking a power pole actually interrupted production.
 * **Mother Brain** is an optional strategic planner. It receives a compact report when there is a planning opportunity. A host-approved endpoint can compare observed fronts, ask for a route probe or set a savings threshold, then review the outcome of a mission. Hosts can also enable small schematic maps of observed positions. The local operations worker can organize raids with Mother Brain off.
 
 ## What the swarm can learn

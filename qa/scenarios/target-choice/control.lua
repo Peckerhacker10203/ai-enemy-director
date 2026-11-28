@@ -50,6 +50,18 @@ script.on_nth_tick(60,function(event)
   for _,v in ipairs(extra) do assert(cover[v.unit_number]==(infrastructure and 0 or 2),'missing real infrastructure or coverage') end
   assert(cover[factory.unit_number]==(side==1 and 2 or 0) and not cover[unseen.unit_number])
   if radar then assert(cover[radar.unit_number]==(side==1 and 0 or 2)) end
+  if script.test_arg=='reinforced' then
+    local bare=contacts.front_key(nest,safe)
+    local crossing=place('gun-turret',-4,6,'player')
+    local first,_,guns,route=contacts.front_key(nest,safe)
+    assert(guns==0 and route>0 and first~=bare and contacts.same_destination(first,bare))
+    crossing.destroy()
+    crossing=place('gun-turret',-9,9,'player')
+    local moved=contacts.front_key(nest,safe)
+    assert(first~=moved and contacts.same_destination(first,moved),'distinct approach layouts contaminated each other')
+    crossing.destroy()
+    assert(contacts.front_key(nest,safe)==bare,'removing the approach gun lost the original front')
+  end
   local options={brain='off',difficulty='nightmare',experience=true,economy={start_credits=90,credit_cap=90,recruit_max=6}}
   local rules=budget.rules(options)
   rules.model_missions=true
@@ -64,12 +76,23 @@ script.on_nth_tick(60,function(event)
   local function raid(entity) return 'raid:'..nest.unit_number..':'..entity.unit_number end
   assert(pending.options[raid(factory)] and not pending.options[raid(unseen)])
   if radar then assert(pending.options[raid(radar)]) end
+  if script.test_arg=='reinforced' then
+    for i=1,2 do place('gun-turret',25,i*4,'player') end
+  end
   local console=bridge.console_input()
   local index
   if not console then index=game.is_multiplayer() and 0 or (game.connected_players[1] and game.connected_players[1].index) end
   bridge.receive({tick=tick,player_index=index,source_port=link.host_port,payload=helpers.table_to_json{
     v=1,kind='choice',world=link.world,session=link.session,role='operation',group='front',request=pending.request,
     generation=pending.generation,option=raid(safe)}},console)
+  if script.test_arg=='reinforced' then
+    assert(not planner.model_operation(offer,tick,options),'stale low-risk raid launched after reinforcement')
+    local revised=assert(link.pending['operation:front'],'no fresh decision for the newly covered facility')
+    assert(revised.request~=pending.request and revised.options[raid(safe)],'new menu lost the chosen facility')
+    bridge.receive({tick=tick,player_index=index,source_port=link.host_port,payload=helpers.table_to_json{
+      v=1,kind='choice',world=link.world,session=link.session,role='operation',group='front',request=revised.request,
+      generation=revised.generation,option=raid(safe)}},console)
+  end
   local id=assert(planner.model_operation(offer,tick,options),'chosen raid did not launch')
   local op=assert(combat.state().operations[id])
   assert(op.objective==safe and op.group.valid and #op.group.members>0,'selected native group attacked the wrong objective')

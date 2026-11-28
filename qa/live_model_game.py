@@ -76,14 +76,15 @@ def stop_game(port, password):
 
 
 @contextmanager
-def game(folder, command, seed, port, report, *, rcon_port=None, password=None):
-    save = folder / "initial.zip"
-    with (folder / "create.log").open("wb") as output:
-        created = subprocess.run([*command, "--create", str(save), "--map-gen-seed", str(seed)],
-                                 stdout=output, stderr=subprocess.STDOUT, cwd=folder,
-                                 timeout=90, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-    report["create_exit"] = created.returncode
-    created.check_returncode()
+def game(folder, command, seed, port, report, *, rcon_port=None, password=None, supplied_save=None, create_timeout=90):
+    save = supplied_save or folder / "initial.zip"
+    if supplied_save is None:
+        with (folder / "create.log").open("wb") as output:
+            created = subprocess.run([*command, "--create", str(save), "--map-gen-seed", str(seed)],
+                                     stdout=output, stderr=subprocess.STDOUT, cwd=folder,
+                                     timeout=create_timeout, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        report["create_exit"] = created.returncode
+        created.check_returncode()
     if rcon_port is None:
         with socket.socket() as reservation:
             reservation.bind((LOOPBACK, 0))
