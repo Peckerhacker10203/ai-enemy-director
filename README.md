@@ -57,4 +57,6 @@ powershell.exe -NoProfile -File ./packaging/Build-Mod.ps1 -OutputDirectory ./out
 
 The game ZIP is in `out/publication/0.8.1/portal`. The host ZIP and `SHA256SUMS.txt` are in `out/publication/0.8.1/windows`. Run `python qa/publication_archives.py` with Python 3.11 or later to check both packages against the source, including the copy of the game ZIP inside the host. [Reproduce the gameplay checks](docs/publication/Testing.md)
 
+A pull request that raises the version must update the mod manifest, the Factorio build target, both Windows projects and the changelog together. When the maintainer merges it into `main`, GitHub Actions builds the two ZIPs from that commit, verifies them and publishes the release with both ZIPs and their checksums. The workflow checks the public downloads after publication. [Release workflow](.github/workflows/release.yml)
+
 Enemy Director’s original code and documentation are provided as is under MIT. Mandatory rights and remedies under applicable law remain available. The game, third-party mods, libraries and models retain their own terms. [MIT license](LICENSE) · [Third-party notices](packaging/legal/Third-party-components.txt)

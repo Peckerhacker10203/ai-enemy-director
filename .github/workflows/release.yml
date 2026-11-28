@@ -1,0 +1,95 @@
+name: Package and release
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - mod/info.json
+      - .github/workflows/release.yml
+      - packaging/publish_release.py
+      - qa/test_publish_release.py
+  push:
+    branches: [main]
+    paths:
+      - mod/info.json
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2025
+    outputs:
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the release version
+        id: version
+        shell: pwsh
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          . ./packaging/Windows-Payload.ps1
+          $version = Get-DirectorReleaseVersion (Get-Location).Path
+          $publish = 'false'
+          $old = git show "${env:BEFORE}:mod/info.json"
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot read the previous version.' }
+          $previous = ($old | Out-String | ConvertFrom-Json).version
+          if ([version]$version -lt [version]$previous) { throw 'Release versions must increase.' }
+          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $version -cne $previous) {
+            $publish = 'true'
+          }
+          "publish=$publish" >> $env:GITHUB_OUTPUT
+          "VERSION=$version" >> $env:GITHUB_ENV
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          dotnet-version: 10.0.404
+      - name: Build and verify both packages
+        shell: pwsh
+        run: |
+          # Select the same SDK even if the runner has a newer one installed.
+          '{"sdk":{"version":"10.0.404","rollForward":"disable"}}' | Set-Content global.json
+          $stage = "out/publication/$env:VERSION"
+          powershell.exe -NoProfile -File ./packaging/Build-Mod.ps1 -OutputDirectory "$stage/portal"
+          if ($LASTEXITCODE -ne 0) { throw 'Game package build failed.' }
+          ./packaging/Build-Windows.ps1
+          ./packaging/Build-PublicWindows.ps1
+          python -B qa/publication_archives.py
+          if ($LASTEXITCODE -ne 0) { throw 'Archive validation failed.' }
+          python -B -m unittest discover -s qa -p test_publish_release.py
+          if ($LASTEXITCODE -ne 0) { throw 'Release tests failed.' }
+          New-Item -ItemType Directory out/downloads | Out-Null
+          Copy-Item "$stage/portal/*.zip","$stage/windows/*.zip","$stage/windows/SHA256SUMS.txt" out/downloads/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.version.outputs.publish == 'true'
+        with:
+          name: verified-release-assets-${{ github.sha }}
+          path: out/downloads/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  publish:
+    needs: package
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.package.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-stable-release
+      queue: max
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-release-assets-${{ github.sha }}
+          path: out/downloads
+      - name: Publish the verified downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B packaging/publish_release.py
