@@ -216,7 +216,7 @@ script.on_event(defines.events.on_entity_died,function(event)
     if o and o.enabled and o.recruitment=="free-units" and not game.simulation then
       budget.nest_lost(storage.fed_director,storage.fed_combat,event.entity,event.tick,budget.rules(o))
     end
-  else engagements.death(event.entity) end
+  else engagements.death(event.entity,event.cause) end
 end,{{filter="type",type="unit"},{filter="type",type="unit-spawner"}})
 
 script.on_event(defines.events.on_ai_command_completed,battle.command_completed)

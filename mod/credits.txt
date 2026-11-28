@@ -5,7 +5,8 @@ associated documentation. The thumbnail was drawn for Enemy Director.
 Factorio, its base-game content and Space Age belong to Wube Software Ltd.
 The game supplies its own assets when this mod runs.
 
-Rampant, Fixed was a design inspiration. Rampant Arsenal (Fork), Combat
+Rampant by Veden and Rampant, fixed by Dimm2101 inspired Enemy Director.
+Rampant Arsenal (Fork), Combat
 mechanics overhaul, Bob's Warfare, Bob's Vehicle Equipment and Alien Loot
 Economy are independently published mods available through Factorio.
 Install the integrations you want through Factorio's Mods menu.

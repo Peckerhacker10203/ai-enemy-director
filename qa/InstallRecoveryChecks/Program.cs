@@ -1,0 +1,283 @@
+using System.IO.Compression;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text;
+using System.Text.Json;
+using EnemyDirector.Setup;
+
+static class Program
+{
+    static void Check(bool ok,string why) { if (!ok) throw new Exception(why); }
+    public static async Task Main(string[] args)
+    {
+        if (args.Length>0 && args[0]=="--assets")
+        {
+            string data=args[Array.IndexOf(args,"--data")+1];
+            using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(45));
+            using var running=new EnemyDirector.Shared.HostControl(data,typeof(Program).Assembly.Location,stop);
+            Directory.CreateDirectory(data);
+            string ready=Path.Combine(data,"fixture.pid");
+            File.WriteAllLines(ready+".tmp",[Environment.ProcessId.ToString(),typeof(Program).Assembly.Location]);
+            File.Move(ready+".tmp",ready,true);
+            try { await Task.Delay(Timeout.Infinite,stop.Token); } catch(OperationCanceledException) { }
+            return;
+        }
+        string scratch=Directory.CreateTempSubdirectory("fed-recovery-").FullName;
+        try
+        {
+            string customMods=Path.Combine(scratch,"Mods auf zweitem Laufwerk");
+            string[] normal=["-applaunch","427520","--enable-lua-udp","61345"];
+            Check(Installation.SteamStart("steam.exe",null).ArgumentList.SequenceEqual(normal),"regular Steam arguments");
+            Check(Installation.SteamStart("steam.exe",customMods).ArgumentList.SequenceEqual([..normal,"--mod-directory",customMods]),"custom Factorio mod directory");
+            var ordinary = Path.Combine(scratch,"ordinary.ini");
+            const string settings = "[path]\r\nread-data=__PATH__system-read-data__\r\nwrite-data=__PATH__system-write-data__\r\n[graphics]\r\nvsync=false\r\n[other]\r\n; local-rcon-password=\r\nlocal-rcon-socket=0.0.0.0:0\r\n[sound]\r\nvolume=0.75\r\n";
+            File.WriteAllText(ordinary,settings);
+            string privateDir = Path.Combine(scratch,"private host");
+            var connection = LocalGameLink.Prepare(privateDir,ordinary);
+            string secret = File.ReadAllText(connection.KeyFile).Trim();
+            string ini = File.ReadAllText(connection.Config);
+            Check(secret.Length == 64 && ini.Contains("local-rcon-password="+secret) &&
+                ini.Contains("local-rcon-socket=127.0.0.1:61346") && ini.Contains("volume=0.75") &&
+                File.ReadAllText(ordinary)==settings,"private Factorio config, original and local secret");
+            Check(Installation.SteamStart("steam.exe",customMods,connection.Config).ArgumentList.SequenceEqual(
+                [..normal,"--mod-directory",customMods,"--config",connection.Config]),"2.0 multiplayer Steam args");
+            File.AppendAllText(connection.Config,"\r\n[qa]\r\nkeep=1\r\n");
+            var second = LocalGameLink.Prepare(privateDir,ordinary);
+            Check(second==connection && File.ReadAllText(second.KeyFile).Trim()==secret &&
+                File.ReadAllText(second.Config).Contains("keep=1"),"repeated launch preserves private game settings");
+            var early21 = LocalGameLink.Prepare(privateDir,ordinary,"2.1");
+            Check(early21.Config!=connection.Config && File.ReadAllText(early21.KeyFile).Trim()!=secret,
+                "early 2.1 gets a separate private config and key");
+            var secretAcl = new FileInfo(early21.KeyFile).GetAccessControl();
+            var user = WindowsIdentity.GetCurrent().User!;
+            Check(secretAcl.GetAccessRules(true,true,typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>()
+                .All(rule=>rule.AccessControlType!=AccessControlType.Allow || rule.IdentityReference.Equals(user)),
+                "private secret can only be read by the installing Windows user");
+            await ShortcutLaunch(scratch);
+            await Install(scratch);
+            await StalledDownload(scratch);
+            Console.WriteLine("PASS managed payload pins and repair, legacy slot migration and rollback, verified launch paths, portable setup copies, receipt recovery, device rebinding, stalled HTTP and resumed downloads.");
+        }
+        finally { Directory.Delete(scratch,true); }
+    }
+    static async Task ShortcutLaunch(string temp)
+    {
+        var kit=new Installation(Path.Combine(temp,"shortcut launch"));
+        const string relative="bundles/shortcut";
+        var slot=Directory.CreateDirectory(Path.Combine(kit.Root,relative)).FullName;
+        var fixture=Path.Combine(AppContext.BaseDirectory,"InstallRecoveryChecks");
+        List<FileStamp> files=[];
+        foreach (string suffix in new[]{".dll",".deps.json",".runtimeconfig.json"})
+        {
+            string name="EnemyDirector.Host"+suffix;
+            string path=Path.Combine(slot,name);
+            File.Copy(fixture+suffix,path);
+            files.Add(new(name,await ArtifactCache.HashAsync(path,default),new FileInfo(path).Length));
+        }
+        File.WriteAllText(Path.Combine(slot,"receipt.json"),JsonSerializer.Serialize(new Receipt("fixture",files.ToArray())));
+        File.WriteAllText(Path.Combine(kit.Root,"active.json"),JsonSerializer.Serialize(new InstallationState(new(relative,"cpu","cpu"),null)));
+        var pid=Path.Combine(kit.Data,"fixture.pid");
+        kit.StartHost();
+        Check(SpinWait.SpinUntil(()=>File.Exists(pid),TimeSpan.FromSeconds(15)),"managed fixture started");
+        var readiness=File.ReadAllLines(pid);
+        using var process=System.Diagnostics.Process.GetProcessById(int.Parse(readiness[0]));
+        try
+        {
+            Check(EnemyDirector.Shared.HostControl.IsRunning(kit.Data,Path.Combine(slot,"EnemyDirector.Host.dll")),
+                "fixture registered its matching running entry: "+readiness[1]);
+            Check(File.Exists(Path.Combine(kit.Root,"factorio-2.0-host","config.ini")),
+                "fresh unsuffixed shortcut prepares the public Factorio 2.0 multiplayer config");
+            string mods=Path.Combine(temp,"custom mod profile");
+            kit.StartHost(modDirectory:mods);
+            var next=new Installation(kit.Root).StartHost();
+            Check(next.ModDirectory==mods && next.Config==Path.Combine(kit.Root,"factorio-2.0-host","config.ini") &&
+                !process.HasExited && Installation.SteamStart("steam.exe",next.ModDirectory,next.Config).ArgumentList.Contains(mods),
+                "shortcut reuses the selected Steam mod directory and host without restarting its process");
+        }
+        finally {kit.StopHost(); Check(process.WaitForExit(15000),"fixture host stopped");}
+    }
+    static async Task Install(string temp)
+    {
+        string source=Directory.CreateDirectory(Path.Combine(temp,"source")).FullName;
+        var kit=new Installation(Path.Combine(temp,"kit"));
+        string host=Path.Combine(source,"EnemyDirector.Host.dll");
+        File.WriteAllText(host,"abc");
+        string deps=Path.Combine(source,"EnemyDirector.Host.deps.json");
+        string runtimeConfig=Path.Combine(source,"EnemyDirector.Host.runtimeconfig.json");
+        File.WriteAllText(deps,"deps fixture");
+        File.WriteAllText(runtimeConfig,"runtimeconfig fixture");
+        string weights=Path.Combine(source,"d1-2B-Q4_K_M.gguf");
+        File.WriteAllText(weights,"fixture d1");
+        File.WriteAllText(Path.Combine(source,"Laya-Q8_0.gguf"),"fixture laya");
+        string archive=Path.Combine(source,"runtime.zip");
+        using(var zip=ZipFile.Open(archive,ZipArchiveMode.Create))
+        using(var writer=new StreamWriter(zip.CreateEntry("llama-server.exe").Open()))
+            writer.Write("fixture runtime; never executed");
+        async Task<Slot> Build(string version)
+        {
+            File.WriteAllText(weights,version);
+            List<Asset> assets=[];
+            foreach(string name in new[]{"d1-2B-Q4_K_M.gguf","Laya-Q8_0.gguf","runtime.zip"})
+            {
+                string path=Path.Combine(source,name);
+                assets.Add(new(name,"https://fixture.invalid/",await ArtifactCache.HashAsync(path,default),new FileInfo(path).Length));
+            }
+            Catalog.Assets=assets.ToArray();
+            return await kit.InstallAsync("vulkan",[],host,source,true,null,default);
+        }
+        var initial=await Build("A");
+        var compactKit=new Installation(Path.Combine(temp,"compact kit"));
+        var compact=await compactKit.InstallAsync("vulkan",[],host,source,true,null,default,"compact");
+        string[] compactWeights=Directory.GetFiles(Path.Combine(compactKit.Root,compact.Directory,"weights"));
+        Check(compactWeights.Length==1 && Path.GetFileName(compactWeights[0])=="d1-2B-Q4_K_M.gguf" &&
+            compact.ModelMode=="compact","compact installation contains only the pinned Liquid model");
+        Check(await compactKit.InstallAsync("vulkan",[],host,source,true,null,default)==compact,
+            "repair preserves compact mode and reuses the verified slot");
+        var dual=await compactKit.InstallAsync("vulkan",[],host,source,true,null,default,"dual");
+        Check(dual.ModelMode=="dual" && dual.Directory!=compact.Directory && await compactKit.RollbackAsync(default)==compact,
+            "two-model upgrade can roll back to the verified single-model slot");
+        var initialDir=Path.Combine(kit.Root,initial.Directory);
+        Check(File.Exists(Path.Combine(initialDir,"EnemyDirector.Host.dll")) &&
+            File.ReadAllText(Path.Combine(initialDir,"EnemyDirector.Host.deps.json"))=="deps fixture" &&
+            File.ReadAllText(Path.Combine(initialDir,"EnemyDirector.Host.runtimeconfig.json"))=="runtimeconfig fixture" &&
+            !File.Exists(Path.Combine(initialDir,"EnemyDirector.Host.exe")), "complete framework-dependent host installed");
+        File.WriteAllText(runtimeConfig,"unverified configuration");
+        try {await Build("A"); throw new Exception("altered source runtimeconfig accepted");} catch(InvalidDataException) {}
+        Check(kit.Read()!.Current==initial,"invalid host source changed active slot");
+        File.WriteAllText(runtimeConfig,"runtimeconfig fixture");
+        File.WriteAllText(Path.Combine(initialDir,"EnemyDirector.Host.deps.json"),"damaged dependency file");
+        var a=await Build("A");
+        Check(a.Directory!=initial.Directory && File.ReadAllText(Path.Combine(kit.Root,a.Directory,"EnemyDirector.Host.deps.json"))=="deps fixture",
+            "damaged managed host metadata repaired");
+        Hardware.Device="Vulkan1";
+        var again=await Build("A");
+        Check(again.Directory==a.Directory && again.Device=="Vulkan1" && kit.Read()!.Current.Device=="Vulkan1","verified device persisted for unchanged installation");
+        void Mark(Slot slot)
+        {
+            string path=Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(kit.Root,slot.Directory))).ToUpperInvariant();
+            string key=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)));
+            string folder=Directory.CreateDirectory(Path.Combine(kit.Data,"validated-slots")).FullName;
+            File.WriteAllText(Path.Combine(folder,key+".ok"),"v1");
+        }
+        Mark(a);
+        var b=await Build("B");
+        var c=await Build("C");
+        Check(b!=c && kit.Read()!.Previous?.Directory==a.Directory,"two unconfirmed updates retain validated slot");
+        Check((await kit.RollbackAsync(default)).Directory==a.Directory,"rollback reaches confirmed version");
+        var d=await Build("D");
+        string Receipt(Slot slot)=>Path.Combine(kit.Root,slot.Directory,"receipt.json");
+        File.WriteAllText(Receipt(d),"{malformed");
+        var repaired=await Build("D");
+        Check(repaired.Directory!=d.Directory && kit.Read()!.Previous?.Directory==a.Directory,"rebuild malformed receipt from local assets");
+        var original=JsonSerializer.Deserialize<Receipt>(File.ReadAllText(Receipt(repaired)))!;
+        File.WriteAllText(Receipt(repaired),JsonSerializer.Serialize(original with { Files=original.Files.Where(f=>!f.Name.EndsWith("d1-2B-Q4_K_M.gguf")).ToArray() }));
+        File.Delete(Path.Combine(kit.Root,repaired.Directory,"weights","d1-2B-Q4_K_M.gguf"));
+        var complete=await Build("D");
+        Check(complete.Directory!=repaired.Directory && File.Exists(Path.Combine(kit.Root,complete.Directory,"weights","d1-2B-Q4_K_M.gguf")),"recover even when required file also omitted from receipt");
+        // Represent an existing 0.3.4 EXE-based slot, exactly as its on-disk receipt recorded it.
+        var oldDir=Path.Combine(kit.Root,complete.Directory);
+        var oldReceipt=JsonSerializer.Deserialize<Receipt>(File.ReadAllText(Receipt(complete)))!;
+        var oldFiles=oldReceipt.Files.Where(f=>!f.Name.StartsWith("EnemyDirector.Host.",StringComparison.OrdinalIgnoreCase)).ToList();
+        foreach(string name in new[]{"EnemyDirector.Host.dll","EnemyDirector.Host.deps.json","EnemyDirector.Host.runtimeconfig.json"})
+            File.Delete(Path.Combine(oldDir,name));
+        var legacyExe=Path.Combine(oldDir,"EnemyDirector.Host.exe");
+        File.WriteAllText(legacyExe,"legacy host fixture");
+        oldFiles.Add(new("EnemyDirector.Host.exe",await ArtifactCache.HashAsync(legacyExe,default),new FileInfo(legacyExe).Length));
+        File.WriteAllText(Receipt(complete),JsonSerializer.Serialize(new Receipt("legacy-release-key",oldFiles.ToArray())));
+        File.WriteAllText(Path.Combine(kit.Root,"active.json"),JsonSerializer.Serialize(new InstallationState(complete,null)));
+        var migrated=await Build("D");
+        Check(migrated.Directory!=complete.Directory && kit.Read()!.Previous==complete,
+            "upgrade retains verified legacy installation for rollback");
+        Check(await kit.RollbackAsync(default)==complete,"rollback restores user's verified legacy slot");
+        Check(await kit.VerifiedRollbackAsync(default),"Play can reuse a deliberately restored and verified slot");
+        using(var state=JsonDocument.Parse(File.ReadAllText(Path.Combine(kit.Root,"active.json"))))
+            Check(state.RootElement.TryGetProperty("RolledBack",out var rolledBack) && rolledBack.GetBoolean(),
+                "the public Play launcher can distinguish a restored slot from an upgrade candidate");
+        var hostLaunch=Installation.SlotProcess(Path.Combine(kit.Root,migrated.Directory),out var hostEntry);
+        Check(Path.GetFileName(hostLaunch.FileName)=="dotnet.exe" && File.Exists(hostLaunch.FileName) &&
+            hostEntry==Path.Combine(kit.Root,migrated.Directory,"EnemyDirector.Host.dll") &&
+            hostLaunch.ArgumentList.Single()==hostEntry,"new host launches pinned slot DLL with the active dotnet runtime");
+        var exeLaunch=Installation.SlotProcess(oldDir,out var oldEntry);
+        Check(exeLaunch.FileName==legacyExe && oldEntry==legacyExe && exeLaunch.ArgumentList.Count==0,
+            "user's existing legacy slot retains its executable entry point");
+        File.AppendAllText(Path.Combine(kit.Root,migrated.Directory,"EnemyDirector.Host.runtimeconfig.json"),"damaged");
+        try {Installation.SlotProcess(Path.Combine(kit.Root,migrated.Directory),out _); throw new Exception("damaged runtimeconfig used for launching");}
+        catch (InvalidDataException) { }
+        File.AppendAllText(legacyExe,"damaged");
+        Check(!await kit.VerifiedRollbackAsync(default),"Play rejects a damaged explicitly restored executable");
+
+        foreach (var suffix in new[]{"dll","deps.json","runtimeconfig.json"})
+            File.WriteAllText(Path.Combine(source,"EnemyDirector.Setup."+suffix),"setup "+suffix);
+        string tools=Path.Combine(temp,"shortcut tools");
+        string launcher=ManagedApplication.CopySetup(source,tools);
+        var toolDir=Path.GetDirectoryName(launcher)!;
+        Check(File.Exists(Path.Combine(toolDir,"EnemyDirector.Host.dll")) && Directory.GetFiles(toolDir).Length==6,
+            "installed setup and its repair payload survive removal of the extracted ZIP");
+        string installedConfig=Path.Combine(toolDir,"EnemyDirector.Setup.runtimeconfig.json");
+        File.WriteAllText(installedConfig,"broken");
+        Check(ManagedApplication.CopySetup(source,tools)==launcher &&
+            File.ReadAllText(installedConfig)=="setup runtimeconfig.json",
+            "shortcut repair restores verified setup metadata in the same tool directory");
+        var shortcuts=Directory.CreateDirectory(Path.Combine(temp,"isolated shortcuts")).FullName;
+        dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true)!)!;
+        string legacyLink=Path.Combine(shortcuts,"Gegner-KI Modellhost.lnk");
+        dynamic owned=shell.CreateShortcut(legacyLink);
+        owned.TargetPath=legacyExe;
+        owned.WorkingDirectory=kit.Root;
+        owned.Save();
+        string otherLink=Path.Combine(shortcuts,"Enemy Director model host.lnk");
+        dynamic unrelated=shell.CreateShortcut(otherLink);
+        unrelated.TargetPath=legacyExe;
+        unrelated.WorkingDirectory=temp;
+        unrelated.Save();
+        byte[] before=File.ReadAllBytes(otherLink);
+        kit.UpdateShortcutAt(true,true,shortcuts,source);
+        dynamic refreshed=shell.CreateShortcut(legacyLink);
+        string args=(string)refreshed.Arguments;
+        Check(string.Equals((string)refreshed.TargetPath,hostLaunch.FileName,StringComparison.OrdinalIgnoreCase) &&
+            args.Contains("EnemyDirector.Setup.dll\" --start-host --root \""+kit.Root+"\"") &&
+            File.ReadAllBytes(otherLink).SequenceEqual(before),
+            "existing autostart link now runs managed setup while preserving other installations");
+        kit.UpdateShortcutAt(false,false,shortcuts,source);
+        dynamic desktop=shell.CreateShortcut(Path.Combine(shortcuts,"Factorio with Enemy Director.lnk"));
+        Check(((string)desktop.Arguments).Contains("EnemyDirector.Setup.dll\" --play --root"),"desktop launch uses the installed setup DLL");
+    }
+    static async Task StalledDownload(string temp)
+    {
+        using var listener=new TcpListener(IPAddress.Loopback,0);
+        listener.Start();
+        using var stop=new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        var data=Encoding.ASCII.GetBytes("abcdef");
+        var hash=Convert.ToHexStringLower(SHA256.HashData(data));
+        string endpoint=$"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/fixture";
+        string path=Path.Combine(temp,"stalled");
+        using var client=new HttpClient{Timeout=Timeout.InfiniteTimeSpan};
+        var a=new Asset("fixture",endpoint,hash,data.Length);
+        var cache=new ArtifactCache(path,client,TimeSpan.FromMilliseconds(200));
+        async Task Feed(bool resume)
+        {
+            using var connection=await listener.AcceptTcpClientAsync(stop.Token);
+            var stream=connection.GetStream();
+            using var reader=new StreamReader(stream,leaveOpen:true);
+            string? line; bool range=false;
+            while((line=await reader.ReadLineAsync(stop.Token)) is {Length:>0}) if (line=="Range: bytes=3-") range=true;
+            Check(range==resume,"resumption requested correct byte range");
+            string text=resume ? "206 Partial Content\r\nContent-Range: bytes 3-5/6\r\nContent-Length: 3" : "200 OK\r\nContent-Length: 6";
+            await stream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 "+text+"\r\nETag: \"same\"\r\nConnection: close\r\n\r\n"+(resume ? "def" : "abc")),stop.Token);
+            if(!resume) await Task.Delay(650,stop.Token);
+        }
+        var first=Feed(false);
+        bool timeout=false;
+        try {await cache.EnsureAsync(a,null,false,null,stop.Token);}
+        catch(TimeoutException) {timeout=true;}
+        Check(timeout && new FileInfo(Path.Combine(path,hash+".part")).Length==3,"bounded stall keeps received bytes");
+        await first;
+        var second=Feed(true);
+        string final=await cache.EnsureAsync(a,null,false,null,stop.Token);
+        await second;
+        Check(File.ReadAllBytes(final).SequenceEqual(data),"resumed pinned contents");
+    }
+}

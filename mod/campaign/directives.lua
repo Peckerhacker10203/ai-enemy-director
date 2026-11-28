@@ -31,15 +31,50 @@ function directives.reconcile(link,rules,candidates,observed_origin,tick,generat
   end
 end
 
-local function signature(candidates,rules)
+-- Trigger reconsideration only when evidence concerns one of the current origins.
+function directives.outcome(link,area,mission,outcome,tick,reference,goal)
+  if not link or not area or not mission then return end
+  local plan=link.plan
+  if plan and plan.reference==reference and plan.stage and plan.sector==area then
+    if plan.stage=='recon' and mission=='probe' then
+      if outcome=='success' and goal==plan.goal and tick<=plan.expires then
+        plan.stage='exploit'
+        plan.expires=math.min(plan.expires,tick+1800)
+      else link.plan=nil end
+    elseif plan.stage=='exploit' and (mission=='raid' or mission=='lead') then
+      link.plan=nil
+    end
+  end
+  local combat=mission=='raid' or mission=='defend'
+  local recon=mission=='probe' or mission=='search'
+  if not ((combat and (outcome=='failure' or outcome=='partial')) or (recon and outcome=='success')) then return end
+  local changes=link.front_changes or {}
+  link.front_changes=changes
+  for i=#changes,1,-1 do
+    if changes[i].area==area then table.remove(changes,i) break end
+  end
+  if #changes>=32 then table.remove(changes,1) end
+  changes[#changes+1]={area=area,tick=tick}
+end
+
+local function signature(candidates,rules,link,area)
   local marks={}
+  local areas={}
+  if area then areas[area]=true end
   if rules and (rules.mobilized_fronts or 0)>1 then
     marks[1]='fronts/'..rules.mobilized_fronts..'/'..math.floor(rules.mobilizable/10)
   end
   for _,v in ipairs(candidates) do
+    if v.area then areas[v.area]=true end
+    for _,leg in ipairs(v.legs or {}) do
+      if leg.area then areas[leg.area]=true end
+    end
     if v.id~='wait' then
       marks[#marks+1]=table.concat({v.id,v.front or '',v.capacity and math.floor(v.capacity/10) or ''},'|')
     end
+  end
+  for _,change in ipairs(link.front_changes or {}) do
+    if areas[change.area] then marks[#marks+1]='observed/'..change.area..'/'..change.tick end
   end
   table.sort(marks)
   return table.concat(marks,';')
@@ -66,7 +101,7 @@ function directives.due(link,state,candidates,rules,area,tick,generation)
     return watch.area==area and ready_capacity(candidates,area,watch.source)>=watch.points
   end
   if link.last_plan and tick-link.last_plan<1800 then return false end
-  local key=signature(candidates,rules)
+  local key=signature(candidates,rules,link,area)
   for _,request in ipairs(link.assessments or {}) do
     if request.area==area and request.key==key and request.session==link.session and request.generation==generation then
       return not request.answered and tick-request.tick>=3600
@@ -77,7 +112,7 @@ end
 
 function directives.sent(link,candidates,area,tick,generation,rules)
   local recent=link.assessments or {}
-  local key=signature(candidates,rules)
+  local key=signature(candidates,rules,link,area)
   for i=#recent,1,-1 do
     if recent[i].area==area and recent[i].key==key then table.remove(recent,i) end
   end
@@ -88,10 +123,10 @@ function directives.sent(link,candidates,area,tick,generation,rules)
   if link.savings and (link.savings.multiple or link.savings.area==area) then link.savings.review=tick end
 end
 
-function directives.accept(link,id,generation,tick,area,source)
+function directives.accept(link,id,generation,tick,area,source,author,reference)
   local recent=link.assessments or {}
   local request=recent[#recent]
-  if request and request.area==area and request.session==link.session and request.generation==generation then
+  if author~='liquid' and request and request.session==link.session and request.generation==generation then
     request.answered=true
   end
   if link.savings and link.savings.review then link.savings=nil end
@@ -108,7 +143,23 @@ function directives.accept(link,id,generation,tick,area,source)
     link.savings={points=tonumber(target),expires=tick+lifetime,area=area,generation=generation,session=link.session,
       spent=account and account.spent or 0,multiple=multiple~=nil,source=source}
   end
-  link.plan={id=id,expires=tick+5400,sector=area}
+  link.plan={id=id,expires=tick+5400,sector=area,author=author or 'mother-brain',reference=reference or ('plan:'..generation..':'..tick)}
+  local plan=link.plan
+  if plan.author=='mother-brain' then
+    if id=='reserve' and storage and storage.fed_director then
+      local funds=storage.fed_director.credits or 0
+      plan.reserve_floor=funds-math.min(6,math.floor(funds/2))
+      plan.enforced_until=tick+600
+    elseif source and source.focus then
+      plan.focus=source.focus
+      plan.enforced_until=tick+600
+    end
+    if plan.enforced_until then plan.expires=plan.enforced_until-1 end
+  end
+  if id=='test-route' and source and source.goal then
+    link.plan.stage,link.plan.goal='recon',source.goal
+    link.plan.origin=source.origin
+  end
 end
 
 return directives

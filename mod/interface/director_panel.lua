@@ -113,7 +113,7 @@ local function update_panel(player, panel, snapshot, status)
   if detail.visible then
     local brain=link.brainStatus or link.roles.brain
     if link.brainDetail then brain=brain.." ("..link.brainDetail..")" end
-    detail.caption={'enemy-director.roles',localized('role-'..link.roles.tactic),
+    detail.caption={link.model_mode=='compact' and 'enemy-director.roles-compact' or 'enemy-director.roles',localized('role-'..link.roles.tactic),
       localized('role-'..link.roles.operation),brain,
       table_size(link.pending),link.last_reply or '–'}
   end

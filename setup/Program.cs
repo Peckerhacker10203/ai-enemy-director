@@ -33,6 +33,7 @@ internal static class Program
                     --probe      Show detected hardware, selected backend and download sizes.
                     --install    Verify or install the host. Options: --import PATH, --offline,
                                  --backend auto|vulkan|cuda-13.4|cuda-12.4|cpu|rocm-10.0
+                                 --model-mode dual|compact (default on first install: dual)
                     --start-host Start only the local host. Options: --factorio-series 2.0|2.1,
                                  --port PORT, --legacy-rcon, --mod-directory PATH
                     --play       Start the host and Factorio through Steam. Options:
@@ -54,6 +55,7 @@ internal static class Program
             bool accept=false, decline=false;
             string? series=null; bool legacyOverride=false; int? hostPort=null;
             string root=DefaultRoot, backend="auto"; string? import=null, output=null, modDirectory=null; bool offline=false;
+            string? modelMode=null;
             for (int i=1;i<args.Length;i++)
             {
                 switch(args[i])
@@ -63,6 +65,7 @@ internal static class Program
                     case "--decline-project-notice" when verb=="--check-project-notice": decline=true; break;
                     case "--mod-directory" when (verb is "--play" or "--start-host") && i+1<args.Length: modDirectory=Path.GetFullPath(args[++i]); break;
                     case "--backend" when i+1<args.Length: backend=args[++i]; break;
+                    case "--model-mode" when (verb is "--install" or "--probe") && i+1<args.Length: modelMode=args[++i]; break;
                     case "--import" when i+1<args.Length: import=Path.GetFullPath(args[++i]); break;
                     case "--output" when i+1<args.Length: output=Path.GetFullPath(args[++i]); break;
                     case "--offline": offline=true; break;
@@ -116,11 +119,15 @@ internal static class Program
                     var cuda=Hardware.CudaAsync(default).GetAwaiter().GetResult();
                     var engine=Catalog.Select(backend,adapters,cuda);
                     if (verb=="--probe")
-                        Console.WriteLine(JsonSerializer.Serialize(new {adapters,cuda=cuda?.ToString(),backend=engine,
-                            files=Catalog.Files(engine).Select(a=>new {a.Name,a.Size}),bytes=Catalog.Files(engine).Sum(a=>a.Size)}));
+                    {
+                        modelMode ??= install.Read()?.Current.ModelMode ?? "dual";
+                        var files=Catalog.Files(engine,modelMode);
+                        Console.WriteLine(JsonSerializer.Serialize(new {adapters,cuda=cuda?.ToString(),backend=engine,modelMode,
+                            files=files.Select(a=>new {a.Name,a.Size}),bytes=files.Sum(a=>a.Size)}));
+                    }
                     else
                         Console.WriteLine(JsonSerializer.Serialize(install.InstallBestAsync(backend,adapters,cuda,Payload,import,offline,
-                            new Progress<string>(s=>Console.Error.WriteLine(s)),default).GetAwaiter().GetResult()));
+                            new Progress<string>(s=>Console.Error.WriteLine(s)),default,modelMode).GetAwaiter().GetResult()));
                     return Success();
                 default: throw new ArgumentException("Unknown command. Use --help to list the available commands.");
             }

@@ -2,6 +2,7 @@
 -- Local variables below affect only host-addressed transport (including on join).
 local bridge = {}
 local compatibility=require('compat.rules')
+local directives=require('campaign.directives')
 local world=require("campaign.map_rules")
 local opening, local_boot, last_open = true, nil, nil
 -- Keep only recent game observations. Endpoint credentials and chat content
@@ -10,11 +11,37 @@ local function trace(entry)
   local list=storage.fed_recent_decisions or {}
   storage.fed_recent_decisions=list
   list[#list+1]=entry
-  if #list>12 then table.remove(list,1) end
+  if #list>48 then table.remove(list,1) end
+end
+
+-- Keep completed and ongoing missions separate from high-frequency tactic events.
+function bridge.assign(group,order,tick,front)
+  if not group or not order then return end
+  local rows=storage.fed_campaign_orders or {}
+  storage.fed_campaign_orders=rows
+  if #rows>=64 then
+    local oldest=1
+    for i,v in ipairs(rows) do if v.finished then oldest=i break end end
+    table.remove(rows,oldest)
+  end
+  rows[#rows+1]={group=tostring(group),order=order.order,plan=order.plan,intent=order.intent,
+    source=order.source,selected=order.selected,followed=order.followed,stage=order.stage,tick=tick,front=front}
+end
+
+local function assigned(group)
+  if not group then return end
+  local rows=storage.fed_campaign_orders or {}
+  for i=#rows,1,-1 do
+    local row=rows[i]
+    if row.group==tostring(group) and not row.finished then return row end
+  end
 end
 
 function bridge.booked(group,count,tick)
-  trace{event='departure',group=tostring(group),tick=tick,recruits=count}
+  local row=assigned(group)
+  if row then row.departure,row.recruits=tick,count end
+  trace{event='departure',group=tostring(group),tick=tick,recruits=count,
+    order=row and row.order,plan=row and row.plan,chosen=row and row.selected}
 end
 
 -- Count synchronized game events only. Local UDP sends can differ on a joining peer.
@@ -72,6 +99,7 @@ end
 local function forget_plans(s)
   s.plan,s.last_plan,s.plan_sector,s.plan_purchases=nil,nil,nil,nil
   s.assessments,s.savings,s.mobilization=nil,nil,nil
+  s.front_changes,s.plan_reference=nil,nil
 end
 
 function bridge.reset(notify)
@@ -155,7 +183,7 @@ local brain_status={off=true,ready=true,idle=true,planning=true,reviewing=true,b
 
 local brain_details={["response-malformed"]=true,["response-too-large"]=true,["choice-not-offered"]=true,
   ["response-truncated"]=true,["response-refused"]=true,["network-error"]=true,
-  ["credentials-unavailable"]=true,timeout=true,["invalid-request"]=true,busy=true}
+  ["credentials-unavailable"]=true,timeout=true,["invalid-request"]=true,busy=true,["stale-front"]=true,canceled=true}
 
 local function boot_tick(s,m,tick)
   if m.world~=s.world or not id(m.boot) then return end
@@ -215,6 +243,7 @@ function bridge.receive(event,from_console)
     s.episode_namespace=m.session
     local roles=type(m.roles)=="table" and m.roles or {}
     s.roles={tactic=role_status(roles.tactic),operation=role_status(roles.operation),brain=role_status(roles.brain)}
+    s.model_mode=m.modelMode=='compact' and 'compact' or 'dual'
     s.status=m.status=="degraded" and "degraded" or m.kind
     s.brainStatus=brain_status[m.brainStatus] and m.brainStatus or nil
     local detail=m.brainDetail
@@ -271,7 +300,7 @@ local function prefix(value,limit)
   return value:sub(1,limit)
 end
 
-function bridge.request(role, group, generation, tick, lifetime, state, options, sector, grid, evidence, front)
+function bridge.request(role, group, generation, tick, lifetime, state, options, sector, grid, evidence, front,fronts)
   local s=storage.fed_link
   if not s.roles or not s.session or (role~="plan" and s.roles[role]~="ready") then
     count(role,'not_ready')
@@ -288,8 +317,13 @@ function bridge.request(role, group, generation, tick, lifetime, state, options,
   end
   local packet={v=1,kind="observe",session=s.session,world=s.world,group=group,
     role=role,generation=generation,tick=tick,expires=tick+lifetime,request=next_id(s),
-    state=prefix(state,650),options=public,sector=compatibility.memory_sector(sector,front),grid=grid}
-  if #helpers.table_to_json(packet)>1200 then packet.grid=nil end
+    state=prefix(state,650),options=public,sector=compatibility.memory_sector(sector,front),fronts=fronts}
+  -- Compact the action labels before deciding whether a secondary visual fits.
+  -- F1..F3 and the strategic intent precede optional detail in the text.
+  for _,note in ipairs(evidence or {}) do
+    local merged=packet.state.." "..note
+    if #merged<=650 then packet.state=merged end
+  end
   -- Keep the legal choices even when eight long descriptions share one datagram.
   for _,limit in ipairs{72,40} do
     if #helpers.table_to_json(packet)<=1200 then break end
@@ -297,19 +331,19 @@ function bridge.request(role, group, generation, tick, lifetime, state, options,
   end
   local bytes=#helpers.table_to_json(packet)
   if bytes>1200 then
-    packet.state=prefix(packet.state,math.max(64,#packet.state-(bytes-1200)))
+    packet.state=prefix(packet.state,math.max(48,#packet.state-(bytes-1200)))
   end
+  if #helpers.table_to_json(packet)>1200 then packet.fronts=nil end
   if #helpers.table_to_json(packet)>1200 then count(role,'too_large') return end
-  for _,note in ipairs(evidence or {}) do
-    local prior=packet.state
-    packet.state=prior.." "..note
-    if #packet.state>650 or #helpers.table_to_json(packet)>1200 then packet.state=prior end
+  if grid then
+    packet.grid=grid
+    if #helpers.table_to_json(packet)>1200 then packet.grid=nil end
   end
   s.pending[key]={request=packet.request,generation=generation,tick=tick,expires=packet.expires,
     rules=storage.fed_generation,options=allowed,sector=sector}
   count(role,'requested')
   if not opening then send(packet) end
-  return true
+  return packet.request
 end
 
 function bridge.take(role,group,tick)
@@ -326,7 +360,7 @@ function bridge.take(role,group,tick)
   local ids={}
   for option in pairs(p.options) do ids[#ids+1]=option end
   table.sort(ids)
-  trace{event='choice',tick=tick,observed=p.tick,sector=p.sector,role=role,group=group,options=ids,chosen=p.choice}
+  trace{event='choice',tick=tick,observed=p.tick,sector=p.sector,role=role,group=group,options=ids,chosen=p.choice,order=p.request}
   s.pending[key]=nil
   count(role,'taken')
   return p.choice,p.generation
@@ -343,19 +377,26 @@ function bridge.flush()
   local ep=s.outbox[1]
   if not ep or not s.session or opening then return end
   send{kind="episode",world=s.world,session=s.session,id=ep.id,checkpoint=ep.checkpoint,
-    parent=ep.parent,sector=ep.sector,outcome=ep.outcome,tick=ep.tick,summary=ep.summary}
+    parent=ep.parent,sector=ep.sector,outcome=ep.outcome,tick=ep.tick,summary=ep.summary,mission=ep.mission}
 end
 
-function bridge.record(sector,outcome,tick,summary,front,scope)
+function bridge.record(sector,outcome,tick,summary,front,scope,group,mission,confirmed_goal)
   summary=prefix(summary,384)
   local s=storage.fed_link
-  trace{event='outcome',tick=tick,sector=sector,outcome=outcome,summary=summary:sub(1,384)}
+  local row=assigned(group)
+  if row then
+    row.finished,row.outcome,row.mission=tick,outcome,mission
+    front=front or row.front
+  end
+  directives.outcome(s,sector,mission,outcome,tick,row and row.followed and row.plan,confirmed_goal)
+  trace{event='outcome',tick=tick,sector=sector,outcome=outcome,summary=summary,
+    group=group and tostring(group),mission=mission,plan=row and row.plan,order=row and row.order}
   if not s.episode_namespace or #s.outbox>=32 then return end
   local tail=s.outbox[#s.outbox]
   s.seq=s.seq+1
   local key=s.episode_namespace..":"..s.seq
   s.outbox[#s.outbox+1]={id=key,checkpoint=key,parent=tail and tail.checkpoint or s.checkpoint,
-    sector=compatibility.memory_sector(sector,front,scope),outcome=outcome,tick=tick,summary=summary}
+    sector=compatibility.memory_sector(sector,front,scope),outcome=outcome,tick=tick,summary=summary,mission=mission}
   if #s.outbox==1 then bridge.flush() end
 end
 

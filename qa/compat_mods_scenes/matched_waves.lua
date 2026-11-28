@@ -1,6 +1,7 @@
 -- Controlled combat in the real engine. The chart uses two repeats per mix.
 -- A second series uses the shipped learner to pick each wave on a fresh front.
 local trials = require("__factorio-enemy-director__.campaign.brood_trials")
+local layout = require("trial-layout")
 local sector = "nauvis/0,0"
 local duration = 145
 local fronts = {"water", "dry"}
@@ -21,7 +22,7 @@ local function ground(map, front)
   local tiles = {}
   for x=-28,28 do
     for y=-28,28 do
-      local water = front == "water" and x >= -2 and x <= 0
+      local water = front == "water" and x >= -layout.channel and x <= 0
       tiles[#tiles+1] = {position={x,y}, name=water and "water" or "grass-1"}
     end
   end
@@ -33,13 +34,21 @@ local function setup_wave(state, map, tick)
   local front, mode = fronts[state.site], modes[state.series]
   if state.round == 1 then ground(map, front) end
   local target = assert(map.create_entity{name="radar",position={3,0},force="player"})
+  if layout.gun then
+    local gun=assert(map.create_entity{name="gun-turret",position=layout.gun,force="player"})
+    gun.insert{name="firearm-magazine",count=12}
+  end
+  if layout.wall_y then
+    for y=layout.wall_y,layout.wall_y+2 do map.create_entity{name="stone-wall",position={1,y},force="player"} end
+  end
   local key = front .. "/" .. mode
   local decision = trials.evidence(sector, key, tick, target)
   local ranged = mode == "controlled" and fixed_ranged[state.round] or math.floor(8*decision.ranged+0.5)
   local wave = {target=target, id=target.unit_number, health=target.max_health, started=tick,
     key=key, requested=decision.ranged, ranged=ranged, melee=8-ranged, members={}}
   for i=1,8 do
-    local is_ranged = i <= ranged
+    local slot = layout.counterbalance and state.round>3 and 9-i or i
+    local is_ranged = slot <= ranged
     local unit = assert(map.create_entity{name=is_ranged and "small-spitter" or "small-biter",
       position=front == "dry" and dry_formation[i] or {-6,i-4.5},force="enemy"})
     unit.commandable.set_command{type=defines.command.attack,target=target,distraction=defines.distraction.none}
@@ -63,7 +72,7 @@ local function measure(state, tick)
   local next_choice=trials.evidence(sector,w.key,tick)
   local mode, front = modes[state.series], fronts[state.site]
   local run=state.results[front][mode]
-  run[#run+1]={wave=state.round,biters=w.melee,spitters=w.ranged,damage=report.damage,
+  run[#run+1]={wave=state.round,biters=w.melee,spitters=w.ranged,damage=report.damage,max_health=w.health,
     lost=report.dead_melee+report.dead_ranged,spent=report.cost,requested=w.requested,
     next_ranged=next_choice.ranged,preferred_ranged=next_choice.preferred_ranged}
   state.wave=nil

@@ -43,11 +43,26 @@ local function add(list,e,job,label,p,limit,minimum,other)
 end
 
 local function due(mother,child,tick)
-  return child and child.parent==mother.id and sites.usable(child.nest) and not child.incoming
-    and tick>=child.next_supply
+  if not child or not child.parent or not sites.usable(child.nest) or child.incoming then return false end
+  local supplier=child.supplier
+  if supplier then
+    local partner=sites.state().sites[supplier]
+    if not partner or not sites.usable(partner.nest) or tick>=child.supplier_until then
+      child.supplier=nil
+      supplier=nil
+    end
+  end
+  return (supplier or child.parent)==mother.id and tick>=child.next_supply
 end
 
 local function supply_target(st,e,tick)
+  for i=#(e.relief or {}),1,-1 do
+    local child=st.sites[e.relief[i]]
+    if due(e,child,tick) then return child end
+    if not child or not sites.usable(child.nest) or child.supplier~=e.id or tick>=child.supplier_until then
+      table.remove(e.relief,i)
+    end
+  end
   local count=#e.children
   if count==0 then return end
   if e.supply_tick~=tick then
@@ -58,6 +73,40 @@ local function supply_target(st,e,tick)
     local id=e.children[(e.supply_start-1+offset)%count+1]
     if due(e,st.sites[id],tick) then return st.sites[id] end
   end
+end
+
+local function defer_partner(e,id,tick)
+  local tried=e.partner_retries or {}
+  for i=#tried,1,-1 do
+    if tried[i].id==id or tried[i].until_tick<=tick then table.remove(tried,i) end
+  end
+  if #tried>=4 then table.remove(tried,1) end
+  tried[#tried+1]={id=id,until_tick=tick+1800}
+  e.partner_retries=tried
+end
+
+local function waiting_for_partner(e,id,tick)
+  for _,row in ipairs(e.partner_retries or {}) do
+    if row.id==id and tick<row.until_tick then return true end
+  end
+  return e.failed_partner==id and tick<(e.retry_partner or 0)
+end
+
+local function nearby_supplier(e,tick)
+  local n=e.nest
+  local best,best_distance
+  for _,other in ipairs(n.surface.find_entities_filtered{type='unit-spawner',force=n.force,position=n.position,radius=36,limit=32}) do
+    if other~=n and other.unit_number~=e.parent and sites.usable(other)
+        and not waiting_for_partner(e,other.unit_number,tick) then
+      local donor=sites.get(other)
+      local distance=sites.distance(n.position,other.position)
+      if (not donor.parent or donor.supplied) and #(donor.relief or {})<4
+        and (not best or distance<best_distance or (distance==best_distance and donor.id<best.id)) then
+        best,best_distance=donor,distance
+      end
+    end
+  end
+  return best
 end
 
 local function next_clearing(e,tick,previous)
@@ -91,9 +140,18 @@ function colonies.propose(s,n,tick,rules)
   local st=sites.state()
   local p=n.position
   if sites.expanding() then
-    if e.parent and e.failed>=2 and not e.evacuated then
+    if e.parent then
       local parent=st.sites[e.parent]
-      if parent and sites.usable(parent.nest) then
+      local isolated=e.failed>=2 or not parent or not sites.usable(parent.nest)
+      local partner=e.supplier and st.sites[e.supplier]
+      if isolated and not e.incoming and tick>=(e.next_supply or 0)
+          and not (partner and sites.usable(partner.nest) and tick<e.supplier_until) then
+        local nearby=nearby_supplier(e,tick)
+        if nearby then
+          add(list,e,"seek-supply","Send one messenger to the observed neighboring nest for a supply convoy",nearby.nest.position,1,1,nearby)
+        end
+      end
+      if e.failed>=2 and not e.evacuated and parent and sites.usable(parent.nest) then
         add(list,e,"evacuate","Withdraw the isolated garrison to its parent",parent.nest.position,3,1,parent)
       end
     end
@@ -227,17 +285,24 @@ local function reconsider(m,e,units,tick)
     if unit.get_health_ratio and unit.get_health_ratio()<0.5 then wounded=wounded+1 end
   end
   local losses=m.cost-#units
-  if losses==0 and wounded==0 then return false end
   local key="colony-"..m.id
+  if losses==0 and wounded==0 then
+    if m.casualties then
+      bridge.cancel("tactic",key)
+      m.casualties,m.casualty_answered=nil,nil
+    end
+    return false
+  end
   local choice,generation=bridge.take("tactic",key,tick)
   -- A save from an older mod can still contain an outstanding order with the former IDs.
   local retreat=choice=="retreat" or choice=="return-home"
-  if generation==m.generation and (retreat or choice=="continue" or choice=="continue-trip") then
+  local signature=losses.."/"..wounded
+  if signature==m.casualties and generation==m.generation and (retreat or choice=="continue" or choice=="continue-trip") then
     bridge.applied("tactic")
+    m.casualty_answered=true
     if retreat then travel_home(m,e,tick);return true end
   end
-  local signature=losses.."/"..wounded
-  if signature~=m.casualties then
+  if signature~=m.casualties or (not m.casualty_answered and tick>=(m.casualty_retry or 0)) then
     bridge.cancel("tactic",key)
     m.generation=(m.generation or 0)+1
     local fit=#units-wounded
@@ -248,7 +313,9 @@ local function reconsider(m,e,units,tick)
     local situation=string.format("%s trip. %d of %d recruits remain, %d severely wounded. %s",job,#units,m.cost,wounded,condition)
     local options={{id="continue",label="Continue the mission when healthy enough to deliver."},
       {id="retreat",label="Retreat home when the carriers are too badly wounded."}}
-    if bridge.request("tactic",key,m.generation,tick,75,situation,options,m.sector) then m.casualties=signature end
+    m.casualty_retry=tick+120
+    m.casualties,m.casualty_answered=signature,false
+    bridge.request("tactic",key,m.generation,tick,75,situation,options,m.sector)
   end
   return false
 end
@@ -335,18 +402,25 @@ local function finish(m,e,tick,success,can_release)
       child.incoming=nil
       if not success then
         child.failed=math.min(2,child.failed+1)
-        if child.failed>=2 then child.supplied=false end
+        if child.failed>=2 then
+          child.supplied=false
+          if child.supplier==m.origin then
+            defer_partner(child,child.supplier,tick)
+            child.supplier=nil
+          end
+        end
         child.next_supply=tick+300
         st.counts.failed=st.counts.failed+1
       end
     end
   end
+  if m.spec.job=="seek-supply" and not success and e then defer_partner(e,m.spec.other,tick) end
   if e then e.mission=nil;e.ready=tick+120 end
   if storage.fed_link then
     bridge.cancel("tactic","colony-"..m.id)
     local outcome=not can_release and "aborted" or (success and "success" or "failure")
     bridge.record(m.sector,outcome,tick,string.format("Colony %s. %d recruits committed. %s.",
-      m.spec.job,m.cost,success and "Physical objective confirmed" or "Objective not confirmed"),nil,m.legacy_profile)
+      m.spec.job,m.cost,success and "Physical objective confirmed" or "Objective not confirmed"),nil,m.legacy_profile,m.id,m.spec.job)
   end
   st.missions[m.id]=nil
   st.claims[m.id]=nil
@@ -368,10 +442,10 @@ local function progress(m,e,tick)
     else travel_home(m,e,tick) end
     return
   end
-  if (works[job] or job=="supply" or job=="evacuate") and not sites.expanding() then
+  if (works[job] or job=="supply" or job=="seek-supply" or job=="evacuate") and not sites.expanding() then
     finish(m,e,tick,false,true) return
   end
-  if (job=="supply" or job=="evacuate") and crossing(m,units[1],tick) then return end
+  if (job=="supply" or job=="seek-supply" or job=="evacuate") and crossing(m,units[1],tick) then return end
   local at=present(m,units)
   if #at<m.spec.min_count and reconsider(m,e,units,tick) then return end
   if m.phase=="home" then
@@ -395,8 +469,23 @@ local function progress(m,e,tick)
     if m.work_tick then m.work_tick=nil;st.claims[m.id]=nil end
     return
   end
-  if job=="supply" then
+  if job=="seek-supply" then
+    local donor=st.sites[m.spec.other]
+    local parent=st.sites[e.parent]
+    if e.incoming or (e.failed<2 and parent and sites.usable(parent.nest)) or (donor.parent and not donor.supplied)
+        or groups.capacity(donor.nest,1,1+colonies.garrison(donor.nest))<1 then
+      finish(m,e,tick,false,true);return
+    end
+    donor.relief=donor.relief or {}
+    for i=#donor.relief,1,-1 do if donor.relief[i]==e.id then table.remove(donor.relief,i) end end
+    if #donor.relief>=4 then finish(m,e,tick,false,true);return end
+    sites.protect(donor)
+    donor.relief[#donor.relief+1]=e.id
+    e.supplier,e.supplier_until=donor.id,tick+7200
+    finish(m,e,tick,true,true)
+  elseif job=="supply" then
     local child=st.sites[m.spec.other]
+    if child.supplier==m.origin then child.supplier_until=tick+7200 end
     child.supplied=true;child.evacuated=false;child.failed=0;child.next_supply=tick+3600
     if m.warning and tick-m.warning.tick<=3600 then child.route_warning=m.warning end
     st.counts.delivered=st.counts.delivered+1

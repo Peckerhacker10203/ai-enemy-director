@@ -160,10 +160,25 @@ local function contact_mission(n,card,tick)
   v.front=card.front or "unknown"
   if recent and not card.impact and card.front and dist(n.position,card.position)>36^2 then
     v.report={position=point(card.position),unit_number=card.id,name=card.name,type=card.kind,
-      health=card.health,max_health=card.max_health,force_index=card.force_index}
+      health=card.health,max_health=card.max_health,force_index=card.force_index,seen=card.seen,fresh_until=until_tick}
   end
   if card.front then v.label=v.label.." [last observed "..contacts.brief(card.front).."]" end
   return v
+end
+
+-- Re-read only the nest's notebook when a queued research choice returns.
+-- A fresher report, a missing card or a new defensive footprint invalidates it.
+function intel.current_report(s,v,tick)
+  if not (s and v and v.report and live(v.nest)) then return end
+  local book=notebook(s,v.nest)
+  local card=book and get(book.cards,v.contact_id)
+  if not card or card.impact or tick<card.seen or tick>card.seen+fresh_ticks
+      or card.seen~=v.seen or card.front~=v.front then return end
+  local current=contact_mission(v.nest,card,tick).report
+  local old=v.report
+  if current and current.unit_number==old.unit_number and current.name==old.name and current.type==old.type
+      and current.force_index==old.force_index and current.health==old.health and current.max_health==old.max_health
+      and dist(current.position,old.position)==0 then return current end
 end
 
 local function visited(report,id)

@@ -7,7 +7,7 @@ using Microsoft.Win32;
 
 namespace EnemyDirector.Setup;
 
-public sealed record Slot(string Directory, string Backend, string Device);
+public sealed record Slot(string Directory, string Backend, string Device, string ModelMode = "dual");
 public sealed record InstallationState(Slot Current, Slot? Previous, bool RolledBack = false);
 public sealed record FileStamp(string Name, string Sha256, long Bytes);
 public sealed record Receipt(string Key, FileStamp[] Files);
@@ -52,20 +52,20 @@ public sealed class Installation(string root)
     }
 
     public async Task<Slot> InstallBestAsync(string requested, IReadOnlyList<Adapter> devices, Version? cuda,
-        string host,string? import,bool offline,IProgress<string>? progress,CancellationToken token)
+        string host,string? import,bool offline,IProgress<string>? progress,CancellationToken token,string? modelMode=null)
     {
         var selected = Catalog.Select(requested,devices,cuda);
         var candidates = requested=="auto" && selected!="cpu" ? new[]{selected,"vulkan","cpu"}.Distinct().ToArray() : [selected];
         for (int i=0;i<candidates.Length;i++)
         {
-            try { return await InstallAsync(candidates[i],devices,host,import,offline,progress,token); }
+            try { return await InstallAsync(candidates[i],devices,host,import,offline,progress,token,modelMode); }
             catch (BackendUnavailable e) when (i+1<candidates.Length)
             { progress?.Report(e.Message + " Trying the next backend: " + candidates[i+1]); }
         }
         throw new InvalidOperationException();
     }
 
-    private static async Task<bool> ValidSlotAsync(string dir, string? key, CancellationToken token, Asset[]? expectedAssets = null, Dictionary<string,string>? expectedHost = null)
+    private static async Task<bool> ValidSlotAsync(string dir, string? key, CancellationToken token, Asset[] expectedAssets, Dictionary<string,string>? expectedHost = null)
     {
         try
         {
@@ -88,11 +88,11 @@ public sealed class Installation(string root)
             if (!files.ContainsKey(Path.Combine(dir,"runtime","llama-server.exe")) ||
                 !files.ContainsKey(Path.Combine(dir,"runtime.sha256"))) return false;
             string weights = Path.Combine(dir,"weights") + Path.DirectorySeparatorChar;
-            if (files.Keys.Count(f=>f.StartsWith(weights,StringComparison.OrdinalIgnoreCase) && Path.GetExtension(f).Equals(".gguf",StringComparison.OrdinalIgnoreCase)) < 2) return false;
-            foreach (var asset in expectedAssets ?? [])
+            foreach (var asset in expectedAssets)
             {
                 if (asset.Name.EndsWith(".gguf",StringComparison.OrdinalIgnoreCase) &&
-                    (!files.TryGetValue(Path.Combine(weights,asset.Name),out var model) || model.Sha256 != asset.Sha256 || model.Bytes != asset.Size)) return false;
+                    (!files.TryGetValue(Path.Combine(weights,asset.Name),out var model) ||
+                     (key != null && (model.Sha256 != asset.Sha256 || model.Bytes != asset.Size)))) return false;
             }
             foreach (var path in Directory.EnumerateFiles(dir,"*",SearchOption.AllDirectories))
                 if (!path.Equals(receiptPath,StringComparison.OrdinalIgnoreCase) && !files.ContainsKey(path)) return false;
@@ -122,12 +122,12 @@ public sealed class Installation(string root)
         if (state == null) return null;
         var choices = new[]{state.Current,state.Previous}.OfType<Slot>().Distinct().OrderByDescending(Confirmed);
         foreach (var choice in choices)
-            if (await ValidSlotAsync(Child(Root,choice.Directory),null,token)) return choice;
+            if (await ValidSlotAsync(Child(Root,choice.Directory),null,token,Catalog.Files(choice.Backend,choice.ModelMode))) return choice;
         return null;
     }
 
     public async Task<Slot> InstallAsync(string backend, IReadOnlyList<Adapter> adapters, string host,
-        string? import, bool offline, IProgress<string>? progress, CancellationToken token)
+        string? import, bool offline, IProgress<string>? progress, CancellationToken token, string? modelMode=null)
     {
         using var fileLock = Lock();
         var hostFiles = ManagedApplication.Files(ManagedApplication.Host);
@@ -140,17 +140,18 @@ public sealed class Installation(string root)
             if (!File.Exists(path) || await ArtifactCache.HashAsync(path, token) != pins[name])
                 throw new InvalidDataException($"The host file {name} is missing or its checksum does not match setup. Extract the complete host ZIP again.");
         }
-        var assets = Catalog.Files(backend);
+        var state = Read();
+        modelMode ??= state?.Current.ModelMode ?? "dual";
+        var assets = Catalog.Files(backend,modelMode);
         var hostKey = string.Join("+", hostFiles.Select(name=>pins[name]));
         var key = $"{Catalog.Build}-{backend}-{hostKey}-{string.Join("+", assets.Select(a=>a.Sha256))}";
-        var state = Read();
         if (state != null)
         {
             string current = Child(Root,state.Current.Directory);
             if (await ValidSlotAsync(current, key, token, assets, pins))
             {
                 string device = await Hardware.VerifyRuntimeAsync(Path.Combine(current,"runtime","llama-server.exe"), backend, adapters, token);
-                var verified = state.Current with { Device = device, Backend = backend };
+                var verified = state.Current with { Device = device, Backend = backend, ModelMode = modelMode };
                 if (verified != state.Current || state.RolledBack) Save(StatePath,state with { Current = verified, RolledBack = false });
                 RefreshOwnedShortcuts();
                 progress?.Report("Verified all installed files. The local installation is up to date.");
@@ -201,7 +202,7 @@ public sealed class Installation(string root)
             var previous = await PreviousForUpdate(state,token);
             var relative = Path.Combine("bundles", $"{Catalog.Build}-{backend}-{id}");
             Directory.Move(stage, Child(Root, relative));
-            var slot = new Slot(relative,backend,device);
+            var slot = new Slot(relative,backend,device,modelMode);
             Directory.CreateDirectory(Data);
             Save(StatePath, new InstallationState(slot, previous));
             RefreshOwnedShortcuts();
@@ -253,7 +254,7 @@ public sealed class Installation(string root)
     {
         using var fileLock = Lock();
         var state = Read() ?? throw new IOException("No package has been activated yet.");
-        if (state.Previous == null || !await ValidSlotAsync(Child(Root,state.Previous.Directory), null, token))
+        if (state.Previous is not { } previous || !await ValidSlotAsync(Child(Root,previous.Directory), null, token,Catalog.Files(previous.Backend, previous.ModelMode)))
             throw new IOException("No verified previous package is available.");
         Save(StatePath, new InstallationState(state.Previous, state.Current, RolledBack:true));
         return state.Previous;
@@ -262,7 +263,7 @@ public sealed class Installation(string root)
     public async Task<bool> VerifiedRollbackAsync(CancellationToken token)
     {
         var state=Read();
-        return state is { RolledBack:true } && await ValidSlotAsync(Child(Root,state.Current.Directory),null,token);
+        return state is { RolledBack:true } && await ValidSlotAsync(Child(Root,state.Current.Directory),null,token,Catalog.Files(state.Current.Backend,state.Current.ModelMode));
     }
 
     public bool StopHost() => EnemyDirector.Shared.HostControl.RequestStop(Data);
@@ -322,6 +323,7 @@ public sealed class Installation(string root)
         info.CreateNoWindow=true;
         info.WorkingDirectory=dir;
         foreach (var arg in new[]{"--assets",dir,"--data",Data,"--device",slot.Device,"--port",mode.Port.ToString()}) info.ArgumentList.Add(arg);
+        if (slot.ModelMode=="compact") { info.ArgumentList.Add("--model-mode"); info.ArgumentList.Add("compact"); }
         if (local!=null) foreach (var arg in new[]{"--legacy-rcon-port",LocalGameLink.Port.ToString(),"--legacy-rcon-password-file",local.KeyFile})
             info.ArgumentList.Add(arg);
         using var started = Process.Start(info) ?? throw new IOException("Could not start the model host.");

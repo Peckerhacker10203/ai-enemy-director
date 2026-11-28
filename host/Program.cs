@@ -7,13 +7,13 @@ using EnemyDirector.Shared;
 namespace EnemyDirector.Host;
 
 internal record Settings(string Assets, string Server, string Weights, string Device, string Data, int Port, int LeaseSeconds,
-    int RconPort = 0, string? RconKey = null)
+    int RconPort = 0, string? RconKey = null, string ModelMode = "dual")
 {
     internal static Settings Parse(string[] args)
     {
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         string[] known = ["--assets", "--server", "--weights", "--device", "--data", "--port", "--lease-seconds",
-            "--legacy-rcon-port", "--legacy-rcon-password-file"];
+            "--legacy-rcon-port", "--legacy-rcon-password-file", "--model-mode"];
         for (int i = 0; i < args.Length; i += 2)
         {
             if (!known.Contains(args[i]) || i + 1 >= args.Length || !values.TryAdd(args[i], args[i + 1]))
@@ -31,6 +31,8 @@ internal record Settings(string Assets, string Server, string Weights, string De
         if (!string.Equals(Path.GetFileName(server), "llama-server.exe", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("The worker executable must be llama-server.exe.");
         var device = values.GetValueOrDefault("--device", "Vulkan0");
+        var modelMode = values.GetValueOrDefault("--model-mode","dual");
+        if (modelMode is not ("dual" or "compact")) throw new ArgumentException("Choose dual or compact model mode.");
         if (!Regex.IsMatch(device, @"^[A-Za-z][A-Za-z0-9:_-]{0,31}$"))
             throw new ArgumentException("Invalid model device.");
         int rconPort = Number("--legacy-rcon-port", 0, 65535);
@@ -41,7 +43,7 @@ internal record Settings(string Assets, string Server, string Weights, string De
             device, Path.GetFullPath(values.GetValueOrDefault("--data",
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GegnerKI"))),
             Number("--port", 61344, 65535), Number("--lease-seconds", 120, 3600),
-            rconPort, keyFile == null ? null : Path.GetFullPath(keyFile));
+            rconPort, keyFile == null ? null : Path.GetFullPath(keyFile), modelMode);
     }
 }
 
@@ -77,6 +79,7 @@ internal static class Program
         {
             Console.WriteLine("Copyright (c) 2026 Enemy Director contributors");
             Console.WriteLine("EnemyDirector.Host [--assets DIR] [--server llama-server.exe] [--weights DIR] [--device Vulkan0|CPU] [--port 61344] [--data DIR] [--lease-seconds 120] [--legacy-rcon-port PORT --legacy-rcon-password-file FILE]");
+            Console.WriteLine("--model-mode dual|compact selects Laya and Liquid or a single shared Liquid worker.");
             Console.WriteLine("First use: --show-project-notice displays the Windows host notice. Use setup to acknowledge it or pass --accept-project-notice before the host options.");
             return 0;
         }

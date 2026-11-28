@@ -1,4 +1,14 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.8.0
+Date: 2026-11-28
+  Features:
+    - Squads reconsider newly witnessed opportunities and isolated colonies can send a messenger to ask another nest for supplies. Convoys still require living units and wave credits.
+    - Liquid can save for a larger raid or test a route and follow up after its scout returns. The host can run both decision roles on one Liquid model in Compact mode.
+    - Mother Brain compares observed fronts and reviews missions by type. The support report links a strategic recommendation to a paid group's decision and observed outcome.
+    - Scouts can bring home dated evidence for distant recruitment and research. Witnessed losses on the approach and after reaching a target inform different brood specializations.
+  Changes:
+    - Damaging an objective without destroying it counts as a partial result. Tactical decisions describe observed terrain and defenses.
+---------------------------------------------------------------------------------------------------
 Version: 0.7.4
 Date: 2026-11-28
   Features:

@@ -1,0 +1,2 @@
+[{"name":"base","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"hard","fed-dynamic-pauses":false}},
+ {"name":"relief","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"hard","fed-dynamic-pauses":false}}]

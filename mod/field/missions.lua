@@ -76,6 +76,7 @@ function missions.launch(s,spec,rules,tick)
     local report=spec.report
     op.trial={sector=contacts.sector(report.position),front=front,objective=report.name,target_id=report.unit_number,
       requested_ranged=requested_ranged,
+      roster=brood.roster(group.members),struck={},approach_losses=0,engaged_losses=0,
       started=tick,melee=0,ranged=0,dead_melee=0,dead_ranged=0,cost=count,
       uncertain=front=='unknown' or front:find('+',1,true)~=nil}
   end
@@ -103,7 +104,12 @@ end
 
 local function finish(s,op,tick,outcome,reason)
   if op.large_lead then bridge.cancel('operation','muster:'..op.id) end
-  bridge.record(op.sector,outcome,tick,string.format('%s. %d committed. %s',op.spec.kind,op.cost,reason):sub(1,384),nil,op.legacy_profile)
+  local book=op.spec.kind=='probe' and op.nest.valid and s.index[op.nest.unit_number] and s.nests[s.index[op.nest.unit_number]].notebook
+  local route=book and book.approved
+  local confirmed=route and op.field_notes and op.field_notes.approach and route.seen==op.field_notes.approach.seen
+    and route.target==op.spec.contact_id and route.target
+  bridge.record(op.sector,outcome,tick,string.format('%s. %d committed. %s',op.spec.kind,op.cost,reason):sub(1,384),
+    nil,op.legacy_profile,op.id,op.spec.kind,confirmed)
   if owned(op) then op.group.destroy() end
   s.missions[op.id]=nil
 end

@@ -4,6 +4,7 @@ local directives=require("campaign.directives")
 local groups=require("field.recruitment")
 local contacts=require("field.contact_map")
 local budget=require("campaign.wave_budget")
+local session=require("inference.map_session")
 local joint={}
 
 function joint.option(legs)
@@ -77,6 +78,7 @@ function joint.advance(s,offer,tick)
   if not id then release(s,order,nil) return end
   local op=s.operations[id]
   op.joint_order=order.id
+  session.assign(id,order.campaign,tick,leg.front)
   order.issued[#order.issued+1]=id
   table.remove(order.legs,1)
   if #order.legs==0 then release(s,order,tick+90)
@@ -84,9 +86,9 @@ function joint.advance(s,offer,tick)
   return id,count
 end
 
-function joint.accept(s,v,offer,tick)
+function joint.accept(s,v,offer,tick,campaign)
   s.joint={legs=v.legs,issued={},id="joint:"..storage.fed_generation..":"..tick,
-    session=storage.fed_link.session,generation=storage.fed_generation,deadline=tick+900}
+    session=storage.fed_link.session,generation=storage.fed_generation,deadline=tick+900,campaign=campaign}
   return joint.advance(s,offer,tick)
 end
 

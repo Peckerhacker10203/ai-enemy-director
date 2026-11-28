@@ -20,7 +20,8 @@ static class ChatRouter
         var options = arr.EnumerateArray().Select(o => new ActionOption(Field.Text(o, "id"), Field.Text(o, "label"))).ToArray();
         return options.All(o => Field.Id(o.id) && Field.Line(o.label, 160)) && options.Select(o => o.id).Distinct().Count() == options.Length ? options : [];
     }
-    internal static async Task<ChatResult> Choose(Profile profile, JsonElement packet, string history, bool allowImage, CancellationToken token)
+    internal static async Task<ChatResult> Choose(Profile profile, JsonElement packet, string history, bool allowImage,
+        CancellationToken token, bool strategic = false)
     {
         var options = Options(packet);
         if (options.Length == 0) return new(null, "invalid-request");
@@ -31,7 +32,12 @@ static class ChatRouter
         string[] grid = SectorGrid.Read(packet);
         // UTF-8 byte length is a conservative text budget for byte-fallback tokenizers.
         // Reserve template overhead/output separately and allow one small schematic at most.
-        int outputTokens = Math.Min(384, profile.ContextTokens / 8);
+        // Reasoning tokens count towards max_tokens on compatible chat servers.
+        // Keep probes and routine reviews small. Only a funded real plan with
+        // sufficient time and context gets an increased completion allowance.
+        int ceiling = strategic && profile.TimeoutSeconds >= 20
+            ? (profile.TimeoutSeconds >= 30 ? 1536 : 1024) : 384;
+        int outputTokens = Math.Min(ceiling, profile.ContextTokens / 8);
         int budget = Math.Min(8000, profile.ContextTokens - 192 - outputTokens);
         string core = JsonSerializer.Serialize(new { situation = state, sector, allowed = options });
         int bytes = Encoding.UTF8.GetByteCount(Instruction) + Encoding.UTF8.GetByteCount(core);

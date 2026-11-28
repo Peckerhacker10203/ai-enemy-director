@@ -36,6 +36,8 @@ function diagnostics.export(player)
   report.economy={credits=status.credits,capacity=status.credit_cap,recent_income=status.last_income,
     local_pollution=status.local_pollution,witnessed_losses=status.recent_nest_losses}
   report.brood=status.brood
+  report.local_model_mode=storage.fed_link and storage.fed_link.model_mode
+  report.campaign_orders=storage.fed_campaign_orders
   report.compatibility=status.compatibility
   if status.recent_decisions and #status.recent_decisions>0 then
     report.recent_decisions=status.recent_decisions

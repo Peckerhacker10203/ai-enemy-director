@@ -7,7 +7,7 @@ local tech=require("campaign.brood_technology")
 local tactics=require("campaign.brood_manoeuvres")
 local groups=require("field.recruitment")
 local nodes=units.nodes
-local brood={record=trials.record,role=units.role,is_siege=units.is_siege,siege_limit=units.siege_limit,
+local brood={record=trials.record,roster=trials.roster,role=units.role,is_siege=units.is_siege,siege_limit=units.siege_limit,
   birth_cost=units.birth_cost,origin=units.origin}
 function brood.mix(sector,front,tick,target) return trials.evidence(sector,front,tick,target).ranged end
 
@@ -31,7 +31,8 @@ end
 local function branch_evidence(branch,e)
   if branch=="ranged" then return e.shortage or e.ranged==0.75 end
   if branch=="siege" or branch=="siege-ii" then return e.preferred_ranged==.75 and e.ranged==.75 end
-  return e.melee_losses>=2
+  if branch=="runner" then return e.approach_trials>=2 end
+  return branch=="armored" and e.engaged_trials>=2
 end
 
 local function stock_room(s,nest,node)
@@ -188,7 +189,7 @@ local function prune(s,allowed)
     if u.valid and u.force==game.forces.enemy and not allowed[units.branch(u.name)] then
       -- Joining a fresh faction or reversing research can make a previously
       -- fair unit impossible to counter, even if it is already marching.
-      if prototypes.mod_data and prototypes.mod_data["fed-nauvis-counter-supply"] then
+      if prototypes.entity[units.nodes["siege-ii"].name] then
         recall_paid(record)
       else
         u.destroy()

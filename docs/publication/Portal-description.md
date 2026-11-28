@@ -2,7 +2,7 @@
 
 A scout spots a radar behind your wall. If it gets home, the colony can spend its next wave on that radar. If a turret starts cutting down the attackers, their group can change course before the colony plans another raid. Enemy Director gives the enemies on Nauvis both kinds of decision.
 
-**Joining a game?** Choose the game mod ZIP from the host’s [Enemy Director release](https://github.com/Peckerhacker10203/enemy-director/releases/tag/v0.7.4). Copy it unopened into your Factorio mods folder and enable it. Windows and Linux players use the same file.
+**Joining a game?** Choose the game mod ZIP from the host’s [Enemy Director release](https://github.com/Peckerhacker10203/enemy-director/releases/latest). Copy it unopened into your Factorio mods folder and enable it. Windows and Linux players use the same file.
 
 Enemy Director is a free, unofficial community mod. Keep a separate backup before adding, updating or removing it. The project's own code is provided as is under MIT. Mandatory rights and remedies under applicable law remain available. Each player can reopen the player notice in the Enemy Director window.
 
@@ -14,7 +14,7 @@ The host needs Microsoft's separately installed **.NET 10 Desktop Runtime for Wi
 
 * **Laya 421M** reacts for a group already in the field. It can hold its objective, take a feasible detour or withdraw under fire. Factorio verifies that the group, target and order are still valid when the answer arrives.
 * **Liquid d1-2B** decides what the colony can do with its available animals and wave credits. It can send a scout, defend a nest or coordinate attacks on different fronts. Pollution at known nests and witnessed nest losses can increase income. In a developed Nightmare game, the default limits allow up to three fronts of 60 animals each when the colony can afford them.
-* **Mother Brain** is an optional strategic planner. It receives a compact report when there is a planning opportunity. A host-approved endpoint can prioritize a front and review the outcome of an attack. Hosts can also enable small schematic maps of observed positions. Laya and Liquid work with Mother Brain switched off.
+* **Mother Brain** is an optional strategic planner. It receives a compact report when there is a planning opportunity. A host-approved endpoint can compare observed fronts, ask for a route probe or set a savings threshold, then review the outcome of a mission. Hosts can also enable small schematic maps of observed positions. Liquid can organize a campaign with Mother Brain off. In Compact mode, one Liquid worker handles both local roles.
 
 ## What the swarm can learn
 

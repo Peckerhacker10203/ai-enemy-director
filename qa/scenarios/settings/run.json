@@ -1,0 +1,5 @@
+[
+  { "name": "fresh", "phases": ["fresh", "reload"], "inMod": true },
+  { "name": "legacy", "phases": ["legacy", "legacy-reload"], "inMod": true, "createWithoutMod": true },
+  { "name": "disabled", "inMod": true, "runtimeGlobalSettings": { "fed-map-enabled": false } }
+]

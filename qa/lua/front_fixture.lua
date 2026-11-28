@@ -1,0 +1,62 @@
+-- Native map and unit-group services shared by the Lua front scenarios.
+return function()
+  local enemy={get_friend=function() return false end,get_cease_fire=function() return false end}
+  local player={index=1}
+  local map={name='nauvis',index=1,entity_prototype_collides=function() return false end,get_random_chunk=function() end}
+  game={forces={enemy=enemy,neutral={}},tick=0,surfaces={nauvis=map},connected_players={player},is_multiplayer=function() return false end}
+  defines={command={attack=1,go_to_location=2,wander=3},distraction={none=0},entity_status={working=1}}
+  storage={fed_generation=1,fed_link={roles={operation='ready',tactic='ready',brain='off'},session='s',world='w',
+    seq=0,pending={},outbox={},host_port=10}}
+  local packets={}
+  helpers={table_to_json=function(p) packets[#packets+1]=p return tostring(#packets) end,
+    json_to_table=function(k) return packets[tonumber(k)] end}
+  local world={}
+  local sequence=0
+  local function entity(kind,name,x,y,force)
+    sequence=sequence+1
+    local u={unit_number=sequence,name=name,type=kind,valid=true,active=true,health=100,max_health=100,
+      surface=map,position={x=x,y=y},force=force,prototype={vision_distance=32,speed=.2},destructible=true}
+    world[#world+1]=u
+    return u
+  end
+  function map.find_entities_filtered(q)
+    local kinds,found={},{}
+    for _,kind in ipairs(type(q.type)=='table' and q.type or {q.type}) do kinds[kind]=true end
+    for _,u in ipairs(world) do
+      if u.valid and kinds[u.type] and (not q.force or q.force==u.force) and
+        (u.position.x-q.position.x)^2+(u.position.y-q.position.y)^2<=q.radius^2 then
+        found[#found+1]=u
+        if #found==q.limit then break end
+      end
+    end
+    return found
+  end
+  local made=0
+  function map.create_unit_group(q)
+    made=made+1
+    local g={unique_id=made,valid=true,members={},is_script_driven=true,force=q.force,surface=map,position=q.position}
+    function g.set_command(c) g.command=c end
+    function g.start_moving() end
+    function g.add_member(u)
+      local old=u.commandable.parent_group
+      if old then
+        for i,e in ipairs(old.members) do if e==u then table.remove(old.members,i) break end end
+      end
+      u.commandable.parent_group=g
+      g.members[#g.members+1]=u
+    end
+    function g.destroy()
+      for _,u in ipairs(g.members) do u.commandable.parent_group=nil end
+      g.members={}
+      g.valid=false
+    end
+    return g
+  end
+  local function guard(nest,name)
+    local u=entity('unit',name,nest.position.x+1,nest.position.y,enemy)
+    u.commandable={spawner=nest}
+    u.ai_settings={join_attacks=true,allow_try_return_to_spawner=true}
+    return u
+  end
+  return {entity=entity,guard=guard,enemy=enemy,player=player,map=map,packets=packets,count=function() return made end}
+end

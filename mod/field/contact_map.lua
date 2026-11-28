@@ -66,10 +66,12 @@ function observations.brief(front)
     for i,label in ipairs(cardinal) do if math.floor(mask/2^(i-1))%2==1 then dirs[#dirs+1]=label end end
     parts[#parts+1]=n..' '..class..(#dirs>0 and ' facing '..table.concat(dirs,'/') or '')
   end
-  if #parts==0 then return front end
   local g,l,f,w=front:match('^G(%d+)L(%d+)F(%d+)W(%d+)')
-  return 'Seen '..table.concat(parts,', ')..'; firing/loading unknown. Cover MG/laser/flame/wall '..
-    table.concat({g or '?',l or '?',f or '?',w or '?'},'/')..(front:sub(-1)=='+' and ' (partial)' or '')
+  local water=front:match('T(%d+)')
+  local detail=#parts>0 and ('Seen '..table.concat(parts,', ')..'. ') or ''
+  return detail..'Cover MG/laser/flame/wall '..table.concat({g or '?',l or '?',f or '?',w or '?'},'/')..
+    (water and ('. Water samples '..water..'/3') or '')..(front:sub(-1)=='+' and ' (partial)' or '')..
+    '. Firing/loading unknown.'
 end
 
 function observations.front_key(observer,target,visible)
