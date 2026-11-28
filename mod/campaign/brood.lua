@@ -73,7 +73,9 @@ function brood.options(nest,sector,front,tick,rules,target,refresh)
     or not local_nest(nest) or not storage.fed_director or not trials.learning() then return result end
   local e=trials.evidence(sector,front,tick,target)
   local effects=trials.effects(sector,front,tick)
-  if e.samples==0 and not next(effects) then return result end
+  -- A bounded view can tune tomorrow's roster against the same machine, but it
+  -- cannot certify a new swarm-wide research branch.
+  if e.partial or (e.samples==0 and not next(effects)) then return result end
   local s=state(tick)
   local evolution=nest.force.get_evolution_factor(nest.surface)
   local allowed=tech.allowed(nest.force,refresh)

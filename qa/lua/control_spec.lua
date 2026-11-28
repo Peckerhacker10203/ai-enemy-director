@@ -365,7 +365,9 @@ miner.name,miner.type,miner.position='electric-mining-drill','mining-drill',{x=f
 miner.status=defines.entity_status.working
 local scan=surface.find_entities_filtered
 surface.find_entities_filtered=function(q)
-  if type(q.type)=='table' and q.type[1]=='mining-drill' and q.position.x==field.x and q.position.y==field.y then return {miner} end
+  if type(q.type)=='table' and q.position and q.position.x==field.x and q.position.y==field.y then
+    for _,kind in ipairs(q.type) do if kind=='mining-drill' then return {miner} end end
+  end
   return scan(q)
 end
 trip.scout.position={x=field.x,y=field.y}

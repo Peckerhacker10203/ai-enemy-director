@@ -88,7 +88,7 @@ function rules.install(next_profile,existing)
     for _,entry in ipairs(combat.nests or {}) do
       forget_shooter(entry.danger)
       local book=entry.notebook
-      if book then book.routes,book.approved=nil,nil end
+      if book then book.routes,book.approved,book.industry=nil,nil,nil end
       if book and book.cards then
         for i=#book.cards,1,-1 do
           if not retained_card(book.cards[i]) then table.remove(book.cards,i) end

@@ -44,3 +44,51 @@ assert(handlers.parameters.first_constant==0)
 watch.tick(4000,{},true)
 assert(#watch.echoes(force,4000)==0)
 print('PASS powered sensor, stale radar, force isolation and team claims')
+
+-- The first 64 matches are unpowered. Only the last, off-center radar can warn its team.
+storage={}
+local crowded={}
+for i=1,64 do
+  crowded[i]={valid=true,energy=0,active=false,force=force,position={x=12,y=12},surface=surface}
+end
+radar.energy=20
+radar.position={x=64,y=0}
+unit.position={x=70,y=0}
+crowded[65]=radar
+surface.find_entities_filtered=function(q)
+  local out={}
+  if q.type~='radar' then return out end
+  for _,r in ipairs(crowded) do
+    local area=q.area
+    local x,y=r.position.x,r.position.y
+    if not area or (x>=area[1][1] and y>=area[1][2] and x<area[2][1] and y<area[2][2]) then
+      out[#out+1]=r
+      if #out==q.limit then break end
+    end
+  end
+  return out
+end
+for tick=60,1800,60 do watch.tick(tick,{group},true) end
+assert(#watch.echoes(force,1800)==1,'powered radar hidden behind 64 offline candidates')
+
+local exported
+remote={call=function() return {
+  host={roles={tactic='ready'},brain_status='ready',private_field='private'},
+  status='ready',credits=170,brood={queued=3},active_units=60,colonies={sites=6},
+  recent_decisions={{chosen='secret-rally'}},decision_counts={operation={requested=4,applied=3}},
+  compatibility={signature='safe'}
+} end}
+script={active_mods={base='2.0.77',director='0.10.20'},mod_name='director'}
+storage.fed_campaign_orders={classified='plan'}
+helpers={table_to_json=function(value) exported=value;return '{}' end,write_file=function() end}
+local report=require('interface.support_report')
+local viewer={index=2,admin=false,print=function() end}
+report.export(viewer)
+assert(exported.decision_counts.operation.applied==3 and exported.host.brain_status=='ready')
+for _,field in ipairs{'counts','economy','brood','campaign_orders','colonies','recent_decisions','turret_reaction'} do
+  assert(not exported[field],field..' disclosed to ordinary player')
+end
+assert(not exported.host.private_field)
+viewer.admin=true
+report.export(viewer)
+assert(exported.economy.credits==170 and exported.campaign_orders and exported.recent_decisions)

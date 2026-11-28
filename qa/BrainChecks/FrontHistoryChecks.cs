@@ -22,5 +22,16 @@ static class FrontHistoryChecks
             "malformed front references do not register partial reads");
         Checks.Check(FrontHistory.Read(JsonSerializer.SerializeToElement(new {}), Read, "north") == "Observed sector north. north evidence",
             "legacy single-sector requests retain their complete history");
+        string Long(string key) => key == "west" ? "" :
+            $"Observed sector {key}. Reports 5, successes 4, setbacks 1.\nLesson {new string('x',250)}\nTick 40 [raid success] working route {new string('y',220)}\nTick 30 [raid failure] covered route {new string('z',200)}";
+        string detailed = FrontHistory.Read(Packet("east","west","south"),Long,"none");
+        Checks.Check(detailed.Split("covered route").Length == 3 && detailed.Split("working route").Length == 3 &&
+            detailed.Length <= 470, "every populated front retains a recent result and its opposing observation");
+        string GridHistory(string key) => $"Observed sector {key}. Reports 8.\nLesson recheck-power." +
+            $"\nTick 12345678 [survey success] machine interrupted. {new string('p',240)}"+
+            $"\nTick 12340123 [survey success] machine working. {new string('r',240)}\nTick 12340000 [raid failure] Lost contact.";
+        string grid=FrontHistory.Read(Packet("east","west","south"),GridHistory,"none");
+        Checks.Check(grid.Split("machine interrupted").Length==4 && grid.Split("machine working").Length==4,
+            "three busy fronts each retain which supply observation contradicted the current one");
     }
 }

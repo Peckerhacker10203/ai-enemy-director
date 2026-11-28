@@ -208,7 +208,10 @@ script.on_event(defines.events.on_entity_damaged, function(event)
       recovery.loss(engagements.state(),event.entity,event.tick,budget.rules(o).recovery_ticks)
     end
   end
-  if observed then budget.pressure(storage.fed_director, event.tick, budget.rules(map_rules.get())) end
+  if observed then
+    budget.pressure(storage.fed_director,event.tick,budget.rules(o),
+      recovery.impact(event.entity,event.final_damage_amount,event.final_health))
+  end
 end, damage_filters)
 
 script.on_event(defines.events.on_entity_died,function(event)

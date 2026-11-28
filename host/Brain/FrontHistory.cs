@@ -19,7 +19,7 @@ static class FrontHistory
                 return "";
             keys.Add(key);
         }
-        var result = new List<string>(keys.Count);
+        var data = new List<(int Index, string History)>(keys.Count);
         for (int index = 0; index < keys.Count; index++)
         {
             var key = keys[index];
@@ -28,11 +28,50 @@ static class FrontHistory
             // Remove the opaque lookup key before apportioning the budget.
             string prefix = $"Observed sector {key}. ";
             if (history.StartsWith(prefix, StringComparison.Ordinal)) history = history[prefix.Length..];
-            int limit = 450 / keys.Count;
-            int length = Math.Min(limit, history.Length);
-            if (length < history.Length && char.IsHighSurrogate(history[length - 1])) length--;
-            result.Add($"F{index+1} {history[..length]}");
+            data.Add((index,history));
         }
-        return string.Join("\n", result);
+        // Short or empty fronts donate their unused space to the others.
+        int available=450;
+        var result=new SortedDictionary<int,string>();
+        int remaining=data.Count;
+        foreach (var (index,history) in data.OrderBy(row=>row.History.Length))
+        {
+            int limit=available/remaining--;
+            string entry=Balanced(history,limit);
+            result.Add(index,$"F{index+1} {entry}");
+            available-=entry.Length;
+        }
+        return string.Join("\n", result.Values);
+    }
+
+    static string Balanced(string history,int limit)
+    {
+        if (history.Length<=limit) return history;
+        var lines=history.Split('\n');
+        var evidence=lines.Where(line=>line.StartsWith("Tick ",StringComparison.Ordinal)).ToArray();
+        if (evidence.Length==0) return Prefix(history,limit);
+        static bool Success(string line) => line.Split(']',2)[0].EndsWith("success",StringComparison.Ordinal);
+        string? contrary=evidence.Skip(1).FirstOrDefault(line=>Success(line)!=Success(evidence[0]));
+        var facts=new List<string>{evidence[0]};
+        if (contrary!=null) facts.Add(contrary);
+        if (evidence[0].Contains("[survey success] machine ",StringComparison.Ordinal))
+        {
+            string other=evidence[0].Contains("] machine working.",StringComparison.Ordinal)?"interrupted":"working";
+            string? counterexample=evidence.Skip(1).FirstOrDefault(line=>line.Contains($"[survey success] machine {other}.",StringComparison.Ordinal));
+            if (counterexample!=null && counterexample!=contrary) facts.Add(counterexample);
+        }
+        string? lesson=lines.FirstOrDefault(line=>line.StartsWith("Lesson ",StringComparison.Ordinal));
+        if (lesson!=null) facts.Add(lesson);
+        int budget=limit-(facts.Count-1);
+        int share=budget/facts.Count;
+        return string.Join(" ",facts.Select(f=>Prefix(f
+            .Replace("[survey success] machine working.","machine working.",StringComparison.Ordinal)
+            .Replace("[survey success] machine interrupted.","machine interrupted.",StringComparison.Ordinal),share)));
+    }
+    static string Prefix(string text,int limit)
+    {
+        int length=Math.Min(text.Length,limit);
+        if (length>0 && length<text.Length && char.IsHighSurrogate(text[length-1])) length--;
+        return text[..length];
     }
 }

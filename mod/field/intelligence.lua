@@ -2,12 +2,12 @@
 -- and dated observations, never remote LuaEntity handles.
 local contacts = require("field.contact_map")
 local experience = require("field.local_experience")
+local survey=require('field.industry_survey')
 local intel = {}
 local fresh_ticks, report_ticks = 1800, 9600
 local directions = {{x=1,y=0},{x=0,y=1},{x=-1,y=0},{x=0,y=-1}}
 local weapons=require('compat.weapons')
 local industry=weapons.facility_roles
-local objective_types=weapons.targets
 
 local function point(p) return {x=p.x,y=p.y} end
 local function dist(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
@@ -54,8 +54,7 @@ end
 
 local function inspect(unit,tick,origin,wanted)
   local sight=math.min(36,unit.prototype.vision_distance or 30)
-  local seen=unit.surface.find_entities_filtered{position=unit.position,radius=sight,type=objective_types,limit=48}
-  for _,e in ipairs(contacts.infrastructure(unit,sight)) do seen[#seen+1]=e end
+  local seen=contacts.scout_contacts(unit,sight)
   local best,best_score,productive=nil,math.huge,false
   for _,e in ipairs(seen) do
     if contacts.is_objective(e) and contacts.hostile(unit,e) and dist(unit.position,e.position)<=sight^2 then
@@ -73,7 +72,7 @@ local function inspect(unit,tick,origin,wanted)
     force_index=best.force.index}
   card.front=contacts.front_key(unit,best,seen)
   -- A full scan has room for the complete eight-tile patch around this radar.
-  card.isolated=best.type=="radar" and #seen<48 and not productive and dist(unit.position,best.position)<=(sight-8)^2
+  card.isolated=best.type=="radar" and not seen.saturated and #seen<48 and not productive and dist(unit.position,best.position)<=(sight-8)^2
   return card,best
 end
 
@@ -123,17 +122,33 @@ local function migrate_hits(entry,book,n,tick)
   end
 end
 
-local function frontier(n,book,tick)
-  local chosen,oldest
-  for k=0,3 do
-    local direction=directions[(n.unit_number+k)%4+1]
-    local dest={x=n.position.x+direction.x*48,y=n.position.y+direction.y*48}
+local function frontier(n,book,tick,diagonal)
+  local plume
+  if diagonal and book.rising and book.pollution then
+    for _,visit in ipairs(book.visits) do
+      if visit.position and visit.pollution and visit.pollution>book.pollution+1
+          and visit.seen<=tick and tick-visit.seen<=1800 and (not plume or visit.pollution>plume.pollution) then
+        plume=visit
+      end
+    end
+  end
+  local chosen,oldest,alignment
+  for k=0,(diagonal and 7 or 3) do
+    local offset=diagonal and math.floor(k/2) or k
+    local direction=directions[(n.unit_number+offset)%4+1]
+    local dx,dy=direction.x*48,direction.y*48
+    if diagonal and k%2==1 then
+      local next_dir=directions[(n.unit_number+offset+1)%4+1]
+      dx,dy=(direction.x+next_dir.x)*34,(direction.y+next_dir.y)*34
+    end
+    local dest={x=n.position.x+dx,y=n.position.y+dy}
     local visited=get(book.visits,key(dest))
     local missed=book.overdue_scouts and get(book.overdue_scouts,key(dest))
     local last=visited and visited.seen or -1
+    local toward=plume and (dx*(plume.position.x-n.position.x)+dy*(plume.position.y-n.position.y)) or 0
     if (not missed or tick-missed.seen>=3600) and (not visited or tick-last>=900)
-      and generated(n.surface,dest) and (not oldest or last<oldest) then
-      chosen,oldest=dest,last
+      and (not oldest or last<oldest or last==oldest and toward>alignment) and generated(n.surface,dest) then
+      chosen,oldest,alignment=dest,last,toward
     end
   end
   return chosen
@@ -223,6 +238,13 @@ function intel.propose(s,n,tick,rules)
   migrate_hits(s.nests[s.index[n.unit_number]],book,n,tick)
   local result={}
   local learn=learning(rules)
+  local subject=learn and rules.alternate_route and survey.pending(book,tick)
+  if subject then
+    local v=spec(n,'survey',subject.position,subject.id..':'..subject.struck,
+      'Verify whether '..subject.name..' still works after the observed pole loss')
+    v.subject,v.contact_id,v.seen=subject,subject.id,subject.struck
+    result[#result+1]=v
+  end
   local route=learn and rules.alternate_route and experience.probe(book,tick)
   if route then
     local v=spec(n,"probe",route.position,route.target..":"..route.side..":"..route.seen,
@@ -252,7 +274,14 @@ function intel.propose(s,n,tick,rules)
   end
   local runner=rules.reserve and relay(s,n,book,tick,learn)
   if runner then result[#result+1]=runner end
-  local p=frontier(n,book,tick)
+  local prediction=learn and rules.alternate_route and survey.prediction(book,tick)
+  if prediction then
+    local v=spec(n,'scout',prediction.position,'ore:'..prediction.pole,
+      'Check for new drills at a previously seen ore-site pole; similar sites developed into outposts')
+    v.prediction=prediction.pole
+    result[#result+1]=v
+  end
+  local p=frontier(n,book,tick,learn and rules.alternate_route)
   if p then
     local cell=chunk(p)
     local v=spec(n,"scout",p,cell.x..":"..cell.y,book.rising and "Scout neighboring ground for the source of rising pollution" or "Send one scout to explore and return")
@@ -275,6 +304,7 @@ end
 function intel.begin(s,op,tick)
   local book=notebook(s,op.nest)
   local p=op.nest.position
+  if book and op.spec and op.spec.prediction then survey.depart(book,op.spec.prediction,tick) end
   local baseline=op.nest.surface.get_pollution and op.nest.surface.get_pollution(p)
   op.field_notes={stage="out",visits={},pollution=baseline,rising=book and book.rising}
 end
@@ -301,7 +331,19 @@ end
 
 local function deliver_home(book,notes,op,tick,learn)
   for _,visit in ipairs(notes.visits) do record(book.visits,visit,12) end
-  if learn then experience.accept_changes(book,notes.changes) end
+  if learn then
+    experience.accept_changes(book,notes.changes)
+    if not op.legacy_profile then survey.deliver_landmark(book,notes.landmark,notes.landmark_tick or tick,op.spec.prediction) end
+  end
+  if op.spec.kind=='survey' then
+    local verdict=notes.verdict or 'unknown'
+    if learn and not op.legacy_profile and survey.returned(book,op.spec.subject,verdict,tick) and verdict=='interrupted'
+       and notes.card and notes.card.id==op.spec.contact_id and tick-notes.card.seen<=fresh_ticks then
+      op.confirmed_supply_goal=notes.card.id
+      accept(book,notes.card,true)
+    end
+    return {outcome='success',reason='Returned industry survey: '..verdict}
+  end
   if notes.missing then
     for i,card in ipairs(book.cards) do
       if card.id==notes.missing and card.seen<=op.spec.seen then table.remove(book.cards,i) break end
@@ -346,7 +388,7 @@ function intel.step(s,op,unit,tick,arrived,rules)
       -- covering the goal can be compared from the two actual sightings.
       if card and card.id==v.contact_id and card.name==report.name and card.kind==report.type and
           (not report.force_index or card.force_index==report.force_index) and dist(card.position,report.position)<=1 and
-          card.front:gsub("T%d+","")==v.front:gsub("T%d+","") then
+          contacts.same_destination(card.front,v.front) then
         return {attack=entity,reason="Paid scout confirmed the reported objective on site"}
       end
       if arrived or dist(unit.position,report.position)<=16^2 then
@@ -371,7 +413,15 @@ function intel.step(s,op,unit,tick,arrived,rules)
   if learn and v.kind=="probe" and card and card.id==v.contact_id then
     notes.approach=experience.witness_approach(unit,card,v.route_side)
   end
-  if learn then notes.changes=experience.resight(notebook(s,op.nest),unit,tick) end
+  if learn then
+    notes.changes=experience.resight(notebook(s,op.nest),unit,tick)
+    if v.kind=='scout' then notes.landmark,notes.landmark_tick=survey.landmark(unit),tick end
+  end
+  if v.kind=='survey' then
+    notes.verdict=survey.verdict(v.subject,entity)
+    notes.card,notes.stage=card,'home'
+    return {position=point(op.nest.position)}
+  end
   if not op.large_lead and card and card.id==v.contact_id and v.kind=="lead" and tick<=(v.fresh_until or v.seen+fresh_ticks) then
     return {attack=entity,reason="Reported objective reacquired by the group on site"}
   end
@@ -382,7 +432,7 @@ function intel.step(s,op,unit,tick,arrived,rules)
   if v.kind~="probe" and v.contact_id and (not card or card.id~=v.contact_id) then notes.missing=v.contact_id end
   notes.card=card
   local pollution=unit.surface.get_pollution and unit.surface.get_pollution(here)
-  notes.visits[#notes.visits+1]={id=key(here),seen=tick,pollution=pollution}
+  notes.visits[#notes.visits+1]={id=key(here),position=point(here),seen=tick,pollution=pollution}
   if v.kind=="scout" and notes.rising and not card and #notes.visits==1 and pollution and notes.pollution
     and pollution>notes.pollution+1 then
     local dx,dy=v.position.x-op.origin.x,v.position.y-op.origin.y
@@ -429,6 +479,12 @@ function intel.alarm(s,n,tick,rules)
   end
 end
 
+function intel.observe_industry(op,tick)
+  if op.model and op.kind=='objective' and learning() then
+    op.industry_before=survey.before(op.nest,op.objective,tick)
+  end
+end
+
 function intel.sample_combat(op,unit,tick)
   if learning() then experience.sample(op,unit,tick) end
 end
@@ -445,7 +501,10 @@ end
 
 function intel.outcome(s,op,tick,outcome)
   local book=notebook(s,op.nest)
-  if book and learning() then experience.outcome(book,op,tick,outcome) end
+  if book and learning() then
+    experience.outcome(book,op,tick,outcome)
+    if op.lethal_hit and not op.legacy_profile then survey.strike(book,op.industry_before,tick) end
+  end
 end
 
 function intel.raid_allowed(s,n,target,tick,rules)

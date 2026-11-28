@@ -1,0 +1,149 @@
+-- All entries are facts carried home or witnessed by the originating nest.
+-- Never keep a LuaEntity in these reports: looking up its later state would
+-- disclose destruction or a status change before the next actual visit.
+local contacts=require('field.contact_map')
+local survey={}
+local producers={'mining-drill','assembling-machine','furnace','lab'}
+local function point(p) return {x=p.x,y=p.y} end
+local function distance(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
+local function fresh(time,tick,age) return time and time<=tick and tick-time<=age end
+local function store(book)
+  book.industry=book.industry or {checks={},effects={},sites={}}
+  return book.industry
+end
+local function prepend(list,row,limit)
+  table.insert(list,1,row)
+  if #list>limit then table.remove(list) end
+end
+
+function survey.before(nest,pole,tick)
+  if not (pole and pole.valid and pole.type=='electric-pole' and contacts.at_nest(nest,pole)) then return end
+  local best,nearest
+  for _,machine in ipairs(nest.surface.find_entities_filtered{position=pole.position,radius=12,type=producers,force=pole.force,limit=12}) do
+    local d=distance(machine.position,pole.position)
+    if contacts.at_nest(nest,machine) and machine.status==defines.entity_status.working and machine.unit_number and
+      (not nearest or d<nearest or d==nearest and machine.unit_number<best.unit_number) then best,nearest=machine,d end
+  end
+  if best then
+    return {pole=pole.unit_number,id=best.unit_number,name=best.name,position=point(best.position),
+      force_index=best.force.index,seen=tick}
+  end
+end
+
+function survey.strike(book,observation,tick)
+  if not observation or not fresh(observation.seen,tick,1800) then return end
+  local checks=store(book).checks
+  for _,check in ipairs(checks) do if check.pole==observation.pole then return end end
+  observation.struck=tick
+  prepend(checks,observation,4)
+end
+
+function survey.pending(book,tick)
+  for _,row in ipairs(book.industry and book.industry.checks or {}) do
+    if fresh(row.struck,tick,1800) then return row end
+  end
+end
+
+function survey.verdict(subject,machine)
+  if not (machine and machine.valid and machine.unit_number==subject.id and machine.name==subject.name
+      and machine.force.index==subject.force_index and distance(subject.position,machine.position)<1) then return 'unknown' end
+  if machine.status==defines.entity_status.working then return 'working' end
+  local states=defines.entity_status
+  if machine.status and (machine.status==states.no_power or machine.status==states.not_plugged_in_electric_network) then
+    return 'interrupted'
+  end
+  return 'unknown'
+end
+
+function survey.returned(book,subject,verdict,tick)
+  local state=store(book)
+  for i,row in ipairs(state.checks) do
+    if row.pole==subject.pole and row.struck==subject.struck and row.id==subject.id then
+      table.remove(state.checks,i)
+      if not fresh(row.struck,tick,1800) then return end
+      prepend(state.effects,{position=point(row.position),force_index=row.force_index,
+        machine=row.name,result=verdict,seen=tick},8)
+      return true
+    end
+  end
+end
+
+local descriptions={interrupted='had no power',working='was still working',unknown='could not be verified'}
+function survey.brief(book,tick)
+  local row=book and book.industry and book.industry.effects[1]
+  if row and fresh(row.seen,tick,9600) then
+    return string.format('Scout report at %d: %s %s after the pole raid.',row.seen,row.machine,descriptions[row.result])
+  end
+end
+function survey.history(book,pole,tick)
+  if pole.type~='electric-pole' or not book or not book.industry then return end
+  local interrupted,working=0,0
+  for _,row in ipairs(book.industry.effects) do
+    if row.force_index==pole.force.index and fresh(row.seen,tick,9600) and distance(row.position,pole.position)<=64^2 then
+      if row.result=='interrupted' then interrupted=interrupted+1 elseif row.result=='working' then working=working+1 end
+    end
+  end
+  if interrupted+working>0 then return string.format('Nearby post-raid checks: %d unpowered, %d working.',interrupted,working) end
+end
+
+-- A pole at an ore site can justify a future scout only after two distinct
+-- earlier sites developed a working drill. Only a fully visible local
+-- footprint with an unsaturated drill scan supports a negative observation.
+function survey.landmark(unit)
+  local sight=math.min(36,unit.prototype.vision_distance or 30)
+  if sight<=12 then return end
+  local best,nearest
+  for _,pole in ipairs(unit.surface.find_entities_filtered{position=unit.position,radius=sight-12,type='electric-pole',limit=8}) do
+    local d=distance(unit.position,pole.position)
+    if pole.unit_number and contacts.hostile(unit,pole) and d<=(sight-12)^2 and
+      (not nearest or d<nearest or d==nearest and pole.unit_number<best.unit_number) then best,nearest=pole,d end
+  end
+  if not best then return end
+  local ore=unit.surface.find_entities_filtered{position=best.position,radius=12,type='resource',limit=1}
+  if #ore==0 then return end
+  local drills=unit.surface.find_entities_filtered{position=best.position,radius=12,type='mining-drill',force=best.force,limit=12}
+  local running=false
+  for _,drill in ipairs(drills) do
+    if distance(drill.position,best.position)<=12^2 and drill.status==defines.entity_status.working then running=true;break end
+  end
+  if not running and #drills>0 then return end
+  return {pole=best.unit_number,position=point(best.position),force_index=best.force.index,running=running}
+end
+
+function survey.deliver_landmark(book,note,tick,prediction)
+  if not note then return end
+  local sites=store(book).sites
+  for _,row in ipairs(sites) do
+    if row.force_index==note.force_index and distance(row.position,note.position)<=24^2 then
+      if note.pole~=row.pole or tick<=row.seen then return end
+      if note.running and row.empty and not row.confirmed then row.confirmed=tick end
+      if prediction==row.pole and not note.running then row.missed=tick end
+      row.seen=tick
+      return
+    end
+  end
+  prepend(sites,{pole=note.pole,position=note.position,force_index=note.force_index,seen=tick,
+    empty=not note.running},10)
+end
+function survey.depart(book,id,tick)
+  for _,site in ipairs(book.industry and book.industry.sites or {}) do
+    if site.pole==id then site.attempt=tick;return end
+  end
+end
+
+function survey.prediction(book,tick)
+  local sites=book.industry and book.industry.sites or {}
+  local scores={}
+  for _,site in ipairs(sites) do
+    local score=scores[site.force_index] or 0
+    if fresh(site.confirmed,tick,9600) then score=score+1 end
+    if fresh(site.missed,tick,9600) then score=score-1 end
+    scores[site.force_index]=score
+  end
+  for _,site in ipairs(sites) do
+    if (scores[site.force_index] or 0)>=2 and site.empty and not site.confirmed and not site.missed
+       and not fresh(site.attempt,tick,900) and fresh(site.seen,tick,9600) and tick-site.seen>=300 then return site end
+  end
+end
+return survey
+

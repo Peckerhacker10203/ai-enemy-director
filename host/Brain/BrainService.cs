@@ -143,7 +143,27 @@ public sealed class BrainService : IDisposable
                 t.ValueKind != JsonValueKind.Number || !t.TryGetInt64(out long tick) || tick < 0) return false;
             string mission = Field.Text(packet,"mission");
             if (packet.TryGetProperty("mission",out _) && (!Field.Id(mission) || mission.Length>32)) return false;
-            var episode = new Episode(id,node,parent,sector,outcome,tick,summary,mission);
+            OrderEvidence? evidence = null;
+            if (packet.TryGetProperty("order",out var order))
+            {
+                if (order.ValueKind != JsonValueKind.Object) return false;
+                string intent=Field.Text(order,"intent"), source=Field.Text(order,"source");
+                if (!Field.Id(intent) || intent.Length>48 || !Field.Id(source) || source.Length>32) return false;
+                bool? followed=null;
+                if (order.TryGetProperty("followed",out var applied))
+                {
+                    if (applied.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) return false;
+                    followed=applied.GetBoolean();
+                }
+                int? credits=null;
+                if (order.TryGetProperty("credits",out var cost))
+                {
+                    if (cost.ValueKind!=JsonValueKind.Number || !cost.TryGetInt32(out int value) || value is < 0 or > 720) return false;
+                    credits=value;
+                }
+                evidence=new(intent,source,followed,credits);
+            }
+            var episode = new Episode(id,node,parent,sector,outcome,tick,summary,mission,evidence);
             if (!experience)
             {
                 if (lastDisabled == episode) return true;

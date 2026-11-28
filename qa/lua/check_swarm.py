@@ -8,7 +8,7 @@ sys.path.insert(0, str(root / "out/lua-python"))
 from lupa.lua52 import LuaRuntime
 
 os.chdir(root)
-for suite in ("compat_rules", "composition", "mission", "respite", "front_watch", "intelligence", "battle", "tactical_priors", "colonies", "strategy_brief",
+for suite in ("control", "objectives", "compat_rules", "composition", "mission", "respite", "front_watch", "intelligence", "battle", "tactical_priors", "colonies", "strategy_brief",
               "wave_economy", "defense_profile", "brood", "compat_brood", "directives", "planner_brood", "mass_fronts",
               "liquid_wait", "mobilization", "distant_front", "gameplay_versions", "turret_reaction", "target_choice"):
     path = root / "qa/lua" / (suite + "_spec.lua")

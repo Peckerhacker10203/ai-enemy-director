@@ -254,7 +254,7 @@ internal sealed class DecisionWorkers : IAsyncDisposable
                 var started = Stopwatch.StartNew();
                 try
                 {
-                    string? result = await QueryAsync(active.Http, state, options, token);
+                    string? result = await QueryAsync(active.Http, state, options, token, tactical);
                     if (result == null) active.Watchdog.FailedDecision();
                     else active.Watchdog.SuccessfulDecision();
                     return result;
@@ -275,10 +275,13 @@ internal sealed class DecisionWorkers : IAsyncDisposable
             finally { queue.Release(); }
         }
         private static async Task<string?> QueryAsync(HttpClient http, string state,
-            SortedDictionary<string, string> options, CancellationToken token)
+            SortedDictionary<string, string> options, CancellationToken token, bool tactical = true)
         {
             var request = new { state, questions = new { next = new { type = "choice",
-                instructions = "Which available option best advances the squad's current mission?", criteria = options } } };
+                instructions = tactical
+                    ? "Which move should this group take now? Use the latest observed danger, reachable targets, and its current mission."
+                    : "Which funded colony operation should happen next? Compare observed approaches, likely damage, recruit costs, and reserves. Scout or hold when evidence is weak.",
+                criteria = options } } };
             using var content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(request));
             content.Headers.ContentType = new("application/json");
             using var response = await http.PostAsync("/v1/systemone", content, token);

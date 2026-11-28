@@ -132,16 +132,25 @@ local function update_panel(player, panel, snapshot, status)
     echoes=panel.add{type='flow',direction='vertical',name='fed_echoes'}
   end
   local contacts=watch.echoes(player.force,game.tick)
-  local frame={}
-  for i=1,math.min(3,#contacts) do
+  local pages=math.max(1,math.ceil(#contacts/3))
+  local page=math.max(1,math.min(pages,echoes.tags.page or 1))
+  local first,last=(page-1)*3+1,math.min(page*3,#contacts)
+  local frame={tostring(page),tostring(#contacts)}
+  for i=first,last do
     local e=contacts[i]
     frame[#frame+1]=table.concat({e.id,e.x,e.y,math.floor((game.tick-e.tick)/60),e.direction or '',e.owner or 0,e.action or ''},'/')
   end
   local fingerprint=table.concat(frame,'|')
   if echoes.tags.signature~=fingerprint then
     echoes.clear()
-    echoes.tags={signature=fingerprint}
-    for i=1,math.min(3,#contacts) do
+    echoes.tags={signature=fingerprint,page=page}
+    if pages>1 then
+      local nav=echoes.add{type='flow',direction='horizontal'}
+      nav.add{type='button',caption='<',enabled=page>1,tags={fed_page=page-1}}
+      nav.add{type='label',caption={'enemy-director.echo-page',page,pages}}
+      nav.add{type='button',caption='>',enabled=page<pages,tags={fed_page=page+1}}
+    end
+    for i=first,last do
       local e=contacts[i]
       local row=echoes.add{type='flow',direction='horizontal'}
       row.add{type='label',caption={'enemy-director.echo',e.x,e.y,e.direction or '–',math.floor((game.tick-e.tick)/60)}}
@@ -229,7 +238,10 @@ function ui.click(event, status)
   if player_notice.click(player, element) then return end
 
   local panel = player.gui.screen[panel_name]
-  if panel and element.parent and element.parent.parent==panel.fed_echoes and element.tags.fed_echo then
+  if panel and element.parent and element.parent.parent==panel.fed_echoes and element.tags.fed_page then
+    panel.fed_echoes.tags={page=element.tags.fed_page}
+    update_panel(player,panel,world.get(),status)
+  elseif panel and element.parent and element.parent.parent==panel.fed_echoes and element.tags.fed_echo then
     watch.claim(player.force,element.tags.fed_echo,player.index,element.tags.fed_action,game.tick)
     update_panel(player,panel,world.get(),status)
   elseif element == mod_gui.get_button_flow(player)[open_name] then

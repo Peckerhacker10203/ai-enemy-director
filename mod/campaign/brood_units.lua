@@ -8,6 +8,12 @@ units.nodes={
   siege={name="fed-siege-spitter",role="ranged",evolution=0.80,batch=2,price=3,delay=1800,research=8,study=3600},
   ["siege-ii"]={name="fed-siege-ii-spitter",role="ranged",evolution=0.80,batch=2,price=3,delay=1800,research=8,study=3600}
 }
+units.fortifications={
+  {name="small-worm-turret",evolution=0},
+  {name="medium-worm-turret",evolution=.3},
+  {name="big-worm-turret",evolution=.5},
+  {name="behemoth-worm-turret",evolution=.9}
+}
 local roles,prices,branches={},{},{}
 for _,size in ipairs{"small","medium","big","behemoth"} do
   roles[size.."-biter"]="melee"

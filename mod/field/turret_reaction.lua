@@ -8,7 +8,7 @@ local lifetime=75
 local cooldown={easy=300,medium=240,hard=180,nightmare=120}
 
 local function new_counters()
-  return {observed=0,asked=0,applied=0,rejected=0,foreign_order=0,saturated=0}
+  return {observed=0,asked=0,applied=0,rejected=0,no_alternative=0,reopened=0,foreign_order=0,saturated=0}
 end
 
 function reaction.status()
@@ -238,11 +238,14 @@ function reaction.update(tick,rules)
         not link or not link.roles or link.roles.tactic~='ready' or storage.fed_generation~=row.rules or
         (row.asked and (link.session~=row.session or tick>row.asked+lifetime)) or
         (not row.asked and tick>row.seen+lifetime) then
+      if row.blocked and not row.asked then
+        s.counters.no_alternative=(s.counters.no_alternative or 0)+1
+      end
       finish(s,row,key,tick,rules,false)
     else
       local choice,gen
       if row.asked then choice,gen=bridge.take('tactic',key,tick) end
-      if choice or not row.asked then
+      if choice or (not row.asked and tick>=(row.next_check or row.seen)) then
         local members,options=choices(row)
         if choice then
           local valid=false
@@ -254,7 +257,13 @@ function reaction.update(tick,rules)
             for _,m in ipairs(members) do m.unit.commandable.set_distraction_command(order(choice,choice=='leave-impact' and m.side or m.point,row.gun)) end
           end
           finish(s,row,key,tick,rules,valid)
-        elseif #options<2 then finish(s,row,key,tick,rules,false)
+        elseif #members==0 then
+          if row.blocked then s.counters.no_alternative=(s.counters.no_alternative or 0)+1 end
+          finish(s,row,key,tick,rules,false)
+        elseif #options<2 then
+          -- The survivors can move between hits. Keep the original deadline
+          -- and recheck their local options at most once per 15 ticks.
+          row.blocked,row.next_check=true,tick+15
         else
           local healthy=0
           for _,m in ipairs(members) do if m.unit.get_health_ratio and m.unit.get_health_ratio()>=0.5 then healthy=healthy+1 end end
@@ -268,6 +277,7 @@ function reaction.update(tick,rules)
           end
           local state=string.format("%s %d local survivors, %d at half health or higher. Preserve the group if continuing exposes it to further losses.",seen,#members,healthy)
           if bridge.request('tactic',key,row.rules,tick,lifetime,state,options,contacts.sector(members[1].unit.position)) then
+            if row.blocked then s.counters.reopened=(s.counters.reopened or 0)+1 end
             row.asked,row.session=tick,link.session
             row.orders={}
             for _,m in ipairs(members) do row.orders[m.unit.unit_number]={individual=m.individual,group=m.group} end

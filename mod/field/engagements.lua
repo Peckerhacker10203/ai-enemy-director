@@ -105,6 +105,12 @@ function engagements.target_available(s,target,order_id)
   return engagements.goal_available(s,target.unit_number,nil,order_id)
 end
 
+local function changed_front(op,observer,target)
+  local front=observations.front_key(observer,target)
+  if op.field_observer then return not observations.same_destination(front,op.trial.front) end
+  return front~=op.trial.front
+end
+
 local function start(s,rules,tick,nest,target,kind,model,group,first,count,trip,front_key,requested_ranged)
   local op = {
     id=group.unique_id, group=group, scout=first, nest=nest, origin=nest.position,
@@ -124,7 +130,7 @@ local function start(s,rules,tick,nest,target,kind,model,group,first,count,trip,
     op.trial,op.field_observer,op.started=trip.trial,true,trip.started
     if op.trial then
       op.trial.initial_health,op.trial.max_health=target.health,target.max_health
-      op.trial.uncertain=op.trial.uncertain or observations.front_key(first,target)~=op.trial.front
+      op.trial.uncertain=op.trial.uncertain or changed_front(op,first,target)
     end
   elseif front_key and count>6 then
     battle.begin_muster(op,tick)
@@ -133,7 +139,7 @@ local function start(s,rules,tick,nest,target,kind,model,group,first,count,trip,
         started=tick,melee=0,ranged=0,dead_melee=0,dead_ranged=0,cost=count,max_health=target.max_health,initial_health=target.health,
         requested_ranged=requested_ranged,
         roster=brood.roster(group.members),struck={},approach_losses=0,engaged_losses=0,
-        uncertain=front_key=='unknown' or front_key:find('+',1,true)~=nil,observed=false}
+        uncertain=front_key=='unknown',observed=false}
       for _,member in ipairs(group.members) do
         local role=op.recruits[member.unit_number]
         trial[role]=trial[role]+1
@@ -145,6 +151,7 @@ local function start(s,rules,tick,nest,target,kind,model,group,first,count,trip,
   local options = orders.candidates(op,first,tick,rules)
   local first_order = model and options[#options] or options[1]
   if not first_order or not orders.apply_order(op,1,options,first_order.id,tick) then return end
+  intelligence.observe_industry(op,tick)
   s.operations[op.id] = op
   return op.id, count
 end
@@ -207,7 +214,7 @@ function engagements.hit(cause,target,damage,remaining)
     battle.note_hit(op,game.tick,remaining)
     if remaining and remaining<=0 then
       op.lethal_hit=true
-      if op.trial and observations.front_key(op.field_observer and cause or op.nest,target)~=op.trial.front then op.trial.uncertain=true end
+      if op.trial and changed_front(op,op.field_observer and cause or op.nest,target) then op.trial.uncertain=true end
     end
   end
   return true,op
@@ -434,7 +441,7 @@ local function finish(s,op,tick,reason)
     trial.uncertain=trial.uncertain or outcome=="aborted" or repaired>0 or
       (reason=="group lost" and not op.lethal_hit and op.deaths<op.cost) or
       (op.nest.valid and (op.nest.surface.peaceful_mode or op.nest.surface.no_enemies_mode)) or
-      (not op.lethal_hit and observations.front_key(op.field_observer and op.scout or op.nest,op.objective)~=trial.front) or
+      (not op.lethal_hit and changed_front(op,op.field_observer and op.scout or op.nest,op.objective)) or
       (not op.objective.valid and not op.lethal_hit)
     trial.damage,trial.destroyed=math.max(0,op.damage-repaired),op.lethal_hit==true
     local accepted=brood.record(trial,tick)
@@ -491,7 +498,7 @@ function engagements.update(tick, rules)
     local options
     if scout and not scout.surface.peaceful_mode and not scout.surface.no_enemies_mode and tick-op.started <= OPERATION_TICKS then
       if op.trial and not op.trial.uncertain and op.objective.valid and tick>=(op.next_front_check or op.started+120) then
-        op.trial.uncertain=observations.front_key(op.field_observer and op.scout or op.nest,op.objective)~=op.trial.front
+        op.trial.uncertain=changed_front(op,op.field_observer and op.scout or op.nest,op.objective)
         op.next_front_check=tick+120
       end
       if op.model then intelligence.sample_combat(op,scout,tick) end

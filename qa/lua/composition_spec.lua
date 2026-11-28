@@ -64,6 +64,16 @@ assert(evidence().comparisons==0,'different paid cost cannot choose the winner')
 assert(not record('melee',90,{uncertain=true}) and not record('melee',90,{observed=false}))
 assert(not record('ranged',90,{front='unknown'}))
 field()
+do
+  local partial='G1L0F0W1P324+'
+  assert(record('balanced',10,{front=partial,target_id=17}) and record('melee',90,{front=partial,target_id=17}),
+    'witnessed results on a partially observed front are local evidence')
+  assert(trials.evidence(sector,partial,now).samples==2 and trials.evidence(sector,partial,now).partial)
+  assert(trials.evidence(sector,partial,now).comparisons==1)
+  assert(record('balanced',10,{front=partial,target_id=18}))
+  assert(trials.evidence(sector,partial,now).comparisons==0,'partial view cannot match a different physical objective')
+  assert(trials.evidence(sector,partial:sub(1,-2),now).samples==0,'partial sightings cannot certify a full front')
+end
 local function roster(mix,tier,health)
   local cohort={}
   for i=1,8 do
@@ -110,16 +120,24 @@ for _,best in ipairs{'melee','balanced','ranged'} do
   assert(group and count==cap and actual_front==key and requested==ratios[best] and ranged(group.members)==cap*ratios[best])
   for _,unit in ipairs(group.members) do assert(rules.joint_roster[unit.unit_number]==unit) end
 end
-field()
-for round=1,2 do
-  for _,mix in ipairs{'balanced','ranged','melee'} do assert(record(mix,mix=='ranged' and 90 or 20)) end
+for _,initial in ipairs{'ranged','melee'} do
+  field()
+  local replacement=initial=='melee' and 'ranged' or 'melee'
+  for round=1,2 do
+    for _,mix in ipairs{'balanced','ranged','melee'} do assert(record(mix,mix==initial and 90 or 20)) end
+  end
+  assert(evidence().preferred_ranged==ratios[initial])
+  local delay,misses=nil,0
+  for i=1,32 do
+    local fraction=evidence().ranged
+    local mix=fraction==.25 and 'melee' or fraction==.75 and 'ranged' or 'balanced'
+    if mix~=replacement then misses=misses+1 end
+    assert(record(mix,mix==replacement and 95 or 5))
+    if evidence().preferred_ranged==ratios[replacement] then delay=delay or i
+    elseif delay then error('unchanged conditions reverted the learned preference') end
+  end
+  assert(delay and delay<=16 and misses<=20,'front failed to adapt within a full rolling history')
+  print(string.format('Composition reversal %s to %s: %d trials, %d/32 non-optimal probes',initial,replacement,delay,misses))
 end
-assert(evidence().preferred_ranged==.75)
-for i=1,48 do
-  local fraction=evidence().ranged
-  local mix=fraction==.25 and 'melee' or fraction==.75 and 'ranged' or 'balanced'
-  assert(record(mix,mix=='melee' and 95 or 5))
-end
-assert(evidence().preferred_ranged==.25,'changed field outcomes must replace an established preference')
 assert(record('melee',10,{requested_ranged=.75}) and evidence().shortage,'missing spitters should remain a supply signal')
 print('PASS three recruitment ratios, independent controls, fair cost, old rows, periodic tests and uncertainty')

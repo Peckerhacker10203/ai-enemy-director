@@ -17,7 +17,9 @@ local distant,neutral=entity(5,'electric-pole',130),entity(6,'electric-pole',21)
 neutral.force=game.forces.neutral
 surface.find_entities_filtered=function(q)
   if q.type=='radar' then return {radar} end
-  if q.type[1]=='mining-drill' then return {drill,neutral} end
+  for _,kind in ipairs(type(q.type)=='table' and q.type or {}) do
+    if kind=='mining-drill' then return {drill,neutral} end
+  end
   return {wall}
 end
 local targets=obs.model_targets(nest,45)

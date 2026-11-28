@@ -29,11 +29,39 @@ function observations.at_nest(nest, target)
   return observations.hostile(nest, target) and distance2(nest.position,target.position) <= origin_sight^2
 end
 
+-- A saturated circular query returns the first native matches. Sample each
+-- quarter of the same view before ranking, with a fixed extra read budget.
+local function visible_entities(observer,radius,types,limit,forces)
+  local origin=observer.position
+  local surface=observer.surface
+  local first=surface.find_entities_filtered{position=origin,radius=radius,type=types,force=forces,limit=limit}
+  if #first<limit then return first end
+  local united,seen={},{}
+  local function add(found)
+    for _,entity in ipairs(found) do
+      local id=entity.unit_number
+      if id and not seen[id] and distance2(origin,entity.position)<=radius^2 then
+        seen[id]=true
+        united[#united+1]=entity
+      end
+    end
+  end
+  for x=-1,1,2 do
+    for y=-1,1,2 do
+      local corner={x=origin.x+x*radius,y=origin.y+y*radius}
+      local area={{math.min(origin.x,corner.x),math.min(origin.y,corner.y)},
+        {math.max(origin.x,corner.x),math.max(origin.y,corner.y)}}
+      add(surface.find_entities_filtered{area=area,type=types,force=forces,limit=math.ceil(limit/4)})
+    end
+  end
+  add(first)
+  united.saturated=true
+  return united
+end
+
 function observations.structures(nest, tick)
   local targets = {}
-  for _, e in ipairs(nest.surface.find_entities_filtered{
-    position=nest.position, radius=origin_sight, type="radar", limit=12
-  }) do
+  for _, e in ipairs(visible_entities(nest,origin_sight,"radar",12)) do
     if observations.at_nest(nest,e) then
       targets[#targets+1] = {id=e.unit_number, entity=e, position=e.position, seen=tick}
     end
@@ -74,6 +102,15 @@ function observations.brief(front)
     '. Firing/loading unknown.'
 end
 
+-- Route samples change with the observer's direction of travel. A scout
+-- approaching a reported plant can still identify the defenses at the plant.
+function observations.same_destination(a,b)
+  if a==b then return true end
+  if not a or not b then return false end
+  local function destination(front) return (front:gsub('T%d+',''):gsub('R%x+','')) end
+  return destination(a)==destination(b)
+end
+
 function observations.front_key(observer,target,visible)
   if not (observer and observer.valid and target and target.valid and observer.surface==target.surface) then
     return 'unknown',0
@@ -81,9 +118,14 @@ function observations.front_key(observer,target,visible)
   local sight=origin_sight
   if observer.type=='unit' and observer.prototype then sight=math.min(sight,observer.prototype.vision_distance or 30) end
   if distance2(observer.position,target.position)>sight^2 then return 'unknown',0 end
-  visible=visible or observer.surface.find_entities_filtered{position=observer.position,radius=sight,type=defenses,limit=48}
+  visible=visible or visible_entities(observer,sight,defenses,48)
   local counts={G=0,L=0,F=0,W=0}
-  local layout,extra,guns=0,0,0
+  local layout,route_layout,extra,guns,approach_guns=0,0,0,0,0
+  local approach={}
+  for i=1,3 do
+    local a,b=observer.position,target.position
+    approach[i]={x=a.x+(b.x-a.x)*i/4,y=a.y+(b.y-a.y)*i/4}
+  end
   local seen,details={},{}
   local function record(e)
     local id=e.unit_number or e
@@ -105,32 +147,45 @@ function observations.front_key(observer,target,visible)
           if math.floor(row.mask/bit)%2==0 then row.mask=row.mask+bit end
         end
       end
+      local source,facing,quality=e.position,e.direction,e.quality and e.quality.range_multiplier
+      local goal_covered=p.offensive and weapons.arc(p,source,facing,target.position,quality)
       local class
       if wall and distance2(e.position,target.position)<=8^2 then class='W'
-      elseif in_fire_arc(e,target.position) then
+      elseif goal_covered then
         guns=guns+1
         if detailed and (p.known or not weapon_class[e.type]) then extra=extra+1
         else class=weapon_class[e.type] end
       end
+      local covers_route=false
+      if p.offensive and not goal_covered then
+        for _,sample in ipairs(approach) do
+          if weapons.arc(p,source,facing,sample,quality) then
+            approach_guns=approach_guns+1
+            covers_route=true
+            break
+          end
+        end
+      end
       if class then
         counts[class]=class=='W' and 1 or math.min(3,counts[class]+1)
       end
-      if e~=target and (class or detailed) then
+      if e~=target and (class or detailed or covers_route) then
         -- Coarse relative positions allow a repaired replacement in the same
         -- layout to be compared. Moving a covering turret can start a new trial.
         local x=math.floor((e.position.x-target.position.x)/6+.5)+16
         local y=math.floor((e.position.y-target.position.y)/6+.5)+16
         local facing=p.turn_range<1 and e.direction or 0
-        local code=cover_code[class] or 5
+        local code=cover_code[class] or (not detailed and cover_code[weapon_class[e.type]]) or 5
         if detailed then for i=1,#p.class do code=(code*31+p.class:byte(i))%251 end end
         local cell=((code*32+x)*32+y)*16+(facing or 0)
-        layout=(layout+cell*cell)%16777213
+        if class or detailed then layout=(layout+cell*cell)%16777213 end
+        if covers_route then route_layout=(route_layout+cell*cell)%16777213 end
       end
     end
   end
   record(target)
   for _,e in ipairs(visible) do record(e) end
-  local partial=#visible>=48
+  local partial=visible.saturated or #visible>=48
   local tags={}
   for class,row in pairs(details) do
     tags[#tags+1]='|'..class..'='..row.count..(row.mask~=0 and string.format('@%x',row.mask) or '')
@@ -145,9 +200,10 @@ function observations.front_key(observer,target,visible)
     end
     terrain='T'..wet
   end
-  return string.format('G%dL%dF%dW%d%s%s%s%s',counts.G,counts.L,counts.F,counts.W,terrain,
+  return string.format('G%dL%dF%dW%d%s%s%s%s%s',counts.G,counts.L,counts.F,counts.W,terrain,
+      route_layout>0 and string.format('R%x',route_layout) or '',
       layout>0 and string.format('P%x',layout) or '',table.concat(tags),partial and '+' or ''),
-    counts.G+counts.L+counts.F+counts.W+extra+wet+(partial and 1 or 0),guns
+    counts.G+counts.L+counts.F+counts.W+extra+wet+math.min(3,approach_guns)+(partial and 1 or 0),guns,approach_guns
 end
 local objectives={radar=true}
 for _,types in ipairs{industries,defenses} do
@@ -174,7 +230,15 @@ function observations.infrastructure(observer,radius)
         not observer.force.get_cease_fire(force) then forces[#forces+1]=force end
   end
   if #forces==0 then return {} end
-  return observer.surface.find_entities_filtered{position=observer.position,radius=radius,type=types,force=forces,limit=12}
+  return visible_entities(observer,radius,types,12,forces)
+end
+
+function observations.scout_contacts(unit,sight)
+  local seen=visible_entities(unit,sight,weapons.targets,48)
+  local infrastructure=observations.infrastructure(unit,sight)
+  for _,e in ipairs(infrastructure) do seen[#seen+1]=e end
+  seen.saturated=seen.saturated or infrastructure.saturated
+  return seen
 end
 
 local function sight(unit)
@@ -278,7 +342,7 @@ function observations.model_targets(nest,tick,contacts)
   local visible_defenses
   for _,types in ipairs{industries,defenses} do
     local visible={}
-    local found=nest.surface.find_entities_filtered{position=nest.position,radius=origin_sight,type=types,limit=types==defenses and 48 or 12}
+    local found=visible_entities(nest,origin_sight,types,types==defenses and 48 or 12)
     if types==defenses then visible_defenses=found end
     for _,e in ipairs(found) do
       if observations.is_objective(e) and observations.at_nest(nest,e) then
@@ -302,7 +366,7 @@ function observations.model_targets(nest,tick,contacts)
   end
   for _,section in ipairs(sections) do
     for _,v in ipairs(section) do
-      v.front,v.risk,v.guns=observations.front_key(nest,v.entity,visible_defenses)
+      v.front,v.risk,v.guns,v.approach_guns=observations.front_key(nest,v.entity,visible_defenses)
       v.working=weapons.facility_roles[v.entity.type]~=nil and v.entity.status~=nil and v.entity.status==defines.entity_status.working
     end
     table.sort(section,cheaper)

@@ -74,6 +74,38 @@ local function echo(s,id,member,radar,tick)
   feed[id]=observation
 end
 
+-- A saturated query can return only unpowered radars. Visit the remaining
+-- area in bounded subdivisions across updates, also for pre-existing saves.
+local function dense_radars(s,group,member,tick)
+  s.radar_search=s.radar_search or {}
+  local search=s.radar_search[group.unique_id]
+  if not search or search.first>#search.cells then
+    search={first=1,cells={{-512,-512,1024}}}
+    s.radar_search[group.unique_id]=search
+  end
+  search.seen=tick
+  local p=member.position
+  for _=1,8 do
+    local cell=search.cells[search.first]
+    if not cell then break end
+    search.first=search.first+1
+    local x,y,size=cell[1],cell[2],cell[3]
+    local area={{p.x+x,p.y+y},{p.x+x+size,p.y+y+size}}
+    local limit=size>32 and 64 or nil
+    local radars=member.surface.find_entities_filtered{area=area,type='radar',limit=limit}
+    for _,radar in ipairs(radars) do
+      local dx,dy=radar.position.x-p.x,radar.position.y-p.y
+      if dx*dx+dy*dy<=512^2 then echo(s,group.unique_id,member,radar,tick) end
+    end
+    if limit and #radars>=limit then
+      local half=size/2
+      for _,dx in ipairs{0,half} do for _,dy in ipairs{0,half} do
+        search.cells[#search.cells+1]={x+dx,y+dy,half}
+      end end
+    end
+  end
+end
+
 function watch.tick(tick,groups,enabled)
   local s=state()
   measure(s,tick,enabled)
@@ -81,15 +113,18 @@ function watch.tick(tick,groups,enabled)
     for id,e in pairs(feed) do if not enabled or tick-e.tick>ttl then feed[id]=nil end end
     if not next(feed) then s.feeds[force]=nil end
   end
+  for id,search in pairs(s.radar_search or {}) do
+    if not enabled or tick-search.seen>120 then s.radar_search[id]=nil end
+  end
   if not enabled then return end
   for _,g in ipairs(groups) do
     local member=g.valid and g.members[1]
     if member and member.valid then
       -- Query around the observed animal, including radars from existing saves.
       -- A radar must independently prove coverage for this particular chunk.
-      for _,radar in ipairs(member.surface.find_entities_filtered{position=member.position,radius=512,type='radar',limit=64}) do
-        echo(s,g.unique_id,member,radar,tick)
-      end
+      local radars=member.surface.find_entities_filtered{position=member.position,radius=512,type='radar',limit=64}
+      for _,radar in ipairs(radars) do echo(s,g.unique_id,member,radar,tick) end
+      if #radars>=64 then dense_radars(s,g,member,tick) end
     end
   end
 end

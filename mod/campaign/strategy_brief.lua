@@ -1,43 +1,61 @@
 local trials=require('campaign.brood_trials')
 local contacts=require('field.contact_map')
+local industry=require('field.industry_survey')
 local compatibility=require('compat.rules')
 local brief={}
 
 -- The host reads history by observed origin and layout, matching bridge.record.
 -- IDs F1..F3 describe the same offers in a joint order and in the planning menu.
 function brief.fronts(candidates)
-  local keys,names,labels,descriptions={},{},{},{}
-  local function add(v)
+  local keys,names,labels,descriptions,reps={},{},{},{},{}
+  local candidates_by_key={}
+  local function key_of(v)
     local area=v.area or (v.nest and v.nest.valid and contacts.sector(v.nest.position))
     if not area then return end
-    local key=compatibility.memory_sector(area,v.front)
-    local name=names[key]
-    if name then return name end
-    if #keys>=3 then return end
-    keys[#keys+1]=key
-    name='F'..#keys
-    names[key]=name
+    return compatibility.memory_sector(area,v.front),area
+  end
+  local function consider(v,joint)
+    local key,area=key_of(v)
+    if not key then return end
     local target=v.target and v.target.valid and v.target or v.report
-    descriptions[#descriptions+1]=string.format('%s @%s %s, %d ready, %s',name,area:sub(8),
+    local rank=joint and 1 or target and 2 or 3
+    local nest_id=v.nest and v.nest.valid and v.nest.unit_number or 0
+    local id=target and target.unit_number or nest_id
+    local old=candidates_by_key[key]
+    if not old or rank<old.rank or (rank==old.rank and (id<old.id or id==old.id and nest_id<old.nest_id)) then
+      candidates_by_key[key]={key=key,rank=rank,id=id,nest_id=nest_id,v=v,area=area,target=target}
+    end
+  end
+  for _,v in ipairs(candidates) do
+    if v.legs then for _,leg in ipairs(v.legs) do consider(leg,true) end
+    elseif v.nest then consider(v,false) end
+  end
+  local ranked={}
+  for _,row in pairs(candidates_by_key) do ranked[#ranked+1]=row end
+  table.sort(ranked,function(a,b) return a.rank<b.rank or (a.rank==b.rank and a.key<b.key) end)
+  for i=1,math.min(3,#ranked) do
+    local row=ranked[i]
+    local v,target,name=row.v,row.target,'F'..i
+    keys[i],names[row.key],reps[i]=row.key,name,v
+    descriptions[i]=string.format('%s @%s %s, %d ready, %s',name,row.area:sub(8),
       target and target.name:sub(1,24) or v.kind or 'mission',v.count or v.capacity or v.limit or 0,
       v.front and contacts.brief(v.front) or 'defenses unknown')
-    return name
   end
   -- All legs of a joint choice must get first opportunity to supply their history.
   for _,v in ipairs(candidates) do
     if v.legs then
       local included={}
       for _,leg in ipairs(v.legs) do
-        local name=add(leg)
+        local name=names[key_of(leg)]
         if name then included[#included+1]=name end
       end
       labels[v.id]=table.concat(included,'/')
     end
   end
   for _,v in ipairs(candidates) do
-    if v.nest and not v.legs then labels[v.id]=add(v) end
+    if v.nest and not v.legs then labels[v.id]=names[key_of(v)] end
   end
-  return #keys>0 and keys or nil,labels,descriptions
+  return #keys>0 and keys or nil,labels,descriptions,reps
 end
 
 function brief.for_target(op,tick,enabled)
@@ -90,7 +108,39 @@ function brief.for_nest(book,tick,enabled)
       end
     end
   end
+  local effect=industry.brief(book,tick)
+  if effect then table.insert(lines,1,effect) end
   return lines
+end
+
+-- Preserve the identity of each panel even when a distant target has no local
+-- sketch. Missing terrain cannot be filled from another nest's observations.
+function brief.compare(reps,s,tick,learn,images)
+  local notes,panels,names={}, {}, {}
+  local facts={}
+  for i,v in ipairs(reps) do
+    local target=v.target and v.target.valid and v.target or v.report or (v.lead and v.lead.report)
+    local position=target and target.position or v.position or v.destination
+    local entry=v.nest and s.nests[s.index[v.nest.unit_number]]
+    local book=entry and entry.notebook
+    local local_facts=brief.for_nest(book,tick,learn)
+    local comparison=brief.for_target(v,tick,learn)
+    if comparison then table.insert(local_facts,1,comparison) end
+    facts[i]=local_facts
+    if images and v.target and v.target.valid and v.nest and v.nest.valid and contacts.at_nest(v.nest,v.target) then
+      local panel=contacts.grid(v.nest,position)
+      if panel then
+        names[#names+1]='F'..i
+        for y=1,5 do panels[y]=(panels[y] or '')..panel[y] end
+      end
+    end
+  end
+  for round=1,5 do
+    for i,rows in ipairs(facts) do
+      if rows[round] then notes[#notes+1]='F'..i..' '..rows[round] end
+    end
+  end
+  return notes,panels[1] and panels or nil,#names>0 and table.concat(names,'/') or nil
 end
 
 return brief

@@ -9,6 +9,8 @@ package.loaded["inference.map_session"]={
   applied=function() end,
   record=function(...) reports[#reports+1]={...} end
 }
+local fair_worms={["small-worm-turret"]=true}
+package.loaded["campaign.brood_technology"]={allowed=function() return fair_worms end}
 local colonies = require("campaign.colonies")
 local force = {get_evolution_factor=function() return 0.1 end}
 local player = {}
@@ -97,6 +99,10 @@ do
   assert(colonies.raid_allowed(child,330),"actual arrival unlocks raids")
   colonies.update(345,rules)
   assert(not job(n,345,"supply"),"duplicate arrival generated another supply")
+  game.tick=7531
+  assert(colonies.status().supplied==0,"expired stock must disappear from the support report")
+  assert(not colonies.raid_allowed(child,7531),"an outpost cannot raid indefinitely on one delivery")
+  assert(colonies.raid_allowed(n,7531),"the failed connection does not disable a parent nest")
 end
 do
   local w=world();local n=w.nest(0,0);w.units(n,12)
@@ -149,7 +155,10 @@ do
   local w=world();local n=w.nest(0,0);w.units(n,12)
   local attacker=w.entity("car","car",-8,0,player)
   for _,t in ipairs{5,80,160} do colonies.on_damage{entity=n,cause=attacker,tick=t,final_damage_amount=10} end
-  local s=assert(job(n,240,"fortify"));assert(s.destination.x<0)
+  fair_worms["small-worm-turret"]=nil
+  assert(not job(n,240,"fortify"),"threat alone cannot authorize a worm")
+  fair_worms["small-worm-turret"]=true
+  local s=assert(job(n,240,"fortify"));assert(s.destination.x<0 and s.worm=="small-worm-turret")
   assert(colonies.launch(s,rules,240));local g=colonies.active_groups()[1]
   move(g,s.destination);colonies.update(255,rules)
   assert(#w.find_entities_filtered{type="turret"}==0,"construction takes time")

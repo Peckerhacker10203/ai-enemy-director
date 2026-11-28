@@ -17,6 +17,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
         public required IPEndPoint Peer;
         public int SourcePort;
         public readonly string Id = Guid.NewGuid().ToString("N");
+        public readonly string DiagnosticId = Guid.NewGuid().ToString("N")[..12];
         public long Seen = Environment.TickCount64, Tick;
         public bool Confirmed;
         public readonly CancellationTokenSource End = new();
@@ -264,6 +265,16 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         { log.Write($"slot validation marker unavailable {e.GetType().Name}"); }
     }
+    private readonly string metricBackend = config.Device.ToLowerInvariant() switch
+    {
+        var d when d.StartsWith("cuda", StringComparison.Ordinal) => "cuda",
+        var d when d.StartsWith("vulkan", StringComparison.Ordinal) => "vulkan",
+        var d when d.StartsWith("rocm", StringComparison.Ordinal) || d.StartsWith("hip", StringComparison.Ordinal) => "rocm",
+        "none" or "cpu" => "cpu",
+        _ => "unknown"
+    };
+    private void Metric(Session s, string role, string result, long ms) =>
+        log.Write($"decision metric session={s.DiagnosticId} mode={config.ModelMode} backend={metricBackend} role={role} result={result} ms={ms}");
     private void Observe(Session s, JsonElement p)
     {
         if (Id(p, "request") is not string request || Id(p, "role") is not ("operation" or "tactic" or "plan") ||
@@ -299,8 +310,16 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
             s.Latest.Remove(item.Key);
         }
         int laneLimit = role switch { "tactic" => 32, "operation" => 16, _ => 2 };
-        if (s.Jobs[role] >= 2 * laneLimit || (!s.Latest.ContainsKey(key) && s.Latest.Keys.Count(k => k.Role == role) >= laneLimit) ||
-            (role != "plan" && workers?.Status(role) != "ready")) return;
+        if (s.Jobs[role] >= 2 * laneLimit || (!s.Latest.ContainsKey(key) && s.Latest.Keys.Count(k => k.Role == role) >= laneLimit))
+        {
+            Metric(s, role, "capacity", 0);
+            return;
+        }
+        if (role != "plan" && workers?.Status(role) != "ready")
+        {
+            Metric(s, role, "not-ready", 0);
+            return;
+        }
         if (s.Latest.Remove(key, out old)) Cancel(old);
         var cts = CancellationTokenSource.CreateLinkedTokenSource(s.End.Token);
         cts.CancelAfter(TimeSpan.FromMilliseconds(Math.Clamp((expires - tick) * (1000.0 / 60), 25, role == "plan" ? 30_000 : 12_000)));
@@ -311,9 +330,10 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
         string sector = Id(p, "sector") ?? group;
         var packet = role == "plan" || (role == "operation" && s.Experience) ? p.Clone() : default;
         var token = cts.Token;
+        var timer = Stopwatch.StartNew();
         _ = Task.Run(async () =>
         {
-            var timer = Stopwatch.StartNew();
+            string outcome = "invalid";
             try
             {
                 token.ThrowIfCancellationRequested();
@@ -339,12 +359,30 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
                     job.Reply = JsonSerializer.SerializeToUtf8Bytes(new { v = 1, kind = "choice", world = s.World, session = s.Id,
                         request, group, generation = gen, role, tick, expires, option = choice });
                     Send(s.Peer, s.ConsoleReply, job.Reply);
+                    outcome = "sent";
                 }
                 log.Write($"choice role={role} latency_ms={timer.ElapsedMilliseconds}");
             }
             catch (OperationCanceledException) { }
-            catch (Exception e) { log.Write($"decision unavailable role={role} {e.GetType().Name}"); }
-            finally { lock (gate) { s.Jobs[role]--; } }
+            catch (Exception e)
+            {
+                outcome = "unavailable";
+                log.Write($"decision unavailable role={role} {e.GetType().Name}");
+            }
+            finally
+            {
+                lock (gate)
+                {
+                    s.Jobs[role]--;
+                    if (outcome != "sent")
+                    {
+                        if (s.End.IsCancellationRequested) outcome = "closed";
+                        else if (s.Latest.TryGetValue(key, out var newer) && !ReferenceEquals(newer, job)) outcome = "superseded";
+                        else if (expires <= s.Tick || token.IsCancellationRequested) outcome = "expired";
+                    }
+                }
+                Metric(s, role, outcome, timer.ElapsedMilliseconds);
+            }
         });
     }
     private void Episode(Session s, JsonElement p)

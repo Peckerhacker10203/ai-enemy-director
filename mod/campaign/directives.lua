@@ -36,9 +36,11 @@ function directives.outcome(link,area,mission,outcome,tick,reference,goal)
   if not link or not area or not mission then return end
   local plan=link.plan
   if plan and plan.reference==reference and plan.stage and plan.sector==area then
-    if plan.stage=='recon' and mission=='probe' then
+    local confirming=plan.id=='verify-supply' and 'survey' or 'probe'
+    if plan.stage=='recon' and mission==confirming then
       if outcome=='success' and goal==plan.goal and tick<=plan.expires then
         plan.stage='exploit'
+        plan.reserve_floor,plan.enforced_until=nil,nil
         plan.expires=math.min(plan.expires,tick+1800)
       else link.plan=nil end
     elseif plan.stage=='exploit' and (mission=='raid' or mission=='lead') then
@@ -46,7 +48,7 @@ function directives.outcome(link,area,mission,outcome,tick,reference,goal)
     end
   end
   local combat=mission=='raid' or mission=='defend'
-  local recon=mission=='probe' or mission=='search'
+  local recon=mission=='probe' or mission=='search' or mission=='survey'
   if not ((combat and (outcome=='failure' or outcome=='partial')) or (recon and outcome=='success')) then return end
   local changes=link.front_changes or {}
   link.front_changes=changes
@@ -55,6 +57,16 @@ function directives.outcome(link,area,mission,outcome,tick,reference,goal)
   end
   if #changes>=32 then table.remove(changes,1) end
   changes[#changes+1]={area=area,tick=tick}
+end
+
+-- A missing scout is not evidence of an opening. Release the bank when the
+-- observation deadline passes, a real nest alarm intervenes, or the map changes.
+function directives.refresh(link,tick,generation,alarm)
+  local plan=link.plan
+  if plan and plan.stage and (alarm or tick>plan.expires or
+      (plan.generation and plan.generation~=generation) or (plan.session and plan.session~=link.session)) then
+    link.plan=nil
+  end
 end
 
 local function signature(candidates,rules,link,area)
@@ -94,6 +106,7 @@ end
 
 function directives.due(link,state,candidates,rules,area,tick,generation)
   if state.credits<1 or not rules or rules.recruit_limit<1 then return false end
+  if link.plan and link.plan.stage and tick<=link.plan.expires then return false end
   local watch=link.savings
   if watch and watch.session==link.session and watch.generation==generation and tick<watch.expires then
     if state.credits<watch.points or (watch.review and tick-watch.review<=1800) then return false end
@@ -156,9 +169,14 @@ function directives.accept(link,id,generation,tick,area,source,author,reference)
     end
     if plan.enforced_until then plan.expires=plan.enforced_until-1 end
   end
-  if id=='test-route' and source and source.goal then
+  if (id=='test-route' or id=='verify-supply') and source and source.goal then
     link.plan.stage,link.plan.goal='recon',source.goal
     link.plan.origin=source.origin
+    plan.generation,plan.session=generation,link.session
+    plan.expires=math.min(plan.expires,source.deadline or (tick+1800))
+    plan.enforced_until=plan.expires+1
+    local account=storage and storage.fed_director
+    plan.reserve_floor=math.max(0,(account and account.credits or 0)-1)
   end
 end
 

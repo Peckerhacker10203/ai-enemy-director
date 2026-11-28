@@ -25,8 +25,12 @@ return function()
     for _,u in ipairs(world) do
       local same_force=not q.force or q.force==u.force
       if type(q.force)=='table' then for _,force in ipairs(q.force) do if force==u.force then same_force=true end end end
-      if u.valid and kinds[u.type] and same_force and
-        (u.position.x-q.position.x)^2+(u.position.y-q.position.y)^2<=q.radius^2 then
+      local inside
+      if q.area then
+        inside=u.position.x>=q.area[1][1] and u.position.x<=q.area[2][1]
+          and u.position.y>=q.area[1][2] and u.position.y<=q.area[2][2]
+      else inside=(u.position.x-q.position.x)^2+(u.position.y-q.position.y)^2<=q.radius^2 end
+      if u.valid and kinds[u.type] and same_force and inside then
         found[#found+1]=u
         if #found==q.limit then break end
       end

@@ -78,7 +78,7 @@ function missions.launch(s,spec,rules,tick)
       requested_ranged=requested_ranged,
       roster=brood.roster(group.members),struck={},approach_losses=0,engaged_losses=0,
       started=tick,melee=0,ranged=0,dead_melee=0,dead_ranged=0,cost=count,
-      uncertain=front=='unknown' or front:find('+',1,true)~=nil}
+      uncertain=front=='unknown'}
   end
   for _,unit in ipairs(group.members) do
     local role=large and brood.role(unit.name)
@@ -109,7 +109,7 @@ local function finish(s,op,tick,outcome,reason)
   local confirmed=route and op.field_notes and op.field_notes.approach and route.seen==op.field_notes.approach.seen
     and route.target==op.spec.contact_id and route.target
   bridge.record(op.sector,outcome,tick,string.format('%s. %d committed. %s',op.spec.kind,op.cost,reason):sub(1,384),
-    nil,op.legacy_profile,op.id,op.spec.kind,confirmed)
+    nil,op.legacy_profile,op.id,op.spec.kind,confirmed or op.confirmed_supply_goal)
   if owned(op) then op.group.destroy() end
   s.missions[op.id]=nil
 end

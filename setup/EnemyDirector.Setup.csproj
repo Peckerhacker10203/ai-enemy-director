@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>EnemyDirector.Setup</AssemblyName>
-    <Version>0.9.20</Version>
+    <Version>0.10.20</Version>
     <UseAppHost>false</UseAppHost>
     <Copyright>Copyright (c) 2026 Enemy Director contributors</Copyright>
   </PropertyGroup>

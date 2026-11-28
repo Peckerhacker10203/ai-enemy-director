@@ -14,6 +14,8 @@ local mobilization = require("campaign.mobilization")
 local joint=require("campaign.coordinated_operation")
 local planner = {}
 
+local industry_survey=require('field.industry_survey')
+
 local function operations_model(link)
   return link.model_mode=='compact' and 'laya' or 'liquid'
 end
@@ -91,10 +93,29 @@ local function eligible(s,v,rules,tick)
     and intelligence.raid_allowed(s,v.nest,v.target,tick,rules) and contacts.confirmed(v.nest,v.target,tick,v.contact)
 end
 
+-- Compare material changes, not every repaired HP or moved wall tile.
+local function cover_band(guns,approach,front)
+  if front and front:sub(-1)=='+' then return 3 end
+  return math.min(2,math.max(guns or 0,approach or 0))
+end
+
+local function describe_raid(raid,front,risk,guns,approach)
+  raid.front,raid.risk,raid.guns,raid.approach_guns=front,risk,guns,approach
+  if guns==nil then return end
+  local band=cover_band(guns,approach,front)
+  local exposure=band==3 and 'Incomplete view.' or band==2 and 'High-risk attack.' or
+    band==1 and 'Guarded attack.' or risk==0 and 'Low-risk attack.' or 'Obstructed attack.'
+  raid.cover_band=band
+  raid.raid_details=raid.raid_details or raid.label:sub(7)
+  raid.label=string.format('%s %s, %d guns at goal%s. Raid: %s',exposure,contacts.role(raid.target.type),guns,
+    (approach or 0)>0 and (', '..approach..' on direct approach') or '',raid.raid_details)
+end
+
 local function limits(s,link,rules,tick)
   local plan=link.plan
   if not rules or not plan or tick>=(plan.enforced_until or 0) then return end
   if plan.reserve_floor then
+    if plan.stage=='recon' then return nil,math.max(0,storage.fed_director.credits-plan.reserve_floor) end
     return nil,math.min(6,math.max(0,storage.fed_director.credits-plan.reserve_floor))
   end
   local v=plan.focus
@@ -132,10 +153,14 @@ local function contradicts(focus,v)
   return false
 end
 
-local function reserve_option(v,available)
+local function reserve_option(v,available,plan)
   if not available or v.kind=='defend' or v.id=='wait' then return v end
   -- Research consumes separate study points. Paid eggs can wait ten seconds.
   if v.source=='brood' then return not v.id:match('^incubate%-') and v or nil end
+  -- Keep the final credit usable by precisely the outstanding investigation.
+  if available==1 and plan and plan.stage=='recon' and
+      (v.kind~=(plan.id=='verify-supply' and 'survey' or 'probe') or v.contact_id~=plan.goal
+       or not contacts.is_nest(v.nest) or (plan.origin and v.nest.unit_number~=plan.origin)) then return end
   if v.legs then
     local total=0
     for _,leg in ipairs(v.legs) do total=total+leg.count end
@@ -184,7 +209,7 @@ local function submit_wave(s,draft,link,tick,rules)
         touches_focus=true
         link.last_constraint={tick=tick,plan=link.plan.reference,action=v.id,reason='competing-focus'}
       else
-        local allowed=reserve_option(v,available)
+        local allowed=reserve_option(v,available,link.plan)
         if available and allowed~=v then
           link.last_constraint={tick=tick,plan=link.plan.reference,action=v.id,reason='reserve',
             floor=link.plan.reserve_floor,available=available,offered=v.capacity or v.limit}
@@ -205,7 +230,7 @@ local function submit_wave(s,draft,link,tick,rules)
   local seen={}
   for _,v in ipairs(candidates) do seen[v.id]=true end
   for _,v in ipairs(developments) do
-    if #candidates<8 and not seen[v.id] and reserve_option(v,available) and eligible(s,v,rules,tick) then candidates[#candidates+1]=v;seen[v.id]=true end
+    if #candidates<8 and not seen[v.id] and reserve_option(v,available,link.plan) and eligible(s,v,rules,tick) then candidates[#candidates+1]=v;seen[v.id]=true end
   end
   local using_plan
   local recommended={}
@@ -216,16 +241,19 @@ local function submit_wave(s,draft,link,tick,rules)
   end
   if not draft.alarm and link.plan and link.plan.expires>=tick and (available or present[link.plan.sector]) then
     local intent=link.plan.id
-    if intent=='test-route' then
+    if intent=='test-route' or intent=='verify-supply' then
+      local supply_check=intent=='verify-supply'
       intent=nil
       for _,v in ipairs(candidates) do
         local plan=link.plan
         if v.nest and contacts.sector(v.nest.position)==plan.sector and (not plan.origin or v.nest.unit_number==plan.origin) then
-          if plan.stage=='exploit' and v.kind=='lead' and v.approach and v.contact_id==plan.goal then
-            intent='Advance on the scout-confirmed route using '..v.id
+          local same_goal=v.contact_id==plan.goal or (v.target and v.target.valid and v.target.unit_number==plan.goal)
+          if plan.stage=='exploit' and same_goal and ((supply_check and (v.kind=='lead' or v.kind=='objective')) or
+              (v.kind=='lead' and v.approach)) then
+            intent=(supply_check and 'Follow up the observed outage using ' or 'Advance on the scout-confirmed route using ')..v.id
             recommended[v.id]=true
-          elseif plan.stage~='exploit' and v.kind=='probe' and (not plan.goal or v.contact_id==plan.goal) then
-            intent='Test the alternative approach using '..v.id
+          elseif plan.stage=='recon' and same_goal and v.kind==(supply_check and 'survey' or 'probe') then
+            intent=(supply_check and 'Verify the reported interruption using ' or 'Test the alternative approach using ')..v.id
             recommended[v.id]=true
           end
         end
@@ -329,10 +357,11 @@ end
 function planner.model_operation(offer,tick,options)
   local s=engagements.state()
   local link=storage.fed_link
+  directives.refresh(link,tick,storage.fed_generation,engagements.has_alarm(tick))
   local planning=link.pending and link.pending['plan:front']
   local plan_request=planning and planning.request
   local plan=session.take("plan","front",tick)
-  if plan and link.plan_sector then
+  if plan and link.plan_sector and not (link.plan and link.plan.stage) then
     local subject=link.plan_purchases and link.plan_purchases[plan]
     if subject and subject.source=='brood' then
       if actions.purchase(subject,tick,offer) then
@@ -341,7 +370,8 @@ function planner.model_operation(offer,tick,options)
         offer.recruit_limit=math.min(offer.recruit_limit,storage.fed_director.credits)
         if offer.recruit_limit==0 then offer=nil end
       end
-    else
+    elseif not (plan=='test-route' or plan=='verify-supply') or (subject and subject.condition and
+        offer and tick<subject.deadline and not engagements.has_alarm(tick) and eligible(s,subject.condition,offer,tick)) then
       directives.accept(link,plan,storage.fed_generation,tick,subject and subject.area or link.plan_sector,subject,'mother-brain',plan_request)
       session.applied("plan")
     end
@@ -377,11 +407,12 @@ function planner.model_operation(offer,tick,options)
           link.last_constraint={tick=tick,plan=link.plan.reference,action=v.id,reason='competing-focus',stale=true}
           return
         end
-        v=reserve_option(v,available)
+        v=reserve_option(v,available,link.plan)
         if not v then return end
         if available and v.kind~='defend' then offer.recruit_limit=math.min(offer.recruit_limit,available) end
         if order and (available and v.kind~='defend' or focus and v.id==focus.id) then
-          order.plan,order.source,order.intent,order.followed=link.plan.reference,'mother-brain',link.plan.id,true
+          order.plan,order.source,order.intent=link.plan.reference,link.plan.author,link.plan.id
+          order.followed=not link.plan.stage or order.followed
         end
       end
       if v.id==chosen and v.kind=='save' then
@@ -409,15 +440,30 @@ function planner.model_operation(offer,tick,options)
         return
       end
       if v.id==chosen and v.id~='wait' and eligible(s,v,offer,tick) then
+        if v.kind=='objective' and v.cover_band~=nil and contacts.at_nest(v.nest,v.target) then
+          local front,risk,guns,approach=contacts.front_key(v.nest,v.target)
+          if front~=v.front or cover_band(guns,approach,front)~=v.cover_band or
+              math.min(6,approach or 0)~=math.min(6,v.approach_guns or 0) then
+            link.last_constraint={tick=tick,action=v.id,reason='changed-cover',stale=true}
+            if not original.reconsidered then
+              describe_raid(original,front,risk,guns,approach)
+              original.reconsidered=true
+              submit_wave(s,{brief='Coverage changed. Reconsider the raid, another mission, or hold.',
+                sector=contacts.sector(v.nest.position),candidates=snapshot},link,tick,offer)
+            end
+            return
+          end
+        end
         local function dispatch(id,count)
           if id and order then
             order.selected=chosen
             local target=v.target and v.target.valid and v.target or v.report
             local can_plan=not alarm and (not link.plan or link.plan.expires<tick or (link.plan.author~='mother-brain' and not link.plan.stage))
-            if can_plan and v.kind=='probe' and v.contact_id then
-              directives.accept(link,'test-route',storage.fed_generation,tick,contacts.sector(v.nest.position),
+            if can_plan and (v.kind=='probe' or v.kind=='survey') and v.contact_id then
+              local intent=v.kind=='survey' and 'verify-supply' or 'test-route'
+              directives.accept(link,intent,storage.fed_generation,tick,contacts.sector(v.nest.position),
                 {goal=v.contact_id,origin=v.nest.unit_number},operations_model(link),order.order)
-              order.plan,order.intent,order.stage,order.followed=order.order,'test-route','recon',true
+              order.plan,order.intent,order.stage,order.followed=order.order,intent,'recon',true
             elseif can_plan and target and v.kind~='defend' then
               directives.accept(link,'focus:'..target.unit_number,storage.fed_generation,tick,contacts.sector(v.nest.position),nil,operations_model(link),order.order)
             end
@@ -527,15 +573,9 @@ function planner.model_operation(offer,tick,options)
                   raid.rank,raid.front,raid.ready,raid.area,raid.risk=rank,v.front,strength,area,v.risk
                   raid.guns=v.guns
                   -- Keep role and observed cover in the first 40 bytes when the UDP budget compacts a menu.
-                  if v.guns~=nil then
-                    local exposure='Obstructed attack.'
-                    if v.front:sub(-1)=='+' then exposure='Incomplete view.'
-                    elseif v.guns>=2 then exposure='High-risk attack.'
-                    elseif v.guns==1 then exposure='Guarded attack.'
-                    elseif v.risk==0 then exposure='Low-risk attack.' end
-                    raid.label=string.format('%s %s, %d defending guns in range. Raid: %s',exposure,
-                      contacts.role(v.entity.type),v.guns,raid.label:sub(7))
-                  end
+                  describe_raid(raid,v.front,v.risk,v.guns,v.approach_guns)
+                  local effect=offer.experience and industry_survey.history(e.notebook,v.entity,tick)
+                  if effect then raid.label=raid.label..' '..effect end
                   if pool_enabled and not recorded and selected and #selected>0 then
                     mobilization.observe(link,e.nest,v.entity,selected,tick,storage.fed_generation,v.front)
                     recorded=true
@@ -684,11 +724,9 @@ function planner.model_operation(offer,tick,options)
   end
   draft.local_saves=local_saves
   if options.brain~="off" and directives.due(link,storage.fed_director,list,offer,area,tick,storage.fed_generation) then
-    local position=first.position or first.destination or (first.target and first.target.position)
-    local grid=options.images and position and contacts.grid(first.nest,position) or nil
-    local fronts,front_labels,descriptions=strategy.fronts(list)
-    local description=string.format("Budget %d. Ready %d. %s. First offer %s. %s",bank,offer.recruit_limit,table.concat(descriptions,'; '),first.label,
-      first.front and contacts.brief(first.front) or "unknown defenses")
+    local fronts,front_labels,descriptions,reps=strategy.fronts(list)
+    local description=string.format("Budget %d. Ready %d.",bank,offer.recruit_limit)
+    local evidence,grid,panels=strategy.compare(reps,s,tick,options.experience,options.images)
     local intents={{id="pressure",label="Favor a visible objective"},{id="reserve",label="Hold at least half the bank for 600 ticks; keep six discretionary credits at most. Emergency defense is exempt."}}
     local offered={}
     local purchases={}
@@ -708,10 +746,14 @@ function planner.model_operation(offer,tick,options)
         label=string.format('Bank %d credits for %d observed fronts; reassess when funded.',offer.mobilizable,offer.mobilized_fronts)}
     end
     for _,v in ipairs(list) do
-      if v.kind=='probe' and not offered.probe and #intents<8 then
-        intents[#intents+1]={id='test-route',label='Spend one scouting group to test the observed alternative approach'}
-        purchases['test-route']={area=contacts.sector(v.nest.position),origin=v.nest.unit_number,goal=v.contact_id}
-        offered.probe=true
+      if (v.kind=='probe' or v.kind=='survey') and not offered[v.kind] and #intents<8 then
+        local survey=v.kind=='survey'
+        local id=survey and 'verify-supply' or 'test-route'
+        intents[#intents+1]={id=id,label=survey and 'Hold reserve; release on witnessed factory outage or cancel on timeout.' or
+          'Hold reserve while one scout tests the route; advance only after a confirmed opening.'}
+        purchases[id]={area=contacts.sector(v.nest.position),origin=v.nest.unit_number,goal=v.contact_id,
+          condition=v,deadline=tick+1800}
+        offered[v.kind]=true
       end
       local target=v.target and v.target.valid and v.target or v.report
       if target and (v.kind=='objective' or v.kind=='lead') and not offered[target.unit_number] and #intents<8 then
@@ -721,10 +763,6 @@ function planner.model_operation(offer,tick,options)
         offered[target.unit_number]=true
       end
     end
-    local entry=s.nests[s.index[first.nest.unit_number]]
-    local evidence=strategy.for_nest(entry and entry.notebook,tick,options.experience)
-    local comparison=strategy.for_target(first,tick,options.experience)
-    if comparison then table.insert(evidence,1,comparison) end
     for _,v in ipairs(list) do
       if v.source=='brood' and #intents<7 then
         intents[#intents+1]={id=v.id,label=v.label}
@@ -738,7 +776,7 @@ function planner.model_operation(offer,tick,options)
         purchases[v.id]=v
       end
     end
-    if session.request("plan","front",storage.fed_generation,tick,1800,description,intents,area,grid,evidence,first.front,fronts) then
+    if session.request("plan","front",storage.fed_generation,tick,1800,description,intents,area,grid,evidence,first.front,fronts,panels,descriptions) then
       directives.sent(link,list,area,tick,storage.fed_generation,offer)
       link.plan_sector,link.plan_purchases=area,purchases
       s.awaiting_plan=draft

@@ -1,4 +1,26 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.10.21
+Date: 2026-11-28
+  Changes:
+    - The matching Windows host and game mod for Factorio 2.1 use the 0.10 update.
+    - Colonies compare defended approaches and exposed industry in dense areas. Groups reconsider an approach when they witness defenses change before departure.
+    - Scouts can report related infrastructure observations. Local experience distinguishes where and against which objective a group fought.
+    - Wave income samples different known nests over time. Siege counters account for which specialist can actually be damaged.
+    - The local models have separate instructions for operations and immediate reactions. Mother Brain can attach a conditional follow-up to a strategic order.
+    - Under turret fire, surviving animals check again if a route opens within the next 75 ticks.
+    - Support reports distinguish a host reply from a decision accepted in the game. Ordinary players can export timing and status while campaign intelligence is available to admins.
+---------------------------------------------------------------------------------------------------
+Version: 0.10.20
+Date: 2026-11-28
+  Changes:
+    - The matching Windows host and game mod for Factorio 2.0 use the 0.10 update.
+    - Colonies compare defended approaches and exposed industry in dense areas. Groups reconsider an approach when they witness defenses change before departure.
+    - Scouts can report related infrastructure observations. Local experience distinguishes where and against which objective a group fought.
+    - Wave income samples different known nests over time. Siege counters account for which specialist can actually be damaged.
+    - The local models have separate instructions for operations and immediate reactions. Mother Brain can attach a conditional follow-up to a strategic order.
+    - Under turret fire, surviving animals check again if a route opens within the next 75 ticks.
+    - Support reports distinguish a host reply from a decision accepted in the game. Ordinary players can export timing and status while campaign intelligence is available to admins.
+---------------------------------------------------------------------------------------------------
 Version: 0.9.21
 Date: 2026-11-28
   Features:

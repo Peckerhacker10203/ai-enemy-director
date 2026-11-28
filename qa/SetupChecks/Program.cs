@@ -92,6 +92,16 @@ try
     var sharedRoles=System.Text.Json.JsonDocument.Parse(HostSupport.Export(install)).RootElement.GetProperty("roles");
     Check(sharedRoles.GetProperty("tactic").GetProperty("state").GetString()=="ready" &&
         sharedRoles.GetProperty("operation").GetProperty("state").GetString()=="ready","both Compact roles report Laya's state");
+    File.AppendAllLines(Path.Combine(install.Data,"host.log"), [
+        "2026-01-01T00:01:00Z decision metric session=1 mode=dual backend=cuda role=tactic result=sent ms=2000",
+        "2026-01-01T00:01:01Z decision metric session=2 mode=compact backend=vulkan role=tactic result=sent ms=18",
+        "2026-01-01T00:01:02Z decision metric session=2 mode=compact backend=vulkan role=tactic result=expired ms=325",
+        "2026-01-01T00:01:03Z decision metric session=2 mode=compact backend=vulkan role=tactic result=capacity ms=0"]);
+    var scopes=System.Text.Json.JsonDocument.Parse(HostSupport.Export(install)).RootElement.GetProperty("decision_sessions");
+    Check(scopes.GetArrayLength()==2,"independent host sessions");
+    var tactic=scopes[1].GetProperty("roles").GetProperty("tactic");
+    Check(tactic.GetProperty("p95_sent_ms").GetInt32()==18 && tactic.GetProperty("observations").GetInt32()==3 &&
+        tactic.GetProperty("outcomes").GetProperty("expired").GetInt32()==1,"late/capacity denominator and scoped timing");
     Check(Catalog.Select("auto", [], null) == "cpu", "CPU fallback");
     Check(Catalog.Select("cpu", [nvidia], null) == "cpu", "explicit CPU");
     Console.WriteLine("PASS cache, offline repeat, wrong-range recovery, GPU selection");
