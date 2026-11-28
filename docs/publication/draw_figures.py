@@ -2,11 +2,9 @@
 import argparse
 from functools import lru_cache
 import json
-import math
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
-ROOT = Path(__file__).resolve().parents[2]
 GALLERY = Path(__file__).with_name("gallery")
 BACKGROUND, FRAME, PANEL = "#242323", "#403e3d", "#484645"
 LIGHT, EDGE, RECESS = "#686564", "#272626", "#312f2e"
@@ -168,35 +166,14 @@ def trials(report):
     image.save(GALLERY/"learning-from-a-front.png",optimize=True)
 
 
-def thumbnail():
-    # Abstract swarm emblem constructed from geometric primitives at 4x resolution.
-    image = Image.new("RGB",(576,576),"#142a2d")
-    d=ImageDraw.Draw(image)
-    d.rounded_rectangle((24,24,551,551),radius=95,outline="#526863",width=6)
-    for left in (True,False):
-        mirror = lambda points: points if left else [(576-x,y) for x,y in points]
-        for points in [[(271,198),(220,136),(167,104),(188,170),(238,221)],
-                       [(252,276),(193,226),(119,210),(163,255),(231,298)],
-                       [(239,322),(162,306),(96,338),(166,346),(237,347)],
-                       [(246,378),(178,389),(135,447),(199,419),(258,407)]]:
-            d.polygon(mirror(points),fill="#e8a66b")
-    for cy,rx,ry in [(214,41,37),(295,56,55),(382,46,64)]:
-        d.polygon([(288+rx*math.cos(i*math.pi/3),cy+ry*math.sin(i*math.pi/3)) for i in range(6)],fill="#edf0d9")
-    d.ellipse((276,202,300,226),fill="#b65b37")
-    image.resize((144,144),Image.Resampling.LANCZOS).save(ROOT/"mod/thumbnail.png",optimize=True)
-
-
 if __name__ == "__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--font-dir",type=Path,help="Factorio data/core/fonts directory")
     parser.add_argument("--measurements",type=Path,default=GALLERY/"front-trials.json")
     parser.add_argument("--reserve-trace",type=Path,default=GALLERY/"reserve-trace.json")
-    parser.add_argument("--thumbnail",action="store_true",help="Also regenerate the separate in-game mod icon")
     options=parser.parse_args()
     font_directory=options.font_dir
     GALLERY.mkdir(parents=True,exist_ok=True)
     decisions()
     trials(json.loads(options.measurements.read_bytes()))
     reserve_order(json.loads(options.reserve_trace.read_bytes()))
-    if options.thumbnail:
-        thumbnail()

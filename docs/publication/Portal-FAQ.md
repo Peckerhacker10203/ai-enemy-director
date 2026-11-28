@@ -1,11 +1,11 @@
 ## Which download do I need?
 
-Choose the file for your role from the host’s Enemy Director release. The table shows the filenames for 0.8.0. This version requires Factorio 2.0.77 or a later patch in the 2.0 series. [Published Enemy Director releases](https://github.com/Peckerhacker10203/enemy-director/releases)
+Choose the file for your role from the host’s Enemy Director release. The table shows the filenames for 0.8.1. This version requires Factorio 2.0.77 or a later patch in the 2.0 series. [Published Enemy Director releases](https://github.com/Peckerhacker10203/enemy-director/releases)
 
 | Player | File | Installation |
 |---|---|---|
-| Joining on Windows or Linux | `factorio-enemy-director_0.8.0.zip` | Copy the ZIP unopened to your Factorio mods folder and enable it. |
-| Hosting or playing solo on Windows x64 | `factorio-enemy-director-host_0.8.0.zip` | Extract the ZIP and run `Start.cmd` with Factorio closed. It includes the game mod and starts the game through Steam. |
+| Joining on Windows or Linux | `factorio-enemy-director_0.8.1.zip` | Copy the ZIP unopened to your Factorio mods folder and enable it. |
+| Hosting or playing solo on Windows x64 | `factorio-enemy-director-host_0.8.1.zip` | Extract the ZIP and run `Start.cmd` with Factorio closed. It includes the game mod and starts the game through Steam. |
 
 The default game mod folder is `%APPDATA%\Factorio\mods` on Windows and `~/.factorio/mods` on Linux. When joining, match the host’s Factorio patch, active mods, startup settings and required DLC.
 
@@ -27,7 +27,7 @@ If the panel says **Enemy Director is disabled on this map**, check **Map rules*
 
 ## Can I run just one local model?
 
-Yes. Close Factorio, open PowerShell in the extracted 0.8.0 Windows host folder and run `.\Install-and-Play.ps1 -ModelMode compact`. Compact mode uses only the Liquid d1-2B weights (about 1.10 GB) plus the runtime. One worker handles both local roles. To restore Laya for tactics, run `.\Install-and-Play.ps1 -ModelMode dual`. Setup keeps your choice on later launches, repairs and updates. Joining players use the same game ZIP in either mode.
+Yes. Close Factorio, open PowerShell in the extracted 0.8.1 Windows host folder and run `.\Install-and-Play.ps1 -ModelMode compact`. Compact mode uses only the Liquid d1-2B weights (about 1.10 GB) plus the runtime. One worker handles both local roles. To restore Laya for tactics, run `.\Install-and-Play.ps1 -ModelMode dual`. Setup keeps your choice on later launches, repairs and updates. Joining players use the same game ZIP in either mode.
 
 ## Does every player need a GPU or an AI account?
 
