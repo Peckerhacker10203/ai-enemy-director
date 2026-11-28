@@ -30,7 +30,7 @@ end
 
 local function branch_evidence(branch,e)
   if branch=="ranged" then return e.shortage or e.ranged==0.75 end
-  if branch=="siege" or branch=="siege-ii" then return e.ranged==0.75 and e.ranged_wins>=2 and e.ranged_wins>e.balanced_wins end
+  if branch=="siege" or branch=="siege-ii" then return e.preferred_ranged==.75 and e.ranged==.75 end
   return e.melee_losses>=2
 end
 
@@ -294,6 +294,7 @@ function brood.status(sector,front,tick,compact)
   return {research=s.research or 0,active=s.active or "none",maneuver=s.maneuver or "none",unlocked=unlocked,queued=queued,
     born=s.born or 0,stock=s.stock_size or 0,spent=s.spent or 0,research_spent=s.research_spent or 0,
     failed=s.failed or 0,retired=s.retired or 0,comparisons=e.comparisons,ranged=e.ranged,samples=e.samples,fronts=e.fronts,
+    preferred_ranged=e.preferred_ranged,melee_wins=e.melee_wins,ranged_wins=e.ranged_wins,balanced_wins=e.balanced_wins,
     latest_comparison=e.latest_comparison,warning=s.warning,project=s.project and (s.project.action.."-"..s.project.branch),
     due=s.project and s.project.due}
 end

@@ -1,5 +1,5 @@
 -- A front retains only recent, witnessed trials. Changed approaches, targets
--- or cost/strength bands must earn their own evidence before a paid upgrade.
+-- or paid group sizes must earn their own evidence before a paid upgrade.
 local trials={}
 local MAX_FRONTS,MAX_REPORTS,LIFETIME=64,16,36000
 
@@ -49,6 +49,14 @@ function trials.effects(sector,front,tick)
   return result
 end
 
+local ratios={melee=.25,balanced=.5,ranged=.75}
+local function composition(ranged,size)
+  local fraction=ranged/size
+  if fraction>=.15 and fraction<=.35 then return "melee" end
+  if fraction>=.40 and fraction<=.60 then return "balanced" end
+  if fraction>=.65 and fraction<=.85 then return "ranged" end
+end
+
 local function sample(r,tick)
   if r.observed~=true or r.uncertain or not integer(r.started) or not integer(tick) or tick<=r.started
       or not integer(r.melee) or not integer(r.ranged) or not integer(r.dead_melee) or not integer(r.dead_ranged)
@@ -59,10 +67,6 @@ local function sample(r,tick)
   if size<1 or r.cost<size then return end
   local initial=r.initial_health or r.max_health
   if not finite(initial) or initial<=0 or initial>r.max_health then return end
-  local fraction=r.ranged/size
-  local mix
-  if fraction>=0.40 and fraction<=0.60 then mix="balanced"
-  elseif fraction>=0.65 and fraction<=0.85 then mix="ranged" end
   -- Charge the full trial cost, including nursery surcharges. Fast clean
   -- kills, a surviving cohort and attributable net damage are distinct facts.
   local elapsed=tick-r.started
@@ -72,12 +76,13 @@ local function sample(r,tick)
   local score=(progress*(0.64+0.12/(1+elapsed/1800))+kill*0.08)*size/r.cost+0.16*survival
   return {started=r.started,tick=tick,objective=r.objective,target=r.target_id,health=r.max_health,
     size=size,cost=r.cost,ranged=r.ranged,melee=r.melee,dead_melee=r.dead_melee,dead_ranged=r.dead_ranged,
-    mix=mix,score=score,progress=progress,damage=math.min(r.damage,initial),
+    mix=composition(r.ranged,size),requested_ranged=r.requested_ranged,score=score,progress=progress,damage=math.min(r.damage,initial),
     destroyed=r.destroyed==true,elapsed=elapsed,initial=initial/r.max_health}
 end
 
 function trials.record(r,tick)
-  if not trials.learning() or type(r)~="table" then return false end
+  if not trials.learning() or type(r)~="table" or type(r.front)~="string" or
+      r.front=="unknown" or r.front:find("+",1,true) then return false end
   local k=key(r.sector,r.front)
   local row=k and sample(r,tick)
   if not row then return false end
@@ -104,58 +109,107 @@ local function equivalent(a,b)
   -- Entity IDs identify individual kills. A fresh radar can face the same
   -- defense and terrain as its destroyed predecessor in this sector.
   return a.objective==b.objective and math.abs((a.initial or 1)-(b.initial or 1))<=0.125
-    and a.health==b.health and math.max(a.size,b.size)<=math.min(a.size,b.size)*1.125
-    and math.max(a.cost,b.cost)<=math.min(a.cost,b.cost)*1.125
+    and a.health==b.health and a.size==b.size and a.cost==b.cost
 end
 
 local function fresh(row,tick)
   return tick>=row.tick and tick-row.tick<=LIFETIME
 end
 
-local function evaluate(rows,tick,recent)
-  local e={comparisons=0,ranged_wins=0,balanced_wins=0,melee_losses=0,samples=0}
+local function empty_evidence()
+  return {comparisons=0,ranged_wins=0,melee_wins=0,balanced_wins=0,melee_losses=0,samples=0,
+    preferred_ranged=.5,ranged=.5}
+end
+
+-- Each heavy mix gets its own comparison against balanced controls. Within that
+-- comparison one wave can only be used once. A shared baseline can support both
+-- contrasts, but adding melee-heavy victories never unlocks ranged research.
+local function compare_arm(rows,mixes,arm,e)
+  local a={pairs=0,wins=0,losses=0,advantage=0,baseline=0,last=0}
   local used={}
-  local balanced_sum,pending_balanced,ranged_run=0,0,0
   for i,row in ipairs(rows) do
-    if fresh(row,tick) and (not recent or equivalent(row,recent)) then
-      e.samples=e.samples+1
-      e.shortage=row.ranged<row.size*0.4
-      if row.mix=="balanced" then ranged_run=0 elseif row.mix=="ranged" then ranged_run=ranged_run+1 end
-      if row.mix then
-        local partner
-        for j=i-1,1,-1 do
-          local other=rows[j]
-          if not used[j] and other.mix and other.mix~=row.mix and fresh(other,tick)
-              and (not recent or equivalent(other,recent)) and equivalent(row,other) then
-            partner=other;used[j],used[i]=true,true;break
-          end
-        end
-        if partner then
-          local balanced=row.mix=="balanced" and row or partner
-          local ranged=row.mix=="ranged" and row or partner
-          e.comparisons=e.comparisons+1
-          if not recent then e.last_balanced,e.last_ranged=balanced,ranged end
-          balanced_sum=balanced_sum+balanced.score
-          if ranged.score>balanced.score+0.06 then e.ranged_wins=e.ranged_wins+1 end
-          if balanced.score>ranged.score+0.06 then e.balanced_wins=e.balanced_wins+1 end
-          if balanced.melee>0 and balanced.ranged>0 and
-              balanced.dead_melee/balanced.melee>=balanced.dead_ranged/balanced.ranged+0.15 then
+    local mix=mixes[i]
+    if mix==arm then a.last=i end
+    if mix==arm or mix=="balanced" then
+      for j=i-1,1,-1 do
+        if not used[j] and mixes[j]~=mix and (mixes[j]==arm or mixes[j]=="balanced")
+            and equivalent(row,rows[j]) then
+          used[j],used[i]=true,true
+          local heavy=mix==arm and row or rows[j]
+          local control=mix=="balanced" and row or rows[j]
+          local delta=heavy.score-control.score
+          a.pairs=a.pairs+1
+          a.baseline=a.baseline+control.score
+          a.advantage=a.advantage+delta
+          if delta>.06 then a.wins=a.wins+1 elseif delta<-.06 then a.losses=a.losses+1 end
+          if arm=="ranged" and control.melee>0 and control.ranged>0 and
+              control.dead_melee/control.melee>=control.dead_ranged/control.ranged+.15 then
             e.melee_losses=e.melee_losses+1
           end
+          if not e.completed or row.tick>=e.completed then
+            e.completed,e.last_balanced,e.last_heavy,e.last_mix=row.tick,control,heavy,arm
+          end
+          break
         end
       end
     end
   end
-  if not recent then return e end
-  for i,row in ipairs(rows) do
-    if not used[i] and fresh(row,tick) and row.mix=="balanced" and equivalent(row,recent) then
-      pending_balanced=pending_balanced+1
+  e.comparisons=e.comparisons+a.pairs
+  e.balanced_wins=e.balanced_wins+a.losses
+  e[arm.."_wins"]=a.wins
+  if a.pairs>0 then a.advantage=a.advantage/a.pairs; a.baseline=a.baseline/a.pairs end
+  return a
+end
+
+local function evaluate(rows,tick,recent)
+  local e=empty_evidence()
+  local eligible,mixes={},{}
+  local last,run=nil,0
+  for _,row in ipairs(rows) do
+    if fresh(row,tick) and (not recent or equivalent(row,recent)) then
+      eligible[#eligible+1]=row
+      -- Prior saves kept the actual counts even when the melee-heavy class did not exist.
+      local mix=composition(row.ranged,row.size)
+      mixes[#eligible]=mix
+      run=mix==last and run+1 or 1
+      last=mix
     end
   end
-  e.ranged=0.5
-  local poor=recent.mix=="ranged" and e.comparisons>0 and recent.score+0.04<balanced_sum/e.comparisons
-  if e.comparisons>=2 and e.ranged_wins>=2 and e.ranged_wins>e.balanced_wins and not poor and ranged_run<3 then e.ranged=0.75
-  elseif e.comparisons<2 and pending_balanced>0 then e.ranged=0.75 end
+  e.samples=#eligible
+  local ranged=compare_arm(eligible,mixes,"ranged",e)
+  local melee=compare_arm(eligible,mixes,"melee",e)
+  if not recent then return e end
+  if recent.requested_ranged then
+    e.shortage=recent.ranged<math.floor(recent.size*recent.requested_ranged+.5)
+  else
+    e.shortage=not last and recent.ranged<recent.size*.4
+  end
+  local function supported(a) return a.wins>=2 and a.wins>a.losses and a.advantage>.06 end
+  local winner
+  if supported(ranged) then winner="ranged" end
+  if supported(melee) and (not winner or melee.advantage>ranged.advantage or
+      (melee.advantage==ranged.advantage and melee.last<ranged.last)) then winner="melee" end
+  if winner then e.preferred_ranged=ratios[winner] end
+  e.ranged=e.preferred_ranged
+  if last==winner and winner then
+    local arm=winner=="ranged" and ranged or melee
+    if run>=3 or recent.score+.04<arm.baseline then e.ranged=.5 end
+  elseif not winner and run==1 and last=="ranged" and ranged.pairs==1 and melee.last==0 then
+    -- The first balanced control can also test the other, as yet unseen arm.
+    e.ranged=.25
+  elseif not winner and run==1 and last=="melee" and melee.pairs==1 and ranged.last==0 then
+    e.ranged=.75
+  elseif last=="balanced" then
+    -- Fill both trial arms. Once established, revisit the least recently
+    -- exercised heavy mix after periodic balanced controls.
+    local probe
+    if ranged.pairs<2 or melee.pairs<2 then
+      probe=ranged.pairs<=melee.pairs and "ranged" or "melee"
+    elseif run>=3 or (winner and #eligible-math.min(ranged.last,melee.last)>=5) then
+      probe=ranged.last<=melee.last and "ranged" or "melee"
+    end
+    if probe then e.ranged=ratios[probe] end
+  end
   return e
 end
 
@@ -175,7 +229,7 @@ function trials.evidence(sector,front,tick,target)
       end
     end
   end
-  return {comparisons=0,ranged_wins=0,balanced_wins=0,melee_losses=0,samples=0,ranged=0.5}
+  return empty_evidence()
 end
 
 local function public_trial(row)
@@ -186,7 +240,7 @@ local function public_trial(row)
 end
 
 function trials.summary(tick)
-  local total={samples=0,comparisons=0,fronts=0}
+  local total={samples=0,comparisons=0,fronts=0,melee_wins=0,ranged_wins=0,balanced_wins=0}
   local memory=storage and storage.fed_brood_trials
   if memory and trials.learning() then
     for _,k in ipairs(memory.order) do
@@ -194,13 +248,16 @@ function trials.summary(tick)
       if front.samples>0 then
         total.samples=total.samples+front.samples
         total.comparisons=total.comparisons+front.comparisons
+        total.melee_wins=total.melee_wins+front.melee_wins
+        total.ranged_wins=total.ranged_wins+front.ranged_wins
+        total.balanced_wins=total.balanced_wins+front.balanced_wins
         total.fronts=total.fronts+1
         if front.last_balanced then
-          local a,b=front.last_balanced,front.last_ranged
+          local a,b=front.last_balanced,front.last_heavy
           local completed=math.max(a.tick,b.tick)
           if not total.latest_comparison or total.latest_comparison.completed_tick<completed then
             total.latest_comparison={objective=a.objective,completed_tick=completed,
-              balanced=public_trial(a),ranged_heavy=public_trial(b)}
+              balanced=public_trial(a),[front.last_mix.."_heavy"]=public_trial(b)}
           end
         end
       end

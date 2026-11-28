@@ -8,6 +8,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'Windows-Payload.ps1')
+$version = Get-DirectorReleaseVersion $root
 if (-not $Sdk) {
     $portable = Join-Path $root 'out/dotnet/dotnet.exe'
     $Sdk = if (Test-Path -LiteralPath $portable) { $portable } else { (Get-Command dotnet.exe).Source }
@@ -16,7 +17,6 @@ $Sdk = (Resolve-Path -LiteralPath $Sdk).Path
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $root 'out/windows-release' }
 $out = [IO.Directory]::CreateDirectory($OutputDirectory).FullName
 $work = [IO.Directory]::CreateDirectory((Join-Path $root ('out/publish-' + [guid]::NewGuid().ToString('N')))).FullName
-$version = ([xml](Get-Content -Raw -LiteralPath (Join-Path $root 'setup/EnemyDirector.Setup.csproj'))).Project.PropertyGroup.Version
 $label = "EnemyDirector-Windows-x64-$version"
 
 # Scope the SDK profile to this build, and restore it if invoked from an interactive shell.
@@ -33,6 +33,8 @@ try {
     $env:DOTNET_NOLOGO='1'
     if (-not $PackageSource -and (Test-Path -LiteralPath (Join-Path $root 'out/package-feed'))) { $PackageSource=Join-Path $root 'out/package-feed' }
     $options=@('-c','Release','-r','win-x64','--self-contained','false','-p:UseAppHost=false','-p:PublishSingleFile=false','-p:DebugType=None','-p:NuGetAudit=false','--nologo')
+    # A source archive and a Git checkout must produce the same host and embedded installer pins.
+    $options += '-p:IncludeSourceRevisionInInformationalVersion=false'
     if ($PackageSource) { $options += @('--source',$PackageSource) }
     $hostOut=Join-Path $work 'host'
     & $Sdk publish (Join-Path $root 'host/EnemyDirector.Host.csproj') @options -o $hostOut

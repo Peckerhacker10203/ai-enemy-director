@@ -115,9 +115,19 @@ local function select_units(s,nest,target,tick,rules,ratio,cache)
   return chosen
 end
 
-function front.capacity(s,nest,target,tick,rules,cache)
+local function requested_mix(target,key,tick,rules)
+  if target and key and rules.experience~=false then
+    return brood.mix(contacts.sector(target.position),key,tick,target)
+  end
+  return .5
+end
+
+function front.capacity(s,nest,target,tick,rules,cache,key)
   if not front.available(s,nest) then return 0,{} end
-  local units=select_units(s,nest,target,tick,rules,.5,cache)
+  if not key and target and rules.experience~=false and storage.fed_brood_trials then
+    key=contacts.front_key(nest,target)
+  end
+  local units=select_units(s,nest,target,tick,rules,requested_mix(target,key,tick,rules),cache)
   return #units,units
 end
 
@@ -132,7 +142,7 @@ end
 
 function front.lead_capacity(s,spec,tick,rules,cache)
   if not spec.report or not front.enabled(rules) then return 0 end
-  local count,units=front.capacity(s,spec.nest,spec.report,tick,rules,cache)
+  local count,units=front.capacity(s,spec.nest,spec.report,tick,rules,cache,spec.front)
   if count>6 and tick+90+travel_ticks(spec,units)<=spec.fresh_until then return count end
   return 0
 end
@@ -140,8 +150,7 @@ end
 function front.recruit(s,nest,target,tick,rules,offered,spec)
   if not front.available(s,nest) then return end
   local key=spec and spec.front or contacts.front_key(nest,target)
-  local ratio=.5
-  if rules.experience~=false and key then ratio=brood.mix(contacts.sector(target.position),key,tick,target) end
+  local ratio=requested_mix(target,key,tick,rules)
   local selected=select_units(s,nest,target,tick,rules,ratio)
   if spec and tick+90+travel_ticks(spec,selected)>spec.fresh_until then return end
   local minimum=rules.joint_roster and offered or (offered and offered>6 and math.ceil(offered*.75) or 1)
@@ -159,7 +168,7 @@ function front.recruit(s,nest,target,tick,rules,offered,spec)
     local e=s.nests[s.index[nest.unit_number]]
     if e then e.donor_cursor=(e.donor_cursor or 0)+1 end
   end
-  return group,scout,count,key
+  return group,scout,count,key,ratio
 end
 
 return front

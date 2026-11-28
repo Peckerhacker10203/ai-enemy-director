@@ -1,4 +1,12 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.7.4
+Date: 2026-11-28
+  Features:
+    - Colonies compare melee-heavy, balanced and spitter-heavy waves at each observed front. They recruit the locally successful mix and periodically test it against fresh results. Support reports and strategic briefs include both kinds of comparison.
+  Changes:
+    - The game mod and Windows host now share a release version and lowercase download names. The host download adds "-host" to the mod name.
+    - Saved games retain their learned defenses when upgrading from 0.7.3 with the same combat rules.
+---------------------------------------------------------------------------------------------------
 Version: 0.7.3
 Date: 2026-11-28
   Features:

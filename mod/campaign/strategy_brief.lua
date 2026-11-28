@@ -6,8 +6,9 @@ function brief.for_target(op,tick,enabled)
   if not enabled or not op.front or not op.target or not op.target.valid then return end
   local row=trials.evidence(contacts.sector(op.target.position),op.front,tick,op.target)
   if row.samples>0 then
-    return string.format('%s here: %d witnessed trials, %d comparable pairs. Wins: %d ranged-heavy, %d balanced.',
-      op.target.name,row.samples,row.comparisons,row.ranged_wins,row.balanced_wins)
+    return string.format('%s here: %d witnessed trials, %d comparable pairs. Wins: %d melee-heavy, %d balanced, %d ranged-heavy. Current preference: %d%% ranged. Next trial: %d%% ranged.',
+      op.target.name,row.samples,row.comparisons,row.melee_wins,row.balanced_wins,row.ranged_wins,
+      row.preferred_ranged*100,row.ranged*100)
   end
 end
 

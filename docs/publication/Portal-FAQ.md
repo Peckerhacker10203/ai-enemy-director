@@ -1,6 +1,15 @@
 ## Which download do I need?
 
-Everyone installs **Enemy Director** in Factorio. Joining players on Windows or Linux can use Factorio’s built-in mod sync. The person hosting the game, including a solo player, also needs the **Windows x64 companion** for model-driven play. Open [GitHub Releases](https://github.com/Peckerhacker10203/enemy-director/releases) and choose the Windows host package matching the Factorio 2.0 mod. The supported player-facing launcher uses Windows and Steam.
+Choose the file for your role from the host's [Enemy Director release](https://github.com/Peckerhacker10203/enemy-director/releases/tag/v0.7.4). These are the downloads for version 0.7.4.
+
+| Player | File | Installation |
+|---|---|---|
+| Joining on Windows or Linux | `factorio-enemy-director_0.7.4.zip` | Copy the ZIP unopened to your Factorio mods folder and enable it. |
+| Hosting or playing solo on Windows x64 | `factorio-enemy-director-host_0.7.4.zip` | Extract the ZIP and run `Start.cmd` with Factorio closed. It includes the game mod and starts the game through Steam. |
+
+## How do I update from 0.7.3?
+
+The previous release paired game mod 0.7.3 with Windows host 0.3.5. Both downloads now use the same version number. Back up your save, close Factorio and extract the new host ZIP to a fresh folder. Run its launcher against your existing installation so setup can reuse verified model files. If you selected custom folders, pass the same `-HostDirectory` and `-ModDirectory` to `Install-and-Play.ps1`. Joining players update the game ZIP to match.
 
 ## What happens on first launch?
 

@@ -105,7 +105,7 @@ function engagements.target_available(s,target)
   return engagements.goal_available(s,target.unit_number)
 end
 
-local function start(s,rules,tick,nest,target,kind,model,group,first,count,trip,front_key)
+local function start(s,rules,tick,nest,target,kind,model,group,first,count,trip,front_key,requested_ranged)
   local op = {
     id=group.unique_id, group=group, scout=first, nest=nest, origin=nest.position,
     destination=target.position, objective=target, objective_id=target.unit_number,
@@ -131,6 +131,7 @@ local function start(s,rules,tick,nest,target,kind,model,group,first,count,trip,
     if rules.experience~=false then
       local trial={sector=observations.sector(target.position),front=front_key,objective=target.name,target_id=target.unit_number,
         started=tick,melee=0,ranged=0,dead_melee=0,dead_ranged=0,cost=count,max_health=target.max_health,initial_health=target.health,
+        requested_ranged=requested_ranged,
         uncertain=front_key=='unknown' or front_key:find('+',1,true)~=nil,observed=false}
       for _,member in ipairs(group.members) do
         local role=op.recruits[member.unit_number]
@@ -150,14 +151,14 @@ end
 function engagements.launch(s, rules, tick, nest, target, kind, model,offered,defense_garrison)
   if not engagements.target_available(s,target) then return end
   local garrison = kind == "defend" and (defense_garrison or 1) or (rules.garrison or (rules.reserve and 3 or 2))
-  local group,first,count,key
+  local group,first,count,key,requested_ranged
   if model and kind=="objective" and fronts.enabled(rules) then
-    group,first,count,key=fronts.recruit(s,nest,target,tick,rules,offered)
+    group,first,count,key,requested_ranged=fronts.recruit(s,nest,target,tick,rules,offered)
   else
     group,first,count=groups.recruit(nest,rules.recruit_limit,garrison,kind=="defend" and target or nil)
   end
   if not group then return end
-  local id=start(s,rules,tick,nest,target,kind,model,group,first,count,nil,key)
+  local id=start(s,rules,tick,nest,target,kind,model,group,first,count,nil,key,requested_ranged)
   if not id then group.destroy() return end
   return id,count
 end
