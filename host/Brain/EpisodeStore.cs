@@ -3,13 +3,13 @@ using System.Text.Json;
 
 namespace GegnerKI.Brain;
 
-sealed record Episode(string Id, string Node, string Parent, string Sector, string Outcome, long Tick, string Summary)
+sealed record Episode(string Id, string Node, string Parent, string Sector, string Outcome, long Tick, string Summary, string Mission = "")
 {
     public bool Same(string[] row) => row[0] == Parent && row[1] == Id && row[2] == Sector &&
-        row[3] == Outcome && row[4] == Tick.ToString(CultureInfo.InvariantCulture) && row[5] == Summary;
+        row[3] == Outcome && row[4] == Tick.ToString(CultureInfo.InvariantCulture) && row[5] == Summary && row[6] == Mission;
 }
 
-sealed record Evidence(long Tick, string Outcome, string Summary);
+sealed record Evidence(long Tick, string Outcome, string Summary, string Mission = "");
 sealed record SectorCard(int Samples, int Successes, int Setbacks, Evidence[] Recent, Evidence? LastSuccess, Evidence? LastSetback,
     Lesson? Lesson = null)
 {
@@ -17,7 +17,7 @@ sealed record SectorCard(int Samples, int Successes, int Setbacks, Evidence[] Re
     public SectorCard Observe(Episode e)
     {
         var previous = e.Outcome == "rebuilt" ? Empty : this;
-        var now = new Evidence(e.Tick, e.Outcome, e.Summary);
+        var now = new Evidence(e.Tick, e.Outcome, e.Summary, e.Mission);
         bool success = e.Outcome == "success";
         bool setback = e.Outcome is "failure" or "aborted";
         return new(previous.Samples + 1, previous.Successes + (success ? 1 : 0), previous.Setbacks + (setback ? 1 : 0),
@@ -27,10 +27,10 @@ sealed record SectorCard(int Samples, int Successes, int Setbacks, Evidence[] Re
     public string Describe(string sector)
     {
         var result = new List<string> { $"Observed sector {sector}. Reports {Samples}, successes {Successes}, setbacks {Setbacks}." };
-        if (Lesson != null) result.Add(Lesson.Describe());
+        if (Lesson != null && (!string.IsNullOrEmpty(Lesson.Mission) || Lesson.Id!="repeat-pressure")) result.Add(Lesson.Describe());
         var contrary = Recent[0].Outcome == "success" ? LastSetback : LastSuccess;
         foreach (var evidence in Recent.Append(contrary).OfType<Evidence>().Distinct())
-            result.Add($"Tick {evidence.Tick} [{evidence.Outcome}] {evidence.Summary}");
+            result.Add($"Tick {evidence.Tick} [{(string.IsNullOrEmpty(evidence.Mission) ? "" : evidence.Mission+" ")}{evidence.Outcome}] {evidence.Summary}");
         return string.Join("\n", result);
     }
 }
@@ -55,6 +55,14 @@ sealed class EpisodeStore : IDisposable
                     sector_refs TEXT NOT NULL, card TEXT, PRIMARY KEY(world,node)) WITHOUT ROWID
                 """);
             db.One("CREATE INDEX IF NOT EXISTS episode_ids ON episodes(world,id)");
+            db.One("BEGIN IMMEDIATE");
+            try
+            {
+                if (db.One("SELECT 1 FROM pragma_table_info('episodes') WHERE name='mission'")==null)
+                    db.One("ALTER TABLE episodes ADD COLUMN mission TEXT NOT NULL DEFAULT ''");
+                db.One("COMMIT");
+            }
+            catch { db.One("ROLLBACK"); throw; }
         }
         catch { db.Dispose(); throw; }
     }
@@ -71,12 +79,13 @@ sealed class EpisodeStore : IDisposable
         string[]? row = db.One("SELECT card FROM episodes WHERE world=? AND node=?", world, node);
         return row == null ? null : JsonSerializer.Deserialize<SectorCard>(row[0]);
     }
-    public string History(string world, string node, string sector)
+    public string? SectorHead(string world, string node, string sector)
     {
         string[]? row = db.One("SELECT sector_refs FROM episodes WHERE world=? AND node=?", world, node);
-        var reference = row == null ? null : References(row[0]).FirstOrDefault(r => r.Sector == sector);
-        return ReadCard(world, reference?.Node)?.Describe(sector) ?? "";
+        return row == null ? null : References(row[0]).FirstOrDefault(r => r.Sector == sector)?.Node;
     }
+    public string History(string world, string node, string sector) =>
+        ReadCard(world, SectorHead(world, node, sector))?.Describe(sector) ?? "";
 
     // Insertion and all collision checks share a write transaction across host instances.
     public bool Append(string world, ref string head, Episode e, out bool inserted)
@@ -85,7 +94,7 @@ sealed class EpisodeStore : IDisposable
         db.One("BEGIN IMMEDIATE");
         try
         {
-            var prior = db.One("SELECT parent,id,sector,outcome,tick,summary FROM episodes WHERE world=? AND node=?", world, e.Node);
+            var prior = db.One("SELECT parent,id,sector,outcome,tick,summary,mission FROM episodes WHERE world=? AND node=?", world, e.Node);
             bool advance = e.Parent == head;
             bool valid;
             if (prior != null)
@@ -134,9 +143,9 @@ sealed class EpisodeStore : IDisposable
         var old = refs.FirstOrDefault(r => r.Sector == e.Sector);
         var card = (ReadCard(world, old?.Node) ?? SectorCard.Empty).Observe(e);
         var next = refs.Where(r => r.Sector != e.Sector).Prepend(new SectorRef(e.Sector, e.Node)).Take(RetainedSectors);
-        db.One("INSERT INTO episodes(world,node,parent,id,sector,outcome,tick,summary,sector_refs,card) VALUES(?,?,?,?,?,?,?,?,?,?)",
+        db.One("INSERT INTO episodes(world,node,parent,id,sector,outcome,tick,summary,sector_refs,card,mission) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
             world, e.Node, e.Parent, e.Id, e.Sector, e.Outcome, e.Tick.ToString(CultureInfo.InvariantCulture), e.Summary,
-            JsonSerializer.Serialize(next), JsonSerializer.Serialize(card));
+            JsonSerializer.Serialize(next), JsonSerializer.Serialize(card), e.Mission);
         return true;
     }
     public void Dispose() => db.Dispose();

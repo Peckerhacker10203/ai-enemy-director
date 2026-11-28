@@ -17,7 +17,7 @@ end
 -- Store only animals that the normal recruiter actually selected. Several
 -- targets can be reported from one sector in one draft; retain its largest
 -- opportunity, preserving the first planner-ranked target in case of a tie.
-function mobilization.observe(link,nest,target,units,tick,generation)
+function mobilization.observe(link,nest,target,units,tick,generation,front)
   if not link.session or not units or not visible(nest,target) then return end
   local memory=link.mobilization
   if not memory or memory.session~=link.session or memory.generation~=generation then
@@ -45,7 +45,7 @@ function mobilization.observe(link,nest,target,units,tick,generation)
   end
   if count==0 then return end
   if #rows>=max_sectors then table.remove(rows,1) end
-  rows[#rows+1]={area=sector,nest=nest,target=target,roster=roster,count=count,tick=tick}
+  rows[#rows+1]={area=sector,nest=nest,target=target,roster=roster,count=count,tick=tick,front=front}
 end
 
 local function available(s,row,tick,rules)
@@ -140,7 +140,7 @@ local function best(ops,quota,home,room,slots,size,full_only)
           local row=part.row
           local roster={}
           for _,id in ipairs(part.ids) do roster[id]=row.roster[id] end
-          orders[i]={nest=row.nest,target=row.target,roster=roster,count=#part.ids,tick=row.tick}
+          orders[i]={nest=row.nest,target=row.target,roster=roster,count=#part.ids,tick=row.tick,area=row.area,front=row.front}
         end
       end
     end

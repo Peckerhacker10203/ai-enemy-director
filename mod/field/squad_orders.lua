@@ -4,6 +4,37 @@ local battle = require("field.battle")
 local intelligence = require("field.intelligence")
 local orders = {}
 
+-- Preserve both continuity and the legal default when a busy encounter has
+-- more actions than fit on the wire. Rank sightings before trimming labels.
+local urgency={evacuate=12,retreat=11,fire_wait=10,exploit_gap=9,breach=8,supply_arm=8,
+  stagger=7,worm_counter=7,intercept=5,detour=4,feint=3}
+function orders.model_menu(options,current,previous)
+  if #options<=6 then return options end
+  local ranked={}
+  for i,v in ipairs(options) do
+    local priority=urgency[v.phase] or 1
+    if previous and not previous[v.id] then priority=priority+5 end
+    if v.id==current or i==#options then priority=100 end
+    ranked[i]={index=i,priority=priority}
+  end
+  table.sort(ranked,function(a,b)
+    return a.priority>b.priority or (a.priority==b.priority and a.index<b.index)
+  end)
+  local selected,result={},{}
+  for i=1,6 do selected[ranked[i].index]=true end
+  for i,v in ipairs(options) do if selected[i] then result[#result+1]=v end end
+  return result
+end
+
+function orders.field_advice(options)
+  local present={}
+  for _,v in ipairs(options) do present[v.phase]=true end
+  if present.exploit_gap then return 'Reserve mission: reinforce only while the lead group can still fight. An opening alone is insufficient.' end
+  if present.supply_arm then return 'A witnessed reload depends on its inserter. Compare interrupting ammunition with finishing the gun.' end
+  if present.intercept then return 'Intercept only during the closing window. Keep the original objective when the driver escapes.' end
+  if present.fire_wait or present.stagger then return 'Limit exposure to witnessed fire. Check the second approach before committing reserves.' end
+end
+
 function orders.candidates(op, scout, tick, rules)
   local extra,exclusive=battle.candidates(op,scout,tick,rules)
   if exclusive then return extra end

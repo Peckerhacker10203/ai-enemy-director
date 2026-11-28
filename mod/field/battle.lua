@@ -92,7 +92,6 @@ local function evidence(op,kind,tick,witness,position)
   if op.legacy_profile then return end
   local trial=op.trial
   if not trial or not trial.front or trial.front=='unknown' or trial.front:find('+',1,true) then return end
-  if not (weapons.mobile_enabled() or weapons.active('combat-mechanics-overhaul')) then return end
   b.field_effects=b.field_effects or {}
   local old=b.field_effects[kind]
   if old and tick-old.seen<60 then return end
@@ -149,7 +148,8 @@ function battle.damage(op,event)
     b.shot_tick=event.tick
     b.turret_seen=p.stationary
     b.source_class,b.source_name=p.class,cause.name
-    if p.effect=='line' or p.effect=='area' then evidence(op,p.effect,event.tick,witness,cause.position) end
+    if p.effect=='line' or p.effect=='area' then evidence(op,p.effect,event.tick,witness,cause.position)
+    elseif p.class=='flame' and b.damage_kind=='fire' then evidence(op,'area',event.tick,witness,cause.position) end
   end
 end
 
@@ -557,7 +557,13 @@ function battle.candidates(op,scout,tick,rules)
     end
     return {home(op,b.recall and "retreat" or op.phase,"Bring the surviving group home")},true
   end
-  if op.phase=="breach" or op.phase=="gap_watch" then return breach_options(op,scout,tick) end
+  if op.phase=="breach" or op.phase=="gap_watch" or op.phase=="exploit_gap" then
+    if not observations.hostile(scout,op.objective) then
+      battle.release(op,true)
+      return {home(op,"retreat","Return with the reserve after the breach objective is gone")},true
+    end
+    if op.phase~="exploit_gap" then return breach_options(op,scout,tick) end
+  end
   if b.stagger then
     local stage,reserve=b.stagger,b.reserve
     if not reserve or not groups.owned(reserve) or tick>=stage.deadline or not rules.reserve then
@@ -750,7 +756,7 @@ function battle.outcome(op,reason)
     (b.threat_cleared or (op.lethal_hit and deaths<op.cost)) then return "success" end
   if op.lethal_hit then return "success" end
   if deaths>=math.max(1,math.ceil(op.cost/2)) then return "failure" end
-  if op.hits>0 and op.damage>(b.repaired or 0) then return "success" end
+  if op.hits>0 and op.damage>(b.repaired or 0) then return "partial" end
   return "failure"
 end
 

@@ -1,6 +1,7 @@
 -- A front retains only recent, witnessed trials. Changed approaches, targets
 -- or paid group sizes must earn their own evidence before a paid upgrade.
 local trials={}
+local units=require('campaign.brood_units')
 local MAX_FRONTS,MAX_REPORTS,LIFETIME=64,16,36000
 
 function trials.learning()
@@ -50,6 +51,39 @@ function trials.effects(sector,front,tick)
 end
 
 local ratios={melee=.25,balanced=.5,ranged=.75}
+-- Compare health and prototype/quality distribution inside each role so the
+-- melee/ranged ratio can change while an unrelated evolution jump cannot win.
+function trials.roster(members)
+  local roster={}
+  for _,unit in ipairs(members) do
+    local role=units.role(unit.name)
+    if not role or not unit.health or not unit.max_health or unit.max_health<=0 then return end
+    local bucket=roster[role] or {count=0,health=0,types={}}
+    roster[role]=bucket
+    local name=unit.name..'/'..(unit.quality and unit.quality.name or 'normal')
+    bucket.count=bucket.count+1
+    bucket.health=bucket.health+unit.health/unit.max_health
+    bucket.types[name]=(bucket.types[name] or 0)+1
+  end
+  return roster
+end
+
+local function similar_roster(a,b)
+  if not a or not b then return a==b end
+  for _,role in ipairs{'melee','ranged'} do
+    local x,y=a[role],b[role]
+    if not x or not y then
+      if x~=y then return false end
+    else
+      if math.abs(x.health/x.count-y.health/y.count)>.125 then return false end
+      local overlap=0
+      for name,count in pairs(x.types) do overlap=overlap+math.min(count/x.count,(y.types[name] or 0)/y.count) end
+      if overlap<.85 then return false end
+    end
+  end
+  return true
+end
+
 local function composition(ranged,size)
   local fraction=ranged/size
   if fraction>=.15 and fraction<=.35 then return "melee" end
@@ -67,6 +101,8 @@ local function sample(r,tick)
   if size<1 or r.cost<size then return end
   local initial=r.initial_health or r.max_health
   if not finite(initial) or initial<=0 or initial>r.max_health then return end
+  if not integer(r.approach_losses or 0) or not integer(r.engaged_losses or 0)
+      or (r.approach_losses or 0)+(r.engaged_losses or 0)>r.dead_melee then return end
   -- Charge the full trial cost, including nursery surcharges. Fast clean
   -- kills, a surviving cohort and attributable net damage are distinct facts.
   local elapsed=tick-r.started
@@ -76,6 +112,7 @@ local function sample(r,tick)
   local score=(progress*(0.64+0.12/(1+elapsed/1800))+kill*0.08)*size/r.cost+0.16*survival
   return {started=r.started,tick=tick,objective=r.objective,target=r.target_id,health=r.max_health,
     size=size,cost=r.cost,ranged=r.ranged,melee=r.melee,dead_melee=r.dead_melee,dead_ranged=r.dead_ranged,
+    approach_losses=r.approach_losses,engaged_losses=r.engaged_losses,roster=r.roster,
     mix=composition(r.ranged,size),requested_ranged=r.requested_ranged,score=score,progress=progress,damage=math.min(r.damage,initial),
     destroyed=r.destroyed==true,elapsed=elapsed,initial=initial/r.max_health}
 end
@@ -109,7 +146,7 @@ local function equivalent(a,b)
   -- Entity IDs identify individual kills. A fresh radar can face the same
   -- defense and terrain as its destroyed predecessor in this sector.
   return a.objective==b.objective and math.abs((a.initial or 1)-(b.initial or 1))<=0.125
-    and a.health==b.health and a.size==b.size and a.cost==b.cost
+    and a.health==b.health and a.size==b.size and a.cost==b.cost and similar_roster(a.roster,b.roster)
 end
 
 local function fresh(row,tick)
@@ -118,7 +155,7 @@ end
 
 local function empty_evidence()
   return {comparisons=0,ranged_wins=0,melee_wins=0,balanced_wins=0,melee_losses=0,samples=0,
-    preferred_ranged=.5,ranged=.5}
+    approach_trials=0,engaged_trials=0,preferred_ranged=.5,ranged=.5}
 end
 
 -- Each heavy mix gets its own comparison against balanced controls. Within that
@@ -145,6 +182,8 @@ local function compare_arm(rows,mixes,arm,e)
           if arm=="ranged" and control.melee>0 and control.ranged>0 and
               control.dead_melee/control.melee>=control.dead_ranged/control.ranged+.15 then
             e.melee_losses=e.melee_losses+1
+            if (control.approach_losses or 0)/control.melee>=.15 then e.approach_trials=e.approach_trials+1 end
+            if (control.engaged_losses or 0)/control.melee>=.15 then e.engaged_trials=e.engaged_trials+1 end
           end
           if not e.completed or row.tick>=e.completed then
             e.completed,e.last_balanced,e.last_heavy,e.last_mix=row.tick,control,heavy,arm
@@ -221,9 +260,12 @@ function trials.evidence(sector,front,tick,target)
     -- Use the newest witnessed strength and funding band for this objective.
     -- A destroyed radar can be compared with another radar, while a passing
     -- wall in the same defensive footprint cannot inherit its trial.
+    local known=not target or target.valid==true or (target.valid==nil and integer(target.seen)
+      and integer(target.fresh_until) and tick>=target.seen and tick<=target.fresh_until)
+    if not known then return empty_evidence() end
     for i=#rows,1,-1 do
       local r=rows[i]
-      if fresh(r,tick) and (not target or (target.valid and target.name==r.objective and target.max_health==r.health and
+      if fresh(r,tick) and (not target or (target.name==r.objective and target.max_health==r.health and
           target.health and math.abs(target.health/target.max_health-(r.initial or 1))<=0.125)) then
         return evaluate(rows,tick,r)
       end
@@ -234,6 +276,7 @@ end
 
 local function public_trial(row)
   return {melee=row.melee,ranged=row.ranged,dead_melee=row.dead_melee,dead_ranged=row.dead_ranged,
+    approach_losses=row.approach_losses,engaged_losses=row.engaged_losses,
     cost=row.cost,birth_cost=row.cost-row.size,duration=row.elapsed,
     confirmed_damage=row.damage or row.progress*row.health,max_health=row.health,
     initial_health=(row.initial or 1)*row.health,destroyed=row.destroyed}

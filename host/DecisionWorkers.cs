@@ -65,16 +65,17 @@ internal sealed class DecisionWorkers : IAsyncDisposable
     private const string VulkanServerHash = "81f65c6681d66099e5d48757aa2c050ba958dc43816e584f0bb4181eb7c910d8";
     public DecisionWorkers(Settings settings, HostLog log)
     {
+        var liquid = new Worker(settings, log, "operation", "d1-2B-Q4_K_M.gguf", "adca5789ad30ae6027e8e936749bb9f19673097492ab26fa1c5b69643ca50b4b");
         workers = new()
         {
-            ["tactic"] = new(settings, log, "tactic", "Laya-Q8_0.gguf", "ac6a51fd7a7907bc9dd61e85f7e6b989f57a635e2232a8f0345f5c51ca6cb3ea"),
-            ["operation"] = new(settings, log, "operation", "d1-2B-Q4_K_M.gguf", "adca5789ad30ae6027e8e936749bb9f19673097492ab26fa1c5b69643ca50b4b"),
+            ["tactic"] = settings.ModelMode=="compact" ? liquid : new(settings, log, "tactic", "Laya-Q8_0.gguf", "ac6a51fd7a7907bc9dd61e85f7e6b989f57a635e2232a8f0345f5c51ca6cb3ea"),
+            ["operation"] = liquid,
         };
-        tasks = workers.Values.Select(w => Task.Run(() => w.SuperviseAsync(lifetime.Token))).ToArray();
+        tasks = workers.Values.Distinct().Select(w => Task.Run(() => w.SuperviseAsync(lifetime.Token))).ToArray();
     }
     public string Status(string role) => workers[role].Status;
     public Task<string?> ChooseAsync(string role, string state, SortedDictionary<string, string> options, CancellationToken token)
-        => workers[role].ChooseAsync(state, options, token);
+        => workers[role].ChooseAsync(role == "tactic", state, options, token);
     public async ValueTask DisposeAsync()
     {
         await lifetime.CancelAsync();
@@ -88,7 +89,7 @@ internal sealed class DecisionWorkers : IAsyncDisposable
         private volatile ActiveWorker? client;
         private volatile string status = "loading";
         public string Status => status;
-        private readonly SemaphoreSlim queue = new(1);
+        private readonly DecisionQueue queue = new();
         private static async Task<string> Hash(string path, CancellationToken token)
         {
             await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 128 * 1024, true);
@@ -242,11 +243,11 @@ internal sealed class DecisionWorkers : IAsyncDisposable
             }
         }
 
-        public async Task<string?> ChooseAsync(string state, SortedDictionary<string, string> options, CancellationToken token)
+        public async Task<string?> ChooseAsync(bool tactical, string state, SortedDictionary<string, string> options, CancellationToken token)
         {
             var active = client;
             if (active == null) return null;
-            await queue.WaitAsync(token);
+            await queue.EnterAsync(tactical,token);
             try
             {
                 if (active != client || status != "ready") return null;

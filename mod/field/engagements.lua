@@ -132,6 +132,7 @@ local function start(s,rules,tick,nest,target,kind,model,group,first,count,trip,
       local trial={sector=observations.sector(target.position),front=front_key,objective=target.name,target_id=target.unit_number,
         started=tick,melee=0,ranged=0,dead_melee=0,dead_ranged=0,cost=count,max_health=target.max_health,initial_health=target.health,
         requested_ranged=requested_ranged,
+        roster=brood.roster(group.members),struck={},approach_losses=0,engaged_losses=0,
         uncertain=front_key=='unknown' or front_key:find('+',1,true)~=nil,observed=false}
       for _,member in ipairs(group.members) do
         local role=op.recruits[member.unit_number]
@@ -200,6 +201,9 @@ function engagements.hit(cause,target,damage,remaining)
     and op.target_id==op.objective_id then
     op.hits=op.hits+1
     op.damage=op.damage+damage
+    if damage>0 and op.trial and op.trial.struck and op.recruits[cause.unit_number]=='melee' then
+      op.trial.struck[cause.unit_number]=true
+    end
     battle.note_hit(op,game.tick,remaining)
     if remaining and remaining<=0 then
       op.lethal_hit=true
@@ -247,7 +251,26 @@ function engagements.battle_damage(event)
   end
 end
 
-function engagements.death(entity)
+local function melee_loss(op,unit,cause)
+  local trial=op.trial
+  if not trial.struck or not observations.hostile(unit,cause) or not op.objective.valid then return end
+  local command=op.group and op.group.valid and op.group.command
+  if not command or command.type~=defines.command.attack or command.target~=op.objective then return end
+  local sight=math.min(36,unit.prototype.vision_distance or 30)
+  local function visible(other)
+    return (unit.position.x-other.position.x)^2+(unit.position.y-other.position.y)^2<=sight^2
+  end
+  if not visible(cause) or not visible(op.objective) then return end
+  if trial.struck[unit.unit_number] then trial.engaged_losses=trial.engaged_losses+1;return end
+  local own,target=unit.bounding_box,op.objective.bounding_box
+  local attack=unit.prototype.attack_parameters
+  if not own or not target or not attack then return end
+  local dx=math.max(0,own.left_top.x-target.right_bottom.x,target.left_top.x-own.right_bottom.x)
+  local dy=math.max(0,own.left_top.y-target.right_bottom.y,target.left_top.y-own.right_bottom.y)
+  if dx*dx+dy*dy>attack.range^2 then trial.approach_losses=trial.approach_losses+1 end
+end
+
+function engagements.death(entity,cause)
   local s=storage.fed_combat
   if not s or not entity.valid then return end
   for _,op in pairs(s.operations) do
@@ -258,7 +281,11 @@ function engagements.death(entity)
         local owned=(g==op.group and groups.owned(op)) or (b.reserve and g==b.reserve.group and groups.owned(b.reserve))
           or (b.rescue and g==b.rescue.group and groups.owned(b.rescue))
         local role=op.recruits[entity.unit_number]
-        if owned then op.trial["dead_"..role]=op.trial["dead_"..role]+1 else op.trial.uncertain=true end
+        if owned then
+          op.trial["dead_"..role]=op.trial["dead_"..role]+1
+          if role=='melee' and g==op.group then melee_loss(op,entity,cause) end
+        else op.trial.uncertain=true end
+        if op.trial.struck then op.trial.struck[entity.unit_number]=nil end
       end
       op.recruits[entity.unit_number]=nil
       op.deaths=op.deaths+1
@@ -314,7 +341,17 @@ local function model_order(op, options, tick)
   local group=tostring(op.id)
   local current
   local public,signature={},{}
-  for i,v in ipairs(options) do
+  local objective_name=op.objective_name or (op.objective.valid and op.objective.name:sub(1,48)) or "objective"
+  local ids={}
+  for i,v in ipairs(options) do ids[i]=v.id end
+  local all=table.concat(ids,';')
+  if op.all_options~=all then
+    op.before_options,op.previous_options=op.previous_options,{}
+    for _,id in ipairs(ids) do op.previous_options[id]=true end
+    op.all_options=all
+  end
+  local offered=orders.model_menu(options,op.choice_id,op.before_options)
+  for _,v in ipairs(offered) do
     if v.id==op.choice_id then current=v end
     local label
     if v.label then label=v.label
@@ -322,11 +359,9 @@ local function model_order(op, options, tick)
     elseif v.phase=="feint" then label="Feint toward second visible radar for up to 90 ticks"
     elseif v.phase=="detour" then label="Take visible side route around obstruction"
     elseif v.phase=="defend" then label="Protect the threatened nest"
-    else label="Continue to observed "..op.objective.name end
-    if i<=3 or v.id==op.choice_id or i==#options then
-      public[#public+1]={id=v.id,label=label}
-      signature[#signature+1]=v.id
-    end
+    else label="Continue to observed "..objective_name end
+    public[#public+1]={id=v.id,label=label}
+    signature[#signature+1]=v.id
   end
   -- Restore a legal base order immediately when a detour or intercept expires.
   if not current then
@@ -357,11 +392,13 @@ local function model_order(op, options, tick)
   local prompt="Current order "..op.phase..". "..condition
   for _,v in ipairs(options) do
     if v.phase=='exploit_gap' then
-      prompt="The mission is to reach the "..op.objective.name:sub(1,48)..
+      prompt="The mission is to reach the "..objective_name..
         ". The scout confirmed the breach is open for the reserve. "..condition
     end
   end
   local danger=op.known_danger
+  local advice=orders.field_advice(offered)
+  if advice then prompt=prompt..' '..advice end
   if danger and tick-danger.seen<=1800 and op.scout.valid then
     local p,q=op.scout.position,danger.position
     if (p.x-q.x)^2+(p.y-q.y)^2<=24^2 then
@@ -378,8 +415,16 @@ local function finish(s,op,tick,reason)
   battle.release(op,false)
   battle.finish_whole_escort(op,reason)
   bridge.cancel("tactic",tostring(op.id))
-  local outcome=battle.outcome(op,reason)
   bridge.cancel("operation","muster:"..op.id)
+  if op.field_observer and ((op.deaths or 0)>=op.cost or reason=="group lost" or reason=="no surviving scout") then
+    -- The home nest knows the paid departure. With no field witness it cannot
+    -- attribute a kill, diagnose a weapon or train on the target's final health.
+    bridge.record(op.sector,"lost-contact",tick,
+      string.format("Lost contact with the distant group. %d units were dispatched. Objective outcome unknown.",op.cost),
+      nil,op.legacy_profile,op.id,"raid")
+    return
+  end
+  local outcome=battle.outcome(op,reason)
   local comparison
   if op.trial then
     battle.deliver_effects(op,tick)
@@ -416,7 +461,7 @@ local function finish(s,op,tick,reason)
   if op.trial and op.trial.front and op.trial.front:find('|',1,true) then
     note=observations.brief(op.trial.front):sub(1,128)..'. '..note
   end
-  bridge.record(op.sector,outcome,tick,note,op.trial and op.trial.front,op.legacy_profile)
+  bridge.record(op.sector,outcome,tick,note,op.trial and op.trial.front,op.legacy_profile,op.id,op.kind=='defend' and 'defend' or 'raid')
 end
 
 local function paid_strength(op)

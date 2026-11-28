@@ -56,11 +56,11 @@ local function damage_reach(raw,node,resist,depth,ground)
   end
   return math.min(best,node.max_range or 1000000,node.max_length or 1000000,node.type=='line' and node.range or 1000000)
 end
-local function usable_round(raw,mode,resist,ground)
+local function usable_round(raw,mode,resist,ground,target)
   if not mode then return end
   if mode.target_filter then
     local suitable=false
-    for _,name in ipairs(mode.target_filter) do if name=='fed-siege-ii-spitter' then suitable=true end end
+    for _,name in ipairs(mode.target_filter) do if name==target then suitable=true end end
     if not suitable then return end
   end
   local limit=damage_reach(raw,mode.action,resist,0,ground)
@@ -99,7 +99,8 @@ function catalog.build(raw)
     local r=extra or {};r.requires=input;r.yields=output;rules[#rules+1]=r
   end
   local ground={}
-  local siege=raw.unit['fed-siege-ii-spitter']
+  local target=raw.unit['fed-siege-ii-spitter'] and 'fed-siege-ii-spitter' or 'fed-siege-spitter'
+  local siege=raw.unit[target]
   if not siege then return graph end
   local resist={}
   for _,r in ipairs(siege.resistances or {}) do resist[r.type]=r.percent or 0 end
@@ -180,7 +181,7 @@ function catalog.build(raw)
       if mode.source_type=='turret' then selected=mode;break end
       if not mode.source_type or mode.source_type=='default' then selected=mode end
     end
-    local round=usable_round(raw,selected,resist,ground)
+    local round=usable_round(raw,selected,resist,ground,target)
     local cat=ammo.ammo_category
     if round and cat then
       round.requirement='round:'..cat..':'..round.factor..':'..round.limit
@@ -206,7 +207,7 @@ function catalog.build(raw)
             for _,key in ipairs(keys(rounds[cat])) do register(rounds[cat][key],{key}) end
           end
         else
-          local round=usable_round(raw,a.ammo_type,resist,ground)
+          local round=usable_round(raw,a.ammo_type,resist,ground,target)
           if round then
             if kind=='fluid-turret' then
               for _,fluid in ipairs(a.fluids or {}) do register(round,{'fluid:'..fluid.type}) end

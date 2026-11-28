@@ -1,0 +1,6 @@
+[
+  { "name": "waiting", "inMod": true },
+  { "name": "reference", "inMod": true, "runtimeGlobalSettings": { "fed-reference-mode": true } },
+  { "name": "disabled", "inMod": true, "runtimeGlobalSettings": { "fed-map-enabled": false } },
+  { "name": "unrequested", "inMod": true }
+]

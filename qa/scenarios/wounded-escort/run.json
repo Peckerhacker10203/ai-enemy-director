@@ -1,0 +1,5 @@
+[
+  {"name":"detached","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"nightmare","fed-dynamic-pauses":false}},
+  {"name":"whole","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"nightmare","fed-dynamic-pauses":false}},
+  {"name":"foreign","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"nightmare","fed-dynamic-pauses":false}}
+]

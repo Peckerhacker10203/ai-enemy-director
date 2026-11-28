@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../shared/HostControl.cs" />
+    <Compile Include="../../setup/Installation.cs" />
+    <Compile Include="../../setup/ManagedApplication.cs" />
+    <Compile Include="../../setup/LocalGameLink.cs" />
+    <Compile Include="../../setup/ArtifactCache.cs" />
+    <EmbeddedResource Include="fixture-host.sha256" LogicalName="EnemyDirector.Host.sha256" />
+  </ItemGroup>
+</Project>

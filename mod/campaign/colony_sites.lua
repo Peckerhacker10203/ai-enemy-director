@@ -26,7 +26,7 @@ local function remove_slot(st,list,e,field)
 end
 
 local function keep(e,tick)
-  return e.parent or #e.children>0 or e.mission or e.incoming or (e.worm and e.worm.valid)
+  return e.parent or #e.children>0 or (e.relief and #e.relief>0) or e.mission or e.incoming or (e.worm and e.worm.valid)
     or tick<(e.role_expires or 0) or tick<(e.ready or 0) or tick<(e.build_ready or 0)
 end
 

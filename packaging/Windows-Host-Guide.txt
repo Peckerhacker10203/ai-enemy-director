@@ -33,6 +33,16 @@ Hosting or playing alone
    play. Load the map and open Enemy Director. Laya and d1 should both
    report "ready" after their first load. Mother Brain can stay off.
 
+Compact mode for a smaller installation
+
+From the extracted folder, run .\Install-and-Play.ps1 -Action Install -ModelMode compact.
+You can also select Compact mode in the setup window. This installs the original
+Liquid d1-2B Q4_K_M model only. A single worker handles operations and tactics.
+During mixed requests it services up to three queued tactical calls before the
+next waiting operation. The game panel shows Liquid for both roles. Setup keeps
+the selection on repair and update. To restore separate Laya and Liquid workers,
+run the same command with -ModelMode dual. Both modes support Mother Brain.
+
 Joining another player's game
 
 Get the game mod ZIP for the host's Enemy Director release from GitHub.

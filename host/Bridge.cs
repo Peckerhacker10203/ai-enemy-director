@@ -246,7 +246,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
             _ = Task.Run(MarkInstalledSlot);
         }
         Send(active.Peer, active.ConsoleReply, new { v = 1, kind = ready ? "ready" : "loading", world, worldId = active.World, boot = active.Boot, session = active.Id,
-            status, challenge, roles = new { tactic, operation, brain = brainStatus }, brainStatus, brainDetail = brainService?.LastDetail,
+            status, challenge, modelMode = config.ModelMode, roles = new { tactic, operation, brain = brainStatus }, brainStatus, brainDetail = brainService?.LastDetail,
             profiles = (brainService?.Profiles ?? []).Where(x => x.Length <= 48).Take(8).ToArray() });
     }
     private void MarkInstalledSlot()
@@ -309,7 +309,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
         s.Jobs[role]++;
         var resident = workers;
         string sector = Id(p, "sector") ?? group;
-        var packet = role == "plan" ? p.Clone() : default;
+        var packet = role == "plan" || (role == "operation" && s.Experience) ? p.Clone() : default;
         var token = cts.Token;
         _ = Task.Run(async () =>
         {
@@ -327,7 +327,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
                 {
                     if (role == "operation" && s.Experience && s.Brain.IsCompletedSuccessfully && s.Brain.Result is { } b)
                     {
-                        var history = b.History(sector);
+                        var history = FrontHistory.Read(packet,b.History,sector);
                         if (history.Length > 0) state += "\nPrevious observations: " + history[..Math.Min(480, history.Length)];
                     }
                     choice = await resident!.ChooseAsync(role, state, options, token);

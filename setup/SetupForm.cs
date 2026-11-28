@@ -8,6 +8,7 @@ internal sealed class SetupForm : Form
     private readonly ComboBox backend = new() { DropDownStyle=ComboBoxStyle.DropDownList, Width=190 };
     private readonly Label hardware = new() { AutoSize=true, MaximumSize=new Size(630,0), Text="Detecting graphics adapters…" };
     private readonly Label amount = new() { AutoSize=true };
+    private readonly CheckBox compact = new() { Text="Compact mode — use Liquid for tactics and operations", AutoSize=true };
     private readonly Label status = new() { AutoSize=true, MaximumSize=new Size(630,0) };
     private readonly ProgressBar progress = new() { Width=580, Height=12 };
     private readonly Button apply = new() { Text="Set up model host", AutoSize=true };
@@ -33,7 +34,8 @@ internal sealed class SetupForm : Form
         row.Controls.Add(new Label{Text="Runtime",AutoSize=true,Margin=new Padding(0,6,12,0)});
         row.Controls.Add(backend); Add(row);
         backend.Items.AddRange(Catalog.Engines); backend.SelectedIndex=0;
-        Add(amount); Add(shortcut); Add(autostart);
+        compact.Checked=install.Read()?.Current.ModelMode=="compact";
+        Add(compact); Add(amount); Add(shortcut); Add(autostart);
         var buttons=new FlowLayoutPanel{AutoSize=true}; buttons.Controls.Add(apply);buttons.Controls.Add(cancel); Add(buttons);
         Add(progress); Add(status);
         var stopHost=new Button{Text="Stop model host",AutoSize=true}; Add(stopHost);
@@ -54,14 +56,20 @@ internal sealed class SetupForm : Form
         };
         Add(driver);
         profiles.Click+=(_,_)=>ProfileEditor.ShowFor(this,install.Data);
-        rollback.Click+=async (_,_)=>await Work("rollback",async token=>{ var slot=await install.RollbackAsync(token); status.Text="Restored backend: "+slot.Backend; });
+        rollback.Click+=async (_,_)=>await Work("rollback",async token=>{
+            var slot=await install.RollbackAsync(token);
+            compact.Checked=slot.ModelMode=="compact";
+            status.Text="Restored backend: "+slot.Backend;
+        });
         backend.SelectedIndexChanged+=(_,_)=>UpdateAmount();
+        compact.CheckedChanged+=(_,_)=>UpdateAmount();
         cancel.Click+=(_,_)=>operation?.Cancel();
         apply.Click+=async (_,_)=>await Work("install",async token=>
         {
             var selected=(string)backend.SelectedItem!;
+            var modelMode=compact.Checked?"compact":"dual";
             var notifications=new Progress<string>(message=>status.Text=message);
-            var slot=await Task.Run(()=>install.InstallBestAsync(selected,adapters,cuda,Program.Payload,null,false,notifications,token),token);
+            var slot=await Task.Run(()=>install.InstallBestAsync(selected,adapters,cuda,Program.Payload,null,false,notifications,token,modelMode),token);
             if (shortcut.Checked) install.Shortcut(false);
             if (autostart.Checked) install.Shortcut(true);
             status.Text=$"Model host ready on {slot.Device}. Use Start.cmd in the extracted package to launch Factorio.";
@@ -96,20 +104,20 @@ internal sealed class SetupForm : Form
     private void UpdateAmount()
     {
         var engine=Catalog.Select((string?)backend.SelectedItem??"auto",adapters,cuda);
-        var files=Catalog.Files(engine);
+        var files=Catalog.Files(engine,compact.Checked?"compact":"dual");
         var missing=files.Where(a=>!File.Exists(Path.Combine(install.Root,"cache",a.Sha256)) ||
             new FileInfo(Path.Combine(install.Root,"cache",a.Sha256)).Length!=a.Size).Sum(a=>a.Size);
-        amount.Text=$"{engine}  ·  Estimated download {missing/1e9:F2} GB  ·  Laya Q8 and Liquid Q4";
+        amount.Text=$"{engine}  ·  Estimated download {missing/1e9:F2} GB  ·  {(compact.Checked?"Liquid Q4":"Laya Q8 and Liquid Q4")}";
     }
     private async Task Work(string name, Func<CancellationToken,Task> action)
     {
         if(operation!=null)return;
-        operation=new(); apply.Enabled=driver.Enabled=backend.Enabled=false;cancel.Enabled=true;
+        operation=new(); apply.Enabled=driver.Enabled=backend.Enabled=compact.Enabled=false;cancel.Enabled=true;
         progress.Style=ProgressBarStyle.Marquee;
         HostSupport.Record(install.Data,name,"started");
         try {await action(operation.Token);HostSupport.Record(install.Data,name,"completed");}
         catch(OperationCanceledException){status.Text="Setup canceled. Verified files are cached for the next run.";HostSupport.Record(install.Data,name,"canceled");}
         catch(Exception e){status.Text=e.Message;HostSupport.Record(install.Data,name,"failed",e);}
-        finally{operation.Dispose();operation=null;apply.Enabled=driver.Enabled=backend.Enabled=true;cancel.Enabled=false;progress.Style=ProgressBarStyle.Blocks;UpdateAmount();}
+        finally{operation.Dispose();operation=null;apply.Enabled=driver.Enabled=backend.Enabled=compact.Enabled=true;cancel.Enabled=false;progress.Style=ProgressBarStyle.Blocks;UpdateAmount();}
     }
 }

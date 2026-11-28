@@ -1,9 +1,11 @@
 # Enemy Director gallery
 
-**Decision orders.** The optional Mother Brain sets priorities when the colony can afford to act. Liquid d1-2B chooses funded operations. Laya 421M responds when a group in the field encounters danger or loses its target. Factorio checks each order before applying it to the shared game.
+**Decision orders.** On the Windows host, Liquid d1-2B chooses colony operations and Laya 421M takes tactical decisions for deployed groups. Compact mode runs both roles on one Liquid worker. An optional Mother Brain can set a priority or protect a reserve. Factorio checks whether an order is still possible before applying it to the shared game.
 
-**Group composition.** The same three mixes attacked two radars in Factorio 2.0.77. Each wave had eight small units and 145 ticks to deal damage. Six spitters dealt 72 damage across water. Six biters dealt 192 on dry ground where they could surround the radar. Repeating each trial produced the same damage. In separate adaptive encounters, the learner came to prefer the opposite mixes at the two fronts.
+**A reserve order in play.** In a Factorio 2.0.77 session with Enemy Director 0.8.0, Qwen chose to hold a reserve. Factorio protected 75 credits and offered two raids of at most six animals each. Liquid sent four on one of them. The group later damaged its objective. The lowest balance sampled during the reserve was 81 credits. [Recorded order, limits and outcome](reserve-trace.json)
 
-The table shows the controlled trials in their prescribed order. The adaptive runs chose their own waves. A previously unseen front began with an even mix. The measurements apply to these two radar layouts. [Measurements for both runs](front-trials.json) · [Factorio test scenario](../../../qa/compat_mods_scenes/matched_waves.lua)
+**Group composition.** The same three mixes attacked two radars in Factorio 2.0.77. Each wave had eight small units and 145 ticks to deal damage. The six-spitter group dealt 72 damage across water. The six-biter group dealt 192 on dry ground where it could surround the radar. Repeating each trial produced the same damage.
 
-Both panels are original illustrations for Enemy Director. The renderer uses Titillium Web from the reader's local Factorio installation. [Figure source](../draw_figures.py)
+The six rows come from the controlled trials in Enemy Director 0.7.4. In separate encounters the learner started with an even mix and came to prefer different mixes at the two fronts. Tests during 0.8.0 development reproduced all six rows at the same two sites and compared four more layouts. [Original controlled and adaptive trials](front-trials.json) · [Five-layout comparison](../brood-comparisons.jsonl) · [Factorio test scenario](../../../qa/compat_mods_scenes/matched_waves.lua)
+
+These are original diagrams for Enemy Director. To regenerate them, install Pillow for Python and pass the path to your Factorio installation’s `data/core/fonts` directory to `python docs/publication/draw_figures.py --font-dir`. The renderer uses Titillium Web. [Figure source](../draw_figures.py)

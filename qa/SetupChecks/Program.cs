@@ -1,0 +1,101 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using EnemyDirector.Setup;
+
+static void Check(bool ok, string why)
+{
+    if (!ok) throw new Exception(why);
+}
+
+var data = Enumerable.Range(0, 2200).Select(i => (byte)i).ToArray();
+var hash = Convert.ToHexStringLower(SHA256.HashData(data));
+var asset = new Asset("fixture.bin", "https://example.invalid/fixture", hash, data.Length);
+var scratch = Path.Combine(Path.GetTempPath(), "fed-setup-check-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(scratch);
+try
+{
+    foreach (var test in new[] { "resume", "changed", "wrong-range", "partial-complete", "damaged-full", "fresh" })
+    {
+        var path = Path.Combine(scratch, test);
+        Directory.CreateDirectory(path);
+        var part = Path.Combine(path, hash + ".part");
+        if (test != "fresh")
+        {
+            var existing = test is "partial-complete" or "damaged-full" ? data.ToArray() : data[..500];
+            if (test == "damaged-full") existing[0] ^= 1;
+            File.WriteAllBytes(part, existing);
+            File.WriteAllText(part + ".etag", "\"old\"");
+        }
+        var calls = 0;
+        using var client = new HttpClient(new Responder(req =>
+        {
+            calls++;
+            var from = req.Headers.Range?.Ranges.Single().From;
+            if (test == "resume" || (test == "wrong-range" && calls == 1))
+            {
+                Check(from == 500 && req.Headers.IfRange?.EntityTag?.Tag == "\"old\"", "lost validators");
+                var response = new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = new ByteArrayContent(data[500..]) };
+                response.Headers.ETag = new EntityTagHeaderValue("\"old\"");
+                response.Content.Headers.ContentRange = new ContentRangeHeaderValue(test == "wrong-range" ? 501 : 500, data.Length-1, data.Length);
+                return response;
+            }
+            var full = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(data) };
+            full.Headers.ETag = new EntityTagHeaderValue("\"new\"");
+            return full;
+        }));
+        var cache = new ArtifactCache(path, client);
+        var verified = await cache.EnsureAsync(asset, null, false, null, default);
+        Check(File.ReadAllBytes(verified).SequenceEqual(data), test + " corrupted data");
+        Check(calls == (test == "partial-complete" ? 0 : test == "wrong-range" ? 2 : 1), test + " unexpected transfers");
+        var previous = calls;
+        await cache.EnsureAsync(asset, null, true, null, default);
+        Check(calls == previous, test + " offline cache miss");
+    }
+    var nvidia = new Adapter("RTX", 0x10de, 1, 16000);
+    var amd = new Adapter("Radeon", 0x1002, 1, 8000);
+    var compact = Catalog.Files("cpu", "compact");
+    Check(compact.Count(a => a.Name.EndsWith(".gguf")) == 1 && compact.Any(a => a.Name.StartsWith("d1-2B")),
+        "compact installation fetches just one Liquid model");
+    Check(Catalog.Files("cpu").Count(a => a.Name.EndsWith(".gguf")) == 2, "default installation keeps both models");
+    Check(Catalog.Select("auto", [nvidia], new Version(13,4)) == "cuda-13.4", "CUDA preference");
+    Check(Catalog.Select("auto", [nvidia], new Version(12,6)) == "cuda-12.4", "older driver");
+    Check(Catalog.Select("auto", [amd], null) == "vulkan", "AMD Vulkan fallback");
+    Check(DisplayDrivers.Matches("Display", @"PCI\VEN_10DE&DEV_0001&SUBSYS_12345678", nvidia), "exact PCI match");
+    Check(!DisplayDrivers.Matches("Display", @"PCI\VEN_10DE&DEV_00010", nvidia), "accepted longer PCI id");
+    Check(!DisplayDrivers.Matches("Media", @"PCI\VEN_10DE&DEV_0001", nvidia), "accepted other device class");
+    try { await Hardware.VerifyRuntimeAsync(Path.Combine(scratch,"missing.exe"),"vulkan",[amd],default); throw new Exception("unusable runtime accepted"); }
+    catch (BackendUnavailable) { }
+    var install = new Installation(scratch);
+    Directory.CreateDirectory(install.Data);
+    File.WriteAllLines(Path.Combine(install.Data,"host.log"), [
+        "2026-01-01T00:00:00Z choice role=tactic latency_ms=19",
+        "2026-01-01T00:00:01Z choice role=tactic latency_ms=27",
+        "2026-01-01T00:00:02Z tactic error IOException: C:/Users/private/example.gguf; retry in 5s",
+        "2026-01-01T00:00:03Z brain call=review result=http-503",
+        "2026-01-01T00:00:03Z brain call=probe result=response-refused",
+        "2026-01-01T00:00:03Z brain call=probe result=private",
+        "2026-01-01T00:00:03Z arbitrary secret https://example.invalid/bearer-key"]);
+    HostSupport.Record(install.Data,"install","started");
+    HostSupport.Record(install.Data,"install","failed",new IOException("access-token-value"));
+    var report=HostSupport.Export(install);
+    var reportRoot=System.Text.Json.JsonDocument.Parse(report).RootElement;
+    Check(reportRoot.GetProperty("decisions").GetProperty("tactic").GetProperty("p95_ms").GetInt32()==27,"support statistics");
+    Check(reportRoot.GetProperty("roles").GetProperty("tactic").GetProperty("errors").GetInt32()==1,"support missing worker error");
+    Check(reportRoot.GetProperty("brain_calls").GetProperty("review").GetProperty("http-503").GetInt32()==1 &&
+        reportRoot.GetProperty("roles").GetProperty("plan").GetProperty("state").GetString()=="response-refused","support classifies sanitized model errors");
+    Check(!report.Contains("private") && !report.Contains("bearer-key") && !report.Contains("access-token"),"sensitive diagnostic details");
+    Check(Catalog.Select("auto", [], null) == "cpu", "CPU fallback");
+    Check(Catalog.Select("cpu", [nvidia], null) == "cpu", "explicit CPU");
+    Console.WriteLine("PASS cache, offline repeat, wrong-range recovery, GPU selection");
+}
+finally
+{
+    Directory.Delete(scratch, true);
+}
+
+sealed class Responder(Func<HttpRequestMessage,HttpResponseMessage> handle) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+        Task.FromResult(handle(request));
+}

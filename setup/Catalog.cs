@@ -24,7 +24,12 @@ public static class Catalog
         ["rocm-10.0"] = [Zip("llama-b11960-bin-win-rocm-10.0-x64.zip",264908778,"7036a6008ea4b83229f5db5b0624f5c880a0c49c57aa38d904d0419ce74783b4")]
     };
     public static string[] Engines => ["auto", .. Backends.Keys];
-    public static Asset[] Files(string engine) => [.. Weights, .. Backends[engine]];
+    public static Asset[] Files(string engine, string modelMode = "dual") => modelMode switch
+    {
+        "dual" => [.. Weights, .. Backends[engine]],
+        "compact" => [Weights[1], .. Backends[engine]],
+        _ => throw new ArgumentException("Choose dual or compact model mode.")
+    };
     public static string Select(string requested, IReadOnlyList<Adapter> devices, Version? cuda)
     {
         if (requested != "auto")

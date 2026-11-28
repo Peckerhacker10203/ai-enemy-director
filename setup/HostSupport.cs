@@ -10,7 +10,7 @@ public static class HostSupport
     private static readonly Regex Choice = new(@"^choice role=(operation|tactic|plan) latency_ms=(\d{1,8})$");
     private static readonly Regex Worker = new(@"^(operation|tactic) (?:health=)?(ready|stopped|error)\b");
     private static readonly Regex Failure = new(@"^decision unavailable role=(operation|tactic|plan)\b");
-    private static readonly Regex BrainCall = new(@"^brain call=(plan|probe|review) result=(ready|http-[1-5][0-9]{2}|response-malformed|response-too-large|choice-not-offered|response-truncated|response-refused|network-error|credentials-unavailable|timeout|invalid-request|busy)\z");
+    private static readonly Regex BrainCall = new(@"^brain call=(plan|probe|review) result=(ready|http-[1-5][0-9]{2}|response-malformed|response-too-large|choice-not-offered|response-truncated|response-refused|network-error|credentials-unavailable|timeout|invalid-request|busy|canceled|stale-front)\z");
 
     public static void Record(string data, string operation, string result, Exception? failure = null)
     {
@@ -65,7 +65,7 @@ public static class HostSupport
                 if (kind!="review")
                 {
                     states["plan"]=result;
-                    if (result!="ready") errors["plan"]++;
+                    if (result is not ("ready" or "canceled" or "stale-front")) errors["plan"]++;
                 }
             }
         }
@@ -75,16 +75,18 @@ public static class HostSupport
             int? Percentile(double p) => k.Value.Count==0 ? null : k.Value[(int)Math.Ceiling(p*k.Value.Count)-1];
             return new { count=k.Value.Count,p50_ms=Percentile(.50),p95_ms=Percentile(.95) };
         });
-        string backend="unknown";
+        string backend="unknown", modelMode="unknown";
         try
         {
-            var current=install.Read()?.Current.Backend;
-            if (current!=null && Catalog.Engines.Contains(current)) backend=current;
+            var current=install.Read()?.Current;
+            if (current!=null && Catalog.Engines.Contains(current.Backend)) backend=current.Backend;
+            if (current?.ModelMode is "dual" or "compact") modelMode=current.ModelMode;
+            if (modelMode=="compact") states["tactic"]=states["operation"];
         }
         catch(Exception e) when(e is IOException or UnauthorizedAccessException or JsonException) { }
         return JsonSerializer.Serialize(new
         {
-            schema=1, time_utc=DateTimeOffset.UtcNow, runtime=Catalog.Build, backend,
+            schema=1, time_utc=DateTimeOffset.UtcNow, runtime=Catalog.Build, backend, model_mode=modelMode,
             roles=states.ToDictionary(k=>k.Key,k=>new { state=k.Value,errors=errors[k.Key] }),
             decisions, brain_calls=brainCalls, setup=Lines(install.Data,"setup.log").Where(line=>SetupEntry.IsMatch(line)).TakeLast(24)
         },new JsonSerializerOptions { WriteIndented=true });

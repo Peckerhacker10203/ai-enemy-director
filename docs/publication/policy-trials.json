@@ -1,0 +1,124 @@
+{
+  "cohort": [
+    "brain (controlled: pressure when offered)",
+    "brain (user-approved qwen3.8)",
+    "compact",
+    "dual",
+    "fixed",
+    "vanilla"
+  ],
+  "map_seed": 104729,
+  "game": "2.0.77",
+  "mod_sha256": "6a89a2c258eeb88435e67384e9519ed17624478a3cedf4db0df582a8a102121a",
+  "scene_sha256": "5235a14db4a3f7fecf64f529ebdbc6aaa4dbf96824ed71f313b02ddcc9bc52b0",
+  "opening_credits": 12,
+  "duration_ticks": 1500,
+  "rows": [
+    {
+      "mode": "vanilla",
+      "consumed": {},
+      "radar_hp": 0,
+      "turret_hp": 400,
+      "wall_hp": 121.6,
+      "kills": {
+        "turret": 1
+      },
+      "lost_of_24": 12,
+      "first_hit": 156,
+      "paid_recruits": null,
+      "paid_orders": null,
+      "ending_brain_status": null
+    },
+    {
+      "mode": "fixed",
+      "consumed": {
+        "tactic": 3,
+        "operation": 1
+      },
+      "radar_hp": 0,
+      "turret_hp": 400,
+      "wall_hp": 208.0,
+      "kills": {
+        "turret": 1
+      },
+      "lost_of_24": 12,
+      "first_hit": 156,
+      "paid_recruits": 6,
+      "paid_orders": 1,
+      "ending_brain_status": null
+    },
+    {
+      "mode": "compact",
+      "consumed": {
+        "tactic": 3,
+        "operation": 1
+      },
+      "radar_hp": 275,
+      "turret_hp": 400,
+      "wall_hp": 224.8,
+      "kills": {
+        "turret": 1
+      },
+      "lost_of_24": 13,
+      "first_hit": 156,
+      "paid_recruits": 2,
+      "paid_orders": 1,
+      "ending_brain_status": "off"
+    },
+    {
+      "mode": "dual",
+      "consumed": {
+        "tactic": 4,
+        "operation": 1
+      },
+      "radar_hp": 275,
+      "turret_hp": 400,
+      "wall_hp": 224.8,
+      "kills": {
+        "turret": 1
+      },
+      "lost_of_24": 13,
+      "first_hit": 156,
+      "paid_recruits": 2,
+      "paid_orders": 1,
+      "ending_brain_status": "off"
+    },
+    {
+      "mode": "brain (user-approved qwen3.8)",
+      "consumed": {
+        "tactic": 3,
+        "operation": 1
+      },
+      "radar_hp": 275,
+      "turret_hp": 400,
+      "wall_hp": 221.6,
+      "kills": {
+        "turret": 1
+      },
+      "lost_of_24": 13,
+      "first_hit": 156,
+      "paid_recruits": 2,
+      "paid_orders": 1,
+      "ending_brain_status": "planning"
+    },
+    {
+      "mode": "brain (controlled: pressure when offered)",
+      "consumed": {
+        "tactic": 1,
+        "plan": 1,
+        "operation": 1
+      },
+      "radar_hp": 0,
+      "turret_hp": 400,
+      "wall_hp": 245.6,
+      "kills": {
+        "turret": 1
+      },
+      "lost_of_24": 13,
+      "first_hit": 156,
+      "paid_recruits": 3,
+      "paid_orders": 1,
+      "ending_brain_status": "ready"
+    }
+  ]
+}

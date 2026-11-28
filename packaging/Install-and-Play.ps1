@@ -18,6 +18,8 @@ param(
     [string] $ModDirectory = (Join-Path $env:APPDATA 'Factorio\mods'),
     [ValidateSet('auto','cuda-13.4','cuda-12.4','vulkan','rocm-10.0','cpu')]
     [string] $Backend = 'auto',
+    [ValidateSet('dual','compact')]
+    [string] $ModelMode,
     [string] $ImportDirectory,
     [switch] $Offline,
     [version] $GameVersion,
@@ -242,9 +244,10 @@ if ((Get-PackageHash $package) -ne $manifest.modSha256) { throw 'The mod ZIP fai
 $mods = [IO.Path]::GetFullPath($ModDirectory)
 Confirm-GameClosed $mods
 Confirm-ProjectNotice
-if ($Action -eq 'Install' -or -not (Test-CurrentHost $installRoot)) {
+if ($Action -eq 'Install' -or $ModelMode -or -not (Test-CurrentHost $installRoot)) {
     Write-Host 'Checking the model host, models and runtime.'
     $options = @('--install','--root',$installRoot,'--backend',$Backend)
+    if ($ModelMode) { $options += @('--model-mode',$ModelMode) }
     if ($ImportDirectory) { $options += @('--import', (Resolve-Path -LiteralPath $ImportDirectory).Path) }
     if ($Offline) { $options += '--offline' }
     Invoke-DirectorSetup $options
