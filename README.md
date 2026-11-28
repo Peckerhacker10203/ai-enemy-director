@@ -31,7 +31,7 @@ Factorio checks each choice against the current map before issuing an order. If 
 
 Biters must reach a target to bite it. Spitters can hit it from a distance. With **Use past experience** enabled, the colony compares witnessed attacks at the same front, accounting for damage, losses and credits spent. It uses the results when recruiting larger groups for an objective or a reported lead. The available animals and budget determine which mix it can actually send.
 
-In the Factorio 2.0.77 combat test below, each wave spent eight credits on eight small enemies. A fresh, undefended radar was either within reach on dry ground or across a water channel. We measured how many hit points the radar lost after 145 ticks. Each mix attacked each position twice.
+In the Factorio 2.0.77 combat test below, we gave each group of eight small enemies the same cost of eight credits. A fresh, undefended radar was either within reach on dry ground or across a water channel. We measured how many hit points the radar lost after 145 ticks. Each mix attacked each position twice.
 
 | Waves | Biters / spitters | Across water · HP lost | Dry ground · HP lost |
 |---|---|---:|---:|
