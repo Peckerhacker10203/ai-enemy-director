@@ -8,7 +8,9 @@ public static class Catalog
 {
     public const string Build = "fixture";
     public static Asset[] Assets = [];
-    public static Asset[] Files(string backend,string mode="dual") => Assets.Where(a=>mode!="compact" || !a.Name.StartsWith("Laya-")).ToArray();
+    public static bool LegacyCompact;
+    public static Asset[] Files(string backend,string mode="dual") =>
+        Assets.Where(a=>mode!="compact" || !a.Name.StartsWith(LegacyCompact ? "Laya-" : "d1-")).ToArray();
     public static string Select(string requested,IReadOnlyList<Adapter> devices,Version? cuda) => requested;
 }
 public static class Hardware

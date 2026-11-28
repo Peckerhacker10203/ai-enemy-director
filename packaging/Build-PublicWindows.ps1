@@ -1,12 +1,16 @@
 #requires -Version 7.0
 [CmdletBinding()]
-param([string] $ModZip, [string] $WindowsRelease, [string] $OutputDirectory)
+param(
+    [string] $ModZip, [string] $WindowsRelease, [string] $OutputDirectory,
+    [ValidateSet('2.0','2.1')][string] $FactorioSeries = '2.0'
+)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'Windows-Payload.ps1')
-$target = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'Factorio-2.0.json') | ConvertFrom-Json
-$hostVersion = Get-DirectorReleaseVersion $root
+$target = Get-DirectorReleaseTarget $root $FactorioSeries
+$textFiles = Get-DirectorGameText $root $target
+$hostVersion = Get-DirectorReleaseVersion $root $FactorioSeries
 $stageRoot = Join-Path $root "out/publication/$($target.version)"
 if (-not $WindowsRelease) { $WindowsRelease = Join-Path $root "out/windows-release/EnemyDirector-Windows-x64-$hostVersion" }
 $modFile = "factorio-enemy-director_$($target.version).zip"
@@ -31,10 +35,27 @@ try {
     foreach ($entry in $mod.Entries) {
         $original = $null
         if (-not $allowed.Remove($entry.FullName,[ref]$original)) { throw "Unexpected game archive entry: $($entry.FullName)" }
+        $name = $entry.FullName.Substring($folder.Length + 1)
+        if ($name -ceq 'info.json' -and $FactorioSeries -eq '2.1') {
+            # Windows PowerShell 5.1 and PowerShell 7 use different JSON escaping.
+            # Compare every property of the generated track manifest in the same serializer.
+            $reader = [IO.StreamReader]::new($entry.Open())
+            try { $printed = $reader.ReadToEnd() | ConvertFrom-Json | ConvertTo-Json -Depth 10 -Compress }
+            finally { $reader.Dispose() }
+            $expected = $textFiles[$name] | ConvertFrom-Json | ConvertTo-Json -Depth 10 -Compress
+            if ($printed -cne $expected) { throw "Game archive contains the wrong manifest: $($entry.FullName)" }
+            continue
+        }
         $stream = $entry.Open()
         try { $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)) }
         finally { $stream.Dispose() }
-        if ($hash -ne (Get-FileHash -LiteralPath $original -Algorithm SHA256).Hash) {
+        if ($textFiles.ContainsKey($name)) {
+            $bytes = [Text.Encoding]::UTF8.GetBytes($textFiles[$name])
+            $expectedHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
+        } else {
+            $expectedHash = (Get-FileHash -LiteralPath $original -Algorithm SHA256).Hash
+        }
+        if ($hash -ne $expectedHash) {
             throw "Game archive differs from the current release source: $($entry.FullName)"
         }
     }
@@ -44,9 +65,9 @@ try {
 } finally { $mod.Dispose() }
 $series = $info.factorio_version
 $minimum = @($info.dependencies | Where-Object { $_ -match '^base >= [0-9]+\.[0-9]+\.[0-9]+$' })
-if ($info.name -cne 'factorio-enemy-director' -or $info.version -cne $target.version -or $series -cne '2.0' -or
+if ($info.name -cne 'factorio-enemy-director' -or $info.version -cne $target.version -or $series -cne $FactorioSeries -or
     $minimum.Count -ne 1 -or ($info.dependencies -join '|') -cne ($target.dependencies -join '|')) {
-    throw 'The supplied portal ZIP does not match the active Factorio 2.0 release metadata.'
+    throw "The supplied portal ZIP does not match the Factorio $FactorioSeries release metadata."
 }
 $sources = [ordered]@{}
 foreach ($app in @('EnemyDirector.Host','EnemyDirector.Setup')) {

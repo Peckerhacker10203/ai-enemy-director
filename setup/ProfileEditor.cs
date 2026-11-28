@@ -31,7 +31,7 @@ internal sealed class WindowsProfileVault : IProfileVault
         IntPtr blob = Marshal.StringToCoTaskMemUni(secret);
         try
         {
-            var cred = new Credential { TargetName = target, Type = 1, Persist = 2, UserName = "Enemy Director", Blob = blob, BlobSize = (uint)(secret.Length * 2) };
+            var cred = new Credential { TargetName = target, Type = 1, Persist = 2, UserName = "AI Enemy Director", Blob = blob, BlobSize = (uint)(secret.Length * 2) };
             if (!CredWriteW(ref cred, 0)) throw new IOException("Windows could not save the API key.");
         }
         finally { Marshal.ZeroFreeCoTaskMemUnicode(blob); }

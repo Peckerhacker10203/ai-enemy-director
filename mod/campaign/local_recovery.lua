@@ -1,8 +1,8 @@
 local recovery={}
-local facilities={radar=true,['mining-drill']=true,boiler=true,generator=true,['electric-pole']=true}
+local facilities=require('compat.weapons').facility_roles
 
 function recovery.loss(s,target,tick,duration)
-  if not facilities[target.type] then return end
+  if target.type~='radar' and not facilities[target.type] then return end
   local locations=s.repair_windows or {}
   s.repair_windows=locations
   for i=#locations,1,-1 do

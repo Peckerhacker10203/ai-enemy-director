@@ -1,13 +1,21 @@
 ## Which download do I need?
 
-Choose the file for your role from the host’s Enemy Director release. The table shows the filenames for 0.8.2. This version requires Factorio 2.0.77 or a later patch in the 2.0 series. [Published Enemy Director releases](https://github.com/Peckerhacker10203/enemy-director/releases)
+Joining players install the game mod in Factorio. Only a Windows x64 host or solo player needs the companion. For manual installation on GitHub, select the row for your game. Each host ZIP contains its matching game ZIP.
 
-| Player | File | Installation |
+| Factorio | Game mod for joining players | Windows x64 host for solo or hosting |
 |---|---|---|
-| Joining on Windows or Linux | `factorio-enemy-director_0.8.2.zip` | Copy the ZIP unopened to your Factorio mods folder and enable it. |
-| Hosting or playing solo on Windows x64 | `factorio-enemy-director-host_0.8.2.zip` | Extract the ZIP and run `Start.cmd` with Factorio closed. It includes the game mod and starts the game through Steam. |
+| 2.0.77 (Legacy) | [Game mod 0.9.20](https://github.com/Peckerhacker10203/enemy-director/releases/download/v0.9.20/factorio-enemy-director_0.9.20.zip) | [Windows host 0.9.20](https://github.com/Peckerhacker10203/enemy-director/releases/download/v0.9.20/factorio-enemy-director-host_0.9.20.zip) |
+| 2.1.25 and later 2.1 patches | [Game mod 0.9.21](https://github.com/Peckerhacker10203/enemy-director/releases/download/v0.9.21/factorio-enemy-director_0.9.21.zip) | [Windows host 0.9.21](https://github.com/Peckerhacker10203/enemy-director/releases/download/v0.9.21/factorio-enemy-director-host_0.9.21.zip) |
 
-The default game mod folder is `%APPDATA%\Factorio\mods` on Windows and `~/.factorio/mods` on Linux. When joining, match the host’s Factorio patch, active mods, startup settings and required DLC.
+Both hosts use the same model weights. Extract the complete host ZIP and run `Start.cmd` with Factorio closed. Everyone joining needs the same Factorio patch, mod versions, startup settings and required DLC as the host.
+
+## Why does Active version show older releases?
+
+**Active version** shows copies installed in your Factorio mod directory. GitHub’s **Latest** badge identifies the current 2.1 release. Publishing an update to GitHub or the Mod Portal cannot remove ZIPs from a player’s disk. Server synchronization can also install a specific older version needed for that game.
+
+Keep one game ZIP for the series you play in each mod directory. On Windows the default is `%APPDATA%\Factorio\mods`; on Linux it is `~/.factorio/mods`. If you have old copies from manual downloads, close Factorio and move those ZIPs outside the mod directory. Separate mod directories let you keep both game series installed. The Windows host setup moves superseded game ZIPs to a sibling directory named after your mod folder. For the standard `mods` folder, look in `mods.enemy-director-archive`. Restore an older ZIP from that archive when a save or server needs it.
+
+Before changing game series, make a copy of your save. Open the copy in the newer game and keep the original for your 2.0 installation.
 
 ## How do I update an existing host?
 
@@ -17,17 +25,17 @@ Back up your save, close Factorio and extract the new host ZIP to a fresh folder
 
 The launcher checks for the Microsoft .NET 10 Desktop Runtime for Windows x64. If it is missing, install the x64 Desktop Runtime and run `Start.cmd` again. After you accept the host notice, a fresh installation defaults to Dual mode. It downloads Laya and Liquid (about 1.55 GB together) plus the selected llama.cpp runtime. If setup is interrupted, run the launcher again to reuse verified files. [Microsoft .NET 10 downloads](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)
 
-The workers start after you load a map with the Director enabled. Open **Enemy Director** and look for **Decision models ready**. Dual mode lists **Laya** and **d1**. Compact mode lists **Liquid tactics** and **Liquid operations**. Keep **Combat test without models** off for model-driven play.
+The workers start after you load a map with the Director enabled. Open **AI Enemy Director** and look for **Decision models ready**. Dual mode lists **Laya** and **d1**. Compact mode lists **Laya tactics** and **Laya operations**. Keep **Combat test without models** off for model-driven play.
 
 ## Why does the panel say “Waiting for host”?
 
-On the hosting PC, close Factorio and restart it through the extracted `Start.cmd` so the game receives the local connection settings. Reload the save and, as a game admin, select **Enemy Director → Check host connection**. **Loading models** means the companion has answered and its workers are starting. Joining players can ask the host to do this.
+On the hosting PC, close Factorio and restart it through the extracted `Start.cmd` so the game receives the local connection settings. Reload the save and, as a game admin, select **AI Enemy Director → Check host connection**. **Loading models** means the companion has answered and its workers are starting. Joining players can ask the host to do this.
 
-If the panel says **Enemy Director is disabled on this map**, check **Map rules**. The mod records **Enemy Director for new maps** and **Recruitment on new maps** when it first initializes a new map or an existing save. To change those rules, set them before creating the map or loading a backup from before the mod was added. Director raids need active enemy nests on Nauvis with peaceful mode off.
+If the panel says **AI Enemy Director is disabled on this map**, check **Map rules**. The mod records **AI Enemy Director for new maps** and **Recruitment on new maps** when it first initializes a new map or an existing save. To change those rules, set them before creating the map or loading a backup from before the mod was added. Director raids need active enemy nests on Nauvis with peaceful mode off.
 
 ## Can I run just one local model?
 
-Yes. Close Factorio, open PowerShell in the extracted 0.8.2 Windows host folder and run `.\Install-and-Play.ps1 -ModelMode compact`. Compact mode uses only the Liquid d1-2B weights (about 1.10 GB) plus the runtime. One worker handles both local roles. To restore Laya for tactics, run `.\Install-and-Play.ps1 -ModelMode dual`. Setup keeps your choice on later launches, repairs and updates. Joining players use the same game ZIP in either mode.
+Yes. Close Factorio, open PowerShell in the extracted Windows host folder for your game and run `.\Install-and-Play.ps1 -ModelMode compact`. Compact mode uses only the Laya 421M weights (449 MB) plus the runtime. One worker handles both local roles. To add Liquid d1-2B for operations, run `.\Install-and-Play.ps1 -ModelMode dual`. Opening an older Compact installation with the new launcher migrates its shared worker to Laya. Setup keeps cached weights when you switch modes. Joining players use the same game ZIP in either mode.
 
 ## Does every player need a GPU or an AI account?
 
@@ -55,8 +63,8 @@ AI assistants were also used during development, documentation and testing. The 
 
 ## Can I add a combat mod to an existing save?
 
-Use Factorio’s usual save and mod-sync workflow, keeping a backup before changing your mod set. On load, Enemy Director reads the active prototypes and startup settings. Changing the combat rules invalidates earlier weapons knowledge. Rampant Arsenal (Fork) and Rampant, Fixed are separate mods. Rampant, Fixed 2.02.08 itself declares an incompatibility with Combat mechanics overhaul.
+Use Factorio’s usual save and mod-sync workflow, keeping a backup before changing your mod set. On load, AI Enemy Director reads the active prototypes and startup settings. Changing the combat rules invalidates earlier weapons knowledge. Rampant Arsenal (Fork) and Rampant, Fixed are separate mods. Rampant, Fixed 2.02.08 itself declares an incompatibility with Combat mechanics overhaul.
 
 ## How do I report a problem?
 
-Open **Enemy Director → Save support report** on the affected map. Find `enemy-director-support.json` under Factorio’s `script-output` directory. Include the Factorio version, installed mod versions, difficulty, approximate tick and what happened. For a setup or model problem, run `.\Install-and-Play.ps1 -Action Diagnostics` in PowerShell from the extracted host folder. If you use a custom host directory, include `-HostDirectory` with that path. The command prints the location of the JSON report. Review attachments and remove any API keys, RCON credentials or Factorio account files before sharing.
+Open **AI Enemy Director → Save support report** on the affected map. Find `enemy-director-support.json` under Factorio’s `script-output` directory. Include the Factorio version, installed mod versions, difficulty, approximate tick and what happened. For a setup or model problem, run `.\Install-and-Play.ps1 -Action Diagnostics` in PowerShell from the extracted host folder. If you use a custom host directory, include `-HostDirectory` with that path. The command prints the location of the JSON report. Review attachments and remove any API keys, RCON credentials or Factorio account files before sharing.

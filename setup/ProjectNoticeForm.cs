@@ -9,7 +9,7 @@ internal static class ProjectNoticeForm
         if (ProjectNotice.Acknowledged(data)) return true;
         using var form = new Form
         {
-            Text = "Enemy Director | Before you host", StartPosition = FormStartPosition.CenterScreen,
+            Text = "AI Enemy Director | Before you host", StartPosition = FormStartPosition.CenterScreen,
             AutoScaleMode = AutoScaleMode.Dpi, ClientSize = new Size(670, 470), MinimumSize = new Size(500, 320)
         };
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(14), ColumnCount = 1, RowCount = 2 };

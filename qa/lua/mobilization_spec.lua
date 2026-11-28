@@ -133,3 +133,44 @@ remember(2,12000)
 for i=1,12 do local n=nest(2000+i*256,4);remember(n.unit_number,12000+i) end
 check(12030,3,3) -- the thirteenth sector evicted the old 60-animal opportunity
 print('PASS multi-front savings backed by current distinct recruits, local garrisons, targets, bank, slots and dated knowledge')
+-- One visible objective, three physical rosters, and only the accepted order may share it.
+local anchor=nest(9600,183)
+local goal=goals[anchor.unit_number]
+offer.free_fronts,offer.bank_room,offer.recruit_limit,offer.saving_limit=3,180,60,60
+for i=1,3 do nest(9600+i*18,66) end
+storage.fed_director={credits=180}
+local candidate={nest=anchor,target=goal,kind='objective',front='G0L0F0W0',ready=60}
+local legs=mobilization.concentrate(candidate,registry,offer,13000,{})
+assert(legs and #legs==3 and legs[1].target==goal and legs[3].count==60)
+local ids={}
+for _,leg in ipairs(legs) do for id in pairs(leg.roster) do assert(not ids[id]);ids[id]=true end end
+local function count(t) local n=0;for _ in pairs(t) do n=n+1 end;return n end
+assert(count(ids)==180 and mobilization.confirm_concentration(legs,registry,13001,offer))
+local contacts=require('field.contact_map')
+local before=contacts.front_key
+legs[1].guns=0
+contacts.front_key=function() return 'G2L0F0W0',2,2 end
+assert(not mobilization.confirm_concentration(legs,registry,13001,offer),'newly observed covering guns require reassessment')
+contacts.front_key,legs[1].guns=before,nil
+local engagement=require('field.engagements')
+registry.operations[9]={objective_id=goal.unit_number,nest=anchor,kind='objective',joint_order='approved'}
+assert(not engagement.target_available(registry,goal) and not engagement.target_available(registry,goal,'another'))
+assert(engagement.target_available(registry,goal,'approved'))
+assert(not mobilization.confirm_concentration(legs,registry,13002,offer))
+assert(mobilization.confirm_concentration(legs,registry,13002,offer,'approved'))
+registry.operations[9]=nil
+storage.fed_director.credits=119
+assert(not mobilization.concentrate(candidate,registry,offer,13002,{}))
+storage.fed_director.credits=180
+goal.valid=false
+assert(not mobilization.confirm_concentration(legs,registry,13002,offer))
+print('PASS concentrated operation enforces live funding, exclusive rosters and order ownership')
+local joint=require('campaign.coordinated_operation')
+assert(not joint.ready(registry,{},offer,13100),'a completed strategic roster may be checked again')
+local old_advance=joint.advance
+joint.advance=function(state) table.remove(state.joint.legs,1) end
+storage.fed_link={session="orders"}
+joint.accept(registry,{legs=legs},offer,13101,{})
+joint.advance=old_advance
+assert(#legs==3 and #registry.joint.legs==2,'issuing one group must preserve the strategic offer')
+registry.joint=nil

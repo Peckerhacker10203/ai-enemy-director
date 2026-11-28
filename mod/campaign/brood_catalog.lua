@@ -6,7 +6,11 @@ local function yields(o)
   local result={}
   if o and o.result then result[1]='item:'..o.result end
   for _,p in ipairs(o and o.results or {}) do
-    if p.name and (p.probability or 1)>0 and (p.amount or p.amount_max or 1)>0 then result[#result+1]=product(p) end
+    local chance=p.independent_probability or p.probability or 1
+    local shared=p.shared_probability
+    if p.name and chance>0 and (not shared or shared.min<shared.max) and (p.amount or p.amount_max or 1)>0 then
+      result[#result+1]=product(p)
+    end
   end
   return result
 end
@@ -134,7 +138,11 @@ function catalog.build(raw)
       local item=raw[kind][name]
       if item.stack_size then
         if item.place_result then add({'item:'..name},{'place:'..item.place_result}) end
-        if item.fuel_value and item.fuel_category then add({'item:'..name},{'fuel:'..item.fuel_category}) end
+        if item.fuel_value then
+          for _,category in ipairs(item.fuel_categories or {item.fuel_category}) do
+            add({'item:'..name},{'fuel:'..category})
+          end
+        end
       end
     end
   end

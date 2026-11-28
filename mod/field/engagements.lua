@@ -91,9 +91,9 @@ function engagements.has_alarm(tick)
   return false
 end
 
-function engagements.goal_available(s,id,except)
+function engagements.goal_available(s,id,except,order_id)
   for _, op in pairs(s.operations) do
-    if not op.primary_end and op.objective_id==id then return false end
+    if not op.primary_end and op.objective_id==id and (not order_id or op.joint_order~=order_id) then return false end
   end
   for _,trip in pairs(s.missions or {}) do
     if trip~=except and trip.spec and trip.spec.kind=="lead" and trip.spec.contact_id==id then return false end
@@ -101,8 +101,8 @@ function engagements.goal_available(s,id,except)
   return true
 end
 
-function engagements.target_available(s,target)
-  return engagements.goal_available(s,target.unit_number)
+function engagements.target_available(s,target,order_id)
+  return engagements.goal_available(s,target.unit_number,nil,order_id)
 end
 
 local function start(s,rules,tick,nest,target,kind,model,group,first,count,trip,front_key,requested_ranged)
@@ -150,7 +150,7 @@ local function start(s,rules,tick,nest,target,kind,model,group,first,count,trip,
 end
 
 function engagements.launch(s, rules, tick, nest, target, kind, model,offered,defense_garrison)
-  if not engagements.target_available(s,target) then return end
+  if not engagements.target_available(s,target,rules.joint_id) then return end
   local garrison = kind == "defend" and (defense_garrison or 1) or (rules.garrison or (rules.reserve and 3 or 2))
   local group,first,count,key,requested_ranged
   if model and kind=="objective" and fronts.enabled(rules) then
@@ -230,7 +230,7 @@ function engagements.battle_damage(event)
   end
   if victim.unit_number and victim.type~="unit" then
     for _,op in pairs(s.operations) do
-      if op.trial and op.objective_id==victim.unit_number and not engagements.owns_attacker(event.cause,victim)
+      if op.trial and op.objective_id==victim.unit_number and engagements.owns_attacker(event.cause,victim)~=op
         and ((op.field_observer and observations.front_key(op.scout,victim)~="unknown") or
           (observations.is_nest(op.nest) and observations.at_nest(op.nest,victim))) then op.trial.uncertain=true end
     end

@@ -180,6 +180,11 @@ script.on_event(defines.events.on_build_base_arrived,function(e)
   if o and o.enabled and not o.reference and o.recruitment=="free-units" and not game.simulation then colonies.on_build_arrived(e) end
 end)
 
+local damage_filters={{filter='type',type='unit-spawner'},{filter='type',type='radar'},{filter='vehicle'},
+  {filter='turret'},{filter='type',type='character'},{filter='type',type='combat-robot'},
+  {filter='type',type='wall'},{filter='type',type='gate'},{filter='type',type='unit'},{filter='type',type='inserter'}}
+for _,kind in ipairs(weapons.facilities) do damage_filters[#damage_filters+1]={filter='type',type=kind} end
+for _,kind in ipairs(weapons.other_building_types()) do damage_filters[#damage_filters+1]={filter='type',type=kind} end
 script.on_event(defines.events.on_entity_damaged, function(event)
   local o=map_rules.get()
   if not o or not o.enabled or o.recruitment~="free-units" or game.simulation or event.final_damage_amount <= 0 then return end
@@ -204,11 +209,7 @@ script.on_event(defines.events.on_entity_damaged, function(event)
     end
   end
   if observed then budget.pressure(storage.fed_director, event.tick, budget.rules(map_rules.get())) end
-end, {{filter="type",type="unit-spawner"},{filter="type",type="radar"},{filter="vehicle"},
-      {filter="turret"},{filter="type",type="character"},{filter="type",type="combat-robot"},
-      {filter="type",type="mining-drill"},{filter="type",type="electric-pole"},{filter="type",type="generator"},
-      {filter="type",type="boiler"},{filter="type",type="wall"},{filter="type",type="gate"},
-      {filter="type",type="unit"},{filter="type",type="inserter"}})
+end, damage_filters)
 
 script.on_event(defines.events.on_entity_died,function(event)
   if event.entity.type=="unit-spawner" then

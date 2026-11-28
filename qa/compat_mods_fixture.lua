@@ -11,9 +11,11 @@ end
 local function ore(proto)
   local found
   for _,drop in pairs(proto.loot or {}) do
-    if drop.item=="artifact-ore" then
+    if (drop.name or drop.item)=="artifact-ore" then
       assert(not found, "duplicate artifact-ore on "..proto.name)
-      found={low=drop.count_min, high=drop.count_max, probability=drop.probability}
+      found={low=assert(drop.amount or drop.amount_min or drop.count_min),
+        high=assert(drop.amount or drop.amount_max or drop.count_max),
+        probability=assert(drop.independent_probability or drop.probability)}
     end
   end
   return found
@@ -36,6 +38,10 @@ local function verify()
   for _,mod in ipairs(kits) do
     local version=script.active_mods[mod]
     assert((profiles[mod] or nil)==version,"active profile mismatch "..mod)
+    local audited=comp.profiles.integrations[mod]
+    if version then
+      assert(audited and audited.version==version and audited.verified_version,"unverified matrix pin "..mod)
+    else assert(not audited,"profile for inactive mod "..mod) end
     result.active[mod]=version
   end
   local function weapon(name,exists,class,range,min_range)

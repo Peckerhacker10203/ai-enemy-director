@@ -45,7 +45,7 @@ function observations.structures(nest, tick)
   return targets
 end
 
-local industries={"mining-drill","electric-pole","generator","boiler"}
+local industries=weapons.facilities
 local defenses=weapons.defenses
 local weapon_class={["ammo-turret"]="G",["electric-turret"]="L",["fluid-turret"]="F"}
 local cover_code={G=1,L=2,F=3,W=4}
@@ -83,7 +83,7 @@ function observations.front_key(observer,target,visible)
   if distance2(observer.position,target.position)>sight^2 then return 'unknown',0 end
   visible=visible or observer.surface.find_entities_filtered{position=observer.position,radius=sight,type=defenses,limit=48}
   local counts={G=0,L=0,F=0,W=0}
-  local layout,extra=0,0
+  local layout,extra,guns=0,0,0
   local seen,details={},{}
   local function record(e)
     local id=e.unit_number or e
@@ -108,7 +108,8 @@ function observations.front_key(observer,target,visible)
       local class
       if wall and distance2(e.position,target.position)<=8^2 then class='W'
       elseif in_fire_arc(e,target.position) then
-        if detailed and p.known then extra=extra+1
+        guns=guns+1
+        if detailed and (p.known or not weapon_class[e.type]) then extra=extra+1
         else class=weapon_class[e.type] end
       end
       if class then
@@ -146,7 +147,7 @@ function observations.front_key(observer,target,visible)
   end
   return string.format('G%dL%dF%dW%d%s%s%s%s',counts.G,counts.L,counts.F,counts.W,terrain,
       layout>0 and string.format('P%x',layout) or '',table.concat(tags),partial and '+' or ''),
-    counts.G+counts.L+counts.F+counts.W+extra+wet+(partial and 1 or 0)
+    counts.G+counts.L+counts.F+counts.W+extra+wet+(partial and 1 or 0),guns
 end
 local objectives={radar=true}
 for _,types in ipairs{industries,defenses} do
@@ -154,7 +155,26 @@ for _,types in ipairs{industries,defenses} do
 end
 
 function observations.is_objective(entity)
-  return entity and entity.valid and entity.unit_number and objectives[entity.type]
+  return entity and entity.valid and entity.unit_number and
+    (objectives[entity.type] or (entity.prototype and entity.prototype.is_building))
+end
+
+function observations.role(kind)
+  if kind=='radar' then return 'surveillance' end
+  if weapons.facility_roles[kind] then return weapons.facility_roles[kind] end
+  return objectives[kind] and 'defense' or 'infrastructure'
+end
+
+function observations.infrastructure(observer,radius)
+  local types=weapons.other_building_types()
+  if #types==0 then return {} end
+  local forces={}
+  for _,force in pairs(game.forces) do
+    if force~=observer.force and force~=game.forces.neutral and not observer.force.get_friend(force) and
+        not observer.force.get_cease_fire(force) then forces[#forces+1]=force end
+  end
+  if #forces==0 then return {} end
+  return observer.surface.find_entities_filtered{position=observer.position,radius=radius,type=types,force=forces,limit=12}
 end
 
 local function sight(unit)
@@ -267,13 +287,25 @@ function observations.model_targets(nest,tick,contacts)
     end
     sections[#sections+1]=visible
   end
+  local infrastructure={}
+  for _,e in ipairs(observations.infrastructure(nest,origin_sight)) do
+    if observations.is_objective(e) and observations.at_nest(nest,e) then
+      infrastructure[#infrastructure+1]={id=e.unit_number,entity=e,seen=tick}
+    end
+  end
+  sections[#sections+1]=infrastructure
+  local function cheaper(a,b)
+    if a.risk~=b.risk then return a.risk<b.risk end
+    if a.working~=b.working then return a.working end
+    local da,db=distance2(nest.position,a.entity.position),distance2(nest.position,b.entity.position)
+    return da<db or (da==db and a.id<b.id)
+  end
   for _,section in ipairs(sections) do
-    for _,v in ipairs(section) do v.front,v.risk=observations.front_key(nest,v.entity,visible_defenses) end
-    table.sort(section,function(a,b)
-      if a.risk~=b.risk then return a.risk<b.risk end
-      local da,db=distance2(nest.position,a.entity.position),distance2(nest.position,b.entity.position)
-      return da<db or (da==db and a.id<b.id)
-    end)
+    for _,v in ipairs(section) do
+      v.front,v.risk,v.guns=observations.front_key(nest,v.entity,visible_defenses)
+      v.working=weapons.facility_roles[v.entity.type]~=nil and v.entity.status~=nil and v.entity.status==defines.entity_status.working
+    end
+    table.sort(section,cheaper)
   end
   local result,seen={},{}
   for _,c in ipairs(contacts or {}) do
@@ -284,13 +316,17 @@ function observations.model_targets(nest,tick,contacts)
     end
   end
   for i=1,12 do
+    local alternatives,fallback={},nil
     for _,section in ipairs(sections) do
       local entry=section[i]
       if entry and not seen[entry.id] then
-        result[#result+1]=entry
+        if section==infrastructure then fallback=entry else alternatives[#alternatives+1]=entry end
         seen[entry.id]=true
       end
     end
+    table.sort(alternatives,cheaper)
+    for _,entry in ipairs(alternatives) do result[#result+1]=entry end
+    if fallback then result[#result+1]=fallback end
   end
   return result
 end

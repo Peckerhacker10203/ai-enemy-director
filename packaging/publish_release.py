@@ -30,8 +30,9 @@ def version_number(tag):
 def notes(repo, version, changelog):
     sections = re.split(r"(?m)^-{10,}\s*$", changelog)
     entries = [s.strip().splitlines() for s in sections if s.strip()]
-    require(entries and entries[0][0] == f"Version: {version}", "Missing changelog entry for this version")
-    bullets = [line.strip() for line in entries[0][1:] if line.lstrip().startswith("- ")]
+    matching = [lines for lines in entries if lines[0] == f"Version: {version}"]
+    require(len(matching) == 1, "Expected one changelog entry for this version")
+    bullets = [line.strip() for line in matching[0][1:] if line.lstrip().startswith("- ")]
     require(bullets, "Release notes must contain at least one changelog item")
     base = f"https://github.com/{repo}/releases/download/v{version}"
     downloads = (
@@ -76,7 +77,7 @@ def verify_draft_asset(asset, file):
             and asset.get("size") == file.stat().st_size, f"Conflicting draft asset: {file.name}")
 
 
-def publish(repo, sha, version, directory, changelog):
+def publish(repo, sha, version, directory, changelog, *, series="2.1", minimum="2.1.25"):
     tag = "v" + version
     number = version_number(tag)
     require(number and re.fullmatch(r"[0-9a-f]{40}", sha), "Invalid release version or commit")
@@ -87,7 +88,10 @@ def publish(repo, sha, version, directory, changelog):
     hashes = sorted(f"{sha256(f.read_bytes()).hexdigest()}  {f.name}" for f in files if f.suffix == ".zip")
     require(sorted((directory / "SHA256SUMS.txt").read_text(encoding="utf-8-sig").splitlines()) == hashes,
             "Transferred packages do not match SHA256SUMS.txt")
-    description = notes(repo, version, changelog)
+    require(series in ("2.0", "2.1") and re.fullmatch(re.escape(series) + r"\.\d+", minimum),
+            "Invalid Factorio series or minimum")
+    track = f"Factorio {minimum}" + (" (Legacy)" if series == "2.0" else "")
+    description = f"For **{track}** and later patches in the {series} series.\n\n" + notes(repo, version, changelog)
     endpoint = f"repos/{repo}"
     releases = all_releases(endpoint)
     matching = [release for release in releases if release["tag_name"] == tag]
@@ -99,7 +103,7 @@ def publish(repo, sha, version, directory, changelog):
         require(remote_names <= names, f"Unexpected existing assets on {tag}")
         if not existing["draft"]:
             require(remote_names == names, f"Missing public assets on {tag}")
-    latest = not any(
+    latest = series == "2.1" and not any(
         version_number(r["tag_name"]) > number
         for r in releases if not r["draft"] and not r["prerelease"] and version_number(r["tag_name"])
     )
@@ -113,7 +117,7 @@ def publish(repo, sha, version, directory, changelog):
             path = Path(scratch) / "release-notes.md"
             path.write_text(description, encoding="utf-8")
             gh("release", "create", tag, "--repo", repo, "--draft", "--verify-tag", "--title",
-               f"Enemy Director {version}", "--notes-file", str(path))
+               f"AI Enemy Director {version} — {track}", "--notes-file", str(path))
     if existing is None or existing["draft"]:
         # A rerun reuses complete draft uploads. Never replace an existing asset.
         uploaded = {asset["name"]: asset for asset in existing["assets"]} if existing else {}
@@ -149,7 +153,13 @@ def publish(repo, sha, version, directory, changelog):
 
 
 if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--factorio-series", choices=["2.0", "2.1"], required=True)
+    series = parser.parse_args().factorio_series
     root = Path(__file__).resolve().parents[1]
-    version = json.loads((root / "mod/info.json").read_bytes())["version"]
-    publish(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"], version,
-            root / "out/downloads", (root / "mod/changelog.txt").read_text(encoding="utf-8"))
+    target = json.loads((root / "packaging" / f"Factorio-{series}.json").read_bytes())
+    minimum, = [dep.removeprefix("base >= ") for dep in target["dependencies"] if dep.startswith("base >= ")]
+    publish(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"], target["version"],
+            root / "out/downloads" / series, (root / "mod/changelog.txt").read_text(encoding="utf-8"),
+            series=series, minimum=minimum)

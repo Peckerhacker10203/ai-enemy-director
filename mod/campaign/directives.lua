@@ -126,7 +126,7 @@ end
 function directives.accept(link,id,generation,tick,area,source,author,reference)
   local recent=link.assessments or {}
   local request=recent[#recent]
-  if author~='liquid' and request and request.session==link.session and request.generation==generation then
+  if (author==nil or author=='mother-brain') and request and request.session==link.session and request.generation==generation then
     request.answered=true
   end
   if link.savings and link.savings.review then link.savings=nil end

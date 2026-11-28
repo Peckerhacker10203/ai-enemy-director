@@ -3,6 +3,7 @@ import argparse
 from collections import Counter
 from hashlib import file_digest, sha256
 import json
+import re
 from pathlib import Path, PurePosixPath
 import struct
 from zipfile import ZipFile
@@ -23,7 +24,7 @@ def png_size(data):
     return struct.unpack(">II", data[16:24])
 
 
-def game_archive(game, baseline=None):
+def game_archive(game, baseline=None, series="2.0"):
     prefix = game.stem + "/"
     with ZipFile(game) as candidate:
         assert candidate.testzip() is None
@@ -31,7 +32,15 @@ def game_archive(game, baseline=None):
         files = {name.removeprefix(prefix): candidate.read(name) for name in candidate.namelist()}
         assert len(files) == len(candidate.namelist())
     manifest = json.loads(files["info.json"])
-    if tuple(map(int, manifest["factorio_version"].split("."))) < (2, 1):
+    target = json.loads((ROOT / "packaging" / f"Factorio-{series}.json").read_bytes())
+    shared = json.loads((ROOT / "mod" / "info.json").read_bytes())
+    assert target["factorio_version"] == series
+    assert manifest == {**shared, **target}, "Incorrect track metadata"
+    assert manifest["version"].split(".")[-1] == series.replace(".", "")
+    dependencies = manifest["dependencies"]
+    arsenal = "? RampantArsenalFork" if series == "2.0" else "+ RampantArsenalFork"
+    assert [dep for dep in dependencies if "RampantArsenalFork" in dep] == [arsenal]
+    if series == "2.0":
         unsupported = [dep for dep in manifest["dependencies"] if dep.lstrip().startswith("+")]
         assert not unsupported, f"Mod Portal rejects recommended dependencies before Factorio 2.1: {unsupported}"
     changed = None
@@ -47,7 +56,18 @@ def game_archive(game, baseline=None):
     assert png_size(files["thumbnail.png"]) == (144, 144)
     expected = {path.relative_to(ROOT/"mod").as_posix(): path.read_bytes()
                 for path in (ROOT/"mod").rglob("*") if path.is_file()}
-    assert files == expected
+    if series != "2.0":
+        # The selected target overrides the three series-dependent fields.
+        # The full JSON object (including unchanged descriptive fields) was checked above.
+        del expected["info.json"]
+    other_track = b"21" if series == "2.0" else b"20"
+    sections = re.split(rb"(?m)(?=^-{99}\r?$)", expected["changelog.txt"])
+    expected["changelog.txt"] = b"".join(section for section in sections
+        if not re.search(rb"(?m)^Version: [0-9]+\.[0-9]+\." + other_track + rb"\r?$", section))
+    assert re.match(rb"^-{99}\r?\nVersion: " + re.escape(target["version"].encode()) + rb"\r?\n", files["changelog.txt"])
+    assert set(files) == set(expected) | {"info.json"}
+    for name, content in expected.items():
+        assert files[name] == content, name
     assert manifest["name"] == "factorio-enemy-director"
     return dict(mod_sha256=digest(game), entries=len(files), modified_lua=changed,
                 extensions=dict(Counter(Path(n).suffix for n in files)))
@@ -87,23 +107,29 @@ def windows_archive(host, game):
 if __name__ == "__main__":
     if not __debug__:
         raise SystemExit("Run the verifier without Python optimization (-O).")
-    info = json.loads((ROOT/"mod/info.json").read_bytes())
-    stem, version = info["name"], info["version"]
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--stage", type=Path, default=ROOT/"out/publication"/version)
+    parser.add_argument("--factorio-series", choices=("2.0","2.1"), default="2.0")
+    parser.add_argument("--stage", type=Path)
     parser.add_argument("--baseline", type=Path, help="Compare Lua files with this earlier game ZIP")
     parser.add_argument("--expect-changed-lua", nargs="*", help="Require exactly these differences from --baseline")
     parser.add_argument("--report", type=Path, help="Write the JSON report to this file")
     args = parser.parse_args()
+    info = json.loads((ROOT/"mod/info.json").read_bytes())
+    target = json.loads((ROOT/"packaging"/f"Factorio-{args.factorio_series}.json").read_bytes())
+    stem, version = info["name"], target["version"]
+    if args.stage is None:
+        args.stage = ROOT/"out/publication"/version
     game, = (args.stage/"portal").glob("*.zip")
     host, = (args.stage/"windows").glob("*.zip")
     assert game.name == f"{stem}_{version}.zip", game.name
     assert host.name == f"{stem}-host_{version}.zip", host.name
     with ZipFile(host) as archive:
-        assert json.loads(archive.read("Package.json"))["hostVersion"] == version
+        contract = json.loads(archive.read("Package.json"))
+        minimum, = (dep.removeprefix("base >= ") for dep in target["dependencies"] if dep.startswith("base >= "))
+        assert (contract["hostVersion"],contract["factorioSeries"],contract["minimumFactorio"]) == (version,args.factorio_series,minimum)
     sums = (host.parent/"SHA256SUMS.txt").read_text(encoding="utf-8-sig").splitlines()
     assert sorted(sums) == sorted(f"{digest(p)}  {p.name}" for p in (game, host)), sums
-    result = game_archive(game, args.baseline)
+    result = game_archive(game, args.baseline, args.factorio_series)
     if args.expect_changed_lua is not None:
         if not args.baseline:
             parser.error("--expect-changed-lua requires --baseline")

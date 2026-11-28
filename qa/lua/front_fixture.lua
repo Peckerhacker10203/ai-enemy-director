@@ -3,7 +3,7 @@ return function()
   local enemy={get_friend=function() return false end,get_cease_fire=function() return false end}
   local player={index=1}
   local map={name='nauvis',index=1,entity_prototype_collides=function() return false end,get_random_chunk=function() end}
-  game={forces={enemy=enemy,neutral={}},tick=0,surfaces={nauvis=map},connected_players={player},is_multiplayer=function() return false end}
+  game={forces={enemy=enemy,neutral={},player=player},tick=0,surfaces={nauvis=map},connected_players={player},is_multiplayer=function() return false end}
   defines={command={attack=1,go_to_location=2,wander=3},distraction={none=0},entity_status={working=1}}
   storage={fed_generation=1,fed_link={roles={operation='ready',tactic='ready',brain='off'},session='s',world='w',
     seq=0,pending={},outbox={},host_port=10}}
@@ -23,7 +23,9 @@ return function()
     local kinds,found={},{}
     for _,kind in ipairs(type(q.type)=='table' and q.type or {q.type}) do kinds[kind]=true end
     for _,u in ipairs(world) do
-      if u.valid and kinds[u.type] and (not q.force or q.force==u.force) and
+      local same_force=not q.force or q.force==u.force
+      if type(q.force)=='table' then for _,force in ipairs(q.force) do if force==u.force then same_force=true end end end
+      if u.valid and kinds[u.type] and same_force and
         (u.position.x-q.position.x)^2+(u.position.y-q.position.y)^2<=q.radius^2 then
         found[#found+1]=u
         if #found==q.limit then break end

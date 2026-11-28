@@ -1,5 +1,7 @@
 [
   {"name":"three-fronts","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"nightmare","fed-experience":false,"fed-dynamic-pauses":false}},
   {"name":"joint-order","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"nightmare","fed-experience":false,"fed-dynamic-pauses":false}},
+  {"name":"concentrated-order","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"nightmare","fed-experience":false,"fed-dynamic-pauses":false}},
+  {"name":"concentrated-plan","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"nightmare","fed-experience":false,"fed-dynamic-pauses":false}},
   {"name":"composition","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"nightmare","fed-experience":true,"fed-dynamic-pauses":false}}
 ]

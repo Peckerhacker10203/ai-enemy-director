@@ -55,7 +55,7 @@ internal static class Program
             bool accept=false, decline=false;
             string? series=null; bool legacyOverride=false; int? hostPort=null;
             string root=DefaultRoot, backend="auto"; string? import=null, output=null, modDirectory=null; bool offline=false;
-            string? modelMode=null;
+            string? modelMode=null, cancelEvent=null;
             for (int i=1;i<args.Length;i++)
             {
                 switch(args[i])
@@ -63,16 +63,18 @@ internal static class Program
                     case "--root" when i+1<args.Length: root=args[++i]; break;
                     case "--accept-project-notice" when verb=="--check-project-notice": accept=true; break;
                     case "--decline-project-notice" when verb=="--check-project-notice": decline=true; break;
-                    case "--mod-directory" when (verb is "--play" or "--start-host") && i+1<args.Length: modDirectory=Path.GetFullPath(args[++i]); break;
+                    case "--mod-directory" when (verb is "--play" or "--start-host" or "--remember-launch") && i+1<args.Length: modDirectory=Path.GetFullPath(args[++i]); break;
                     case "--backend" when i+1<args.Length: backend=args[++i]; break;
                     case "--model-mode" when (verb is "--install" or "--probe") && i+1<args.Length: modelMode=args[++i]; break;
+                    case "--cancel-event" when verb=="--install" && i+1<args.Length:
+                        cancelEvent=args[++i]; break;
                     case "--import" when i+1<args.Length: import=Path.GetFullPath(args[++i]); break;
                     case "--output" when i+1<args.Length: output=Path.GetFullPath(args[++i]); break;
                     case "--offline": offline=true; break;
-                    case "--factorio-series" when (verb is "--play" or "--start-host") && i+1<args.Length:
+                    case "--factorio-series" when (verb is "--play" or "--start-host" or "--remember-launch") && i+1<args.Length:
                         series=args[++i]; if(series is not ("2.0" or "2.1")) throw new ArgumentException("Unknown Factorio release series."); break;
-                    case "--legacy-rcon" when verb is "--play" or "--start-host": legacyOverride=true; break;
-                    case "--port" when verb=="--start-host" && i+1<args.Length:
+                    case "--legacy-rcon" when verb is "--play" or "--start-host" or "--remember-launch": legacyOverride=true; break;
+                    case "--port" when (verb is "--start-host" or "--remember-launch") && i+1<args.Length:
                         if (!int.TryParse(args[++i],out var port) || port is <1 or >65535) throw new ArgumentException("Invalid UDP port.");
                         hostPort=port; break;
                     default: throw new ArgumentException("Unknown or incomplete option.");
@@ -81,7 +83,7 @@ internal static class Program
             var install = new Installation(root);
             if (accept && decline) throw new ArgumentException("Choose either acceptance or decline.");
             if (decline) { Console.Error.WriteLine("Setup stopped at the user's request."); return 2; }
-            if (verb is "--review-project-notice" or "--check-project-notice" or "--install" or "--rollback" or "--start-host" or "--play" or "--profiles" or "--support")
+            if (verb is "--review-project-notice" or "--check-project-notice" or "--install" or "--rollback" or "--start-host" or "--play" or "--remember-launch" or "--profiles" or "--support")
             {
                 if (accept) ProjectNotice.Acknowledge(install.Data);
                 if (!ProjectNotice.Acknowledged(install.Data))
@@ -108,6 +110,10 @@ internal static class Program
                     File.WriteAllText(output, HostSupport.Export(install)); return 0;
                 case "--rollback": Console.WriteLine(JsonSerializer.Serialize(install.RollbackAsync(default).GetAwaiter().GetResult())); return Success();
                 case "--check-rollback": return install.VerifiedRollbackAsync(default).GetAwaiter().GetResult() ? 0 : 3;
+                case "--remember-launch":
+                    if (series==null || modDirectory==null) throw new ArgumentException("Select the game series and mod directory.");
+                    install.RememberLaunch(legacy!.Value,hostPort ?? 61344,series,modDirectory);
+                    return Success();
                 case "--start-host": install.StartHost(legacy,hostPort,series,modDirectory); return Success();
                 case "--stop-host": Console.WriteLine(install.StopHost() ? "Stopped the model host." : "The model host is already stopped."); return Success();
                 case "--play":
@@ -126,8 +132,20 @@ internal static class Program
                             files=files.Select(a=>new {a.Name,a.Size}),bytes=files.Sum(a=>a.Size)}));
                     }
                     else
-                        Console.WriteLine(JsonSerializer.Serialize(install.InstallBestAsync(backend,adapters,cuda,Payload,import,offline,
-                            new Progress<string>(s=>Console.Error.WriteLine(s)),default,modelMode).GetAwaiter().GetResult()));
+                    {
+                        using var cancel = new CancellationTokenSource();
+                        using var signal = cancelEvent==null ? null : EventWaitHandle.OpenExisting(cancelEvent);
+                        var poll = signal==null ? null : new System.Threading.Timer(_ =>
+                        {
+                            if (signal.WaitOne(0)) cancel.Cancel();
+                        },null,TimeSpan.Zero,TimeSpan.FromMilliseconds(200));
+                        try
+                        {
+                            Console.WriteLine(JsonSerializer.Serialize(install.InstallBestAsync(backend,adapters,cuda,Payload,import,offline,
+                                new Progress<string>(s=>Console.Error.WriteLine(s)),cancel.Token,modelMode).GetAwaiter().GetResult()));
+                        }
+                        finally { poll?.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+                    }
                     return Success();
                 default: throw new ArgumentException("Unknown command. Use --help to list the available commands.");
             }
@@ -136,7 +154,7 @@ internal static class Program
         {
             if(journal!=null) HostSupport.Record(journal,action!,"failed",error);
             if (gui)
-                MessageBox.Show(error.Message,"Enemy Director",MessageBoxButtons.OK,MessageBoxIcon.Error);
+                MessageBox.Show(error.Message,"AI Enemy Director",MessageBoxButtons.OK,MessageBoxIcon.Error);
             Console.Error.WriteLine(error.Message);
             return 1;
         }

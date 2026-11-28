@@ -27,7 +27,7 @@ public static class Catalog
     public static Asset[] Files(string engine, string modelMode = "dual") => modelMode switch
     {
         "dual" => [.. Weights, .. Backends[engine]],
-        "compact" => [Weights[1], .. Backends[engine]],
+        "compact" => [Weights[0], .. Backends[engine]],
         _ => throw new ArgumentException("Choose dual or compact model mode.")
     };
     public static string Select(string requested, IReadOnlyList<Adapter> devices, Version? cuda)
