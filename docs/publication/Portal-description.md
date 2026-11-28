@@ -1,5 +1,3 @@
-# AI Enemy Director
-
 Local AI models direct the enemy colonies on Nauvis. A scout that makes it home can reveal a gap in your defenses. Liquid can send a wave there, and Laya can redirect an exposed group while the fight is still happening. The colony compares damage and losses at that front before recruiting the next wave. An optional Mother Brain can compare observed fronts, concentrate several groups on one exposed factory or keep credits for a later operation.
 
 **Joining on Windows or Linux?** Install **AI Enemy Director** from the in-game Mods menu and sync with the host. Only the Windows host or solo player needs the companion. Choose the downloads for your installed Factorio series.
@@ -31,18 +29,22 @@ Hard and Nightmare can also unlock staggered approaches, breach reserves and ext
 
 You have tools to respond. Radar can report moving groups, teammates can claim a contact or request ammunition, and a powered **Swarm sensor** can feed nearby activity into your circuit network. Difficulty can change during a game. Admins can opt in to applying it to Factorio's native attack pollution cost and expansion cooldowns across the save. Hosts can set native biter and spitter birth intervals separately at startup. Both options default to the map's normal behavior. Some rules, including recruitment and permission for admins to choose Mother Brain profiles, are set when the map first initializes the mod.
 
+## What happened on a fortified megabase?
+
+On separate copies of the same factory, three groups of 60 were sent to the same three perimeter positions before and after changing how they choose a gathering point. On Factorio 2.0.77, damage to original player buildings rose from 132 to 208.8. On 2.1.25 it rose from 1,140 to 1,776 and two buildings were destroyed. All 180 attackers died in each run. None hit the three designated laser turrets. The new gallery panel shows how many animals were alive together between departures.
+
+In a separate run, 31 nests hatched 172 animals. After keeping their guards, they could supply a raid of 60. With the original laser powered, Liquid chose a scout. The colony paid for one animal and the scout was lost. [Megabase trials, model choices and timings](https://github.com/Peckerhacker10203/ai-enemy-director/blob/v0.10.21/docs/publication/Testing.md#three-groups-of-60-on-the-community-megabase)
+
 ## Compatibility
 
 Both editions direct enemies on **Nauvis**, including when Space Age is enabled. The native compatibility tests covered Factorio **2.0.77** and **2.1.25** with the combat mods below installed individually and together. Each integration is optional. The 2.1 menu marks Rampant Arsenal (Fork) as recommended. On 2.0 the recommendation appears in the description.
 
-| Mod | What changes |
-|---|---|
-| **Rampant Arsenal (Fork)** · recommended | Scouts distinguish observed support weapons, artillery and specialized defenses. |
-| Combat mechanics overhaul | Obstructed spitter fire and open breaches can change the route a group takes. |
-| Bob’s Warfare | Sniper fire and plasma splash present different threats, including splash inside a turret’s minimum targeting range. Requires Bob’s Library. |
-| Bob’s Vehicle Equipment | Visible mobile sources can be associated with observed hits. A vehicle’s equipment grid stays private. Requires Bob’s Library. |
-| Alien Loot Economy | Director brood inherit loot from their parent units. Alien Loot handles ore drops and kill progression. Requires Quality. |
+* **Rampant Arsenal (Fork)** is recommended. Scouts distinguish support weapons, artillery and specialized defenses.
+* **Combat mechanics overhaul** can obstruct spitter fire and make an open breach valuable.
+* **Bob's Warfare** adds threats such as sniper fire and plasma splash. Requires Bob's Library.
+* **Bob's Vehicle Equipment** lets the colony associate observed hits with a visible vehicle. Its equipment grid stays private. Requires Bob's Library.
+* **Alien Loot Economy** handles ore drops and kill progression. Director brood inherit loot from their parent units. Requires Quality.
 
 To expand the **manual target priorities** of one of your turrets, select a turret within reach and run `/enemy-director-target-families`. You can also bind **Include enemy variants in selected turret priorities** in Controls. The command adds Director brood variants for the enemies already selected. Existing priorities keep their order, and turrets using a circuit-controlled list keep their circuit settings.
 
-Open **AI Enemy Director** on the map to check model readiness or save a support report. Game admins can also adjust difficulty and other live settings there. The FAQ covers first launch, privacy and multiplayer.
+Open **AI Enemy Director** on the map to check model readiness or save a support report. Game admins can also adjust difficulty and other live settings there. The [FAQ](https://mods.factorio.com/mod/factorio-enemy-director/faq) covers first launch, privacy and multiplayer.

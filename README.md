@@ -10,18 +10,20 @@ I welcome bug reports, ideas and pull requests. If a group makes a surprising ch
 
 ## Playing
 
-Choose the release that matches the Factorio version shown in the main menu. Each release has a game mod for everyone and a Windows x64 host package for solo players and multiplayer hosts.
+Match the Factorio version in your main menu to the download below. Each release has a game mod for everyone and a Windows x64 host package for solo players and multiplayer hosts.
 
-- **Factorio 2.0.77 (Legacy)** · [Game mod and Windows host for 2.0](https://github.com/Peckerhacker10203/ai-enemy-director/releases/tag/v0.10.20)
-- **Factorio 2.1.25 and later 2.1 patches** · [Game mod and Windows host for 2.1](https://github.com/Peckerhacker10203/ai-enemy-director/releases/tag/v0.10.21)
+- **Factorio 2.0.77 (Legacy)** · [AI Enemy Director 0.10.20](https://github.com/Peckerhacker10203/ai-enemy-director/releases/tag/v0.10.20)
+- **Factorio 2.1.25 and later 2.1 patches** · [AI Enemy Director 0.10.21](https://github.com/Peckerhacker10203/ai-enemy-director/releases/tag/v0.10.21)
 
 **Joining on Windows or Linux?** Find **AI Enemy Director** in Factorio’s Mods menu and install the same game version and mods as the host. You can also download the smaller game ZIP from the matching release and leave it zipped. [Factorio Mod Portal](https://mods.factorio.com/mod/factorio-enemy-director)
 
-**Hosting or playing solo on Windows x64?** Back up the save and close Factorio. Extract the matching ZIP with `-host_` in its name and run `Start.cmd`. It includes the game mod. Both host packages use the same model weights and reuse verified downloads. The release you choose determines which game ZIP and connection settings the launcher installs. The Director operates on Nauvis, including with Space Age enabled.
+**Hosting or playing solo on Windows x64?** Back up the save and close Factorio. Extract the matching ZIP with `-host_` in its name and run `Start.cmd`. The launcher requires the .NET 10 Desktop Runtime x64. It installs the included game mod, sets up the local connection and reuses verified model downloads across both editions. The Director operates on Nauvis, including with Space Age enabled. [Windows host guide](packaging/Windows-Host-Guide.txt)
 
 Factorio’s **Active version** lists the mod versions installed in the current profile. Keep one matching game ZIP there. The FAQ explains how to switch series or recover an older version for a multiplayer save. [Version selection](docs/publication/Portal-FAQ.md#why-does-active-version-show-older-releases)
 
-The model workers start when the host loads a map with the Director enabled. Open **AI Enemy Director** on the map and look for **Decision models ready**. Leave **Combat test without models** off for regular play. Game admins can change the difficulty during play. An optional map setting also scales Factorio's native attack pollution cost and expansion intervals. Hosts can independently choose a native nest hatching interval at startup. [Difficulty settings and measured birth intervals](docs/publication/Portal-FAQ.md#how-do-the-difficulty-settings-affect-native-enemies) If a group does something unexpected, use **Save support report** while the map is open. [Installation and troubleshooting](docs/publication/Portal-FAQ.md)
+The workers start when the host loads a map with the Director enabled. Open **AI Enemy Director** and look for **Decision models ready**. Leave **Combat test without models** off for regular play. If a group does something unexpected, use **Save support report** while the map is open. [Installation and troubleshooting](docs/publication/Portal-FAQ.md)
+
+Both 0.10 editions let admins scale the whole save's native attack pollution cost and expansion cooldowns with the Director's difficulty. Hosts can separately choose a startup hatching interval for native biter and spitter nests. The defaults preserve the map's original pacing. [Difficulty settings and measured birth intervals](docs/publication/Portal-FAQ.md#how-do-the-difficulty-settings-affect-native-enemies)
 
 ## Who decides what?
 
@@ -29,7 +31,19 @@ The model workers start when the host loads a map with the Director enabled. Ope
 
 In Dual mode Liquid compares costs, available recruits and routes. Laya receives a shorter set of legal moves for the group in contact. If you drive past a raiding party, the group may get a chance to intercept you. By the time its tactical model answers, you may already be out of reach. Factorio checks that the proposed move is still possible before it changes the group's orders.
 
-With **Mother Brain off**, the local operations model can still scout, save for a raid and coordinate several fronts. From Medium difficulty onward, with **Use past experience** enabled, it can send a scout to test an alternative route and follow up if the scout returns. Pollution around known nests and witnessed nest losses can increase the wave budget. In a developed Nightmare game with the default limits, a colony with enough credits and recruits can field three groups of 60 at once. It can spread them across three objectives or concentrate them on one observed flank using surplus animals from nearby nests. Hosts with less memory can choose **Compact**. It downloads just the 449 MB Laya weights and runs both roles on one worker. Dual uses about 1.55 GB of model weights. Both modes also need the inference runtime. Everyone joining uses the same game ZIP. [Compact setup](docs/publication/Portal-FAQ.md#can-i-run-just-one-local-model) · [Three-front server test](docs/publication/Testing.md#check-campaign-behavior-and-timing)
+With **Mother Brain off**, the local operations model can still scout, save for a raid and coordinate several fronts. From Medium difficulty onward, with **Use past experience** enabled, it can send a scout to test another route and follow up if the scout returns. Pollution around known nests and witnessed nest losses can increase the wave budget.
+
+For a smaller download choose **Compact**. One Laya worker serves both roles with 449 MB of model weights. Dual uses about 1.55 GB. Both setups also need the inference runtime. [Compact setup](docs/publication/Portal-FAQ.md#can-i-run-just-one-local-model)
+
+## How large can a wave get?
+
+On Nightmare, the default limits allow three paid groups of 60. A colony needs enough credits and surplus animals at the nests to launch them. It can send the groups to different objectives or concentrate them on one observed flank. Earlier groups can take casualties while later groups are still assembling. [Three-front and concentrated attack tests](docs/publication/Testing.md#check-campaign-behavior-and-timing)
+
+![In controlled megabase trials, checking visible turrets raised the peak alive together from 72 to 102 on Factorio 2.0.77 and from 81 to 89 on 2.1.25. Damage to existing buildings rose from 132 to 208.8 HP and from 1,140 to 1,776 HP, respectively.](docs/publication/gallery/megabase-waves.png)
+
+The 0.10 builds change where large groups assemble on Hard and Nightmare. They used to gather toward the target. If a visible turret covers that spot, the group now checks whether all recruited species can reach a less exposed spot behind or beside the nest. Each trial above used the same community megabase and its original powered defenses. The test supplied recruits and ordered three raids 300 ticks apart. All 180 attackers eventually died in each run without hitting their assigned laser turrets. A separate test on 2.0.77 explicitly ordered a rear rally and recorded all 180 alive together for 281 ticks.
+
+When Liquid chose the mission itself on the final 2.1.25 build, 79 naturally hatched animals were available after the nests retained their guards. Liquid could send 60 against any one of three targets. It sent a single scout, which departed and was lost. No paid raid hit that perimeter during the 8,400-tick run. [Megabase trials and recorded damage](docs/publication/Testing.md#three-groups-of-60-on-the-community-megabase)
 
 ## What Mother Brain changes
 
@@ -55,7 +69,7 @@ An engineer who fires on a paid group can draw a brief response from Laya. The g
 
 Scouts can check whether losing a power pole interrupted a working machine. After repeated observations of a site losing power at the same time of day and recovering in between, the colony can send a scout to test that pattern. Reports expire and contrary observations change the prediction. Two nearby casualties can justify a trial with staggered groups. A witnessed major hit followed by a different finishing hit gives the colony reason to question which damage type caused the losses. Siege research still checks the range and damage of counterweapons available to the human forces.
 
-On **Hard** and **Nightmare**, a large group checks whether a visible turret covers its assembly point, including the space its members will occupy. If fewer of those turrets can reach a nearby spot behind or beside the nest, the group checks that every recruited unit type can fit along the short approach before gathering there. Nests can relay sightings and unlock tactics such as staggered approaches or a breach reserve. With enemy expansion enabled, an isolated daughter nest can send a messenger to another supplier. Its supplies arrive only if the convoy reaches home. Players can watch for incoming groups on radar or connect a powered **Swarm sensor** to their circuit network. **Rampant Arsenal (Fork)** is the recommended combat integration. The guide covers five optional combat integrations. AI Enemy Director runs the colony itself. [Gameplay and combat-mod compatibility](docs/publication/Portal-description.md#compatibility)
+Nests can relay sightings and unlock tactics such as staggered approaches or a breach reserve. With enemy expansion enabled, an isolated daughter nest can send a messenger to another supplier. Its supplies arrive only if the convoy reaches home. Players can watch for incoming groups on radar or connect a powered **Swarm sensor** to their circuit network. **Rampant Arsenal (Fork)** is the recommended combat integration. [Gameplay and five optional combat integrations](docs/publication/Portal-description.md#compatibility)
 
 ## Development
 

@@ -1,11 +1,9 @@
 ## Which download do I need?
 
-Joining players install the game mod in Factorio. Only a Windows x64 host or solo player needs the companion. For manual installation on GitHub, select the row for your game. Each host ZIP contains its matching game ZIP.
+Joining players install the game mod in Factorio. Only a Windows x64 host or solo player needs the companion. For manual installation on GitHub, choose the edition for your game. Each host ZIP contains its matching game ZIP.
 
-| Factorio | Game mod for joining players | Windows x64 host for solo or hosting |
-|---|---|---|
-| 2.0.77 (Legacy) | [Game mod 0.10.20](https://github.com/Peckerhacker10203/ai-enemy-director/releases/download/v0.10.20/factorio-enemy-director_0.10.20.zip) | [Windows host 0.10.20](https://github.com/Peckerhacker10203/ai-enemy-director/releases/download/v0.10.20/factorio-enemy-director-host_0.10.20.zip) |
-| 2.1.25 and later 2.1 patches | [Game mod 0.10.21](https://github.com/Peckerhacker10203/ai-enemy-director/releases/download/v0.10.21/factorio-enemy-director_0.10.21.zip) | [Windows host 0.10.21](https://github.com/Peckerhacker10203/ai-enemy-director/releases/download/v0.10.21/factorio-enemy-director-host_0.10.21.zip) |
+* **Factorio 2.0.77** · [Game mod 0.10.20](https://github.com/Peckerhacker10203/ai-enemy-director/releases/download/v0.10.20/factorio-enemy-director_0.10.20.zip) · [Windows host 0.10.20](https://github.com/Peckerhacker10203/ai-enemy-director/releases/download/v0.10.20/factorio-enemy-director-host_0.10.20.zip)
+* **Factorio 2.1.25 and later patches in the 2.1 series** · [Game mod 0.10.21](https://github.com/Peckerhacker10203/ai-enemy-director/releases/download/v0.10.21/factorio-enemy-director_0.10.21.zip) · [Windows host 0.10.21](https://github.com/Peckerhacker10203/ai-enemy-director/releases/download/v0.10.21/factorio-enemy-director-host_0.10.21.zip)
 
 The middle number identifies the shared update. The final number identifies the Factorio series. For example, the updates after 0.10.20 and 0.10.21 are 0.11.20 and 0.11.21.
 
@@ -33,6 +31,8 @@ The two controls start at map default or off. A host can raise tactical difficul
 In the Director panel, **Wave credits** are the colony's spending capacity. **Committed animals** counts animals assigned to funded operations. An offer for three fronts of 60 needs 180 credits, eligible recruits, enough open front slots and observed objectives. The colony may still hold its reserves or investigate a site. Even after Liquid selects a large raid, each departure checks the current recruits, guards and objective again. Look for paid departures to see what left the nests, and for hits credited to those groups to see which objectives they reached. Casualties between departures can make the largest living formation smaller than the total number sent.
 
 In an admin support report, compare the choices requested, received and taken for each model. Laya can choose to continue an existing order under fire. A consumed reply can therefore leave the squad moving toward the same target. The recruitment section distinguishes real births from the capped sample checked for eligibility. Its order-change count requires a living paid animal in a group that lost its command.
+
+In the controlled 2.0.77 megabase test, three groups of 60 shared a rear gathering point and all 180 were alive together for 281 ticks. In the ordinary 2.0.77 comparison, the same number left over time and the final build peaked at 102 living recruits. Both runs used specified bookings. [Conditions and measured outcomes](https://github.com/Peckerhacker10203/ai-enemy-director/blob/v0.10.20/docs/publication/Testing.md#three-groups-of-60-on-the-community-megabase)
 
 ## How do I update an existing host?
 

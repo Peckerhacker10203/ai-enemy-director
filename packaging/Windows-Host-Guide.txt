@@ -23,17 +23,19 @@ Hosting or playing alone
    https://dotnet.microsoft.com/en-us/download/dotnet/10.0 and run Start.cmd
    again. Read the project notice and choose "I understand and want to continue"
    or "Exit setup". Setup remembers the exact text for this installation.
-3. The launcher downloads Laya 421M Q8_0, Liquid d1-2B Q4_K_M
-   and the selected llama.cpp runtime. The two models total 1.55 GB, plus
-   the runtime for your hardware. Review the model and runtime terms in
+3. In the default Dual mode, the launcher downloads Laya 421M Q8_0,
+   Liquid d1-2B Q4_K_M and the selected llama.cpp runtime. The two models
+   total 1.55 GB, plus the runtime for your hardware. Compact uses only
+   Laya (449 MB). Review the model and runtime terms in
    the legal folder before installation. Setup checks every download against
    its pinned SHA-256 and reuses verified files after an interruption.
 4. The launcher installs the included mod in %APPDATA%\Factorio\mods, selects
    its version and starts the model host and Factorio through Steam.
 5. Enable "AI Enemy Director for new maps" in the mod settings before starting
    a Nauvis map with enemies. Leave "Combat test without models" off for AI
-   play. Load the map and open AI Enemy Director. Laya and d1 should both
-   report "ready" after their first load. Mother Brain can stay off.
+   play. Load the map and open AI Enemy Director. Look for "Decision models
+   ready". Dual lists Laya and d1. Compact lists Laya tactics and Laya
+   operations. Mother Brain can stay off.
 
 Compact mode for a smaller installation
 
@@ -49,8 +51,10 @@ run the same command with -ModelMode dual. Both modes support Mother Brain.
 
 Joining another player's game
 
-Get the game mod ZIP for the host's AI Enemy Director release from GitHub.
-Copy it unchanged to your mods folder and enable it in Factorio. Windows
+Install AI Enemy Director from Factorio's Mods menu, or download the game
+mod ZIP from the host's matching GitHub release at
+https://github.com/Peckerhacker10203/ai-enemy-director/releases
+and copy it unchanged to your mods folder. Enable the mod in Factorio. Windows
 normally uses %APPDATA%\Factorio\mods and Linux uses ~/.factorio/mods.
 Match the host's Factorio patch, active mods and startup settings. The host
 runs the models for every player.

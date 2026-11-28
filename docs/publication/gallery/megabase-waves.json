@@ -1,0 +1,47 @@
+{
+  "groups_per_run": 3,
+  "animals_per_group": 60,
+  "booking_interval_ticks": 300,
+  "editions": {
+    "2.0.77": {
+      "towards_target": {
+        "peak_living_paid_animals": 72,
+        "original_building_hits": 7,
+        "original_building_damage_hp": 132.0,
+        "original_buildings_destroyed": 0,
+        "assigned_laser_hits": 0,
+        "paid_animals_lost": 180,
+        "report_sha256": "4d7f8fa432bb3a9eae5eab1a7dd70f093b53a10e402e8beb34d7b2c8c6749273"
+      },
+      "checks_visible_turrets": {
+        "peak_living_paid_animals": 102,
+        "original_building_hits": 3,
+        "original_building_damage_hp": 208.8,
+        "original_buildings_destroyed": 0,
+        "assigned_laser_hits": 0,
+        "paid_animals_lost": 180,
+        "report_sha256": "bbb4c1db677eb43a3abf08bf8c88ce996042c92a5d976690e295c9b71260c940"
+      }
+    },
+    "2.1.25": {
+      "towards_target": {
+        "peak_living_paid_animals": 81,
+        "original_building_hits": 71,
+        "original_building_damage_hp": 1140.0,
+        "original_buildings_destroyed": 1,
+        "assigned_laser_hits": 0,
+        "paid_animals_lost": 180,
+        "report_sha256": "a5934a8d1d5c63f9657b227f60f8443037865ea0c00b71c50f4cedf0a0151721"
+      },
+      "checks_visible_turrets": {
+        "peak_living_paid_animals": 89,
+        "original_building_hits": 112,
+        "original_building_damage_hp": 1776.0,
+        "original_buildings_destroyed": 2,
+        "assigned_laser_hits": 0,
+        "paid_animals_lost": 180,
+        "report_sha256": "8fd97f558c60371b7a8daf63211f4a7d521f5493552ef190e550fcb8cbb275ff"
+      }
+    }
+  }
+}

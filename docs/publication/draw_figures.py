@@ -60,7 +60,7 @@ def decisions():
     rows = [
         ("Colony operations", "When the nest can act", "Liquid d1-2B",
          "Send a scout, fund a raid", "or save for a larger wave."),
-        ("Group tactics", "During a raid", "Laya 421M",
+        ("Group tactics", "Under fire or at a breach", "Laya 421M",
          "Attack through a breach,", "take a detour or retreat."),
     ]
     for i, (role, trigger, dual_model, first, second) in enumerate(rows):
@@ -74,10 +74,10 @@ def decisions():
         text(d, 807, y + 56, second, 25)
     plate(d, (29, 448, 1250, 551), PANEL)
     text(d, 50, 477, "Mother Brain (optional)", 29, weight="Bold", color=AMBER)
-    text(d, 50, 519, "It compares known fronts, sets priorities and can ask the colony to save for a larger wave.", 26)
+    text(d, 50, 519, "It can focus several groups on one observed target or reserve credits for a later wave.", 26)
     plate(d, (29, 567, 1250, 684), RECESS, recessed=True)
     text(d, 50, 601, "When can an order go ahead?", 29, weight="SemiBold", color=AMBER)
-    text(d, 50, 649, "The target must still be valid, the colony must have the resources and the order must arrive in time.", 26)
+    text(d, 50, 649, "Factorio checks the deadline and whether the colony or group can still carry out the chosen action.", 26)
     image.save(GALLERY / "decision-roles.png", optimize=True)
 
 
@@ -94,12 +94,12 @@ def reserve_order(trace):
     assert 0 < dispatched <= cap < possible and lowest >= protected
     assert trace["objective_hit"] and trace["first_hit_tick"] > trace["reserve_until_tick"]
 
-    image, d = panel("Why Liquid sent a smaller raid",
+    image, d = panel("How a reserve limited two raid options",
                      f'In this campaign, {trace["planner"]} was the Mother Brain. Liquid chose the raid.')
     plate(d, (29, 209, 1250, 312), PANEL)
     text(d, 50, 238, "Mother Brain set a reserve", 29, weight="Bold", color=AMBER)
     text(d, 50, 279, f"Factorio protected {protected} wave credits.", 27)
-    text(d, 832, 238, "Lowest balance recorded", 25, color=SUBTLE)
+    text(d, 832, 238, f'Lowest of {trace["balance_samples"]} balance readings', 25, color=SUBTLE)
     text(d, 832, 279, f"{lowest} wave credits", 29, weight="Bold")
 
     plate(d, (29, 327, 1250, 551), RECESS, recessed=True)
@@ -123,7 +123,7 @@ def reserve_order(trace):
         text(d, 1224, y + 26, str(count), 31, weight="Bold", anchor="rm")
 
     plate(d, (29, 567, 1250, 684), PANEL)
-    text(d, 50, 601, "The smaller group damaged target B", 29, weight="SemiBold", color=AMBER)
+    text(d, 50, 601, "The group damaged target B", 29, weight="SemiBold", color=AMBER)
     text(d, 50, 649, "Liquid sent the group while the reserve was active. Its first hit came after the reserve expired.", 26)
     image.save(GALLERY / "reserve-order.png", optimize=True)
 
@@ -138,7 +138,7 @@ def trials(report):
     cost=water[0]["spent"]
     assert all(w["spent"]==cost for w in water+dry)
     image,d=panel("Which group dealt more damage?",
-                  f"Two radars served as test targets. Each wave had {size} units and {elapsed} ticks to deal damage.")
+                  f"Each radar faced six waves of {size} attackers, with {elapsed} ticks per wave and a preset mix.")
     plate(d,(29,209,1250,552),RECESS,recessed=True)
     for x,label in ((51,"Wave"),(191,"Biters / Spitters"),(628,"Damage across water"),(944,"Damage on dry land")):
         text(d,x,239,label,26,color=AMBER,weight="SemiBold")
@@ -156,7 +156,7 @@ def trials(report):
         text(d,634,y+23,f'{a["damage"]:g} HP',27)
         text(d,950,y+23,f'{b["damage"]:g} HP',27)
     plate(d,(29,571,1250,685),PANEL)
-    text(d,50,606,"Best mix at each site",27,color=AMBER,weight="SemiBold")
+    text(d,50,606,"Highest damage in these trials",27,color=AMBER,weight="SemiBold")
     text(d,50,648,"Each mix was tested twice",23,color=SUBTLE)
     for x,site,caption in ((628,"water","Across water"),(944,"dry","On dry ground")):
         value=sites[site]["controlled"][-1]["preferred_ranged"]
@@ -166,14 +166,70 @@ def trials(report):
     image.save(GALLERY/"learning-from-a-front.png",optimize=True)
 
 
+def megabase_waves(report):
+    count = report["groups_per_run"]
+    size = report["animals_per_group"]
+    total = count * size
+    image, d = panel("Two ways to assemble at a megabase",
+                     f"The test booked {count} waves of {size} against the megabase’s original powered defenses.")
+
+    # The earlier and updated rally rules use the same scale within each measure.
+    rules = (("towards_target", SPITTER), ("checks_visible_turrets", BITER))
+    plate(d, (29, 208, 1250, 266), PANEL)
+    for x, (_, color), label in zip(
+        (51, 614), rules,
+        ("Before · Assemble toward the target", "After · Check visible turret ranges first"),
+        strict=True,
+    ):
+        d.rectangle((x, 230, x + 25, 245), fill=color)
+        text(d, x + 39, 236, label, 26, weight="SemiBold")
+
+    plate(d, (29, 279, 1250, 552), RECESS, recessed=True)
+    columns = (
+        (233, 398, total, "Peak attackers alive at once", "peak_living_paid_animals", (0, 60, 120, 180)),
+        (749, 384, 2000, "Damage to existing buildings (HP)", "original_building_damage_hp", (0, 1000, 2000)),
+    )
+    text(d, 50, 312, "Factorio", 26, weight="SemiBold", color=AMBER)
+    for x, _, _, label, _, _ in columns:
+        text(d, x, 312, label, 26, weight="SemiBold", color=AMBER)
+    d.line((40, 342, 1240, 342), fill=EDGE, width=2)
+    d.line((40, 427, 1240, 427), fill=EDGE, width=2)
+
+    for x, width, maximum, _, field, ticks in columns:
+        for tick in ticks:
+            line_x = x + round(width * tick / maximum)
+            d.line((line_x, 351, line_x, 506), fill=FRAME, width=1)
+            text(d, line_x, 529, f"{tick:,}", 21, color=SUBTLE, anchor="mm")
+        for index, pair in enumerate(report["editions"].values()):
+            middle = 386 + index * 85
+            for offset, (rule, color) in zip((-17, 17), rules, strict=True):
+                value = pair[rule][field]
+                bar_end = x + round(width * value / maximum)
+                y = middle + offset
+                d.rectangle((x, y - 7, bar_end, y + 7), fill=color)
+                text(d, bar_end + 10, y - 1, f"{value:,g}", 25, weight="SemiBold")
+
+    for index, edition in enumerate(report["editions"]):
+        text(d, 50, 386 + index * 85, edition, 34, weight="Bold")
+
+    runs = [run for pair in report["editions"].values() for run in pair.values()]
+    assert all(run["paid_animals_lost"] == total and run["assigned_laser_hits"] == 0 for run in runs)
+    plate(d, (29, 567, 1250, 684), PANEL)
+    text(d, 50, 601, "No group hit its assigned laser", 29, weight="Bold", color=AMBER)
+    text(d, 50, 648, f"The damage came from hits on other buildings. All {total} attackers died in each of the four runs.", 26)
+    image.save(GALLERY / "megabase-waves.png", optimize=True)
+
+
 if __name__ == "__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--font-dir",type=Path,help="Factorio data/core/fonts directory")
     parser.add_argument("--measurements",type=Path,default=GALLERY/"front-trials.json")
     parser.add_argument("--reserve-trace",type=Path,default=GALLERY/"reserve-trace.json")
+    parser.add_argument("--megabase-results",type=Path,default=GALLERY/"megabase-waves.json")
     options=parser.parse_args()
     font_directory=options.font_dir
     GALLERY.mkdir(parents=True,exist_ok=True)
     decisions()
     trials(json.loads(options.measurements.read_bytes()))
     reserve_order(json.loads(options.reserve_trace.read_bytes()))
+    megabase_waves(json.loads(options.megabase_results.read_bytes()))
