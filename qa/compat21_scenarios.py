@@ -97,18 +97,21 @@ def main():
     if not sys.platform.startswith('linux'):
         parser.error('The Linux headless engine requires Linux or WSL.')
     package = args.package.resolve()
-    with ZipFile(package) as archive:
-        info = json.loads(archive.read(package.stem+'/info.json'))
-    if (info['name'], info['factorio_version']) != (PRODUCT, '2.1'):
-        parser.error('Supply the Factorio 2.1 edition of Enemy Director.')
     if digest(args.headless_archive) != ARCHIVE_SHA256:
         parser.error(f'The supplied archive does not match Wube headless {VERSION}.')
     evidence = args.output.resolve() / uuid4().hex[:12]
     evidence.mkdir(parents=True)
     print(evidence, flush=True)
-    report = dict(archive=package.name, sha256=digest(package), engine_archive=ARCHIVE_SHA256, results=[], failures=[])
     with tempfile.TemporaryDirectory(prefix='ed-gameplay21-') as tmp:
         scratch = Path(tmp)
+        # A concurrent package rebuild must not change the ZIP partway through the suite.
+        snapshot = scratch / package.name
+        shutil.copyfile(package, snapshot)
+        with ZipFile(snapshot) as archive:
+            info = json.loads(archive.read(snapshot.stem+'/info.json'))
+        if (info['name'], info['factorio_version']) != (PRODUCT, '2.1'):
+            parser.error('Supply the Factorio 2.1 edition of Enemy Director.')
+        report = dict(archive=snapshot.name, sha256=digest(snapshot), engine_archive=ARCHIVE_SHA256, results=[], failures=[])
         with tarfile.open(args.headless_archive) as archive:
             archive.extractall(scratch, filter='data')
         engine = scratch / 'factorio'
@@ -124,7 +127,7 @@ def main():
                 spec = directory / 'run.json'
                 variants = json.loads(spec.read_bytes()) if spec.is_file() else [dict(name=directory.name)]
                 for variant in variants:
-                    job = pool.submit(run_variant, engine, scratch/'maps', evidence, package, directory, variant)
+                    job = pool.submit(run_variant, engine, scratch/'maps', evidence, snapshot, directory, variant)
                     jobs[job] = (directory.name, variant['name'])
             for job in as_completed(jobs):
                 case, variant = jobs[job]
