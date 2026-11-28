@@ -1,7 +1,8 @@
 local observations = {}
 local weapons=require('compat.weapons')
+local purpose=require('field.target_purpose')
 local origin_sight = 36
-local spawners = {["biter-spawner"]=true, ["spitter-spawner"]=true}
+local families=require("compat.enemy_families")
 
 local function distance2(a,b)
   local x, y = a.x-b.x, a.y-b.y
@@ -13,7 +14,7 @@ function observations.sector(position)
 end
 
 function observations.is_nest(n)
-  return n and n.valid and spawners[n.name] and n.force == game.forces.enemy and
+  return n and n.valid and families.is_nest(n.name) and n.force == game.forces.enemy and
     n.surface.name == "nauvis"
 end
 
@@ -336,7 +337,7 @@ function observations.confirmed(nest,target,tick,contact)
     and contact.x==target.position.x and contact.y==target.position.y
 end
 
--- Let each observed class offer one candidate before filling spare slots.
+-- Separate bounded queries keep dense infrastructure from hiding industry.
 function observations.model_targets(nest,tick,contacts)
   local sections={observations.structures(nest,tick)}
   local visible_defenses
@@ -360,17 +361,19 @@ function observations.model_targets(nest,tick,contacts)
   sections[#sections+1]=infrastructure
   local function cheaper(a,b)
     if a.risk~=b.risk then return a.risk<b.risk end
-    if a.working~=b.working then return a.working end
+    if a.purpose_rank~=b.purpose_rank then return a.purpose_rank>b.purpose_rank end
     local da,db=distance2(nest.position,a.entity.position),distance2(nest.position,b.entity.position)
     return da<db or (da==db and a.id<b.id)
   end
+  local ranked={}
   for _,section in ipairs(sections) do
     for _,v in ipairs(section) do
       v.front,v.risk,v.guns,v.approach_guns=observations.front_key(nest,v.entity,visible_defenses)
-      v.working=weapons.facility_roles[v.entity.type]~=nil and v.entity.status~=nil and v.entity.status==defines.entity_status.working
+      v.purpose_rank,v.purpose=purpose.observe(v.entity,nest)
+      ranked[#ranked+1]=v
     end
-    table.sort(section,cheaper)
   end
+  table.sort(ranked,cheaper)
   local result,seen={},{}
   for _,c in ipairs(contacts or {}) do
     if observations.confirmed(nest,c.entity,tick,c) then
@@ -379,18 +382,8 @@ function observations.model_targets(nest,tick,contacts)
       break
     end
   end
-  for i=1,12 do
-    local alternatives,fallback={},nil
-    for _,section in ipairs(sections) do
-      local entry=section[i]
-      if entry and not seen[entry.id] then
-        if section==infrastructure then fallback=entry else alternatives[#alternatives+1]=entry end
-        seen[entry.id]=true
-      end
-    end
-    table.sort(alternatives,cheaper)
-    for _,entry in ipairs(alternatives) do result[#result+1]=entry end
-    if fallback then result[#result+1]=fallback end
+  for _,entry in ipairs(ranked) do
+    if not seen[entry.id] then result[#result+1]=entry;seen[entry.id]=true end
   end
   return result
 end

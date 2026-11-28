@@ -145,5 +145,86 @@ function survey.prediction(book,tick)
        and not fresh(site.attempt,tick,900) and fresh(site.seen,tick,9600) and tick-site.seen>=300 then return site end
   end
 end
+
+local shift_producers={['mining-drill']=true,['assembling-machine']=true,furnace=true,lab=true}
+local phase_names={'midday','dusk','midnight','dawn'}
+function survey.phase(surface)
+  if surface.daytime and surface.ticks_per_day and not surface.freeze_daytime and not surface.always_day then
+    return math.floor(surface.daytime*4+.5)%4+1
+  end
+end
+
+function survey.shift_note(unit,seen,tick,wanted)
+  local phase=survey.phase(unit.surface)
+  if not phase then return end
+  local chosen,state,nearest
+  local sight=math.min(36,unit.prototype.vision_distance or 30)
+  for _,e in ipairs(seen) do
+    if shift_producers[e.type] and (not wanted or e.unit_number==wanted) and contacts.hostile(unit,e) then
+      local status=e.status
+      local working=status~=nil and status==defines.entity_status.working
+      local outage=status~=nil and (status==defines.entity_status.no_power or status==defines.entity_status.not_plugged_in_electric_network)
+      local d=distance(unit.position,e.position)
+      if (working or outage) and d<=sight^2 and (not nearest or d<nearest or d==nearest and e.unit_number<chosen.unit_number) then
+        chosen,state,nearest=e,working and 'working' or 'outage',d
+      end
+    end
+  end
+  if chosen then return {id=chosen.unit_number,name=chosen.name,position=point(chosen.position),force_index=chosen.force.index,
+    seen=tick,phase=phase,day=unit.surface.ticks_per_day,state=state} end
+end
+
+-- Only homecoming can add a sample. Repeated readings during one outage
+-- count once. A second outage needs a working sighting between the two.
+function survey.deliver_shift(book,note)
+  if not note then return end
+  local industry=store(book)
+  industry.shifts=industry.shifts or {}
+  local sites=industry.shifts
+  local site
+  for i,row in ipairs(sites) do
+    if row.id==note.id then
+      if note.seen<=row.seen then return end
+      if row.force_index==note.force_index and distance(row.position,note.position)<1 and row.day==note.day
+          and fresh(row.seen,note.seen,3*note.day) then site=row end
+      table.remove(sites,i)
+      break
+    end
+  end
+  site=site or {id=note.id,name=note.name,position=point(note.position),force_index=note.force_index,day=note.day,phases={}}
+  site.seen=note.seen
+  prepend(sites,site,8)
+  if note.state=='working' then
+    site.working=note.seen
+    site.phases[note.phase]=nil
+    return
+  end
+  local row=site.phases[note.phase]
+  if not row or not fresh(row.seen,note.seen,3*note.day) then
+    row={}
+    site.phases[note.phase]=row
+  elseif note.seen-row.seen>=note.day*.75 and site.working and site.working>row.seen then
+    row.confirmed=note.seen
+  end
+  row.seen=note.seen
+end
+
+function survey.shift_prediction(book,surface,tick)
+  local phase=survey.phase(surface)
+  if not phase then return end
+  for _,site in ipairs(book.industry and book.industry.shifts or {}) do
+    local row=site.phases[phase]
+    if site.day==surface.ticks_per_day and row and fresh(row.confirmed,tick,3*site.day)
+        and tick-row.seen>=site.day*.75 and not fresh(site.attempt,tick,site.day*.75) then
+      return site,phase_names[phase]
+    end
+  end
+end
+
+function survey.depart_shift(book,id,tick)
+  for _,site in ipairs(book.industry and book.industry.shifts or {}) do
+    if site.id==id then site.attempt=tick;return end
+  end
+end
 return survey
 

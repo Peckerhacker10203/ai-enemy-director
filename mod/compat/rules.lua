@@ -4,7 +4,7 @@ local rules={}
 -- Advance it when Director changes the rules that interpret those observations.
 local director_rules_revision='0.7.3'
 local partners={RampantArsenalFork=true,['combat-mechanics-overhaul']=true,bobwarfare=true,
-  bobvehicleequipment=true,['alien-module']=true}
+  bobvehicleequipment=true,['alien-module']=true,['smart-enemy-ai']=true}
 
 local function hash(text)
   local value=5381
@@ -62,12 +62,14 @@ function rules.install(next_profile,existing)
   end
   if combat then
     combat.proposed,combat.awaiting_plan,combat.liquid_waits=nil,nil,nil
+    combat.origin_reports,combat.new_origin=nil,nil
     for _,group in ipairs{combat.operations or {},combat.missions or {}} do
       for _,op in pairs(group) do
         op.legacy_profile=op.legacy_profile or previous
         if op.trial then op.trial.uncertain=true;op.trial.effects=nil end
         if op.battle then
           op.battle.field_effects,op.battle.last_effect,op.battle.blocked_hit=nil,nil,nil
+          op.battle.opening_hit,op.battle.hits,op.battle.nearby_deaths=nil,nil,nil
           op.battle.source_class,op.battle.source_name,op.battle.turret_seen=nil,nil,nil
         end
         forget_shooter(op.known_danger)
@@ -88,7 +90,7 @@ function rules.install(next_profile,existing)
     for _,entry in ipairs(combat.nests or {}) do
       forget_shooter(entry.danger)
       local book=entry.notebook
-      if book then book.routes,book.approved,book.industry=nil,nil,nil end
+      if book then book.routes,book.approved,book.industry,book.opening=nil,nil,nil,nil end
       if book and book.cards then
         for i=#book.cards,1,-1 do
           if not retained_card(book.cards[i]) then table.remove(book.cards,i) end

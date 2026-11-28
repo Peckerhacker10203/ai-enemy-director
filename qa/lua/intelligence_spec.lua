@@ -4,7 +4,7 @@ assert(loaded and type(intel.propose)=='function', 'paid field intelligence is m
 local enemy = {get_friend=function() return false end, get_cease_fire=function() return false end}
 local player = {}
 game = {forces={enemy=enemy,neutral={}}}
-defines = {entity_status={working=1}}
+defines = {entity_status={working=1},command={attack=1,go_to_location=2}}
 local surface = {name='nauvis',peaceful_mode=false,no_enemies_mode=false}
 local entities, pollution = {}, {}
 local function point(x,y) return {x=x,y=y or 0} end
@@ -36,6 +36,99 @@ local unit=entity(30,'unit',point(0)); unit.force=enemy
 local rules={reserve=true,alternate_route=true,feint=true,difficulty='nightmare'}
 local function state()
   return {nests={{id=10,nest=a},{id=11,nest=b},{id=12,nest=c},{id=13,nest=d}},index={[10]=1,[11]=2,[12]=3,[13]=4}}
+end
+do
+  local reports=require('field.origin_reports')
+  local campaign=state()
+  local workshop=entity(989,'assembling-machine',point(17))
+  reports.inspect(campaign,campaign.nests[1],100)
+  assert(reports.take(campaign,103)==campaign.nests[1])
+  assert(not reports.take(campaign,104),'one sighting occupied multiple planning slots')
+  reports.inspect(campaign,campaign.nests[1],110)
+  assert(not reports.take(campaign,110),'a recently offered sighting monopolized the next menu')
+  reports.inspect(campaign,campaign.nests[1],500)
+  workshop.valid=false
+  assert(not reports.take(campaign,505),'a vanished contact still advertised its nest')
+  workshop.valid=true
+  reports.inspect(campaign,campaign.nests[1],900)
+  assert(not reports.take(campaign,3000),'an expired sighting remained a priority')
+  workshop.valid=false
+end
+do
+  local engagements=require('field.engagements')
+  local reports=require('field.origin_reports')
+  local saved_surfaces,saved_random_chunk=game.surfaces,surface.get_random_chunk
+  game.surfaces={nauvis=surface}
+  surface.get_random_chunk=function() end
+  for _,size in ipairs{4,8} do
+    storage={}
+    local campaign=engagements.state()
+    local homes,seen={},{}
+    for i=1,size do
+      local x=(size*100+i)*100
+      homes[i]=nest(2000+size*100+i,x)
+      entity(4000+size*100+i,'assembling-machine',point(x+6))
+      -- Existing nests can be registered by a native unit spawn in an old save.
+      if i<size then engagements.on_spawned{spawner=homes[i]} end
+    end
+    for tick=15,60*size+15,15 do
+      if tick==30 then engagements.on_spawned{entity=homes[size]} end
+      engagements.update(tick,{model_missions=true})
+      local report=reports.take(campaign,tick)
+      if report then
+        assert(tick%60==15,'more than one industry sample per second')
+        seen[report.id]=true
+      end
+      if tick==75 then
+        assert(report and report.nest==homes[size],'a newly built nest missed its first priority inspection')
+      end
+    end
+    for _,home in ipairs(homes) do
+      assert(seen[home.unit_number],'industry sampler skipped nest '..home.unit_number..' in a registry of '..size)
+    end
+  end
+  storage=nil
+  game.surfaces,surface.get_random_chunk=saved_surfaces,saved_random_chunk
+end
+do
+  local campaign=state()
+  local fighter=entity(990,'unit',point(73)); fighter.force=enemy
+  local goal=entity(991,'boiler',point(75))
+  local group={unique_id=80,valid=true,is_script_driven=true,members={fighter},
+    command={type=defines.command.attack,target=goal}}
+  fighter.commandable={parent_group=group}
+  local raid={id=80,group=group,nest=a,battle={corridor={gap=point(64)}},phase='interior_attack',
+    paid_only=true,target=goal,target_id=goal.unit_number,recruits={[990]=true}}
+  intel.report_opening(campaign,raid,fighter,goal,90)
+  local book=campaign.nests[1].notebook
+  intel.deliver_opening(campaign,raid,100)
+  assert(not book.opening,'a distant hit reached a planner without a messenger')
+  fighter.position=point(6)
+  fighter.commandable.parent_group={unique_id=81,members={fighter}}
+  group.members={}
+  intel.deliver_opening(campaign,raid,106)
+  assert(not book.opening,'a fighter in a foreign group delivered its previous report')
+  fighter.commandable.parent_group,group.members=group,{fighter}
+  group.command={type=defines.command.go_to_location,destination=point(6)}
+  intel.deliver_opening(campaign,raid,108)
+  assert(not book.opening,'a group under a foreign command delivered its previous report')
+  group.command={type=defines.command.attack,target=goal}
+  raid.recruits={}
+  intel.deliver_opening(campaign,raid,110)
+  assert(not book.opening,'an unpaid fighter delivered a paid raid lesson')
+  raid.recruits[990]=true
+  fighter.health=0
+  intel.deliver_opening(campaign,raid,115)
+  assert(not book.opening,'a dead fighter delivered a report')
+  fighter.health=100
+  intel.deliver_opening(campaign,raid,1300)
+  assert(not book.opening,'a stale message revived an old opening')
+  intel.deliver_opening(campaign,raid,120)
+  assert(book.opening.seen==90 and not book.opening.witness)
+  goal.position=point(20); raid.battle.corridor.gap=point(12)
+  intel.report_opening(campaign,raid,fighter,goal,145)
+  assert(book.opening.seen==145 and book.opening.x==20 and not raid.battle.opening_hit)
+  fighter.valid,goal.valid=false,false
 end
 do
   local campaign=state()

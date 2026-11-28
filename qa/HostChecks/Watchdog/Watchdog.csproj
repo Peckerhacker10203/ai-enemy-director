@@ -9,5 +9,6 @@
   <ItemGroup>
     <Compile Include="../../../host/WorkerWatchdog.cs" Link="WorkerWatchdog.cs" />
     <Compile Include="../../../host/DecisionQueue.cs" Link="DecisionQueue.cs" />
+    <Compile Include="../../../host/DecisionQuestion.cs" Link="DecisionQuestion.cs" />
   </ItemGroup>
 </Project>

@@ -53,6 +53,15 @@ class ArenaTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare([a,b])
 
+    def test_paid_hits_preserve_zero_and_unknown(self):
+        legacy=self.report('offset-lab',2,'dual')
+        self.assertIsNone(compare([legacy])['rows'][0]['paid_objective_hits'])
+        run=json.loads(legacy.read_bytes())
+        for hits in (0,7):
+            run['arena']['paid_objective_hits']=hits
+            legacy.write_text(json.dumps(run))
+            self.assertEqual(compare([legacy])['rows'][0]['paid_objective_hits'],hits)
+
     def test_complete_holdout_and_all_required_pairs(self):
         all_files=[self.report(f,r,m) for f,val in FAMILIES.items() if val[0]=='holdout'
             for r in ROTATIONS for m in ('vanilla','fixed','dual','compact','brain')]

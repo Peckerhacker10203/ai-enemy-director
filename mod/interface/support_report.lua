@@ -37,7 +37,8 @@ function diagnostics.export(player)
     report.pacing_stage=status.pacing
     report.counts={active_fronts=status.active_fronts,operation_count=status.operation_count or 0,
       units_committed=status.units_committed or 0,active_units=status.active_units or 0,
-      nest_alarm_hits=status.combat and status.combat.alarms or 0}
+      nest_alarm_hits=status.combat and status.combat.alarms or 0,
+      paid_objective_hits=status.combat and status.combat.paid_objective_hits or 0}
     report.turret_reaction=status.turret_reaction
     report.economy={credits=status.credits,capacity=status.credit_cap,recent_income=status.last_income,
       local_pollution=status.local_pollution,witnessed_losses=status.recent_nest_losses}
@@ -45,6 +46,8 @@ function diagnostics.export(player)
     report.campaign_orders=storage.fed_campaign_orders
     report.compatibility=status.compatibility
     report.recent_decisions=status.recent_decisions
+    report.raid_reviews=status.raid_reviews
+    report.corridor_counts=status.corridor_counts
     report.colonies=status.colonies
   end
   helpers.write_file(filename, helpers.table_to_json(report), false, player.index)

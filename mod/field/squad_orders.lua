@@ -6,7 +6,7 @@ local orders = {}
 
 -- Preserve both continuity and the legal default when a busy encounter has
 -- more actions than fit on the wire. Rank sightings before trimming labels.
-local urgency={evacuate=12,retreat=11,fire_wait=10,exploit_gap=9,breach=8,supply_arm=8,
+local urgency={evacuate=12,retreat=11,fire_wait=10,cross_opening=10,exploit_gap=9,breach=8,supply_arm=8,
   stagger=7,worm_counter=7,intercept=5,detour=4,feint=3}
 function orders.model_menu(options,current,previous)
   if #options<=6 then return options end
@@ -29,6 +29,7 @@ end
 function orders.field_advice(options)
   local present={}
   for _,v in ipairs(options) do present[v.phase]=true end
+  if present.cross_opening then return 'The interior facility is visible beyond a checked wall opening. Compare its value with the current target.' end
   if present.exploit_gap then return 'Reserve mission: reinforce only while the lead group can still fight. An opening alone is insufficient.' end
   if present.supply_arm then return 'A witnessed reload depends on its inserter. Compare interrupting ammunition with finishing the gun.' end
   if present.intercept then return 'Intercept only during the closing window. Keep the original objective when the driver escapes.' end
@@ -113,8 +114,10 @@ function orders.apply_order(op, generation, options, id, tick)
       if choice.phase~="muster" then
         op.home_completed,op.home_interrupted=nil,nil
         if choice.point then
+          local crossing=choice.phase=='cross_opening'
           op.group.set_command{type=defines.command.go_to_location,destination=choice.point,
-            radius=1.5,distraction=defines.distraction.none}
+            radius=crossing and .35 or 1.5,distraction=defines.distraction.none,
+            pathfind_flags=crossing and {cache=false,allow_paths_through_own_entities=true} or nil}
         else
           op.group.set_command{type=defines.command.attack,target=choice.entity,distraction=defines.distraction.none}
         end

@@ -1,0 +1,587 @@
+[
+  {
+    "cohort": [
+      "brain (controlled: focus when offered)",
+      "compact",
+      "dual",
+      "fixed",
+      "vanilla"
+    ],
+    "map_seed": 3205060590,
+    "game": "2.0.77",
+    "family": "offset-lab",
+    "rotation": 2,
+    "split": "holdout",
+    "model_host": [
+      "aa7bad6359c5dac2cadecdbd11533f22655a38406b9d61ad7879bdd9593e5dfe",
+      "CUDA0"
+    ],
+    "strategy_config": {
+      "brain (controlled: focus when offered)": null
+    },
+    "mod_sha256": "947566d1ae03a422506e53eba03e19feebd6211e9f8ddeb603d99971e4d315da",
+    "scene_sha256": "e5466cc8c2a122b58e65b0b2427f4e1e0fdaf7d44f01f26f0b35e72501d0b580",
+    "opening_credits": 12,
+    "duration_ticks": 1500,
+    "rows": [
+      {
+        "mode": "vanilla",
+        "consumed": {},
+        "planning_observed": null,
+        "host_decisions": null,
+        "radar_hp": 0,
+        "exposed_hp": 150,
+        "guarded_hp": 0,
+        "objective_hp_fraction": 0.5,
+        "turret_hp": 400,
+        "wall_hp": 240.0,
+        "kills": {
+          "turret": 1,
+          "open": 1
+        },
+        "lost_of_24": 12,
+        "first_hit": 128,
+        "paid_recruits": null,
+        "paid_orders": null,
+        "ending_brain_status": null,
+        "order_history": []
+      },
+      {
+        "mode": "fixed",
+        "consumed": {
+          "tactic": 2,
+          "operation": 1
+        },
+        "planning_observed": null,
+        "host_decisions": null,
+        "radar_hp": 0,
+        "exposed_hp": 150,
+        "guarded_hp": 0,
+        "objective_hp_fraction": 0.5,
+        "turret_hp": 400,
+        "wall_hp": 261.6,
+        "kills": {
+          "turret": 1,
+          "open": 1
+        },
+        "lost_of_24": 12,
+        "first_hit": 128,
+        "paid_recruits": 3,
+        "paid_orders": 1,
+        "ending_brain_status": null,
+        "order_history": [
+          {
+            "tick": 165,
+            "role": "tactic",
+            "chosen": "continue"
+          },
+          {
+            "tick": 315,
+            "role": "tactic",
+            "chosen": "continue"
+          },
+          {
+            "tick": 1335,
+            "role": "operation",
+            "chosen": "raid:30:60"
+          }
+        ]
+      },
+      {
+        "mode": "compact",
+        "consumed": {
+          "tactic": 2,
+          "operation": 1
+        },
+        "planning_observed": null,
+        "host_decisions": {
+          "tactic": {
+            "outcomes": {
+              "sent": 2
+            },
+            "sent_p50_ms": 14,
+            "sent_p95_ms": 30
+          },
+          "operation": {
+            "outcomes": {
+              "sent": 1
+            },
+            "sent_p50_ms": 29,
+            "sent_p95_ms": 29
+          }
+        },
+        "radar_hp": 0,
+        "exposed_hp": 150,
+        "guarded_hp": 0,
+        "objective_hp_fraction": 0.5,
+        "turret_hp": 400,
+        "wall_hp": 261.6,
+        "kills": {
+          "turret": 1,
+          "open": 1
+        },
+        "lost_of_24": 12,
+        "first_hit": 128,
+        "paid_recruits": 3,
+        "paid_orders": 1,
+        "ending_brain_status": "off",
+        "order_history": [
+          {
+            "tick": 165,
+            "role": "tactic",
+            "chosen": "continue"
+          },
+          {
+            "tick": 315,
+            "role": "tactic",
+            "chosen": "continue"
+          },
+          {
+            "tick": 1335,
+            "role": "operation",
+            "chosen": "raid:30:60"
+          }
+        ],
+        "warmup_seconds": 4.64
+      },
+      {
+        "mode": "dual",
+        "consumed": {
+          "tactic": 2,
+          "operation": 1
+        },
+        "planning_observed": null,
+        "host_decisions": {
+          "tactic": {
+            "outcomes": {
+              "sent": 2
+            },
+            "sent_p50_ms": 15,
+            "sent_p95_ms": 25
+          },
+          "operation": {
+            "outcomes": {
+              "sent": 1
+            },
+            "sent_p50_ms": 23,
+            "sent_p95_ms": 23
+          }
+        },
+        "radar_hp": 0,
+        "exposed_hp": 150,
+        "guarded_hp": 0,
+        "objective_hp_fraction": 0.5,
+        "turret_hp": 400,
+        "wall_hp": 240.0,
+        "kills": {
+          "turret": 1,
+          "open": 1
+        },
+        "lost_of_24": 12,
+        "first_hit": 128,
+        "paid_recruits": 1,
+        "paid_orders": 1,
+        "ending_brain_status": "off",
+        "order_history": [
+          {
+            "tick": 165,
+            "role": "tactic",
+            "chosen": "continue"
+          },
+          {
+            "tick": 315,
+            "role": "tactic",
+            "chosen": "continue"
+          },
+          {
+            "tick": 1335,
+            "role": "operation",
+            "chosen": "scout:30:-2:0"
+          }
+        ],
+        "warmup_seconds": 8.94
+      },
+      {
+        "mode": "brain (controlled: focus when offered)",
+        "consumed": {
+          "tactic": 2,
+          "plan": 1,
+          "operation": 1
+        },
+        "planning_observed": true,
+        "host_decisions": {
+          "tactic": {
+            "outcomes": {
+              "sent": 2
+            },
+            "sent_p50_ms": 12,
+            "sent_p95_ms": 18
+          },
+          "plan": {
+            "outcomes": {
+              "sent": 1
+            },
+            "sent_p50_ms": 38,
+            "sent_p95_ms": 38
+          },
+          "operation": {
+            "outcomes": {
+              "sent": 1
+            },
+            "sent_p50_ms": 14,
+            "sent_p95_ms": 14
+          }
+        },
+        "radar_hp": 0,
+        "exposed_hp": 150,
+        "guarded_hp": 0,
+        "objective_hp_fraction": 0.5,
+        "turret_hp": 400,
+        "wall_hp": 240.0,
+        "kills": {
+          "turret": 1,
+          "open": 1
+        },
+        "lost_of_24": 12,
+        "first_hit": 128,
+        "paid_recruits": 1,
+        "paid_orders": 1,
+        "ending_brain_status": "ready",
+        "order_history": [
+          {
+            "tick": 165,
+            "role": "tactic",
+            "chosen": "continue"
+          },
+          {
+            "tick": 315,
+            "role": "tactic",
+            "chosen": "continue"
+          },
+          {
+            "tick": 1335,
+            "role": "plan",
+            "chosen": "focus:60"
+          },
+          {
+            "tick": 1350,
+            "role": "operation",
+            "chosen": "scout:30:-2:0"
+          }
+        ],
+        "warmup_seconds": 4.89,
+        "controlled_endpoint_requests": 1
+      }
+    ]
+  },
+  {
+    "cohort": [
+      "brain (controlled: focus when offered)",
+      "compact",
+      "dual",
+      "fixed",
+      "vanilla"
+    ],
+    "map_seed": 3868636299,
+    "game": "2.1.25",
+    "family": "offset-factory",
+    "rotation": 1,
+    "split": "holdout",
+    "model_host": [
+      "1f707d49ddafaf4db8e92364f2d8684ac40b609582130207657a107533f74bb2",
+      "CUDA0"
+    ],
+    "strategy_config": {
+      "brain (controlled: focus when offered)": null
+    },
+    "mod_sha256": "6a400938896642d2ea55e00b44e3ec5d8e9fbc5a32776c0f809d0a060de63ea6",
+    "scene_sha256": "e5466cc8c2a122b58e65b0b2427f4e1e0fdaf7d44f01f26f0b35e72501d0b580",
+    "opening_credits": 12,
+    "duration_ticks": 1500,
+    "rows": [
+      {
+        "mode": "vanilla",
+        "consumed": {},
+        "planning_observed": null,
+        "host_decisions": null,
+        "radar_hp": 0,
+        "exposed_hp": 0,
+        "guarded_hp": 0,
+        "objective_hp_fraction": 0.0,
+        "turret_hp": 400,
+        "wall_hp": 0,
+        "kills": {
+          "turret": 1
+        },
+        "lost_of_24": 19,
+        "first_hit": 142,
+        "paid_recruits": null,
+        "paid_orders": null,
+        "ending_brain_status": null,
+        "order_history": []
+      },
+      {
+        "mode": "fixed",
+        "consumed": {
+          "operation": 2,
+          "tactic": 3
+        },
+        "planning_observed": null,
+        "host_decisions": null,
+        "radar_hp": 0,
+        "exposed_hp": 0,
+        "guarded_hp": 0,
+        "objective_hp_fraction": 0.0,
+        "turret_hp": 400,
+        "wall_hp": 14.4,
+        "kills": {
+          "turret": 1
+        },
+        "lost_of_24": 19,
+        "first_hit": 142,
+        "paid_recruits": 2,
+        "paid_orders": 1,
+        "ending_brain_status": null,
+        "order_history": [
+          {
+            "tick": 15,
+            "role": "operation",
+            "chosen": "raid:23:49"
+          },
+          {
+            "tick": 90,
+            "role": "tactic",
+            "chosen": "continue"
+          },
+          {
+            "tick": 240,
+            "role": "tactic",
+            "chosen": "continue"
+          },
+          {
+            "tick": 390,
+            "role": "tactic",
+            "chosen": "continue"
+          },
+          {
+            "tick": 1275,
+            "role": "operation",
+            "chosen": "raid:23:55"
+          }
+        ]
+      },
+      {
+        "mode": "compact",
+        "consumed": {
+          "operation": 2,
+          "tactic": 3
+        },
+        "planning_observed": null,
+        "host_decisions": {
+          "operation": {
+            "outcomes": {
+              "sent": 2
+            },
+            "sent_p50_ms": 16,
+            "sent_p95_ms": 26
+          },
+          "tactic": {
+            "outcomes": {
+              "sent": 3
+            },
+            "sent_p50_ms": 13,
+            "sent_p95_ms": 14
+          }
+        },
+        "radar_hp": 0,
+        "exposed_hp": 0,
+        "guarded_hp": 0,
+        "objective_hp_fraction": 0.0,
+        "turret_hp": 400,
+        "wall_hp": 14.4,
+        "kills": {
+          "turret": 1
+        },
+        "lost_of_24": 19,
+        "first_hit": 142,
+        "paid_recruits": 2,
+        "paid_orders": 1,
+        "ending_brain_status": "off",
+        "order_history": [
+          {
+            "tick": 15,
+            "role": "operation",
+            "chosen": "raid:23:49"
+          },
+          {
+            "tick": 90,
+            "role": "tactic",
+            "chosen": "continue"
+          },
+          {
+            "tick": 240,
+            "role": "tactic",
+            "chosen": "continue"
+          },
+          {
+            "tick": 390,
+            "role": "tactic",
+            "chosen": "continue"
+          },
+          {
+            "tick": 1275,
+            "role": "operation",
+            "chosen": "raid:23:56"
+          }
+        ],
+        "warmup_seconds": 4.3
+      },
+      {
+        "mode": "dual",
+        "consumed": {
+          "operation": 2,
+          "tactic": 3
+        },
+        "planning_observed": null,
+        "host_decisions": {
+          "operation": {
+            "outcomes": {
+              "sent": 2
+            },
+            "sent_p50_ms": 18,
+            "sent_p95_ms": 30
+          },
+          "tactic": {
+            "outcomes": {
+              "sent": 3
+            },
+            "sent_p50_ms": 15,
+            "sent_p95_ms": 15
+          }
+        },
+        "radar_hp": 0,
+        "exposed_hp": 0,
+        "guarded_hp": 0,
+        "objective_hp_fraction": 0.0,
+        "turret_hp": 400,
+        "wall_hp": 0,
+        "kills": {
+          "turret": 1
+        },
+        "lost_of_24": 19,
+        "first_hit": 142,
+        "paid_recruits": 1,
+        "paid_orders": 1,
+        "ending_brain_status": "off",
+        "order_history": [
+          {
+            "tick": 15,
+            "role": "operation",
+            "chosen": "raid:23:49"
+          },
+          {
+            "tick": 90,
+            "role": "tactic",
+            "chosen": "continue"
+          },
+          {
+            "tick": 240,
+            "role": "tactic",
+            "chosen": "continue"
+          },
+          {
+            "tick": 390,
+            "role": "tactic",
+            "chosen": "continue"
+          },
+          {
+            "tick": 1275,
+            "role": "operation",
+            "chosen": "scout:23:0:-2"
+          }
+        ],
+        "warmup_seconds": 7.91
+      },
+      {
+        "mode": "brain (controlled: focus when offered)",
+        "consumed": {
+          "plan": 1,
+          "operation": 2,
+          "tactic": 3
+        },
+        "planning_observed": true,
+        "host_decisions": {
+          "plan": {
+            "outcomes": {
+              "sent": 1
+            },
+            "sent_p50_ms": 57,
+            "sent_p95_ms": 57
+          },
+          "operation": {
+            "outcomes": {
+              "sent": 2
+            },
+            "sent_p50_ms": 18,
+            "sent_p95_ms": 19
+          },
+          "tactic": {
+            "outcomes": {
+              "sent": 3
+            },
+            "sent_p50_ms": 15,
+            "sent_p95_ms": 48
+          }
+        },
+        "radar_hp": 0,
+        "exposed_hp": 0,
+        "guarded_hp": 0,
+        "objective_hp_fraction": 0.0,
+        "turret_hp": 400,
+        "wall_hp": 0,
+        "kills": {
+          "turret": 1
+        },
+        "lost_of_24": 19,
+        "first_hit": 142,
+        "paid_recruits": 1,
+        "paid_orders": 1,
+        "ending_brain_status": "ready",
+        "order_history": [
+          {
+            "tick": 15,
+            "role": "plan",
+            "chosen": "focus:49"
+          },
+          {
+            "tick": 30,
+            "role": "operation",
+            "chosen": "scout:23:0:-2"
+          },
+          {
+            "tick": 90,
+            "role": "tactic",
+            "chosen": "continue"
+          },
+          {
+            "tick": 240,
+            "role": "tactic",
+            "chosen": "continue"
+          },
+          {
+            "tick": 390,
+            "role": "tactic",
+            "chosen": "continue"
+          },
+          {
+            "tick": 1275,
+            "role": "operation",
+            "chosen": "scout:23:0:-2"
+          }
+        ],
+        "warmup_seconds": 7.64,
+        "controlled_endpoint_requests": 1
+      }
+    ]
+  }
+]

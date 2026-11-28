@@ -73,6 +73,10 @@ Open **AI Enemy Director → Save support report** on the affected map. Find `en
 
 ### How can I tell whether the models are keeping up?
 
+In an admin support report, `raid_reviews` covers up to twelve 600-tick windows. A scan counts the origins and observed objectives the planner examined. Menu counts show whether the operations worker could choose a direct raid, follow a scout report or launch a joint wave. Cooldowns, unavailable recruits and committed fronts can explain why no raid reached the model. A scan can inspect several candidates, so its counts need not match the number of menus.
+
+For a wall opening, compare `corridor_counts` with `paid_objective_hits`. A checked path, a group physically crossing the wall, an independent reinforcement and a paid recruit damaging its assigned building are separate events. Ordinary native enemy damage can still be visible in the game.
+
 Open **AI Enemy Director** on the map and save a support report. For each role, the game counts replies received, choices taken and actions applied separately. Recent round trips are measured in simulation ticks. A paused or overloaded map changes the relationship between ticks and wall time. Admin reports also include colony and campaign information.
 
 The Windows host support export groups recent observations by anonymous session, model mode and compute backend. Sent replies have wall-clock timing percentiles. Expired requests, requests dropped at capacity and superseded choices appear in separate counters. A reply sent by the host becomes a game action only after Factorio validates it.

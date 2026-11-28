@@ -1,6 +1,7 @@
 -- Field notes belong to the animal carrying them. A nest stores only coordinates
 -- and dated observations, never remote LuaEntity handles.
 local contacts = require("field.contact_map")
+local groups = require("field.recruitment")
 local experience = require("field.local_experience")
 local survey=require('field.industry_survey')
 local intel = {}
@@ -8,6 +9,7 @@ local fresh_ticks, report_ticks = 1800, 9600
 local directions = {{x=1,y=0},{x=0,y=1},{x=-1,y=0},{x=0,y=-1}}
 local weapons=require('compat.weapons')
 local industry=weapons.facility_roles
+local purpose=require('field.target_purpose')
 
 local function point(p) return {x=p.x,y=p.y} end
 local function dist(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
@@ -40,6 +42,51 @@ local function record(list,item,limit)
   return true
 end
 
+-- One dated report per nest. A witness can bring home a confirmed hit after
+-- the opening closes. A later planner must check the way in again.
+local function opening_bearer(op,u)
+  return u and u.valid and (u.health or 0)>0 and op.recruits[u.unit_number] and
+    u.commandable and u.commandable.parent_group==op.group
+end
+
+function intel.report_opening(s,op,cause,target,tick)
+  local r=op.battle and op.battle.corridor
+  local nest=op.nest
+  if op.phase~='interior_attack' or op.legacy_profile or not r or not learning() or not contacts.is_nest(nest) then return end
+  local book=notebook(s,nest)
+  if not book then return end
+  if contacts.at_nest(nest,target) and dist(nest.position,r.gap)<=36^2 and dist(nest.position,cause.position)<=36^2 then
+    book.opening={seen=tick,x=target.position.x,y=target.position.y,facility=target.name}
+    op.battle.opening_hit=nil
+  else
+    local last=op.battle.opening_hit
+    if not last or not opening_bearer(op,last.witness) then
+      op.battle.opening_hit={witness=cause,seen=tick,x=target.position.x,y=target.position.y,facility=target.name}
+    elseif last.witness==cause then
+      last.seen=tick
+    end
+  end
+end
+
+function intel.deliver_opening(s,op,tick)
+  local last=op.battle and op.battle.opening_hit
+  if not last or op.legacy_profile or not learning() or tick<last.seen or tick-last.seen>1200 then return end
+  local u,nest=last.witness,op.nest
+  if not (contacts.is_nest(nest) and opening_bearer(op,u) and groups.owned(op) and u.force==nest.force and
+      u.surface==nest.surface and dist(nest.position,u.position)<=8^2) then return end
+  local book=notebook(s,nest)
+  if book and (not book.opening or last.seen>=book.opening.seen) then
+    book.opening={seen=last.seen,x=last.x,y=last.y,facility=last.facility}
+  end
+end
+
+function intel.opening_history(book,position,tick)
+  local row=book and book.opening
+  if row and position and tick>=row.seen and tick-row.seen<=1200 and dist(position,row)<=16^2 then
+    return 'Paid group hit '..row.facility..' inside this wall at tick '..row.seen..'. Recheck the opening.'
+  end
+end
+
 local function get(list,id)
   for _,item in ipairs(list) do if item.id==id then return item end end
 end
@@ -52,28 +99,30 @@ local function generated(surface,p)
   return not surface.is_chunk_generated or surface.is_chunk_generated(chunk(p))
 end
 
-local function inspect(unit,tick,origin,wanted)
+local function inspect(unit,tick,origin,wanted,observe_shift)
   local sight=math.min(36,unit.prototype.vision_distance or 30)
   local seen=contacts.scout_contacts(unit,sight)
   local best,best_score,productive=nil,math.huge,false
+  local best_rank,best_purpose
   for _,e in ipairs(seen) do
     if contacts.is_objective(e) and contacts.hostile(unit,e) and dist(unit.position,e.position)<=sight^2 then
       local working=industry[e.type] and e.status==defines.entity_status.working
       if working then productive=true end
-      local rank=working and 1 or (industry[e.type] and 2 or (e.type=="radar" and 3 or 4))
-      if wanted and e.unit_number==wanted then rank=0 end
-      local score=rank*10000+dist(unit.position,e.position)
-      if score<best_score or (score==best_score and e.unit_number<best.unit_number) then best,best_score=e,score end
+      local rank,evidence=purpose.observe(e,unit)
+      local score=(wanted==e.unit_number and -6 or -rank)*10000+dist(unit.position,e.position)
+      if score<best_score or (score==best_score and e.unit_number<best.unit_number) then
+        best,best_score,best_rank,best_purpose=e,score,rank,evidence
+      end
     end
   end
   if not best then return nil,nil end
   local card={id=best.unit_number,kind=best.type,name=best.name,position=point(best.position),origin=origin,
     seen=tick,hops=0,trail={origin},productive=productive,health=best.health,max_health=best.max_health,
-    force_index=best.force.index}
+    force_index=best.force.index,purpose_rank=best_rank,purpose=best_purpose}
   card.front=contacts.front_key(unit,best,seen)
   -- A full scan has room for the complete eight-tile patch around this radar.
   card.isolated=best.type=="radar" and not seen.saturated and #seen<48 and not productive and dist(unit.position,best.position)<=(sight-8)^2
-  return card,best
+  return card,best,observe_shift and survey.shift_note(unit,seen,tick,wanted) or nil
 end
 
 local function mark_radar(book,card)
@@ -175,9 +224,12 @@ local function contact_mission(n,card,tick)
     (recent and "Advance to last reported " or "Search old position of ")..card.name,recent and 3 or 1)
   v.contact_id,v.seen,v.fresh_until=card.id,card.seen,until_tick
   v.front=card.front or "unknown"
+  v.purpose_rank,v.purpose=card.purpose_rank,card.purpose
+  if card.purpose then v.label=v.label.." ("..card.purpose..")" end
   if recent and not card.impact and card.front and dist(n.position,card.position)>36^2 then
     v.report={position=point(card.position),unit_number=card.id,name=card.name,type=card.kind,
-      health=card.health,max_health=card.max_health,force_index=card.force_index,seen=card.seen,fresh_until=until_tick}
+      health=card.health,max_health=card.max_health,force_index=card.force_index,seen=card.seen,fresh_until=until_tick,
+      purpose_rank=card.purpose_rank,purpose=card.purpose}
   end
   if card.front then v.label=v.label.." [last observed "..contacts.brief(card.front).."]" end
   return v
@@ -238,6 +290,15 @@ function intel.propose(s,n,tick,rules)
   migrate_hits(s.nests[s.index[n.unit_number]],book,n,tick)
   local result={}
   local learn=learning(rules)
+  if learn and rules.alternate_route then
+    local site,phase=survey.shift_prediction(book,n.surface,tick)
+    if site then
+      local v=spec(n,'scout',site.position,'power-window:'..site.id,
+        'Recheck '..site.name..' near '..phase..': two power outages on separate days with operation seen between.')
+      v.shift_goal=site.id
+      result[#result+1]=v
+    end
+  end
   local subject=learn and rules.alternate_route and survey.pending(book,tick)
   if subject then
     local v=spec(n,'survey',subject.position,subject.id..':'..subject.struck,
@@ -305,6 +366,7 @@ function intel.begin(s,op,tick)
   local book=notebook(s,op.nest)
   local p=op.nest.position
   if book and op.spec and op.spec.prediction then survey.depart(book,op.spec.prediction,tick) end
+  if book and op.spec and op.spec.shift_goal then survey.depart_shift(book,op.spec.shift_goal,tick) end
   local baseline=op.nest.surface.get_pollution and op.nest.surface.get_pollution(p)
   op.field_notes={stage="out",visits={},pollution=baseline,rising=book and book.rising}
 end
@@ -333,6 +395,7 @@ local function deliver_home(book,notes,op,tick,learn)
   for _,visit in ipairs(notes.visits) do record(book.visits,visit,12) end
   if learn then
     experience.accept_changes(book,notes.changes)
+    if not op.legacy_profile then survey.deliver_shift(book,notes.shift) end
     if not op.legacy_profile then survey.deliver_landmark(book,notes.landmark,notes.landmark_tick or tick,op.spec.prediction) end
   end
   if op.spec.kind=='survey' then
@@ -408,7 +471,9 @@ function intel.step(s,op,unit,tick,arrived,rules)
     if deliver_relay(s,op,tick,learn) then return {outcome="success",reason="Dated report delivered to neighboring nest"} end
     return {outcome="failure",reason="Receiver or dated report expired"}
   end
-  local card,entity=inspect(unit,tick,op.nest.unit_number,v.contact_id)
+  local card,entity,shift=inspect(unit,tick,op.nest.unit_number,v.contact_id or v.shift_goal,
+    learn and v.kind=='scout' and not op.legacy_profile)
+  if shift then notes.shift=shift end
   notes.bearer=unit.unit_number
   if learn and v.kind=="probe" and card and card.id==v.contact_id then
     notes.approach=experience.witness_approach(unit,card,v.route_side)

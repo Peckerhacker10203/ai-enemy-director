@@ -200,6 +200,7 @@ step(720)
 assert(group.command.target==targets[2],'escaped contact was not released immediately')
 handlers.on_entity_died{tick=game.tick,entity=units[2]}
 handlers.on_entity_damaged{tick=game.tick,cause=units[1],entity=targets[2],final_damage_amount=7,final_health=243}
+assert(iface.status().combat.paid_objective_hits==1,'confirmed paid hit missing from campaign ledger')
 targets[2].valid=false
 step(750)
 local ep=assert(latest('episode'),'missing observed group outcome')

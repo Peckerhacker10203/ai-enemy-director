@@ -228,6 +228,13 @@ def main():
         selected=[c for c in selected if c[0] in requested]
         if requested!={c[0] for c in selected}:
             parser.error("unknown case")
+    required = set().union(*(active_mods(profile, mask, series) for _, profile, mask, _, _ in selected))
+    data = exe.parents[2] / "data"
+    missing = sorted(name for name in required & {"quality", "recycler", "elevated-rails", "space-age"}
+                     if not (data / name / "info.json").is_file())
+    if missing:
+        parser.error("This engine installation lacks built-in test data: " + ", ".join(missing)
+                     + ". Supply the matching official headless or expansion installation.")
     print(out,flush=True)
     with ThreadPoolExecutor(args.workers) as pool:
         futures=[pool.submit(run_case,exe,archives,out,*c,series=series) for c in selected]

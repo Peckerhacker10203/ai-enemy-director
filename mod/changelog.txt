@@ -3,6 +3,10 @@ Version: 0.10.21
 Date: 2026-11-28
   Changes:
     - The matching Windows host and game mod for Factorio 2.1 use the 0.10 update.
+    - Nests compare the observed purpose of power, weapons and turret fuel production with defenses along the approach. A recent industrial sighting can bring a nest into the next planning window.
+    - A paid group can follow a checked wall opening to an interior building. Nearby groups can request reassignment. Rebuilt walls, changed cover and surviving witnesses affect the decision.
+    - Scouts can test recurring power outages. Mixed damage and clustered losses can inform a local spacing trial. Admin reports now explain which planning windows contained an affordable raid.
+    - Added optional Smart Enemies family recognition and group ownership support. Players can extend a selected turret's manual priorities to known enemy variants.
     - Colonies compare defended approaches and exposed industry in dense areas. Groups reconsider an approach when they witness defenses change before departure.
     - Scouts can report related infrastructure observations. Local experience distinguishes where and against which objective a group fought.
     - Wave income samples different known nests over time. Siege counters account for which specialist can actually be damaged.
@@ -14,6 +18,10 @@ Version: 0.10.20
 Date: 2026-11-28
   Changes:
     - The matching Windows host and game mod for Factorio 2.0 use the 0.10 update.
+    - Nests compare the observed purpose of power, weapons and turret fuel production with defenses along the approach. A recent industrial sighting can bring a nest into the next planning window.
+    - A paid group can follow a checked wall opening to an interior building. Nearby groups can request reassignment. Rebuilt walls, changed cover and surviving witnesses affect the decision.
+    - Scouts can test recurring power outages. Mixed damage and clustered losses can inform a local spacing trial. Admin reports now explain which planning windows contained an affordable raid.
+    - Added optional Smart Enemies family recognition and group ownership support. Players can extend a selected turret's manual priorities to known enemy variants.
     - Colonies compare defended approaches and exposed industry in dense areas. Groups reconsider an approach when they witness defenses change before departure.
     - Scouts can report related infrastructure observations. Local experience distinguishes where and against which objective a group fought.
     - Wave income samples different known nests over time. Siege counters account for which specialist can actually be damaged.

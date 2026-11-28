@@ -1,4 +1,11 @@
-"""Exercise the unchanged production ZIP, actual Windows host and two CUDA workers in a private headless save."""
+"""Exercise the production ZIP, Windows host and CUDA workers in a private headless save.
+
+To replay the combined integration check on Windows with an installed model cache:
+python qa/engine_model_run.py --factorio FACTORIO_EXE --zip GAME_ZIP --host-exe HOST_DLL
+    --installed-host MODEL_INSTALL --combat-mods PINNED_COMBAT_ZIP_DIRECTORY
+    --smart SMART_ENEMIES_ZIP --output PRIVATE_QA_DIRECTORY
+Run the command on one line. Set DIRECTOR_TEST_DOTNET if the host needs a private .NET runtime.
+"""
 import argparse
 from contextlib import ExitStack, closing
 import hashlib
@@ -95,23 +102,40 @@ def stage(folder, archive, exe, large=False, joint=False, brain_profile=None, po
     return config
 
 
-def enable_combat_mods(folder, cfg, directory):
-    """Enable all five exact Portal releases and mandatory Quality in the isolated save."""
+def enable_combat_mods(folder, cfg, directory, smart=None):
+    """Enable the five combat integrations, their dependencies and optional Smart Enemies."""
+    from compat_mods_matrix import SERIES_PINS
+    from smart_enemies_native import SMART
     mods=folder/'world/mods'
-    files=json.loads((directory/'verified.json').read_bytes())
-    expected={'RampantArsenalFork','combat-mechanics-overhaul','bobwarfare','bobvehicleequipment','boblibrary','alien-module'}
-    assert {r['name'] for r in files} == expected
-    for r in files:
-        archive=directory/(r['name']+'_'+r['version']+'.zip')
-        with archive.open('rb') as source:
-            assert hashlib.file_digest(source,'sha1').hexdigest()==r['sha1']
-        shutil.copyfile(archive,mods/archive.name)
+    series=cfg['game_version'].rsplit('.',1)[0]
+    pins=SERIES_PINS[series]
+    manifest=directory/'verified.json'
+    if not smart and manifest.is_file():
+        rows=json.loads(manifest.read_bytes())
+        if len(rows)!=len(pins) or {r['name'] for r in rows}!=set(pins):
+            raise ValueError('Expected the five combat mods and boblibrary in verified.json')
+        pins={r['name']:(r['version'],r['sha1']) for r in rows}
+    archives={name:(directory/f'{name}_{version}.zip',version,checksum)
+              for name,(version,checksum) in pins.items()}
+    if smart:
+        version,checksum=SMART[series]
+        if smart.name!=f'smart-enemy-ai_{version}.zip':
+            raise ValueError('Expected the pinned Smart Enemies release for this game version')
+        archives['smart-enemy-ai']=(smart,version,checksum)
+    cfg['combat_mods']={}
+    cfg['partner_sha1']={}
+    for name,(archive,version,checksum) in archives.items():
+        payload=archive.read_bytes()
+        if hashlib.sha1(payload).hexdigest()!=checksum:
+            raise ValueError(f'Unexpected archive checksum: {archive.name}')
+        (mods/archive.name).write_bytes(payload)
+        cfg['combat_mods'][name]=version
+        cfg['partner_sha1'][archive.name]=checksum
     menu=json.loads((mods/'mod-list.json').read_bytes())
     for row in menu['mods']:
-        if row['name']=='quality': row['enabled']=True
-    menu['mods'].extend({'name':name,'enabled':True} for name in sorted(expected))
+        if row['name'] in ('quality','recycler'): row['enabled']=True
+    menu['mods'].extend({'name':name,'enabled':True} for name in sorted(archives))
     write_json(mods/'mod-list.json',menu)
-    cfg['combat_mods']={r['name']:r['version'] for r in files}
 
 
 def joint_evidence(decisions, scene):
@@ -368,6 +392,16 @@ def run(folder, cfg, bundle, device, host_exe=None):
         workers = 1 if cfg.get('model_mode') == 'compact' else 2
         if info.get('game_exit') != 0 or len(result['gpu']) < workers:
             raise AssertionError(f'Clean engine exit or GPU confirmation for {workers} workers missing')
+        if cfg.get('smart_ownership'):
+            witness=raw.get('smart_ownership',{})
+            loaded=witness.get('active',{})
+            if any(loaded.get(n)!=v for n,v in cfg['combat_mods'].items()):
+                raise AssertionError('Game did not confirm the pinned partner versions')
+            if not (witness.get('declined') and witness.get('control_squad') and witness.get('retained_member')):
+                raise AssertionError('Smart group adoption control or Director ownership confirmation missing')
+            if not any(d['group']==witness['group'] and d['recruits']==witness['recruits']>0 for d in raw.get('departures',[])):
+                raise AssertionError('No paid Director departure matched the group that Smart declined')
+            result['smart_ownership_verified']=True
         if cfg.get('turret_fire'):
             counts,choice=raw['counters'],raw['choice']
             if not (raw['gun_damage']>0 and counts['observed']>0 and counts['asked']>0 and counts['applied']>0
@@ -438,6 +472,8 @@ if __name__=='__main__':
     parser.add_argument('--fortified-fronts', action='store_true',
                         help='Require free 3x60 combat with normal damage across three regions of walled radar stations')
     parser.add_argument('--combat-mods', type=Path, help='directory of verified Portal archives')
+    parser.add_argument('--smart', type=Path, help='Include the pinned Smart Enemies ZIP with --combat-mods and verify ownership in the standard scene')
+    parser.add_argument('--output', type=Path, default=ROOT/'out/engine-model', help='Parent directory for private QA runs')
     parser.add_argument('--factorio', type=Path)
     parser.add_argument('--host-exe', type=Path, help='Test the executable being shipped with an installed model cache')
     parser.add_argument('--installed-host', type=Path, default=ROOT/'out/Spieltest/Host',
@@ -453,7 +489,9 @@ if __name__=='__main__':
         args.require_joint_combat = args.normal_damage = True
     if sum((args.nest_defense,args.neighbor_defense,args.turret_fire,args.large or args.joint_order or args.require_joint_combat))>1:
         parser.error('Select one engine scene')
-    folder=ROOT/'out/engine-model'/uuid4().hex[:12]
+    if args.smart and (not args.combat_mods or args.nest_defense or args.neighbor_defense or args.turret_fire):
+        parser.error('--smart requires --combat-mods and the standard engine scene')
+    folder=args.output.resolve()/uuid4().hex[:12]
     folder.mkdir(parents=True)
     print(folder,flush=True)
     exe=args.factorio or Path((ROOT/'out/Spieltest/game-path.txt').read_text().strip())
@@ -476,7 +514,8 @@ if __name__=='__main__':
         write_json(folder/'host-data/profiles.json', selected)
         cfg['live_profile'] = True
     if args.combat_mods:
-        enable_combat_mods(folder,cfg,args.combat_mods)
+        enable_combat_mods(folder,cfg,args.combat_mods,args.smart)
+        cfg['smart_ownership']=bool(args.smart)
     if args.nest_defense or args.neighbor_defense or args.turret_fire:
         fixture='turret-fire.lua' if args.turret_fire else 'defense.lua'
         shutil.copy2(ROOT/'qa/engine-model'/fixture,folder/'world/mods/engine-model-scene_1.0.0/control.lua')

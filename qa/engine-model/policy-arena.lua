@@ -57,6 +57,7 @@ local function setup(tick)
     storage.result.credit_start=current.credits
     storage.start_departures=current.operation_count
     storage.start_committed=current.units_committed
+    storage.start_objective_hits=current.combat and current.combat.paid_objective_hits
     storage.logged={}
   end
 end
@@ -103,6 +104,9 @@ script.on_event(defines.events.on_tick,function(e)
     end
     r.departures=current.operation_count-storage.start_departures
     r.committed=current.units_committed-storage.start_committed
+    if storage.start_objective_hits then
+      r.paid_objective_hits=current.combat.paid_objective_hits-storage.start_objective_hits
+    end
     r.credit_end=current.credits
     r.brain=current.host and current.host.brain_status
   end

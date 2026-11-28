@@ -52,6 +52,8 @@ local function owned(op)
   return command.type==defines.command.go_to_location and command.destination and near(command.destination,op.command_point or op.destination,0.01)
 end
 
+missions.owned=owned
+
 function missions.launch(s,spec,rules,tick)
   if not intelligence.eligible(s,spec,tick,rules) then return end
   s.missions=s.missions or {}

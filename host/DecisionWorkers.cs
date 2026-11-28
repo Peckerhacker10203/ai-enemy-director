@@ -278,9 +278,7 @@ internal sealed class DecisionWorkers : IAsyncDisposable
             SortedDictionary<string, string> options, CancellationToken token, bool tactical = true)
         {
             var request = new { state, questions = new { next = new { type = "choice",
-                instructions = tactical
-                    ? "Which move should this group take now? Use the latest observed danger, reachable targets, and its current mission."
-                    : "Which funded colony operation should happen next? Compare observed approaches, likely damage, recruit costs, and reserves. Scout or hold when evidence is weak.",
+                instructions = DecisionQuestion.For(tactical, state, options),
                 criteria = options } } };
             using var content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(request));
             content.Headers.ContentType = new("application/json");

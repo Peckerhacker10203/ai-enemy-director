@@ -222,6 +222,7 @@ script.on_nth_tick(120,function(e)
   helpers.write_file('megabase-live.json',helpers.table_to_json{ticks=e.tick-storage.start,status=state.status,
     map=storage.map,hit_events=storage.hits or {},difficulty=state.difficulty,encounter=storage.encounter,maximum=seen,paid=state.units_committed,operations=state.operation_count,
     roles=state.host and state.host.roles,decisions=state.decision_counts,
+    raid_reviews=state.raid_reviews,corridor_counts=state.corridor_counts,paid_objective_hits=state.combat.paid_objective_hits,
     trace=state.recent_decisions,contact=storage.contact,tactical_choice=storage.tactical_choice,
     turret_reaction=state.turret_reaction,added_nest_alive=storage.added_nest and storage.added_nest.valid,credits=state.credits},false,0)
 end)

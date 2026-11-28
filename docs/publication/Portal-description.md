@@ -25,6 +25,8 @@ The host needs Microsoft's separately installed **.NET 10 Desktop Runtime for Wi
 
 The colony compares melee-heavy, balanced and ranged-heavy groups at the same front. A group with more biters can do better when it can crowd a target. More spitters can help when attackers must fire across water. The colony uses comparable attacks to guide what it recruits at that front and periodically tries another mix as conditions change.
 
+Exposed electricity generation, distribution and storage have high strategic value. A scout can recognize a working modded assembler making ammunition from the recipe's actual output. Oil extraction and the production of compatible turret fuel also matter. Coverage along the route influences which of these opportunities reaches the models. From Medium difficulty onward, a paid group can pass through an observed wall opening and directly attack a building inside. On Hard and Nightmare, Liquid can reassign another paid group to reinforce it. Laya handles the crossing, and the game checks the route again as the group moves.
+
 Hard and Nightmare can also unlock staggered approaches, breach reserves and extended siege range when the evidence and human counterweapons allow it. A fresh force with only a gun turret keeps a usable range advantage over the early reserve spitter.
 
 You have tools to respond. Radar can report moving groups, teammates can claim a contact or request ammunition, and a powered **Swarm sensor** can feed nearby activity into your circuit network. Difficulty can change during a game. Some rules, including recruitment and permission for admins to choose Mother Brain profiles, are set when the map first initializes the mod.
@@ -40,5 +42,8 @@ Both editions direct enemies on **Nauvis**, including when Space Age is enabled.
 | Bob’s Warfare | Sniper fire and plasma splash present different threats, including splash inside a turret’s minimum targeting range. Requires Bob’s Library. |
 | Bob’s Vehicle Equipment | Visible mobile sources can be associated with observed hits. A vehicle’s equipment grid stays private. Requires Bob’s Library. |
 | Alien Loot Economy | Director brood inherit loot from their parent units. Alien Loot handles ore drops and kill progression. Requires Quality. |
+| Enemy AI Enhancement (Smart Enemies) | The Director recognizes supported resistant variants and their profiled home nests. Each mod retains control of its own groups. |
+
+To expand the **manual target priorities** of one of your turrets, select a turret within reach and run `/enemy-director-target-families`. You can also bind **Include enemy variants in selected turret priorities** in Controls. The command appends verified variants of the enemies already selected. Existing priorities keep their order, and turrets using a circuit-controlled list keep their circuit settings. [Smart Enemies](https://mods.factorio.com/mod/smart-enemy-ai)
 
 Open **AI Enemy Director** on the map to check model readiness or save a support report. Game admins can also adjust difficulty and other live settings there. The FAQ covers first launch, privacy and multiplayer.

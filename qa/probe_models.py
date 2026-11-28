@@ -88,14 +88,14 @@ def http(port, path, data=None, timeout=10):
 
 
 @contextmanager
-def worker(server, model, role, device, log_dir):
+def worker(server, model, role, device, log_dir, context_tokens=512):
     with socket.socket() as reservation:
         reservation.bind(("127.0.0.1", 0))
         port = reservation.getsockname()[1]
     alias = f"fed-{role}-{uuid4().hex}"
     log_path = log_dir / f"{role}.log"
     command = [str(server), "--model", str(model), "--alias", alias, "--host", "127.0.0.1",
-               "--port", str(port), "--ctx-size", "512", "--parallel", "1", "--threads", "2", "-lv", "5"]
+               "--port", str(port), "--ctx-size", str(context_tokens), "--parallel", "1", "--threads", "2", "-lv", "5"]
     if device == "cpu":
         command += ["--device", "none", "--gpu-layers", "0"]
     else:

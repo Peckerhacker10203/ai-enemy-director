@@ -48,7 +48,7 @@ def compare(files):
         consumed=Counter(x['role'] for x in chosen)
         rows.append(dict(mode=label,consumed=dict(consumed),
                          planning_observed=bool(consumed['plan']) if mode=='brain' else None,
-                         host_decisions=log.get('host_decisions'),
+                         host_decisions=log.get('host_decisions'),paid_objective_hits=arena.get('paid_objective_hits'),
                          radar_hp=round(radar,2),exposed_hp=round(damage.get('open',0),2),
                          guarded_hp=round(damage.get('covered',0),2),
                          objective_hp_fraction=(damage.get('open',0)+damage.get('covered',0))/total_hp if total_hp else None,

@@ -1,6 +1,7 @@
 local trials=require('campaign.brood_trials')
 local contacts=require('field.contact_map')
 local industry=require('field.industry_survey')
+local intelligence=require('field.intelligence')
 local compatibility=require('compat.rules')
 local brief={}
 
@@ -22,8 +23,10 @@ function brief.fronts(candidates)
     local nest_id=v.nest and v.nest.valid and v.nest.unit_number or 0
     local id=target and target.unit_number or nest_id
     local old=candidates_by_key[key]
-    if not old or rank<old.rank or (rank==old.rank and (id<old.id or id==old.id and nest_id<old.nest_id)) then
-      candidates_by_key[key]={key=key,rank=rank,id=id,nest_id=nest_id,v=v,area=area,target=target}
+    local value=v.purpose_rank or 0
+    if not old or rank<old.rank or (rank==old.rank and (value>old.value or value==old.value and
+        (id<old.id or id==old.id and nest_id<old.nest_id))) then
+      candidates_by_key[key]={key=key,rank=rank,value=value,id=id,nest_id=nest_id,v=v,area=area,target=target}
     end
   end
   for _,v in ipairs(candidates) do
@@ -38,7 +41,7 @@ function brief.fronts(candidates)
     local v,target,name=row.v,row.target,'F'..i
     keys[i],names[row.key],reps[i]=row.key,name,v
     descriptions[i]=string.format('%s @%s %s, %d ready, %s',name,row.area:sub(8),
-      target and target.name:sub(1,24) or v.kind or 'mission',v.count or v.capacity or v.limit or 0,
+      target and ((v.purpose and v.purpose..' ' or '')..target.name:sub(1,24)) or v.kind or 'mission',v.count or v.capacity or v.limit or 0,
       v.front and contacts.brief(v.front) or 'defenses unknown')
   end
   -- All legs of a joint choice must get first opportunity to supply their history.
@@ -58,16 +61,26 @@ function brief.fronts(candidates)
   return #keys>0 and keys or nil,labels,descriptions,reps
 end
 
+function brief.loss_pattern(sector,front,tick)
+  local effects=trials.effects(sector,front,tick)
+  if effects.clustered_losses and effects.mixed_finish then return 'Close losses; a different damage type finished a wounded member. Test spacing.' end
+  if effects.clustered_losses then return 'Nearby members died close together. Test spacing on this approach.' end
+  if effects.mixed_finish then return 'A different damage type finished a wounded member; the last hit alone is weak evidence.' end
+end
+
 function brief.for_target(op,tick,enabled)
   if not enabled or not op.front then return end
   local target=op.target and op.target.valid and op.target or op.report or (op.lead and op.lead.report)
   if not target then return end
-  local row=trials.evidence(contacts.sector(target.position),op.front,tick,target)
+  local sector=contacts.sector(target.position)
+  local row=trials.evidence(sector,op.front,tick,target)
+  local losses=brief.loss_pattern(sector,op.front,tick)
   if row.samples>0 then
-    return string.format('%s here: %d witnessed trials, %d comparable pairs. Wins: %d melee-heavy, %d balanced, %d ranged-heavy. Current preference: %d%% ranged. Next trial: %d%% ranged.',
+    return (losses and (losses..' ') or '')..string.format('%s here: %d witnessed trials, %d comparable pairs. Wins: %d melee-heavy, %d balanced, %d ranged-heavy. Current preference: %d%% ranged. Next trial: %d%% ranged.',
       target.name,row.samples,row.comparisons,row.melee_wins,row.balanced_wins,row.ranged_wins,
       row.preferred_ranged*100,row.ranged*100)
   end
+  return losses
 end
 
 -- Read only the chosen nest's dated evidence from the current save. This text
@@ -124,6 +137,8 @@ function brief.compare(reps,s,tick,learn,images)
     local entry=v.nest and s.nests[s.index[v.nest.unit_number]]
     local book=entry and entry.notebook
     local local_facts=brief.for_nest(book,tick,learn)
+    local opening=learn and intelligence.opening_history(book,position,tick)
+    if opening then table.insert(local_facts,1,opening) end
     local comparison=brief.for_target(v,tick,learn)
     if comparison then table.insert(local_facts,1,comparison) end
     facts[i]=local_facts

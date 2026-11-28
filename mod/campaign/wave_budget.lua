@@ -244,13 +244,13 @@ end
 function director.offer(state, rules, tick, active_count, alarm)
   director.advance(state,rules,tick,storage and storage.fed_combat)
   local booked,units=ledger(state)
-  if math.max(active_count,booked)>=rules.front_limit or units>=rules.active_limit
-     or state.credits==0 or tick<state.next_wave then
-    return nil
-  end
+  if math.max(active_count,booked)>=rules.front_limit then return nil,"all_fronts_committed" end
+  if units>=rules.active_limit then return nil,"animal_limit" end
+  if state.credits==0 then return nil,"no_credits" end
+  if tick<state.next_wave then return nil,"wave_cooldown" end
   local defense_only = tick < state.grace_until or director.phase(state, rules, tick) ~= "build"
   local logistics = tick>=state.grace_until and rules.model_missions
-  if defense_only and not logistics and not (rules.reserve and alarm) then return nil end
+  if defense_only and not logistics and not (rules.reserve and alarm) then return nil,"recovery_or_grace" end
   local offer = {}
   for key, value in pairs(rules) do offer[key] = value end
   offer.defense_only = defense_only

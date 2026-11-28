@@ -1,6 +1,8 @@
 local map_rules = require("campaign.map_rules")
 local compatibility=require('compat.rules')
 local weapons=require('compat.weapons')
+local families=require('compat.enemy_families')
+local priorities=require('compat.turret_priorities')
 local technology=require('campaign.brood_technology')
 local panel = require("interface.director_panel")
 local player_notice = require("interface.player_notice")
@@ -16,6 +18,7 @@ local recovery = require("campaign.local_recovery")
 local watch = require("interface.front_watch")
 local recruitment = require("field.recruitment")
 local battle = require("field.battle")
+local corridor=require('field.breach_corridor')
 local turret_reaction = require("field.turret_reaction")
 
 local function mode(world_options)
@@ -34,10 +37,13 @@ local function sync_players()
 end
 
 local function initialize()
+  families.refresh()
   local existing=storage.fed_director~=nil
+  storage.fed_reprotect_groups=existing and families.smart_active() and true or nil
   local options=map_rules.init()
   session.init()
   battle.reindex_escorts(storage.fed_combat)
+  if existing then corridor.reconfigure(storage.fed_combat) end
   if not storage.fed_director then storage.fed_director = budget.new(game.tick,budget.rules(options)) end
   if not storage.fed_generation then storage.fed_generation = 1 end
   if technology.invalidate then technology.invalidate() end
@@ -76,7 +82,30 @@ local function model_enabled(options)
   return options and options.enabled and not options.reference and not game.simulation
 end
 
+local function reprotect_groups()
+  local combat=storage.fed_combat or {}
+  for _,op in pairs(combat.operations or {}) do
+    if recruitment.owned(op) then families.protect_roster(op.group,op.recruits) end
+    local battle=op.battle or {}
+    for _,kind in ipairs{"reserve","rescue"} do
+      local child=battle[kind]
+      if child and recruitment.owned(child) then families.protect_roster(child.group,op.recruits) end
+    end
+  end
+  for _,trip in pairs(combat.missions or {}) do
+    if missions.owned(trip) then families.protect_roster(trip.group,trip.recruits) end
+  end
+  for _,group in ipairs(colonies.active_groups()) do
+    local colony=storage.fed_colonies.missions[group.unique_id]
+    families.protect_roster(group,colony.members)
+  end
+end
+
 script.on_event(defines.events.on_tick,function(event)
+  if storage.fed_reprotect_groups then
+    storage.fed_reprotect_groups=nil
+    reprotect_groups()
+  end
   local options=map_rules.get()
   if not model_enabled(options) then return end
   local before=storage.fed_link.status
@@ -97,6 +126,11 @@ end)
 commands.add_command("enemy-director-input",nil,function(command)
   if command.player_index~=nil or not session.console_input() then return end
   model_input({payload=command.parameter,tick=command.tick},true)
+end)
+
+script.on_event("fed-expand-target-families",priorities.request)
+commands.add_command("enemy-director-target-families",{"fed-target-family.command"},function(event)
+  if event.player_index then priorities.request(event) end
 end)
 
 local function sync_player(event)
@@ -224,6 +258,7 @@ script.on_event(defines.events.on_entity_died,function(event)
 end,{{filter="type",type="unit"},{filter="type",type="unit-spawner"}})
 
 script.on_event(defines.events.on_ai_command_completed,battle.command_completed)
+script.on_event(defines.events.on_script_path_request_finished,corridor.path_finished)
 
 local function paid_party_size(job,roster)
   local count=0
@@ -302,12 +337,12 @@ script.on_nth_tick(15, function(event)
   end
   budget.release_missing(state, live)
   if options.reference and event.tick % 60 ~= 0 then return end
-  local offer = budget.offer(state, rules, event.tick, table_size(live), engagements.has_alarm(event.tick))
+  local offer, gate = budget.offer(state, rules, event.tick, table_size(live), engagements.has_alarm(event.tick))
   local id,count
   if options.reference then
     if offer then id,count=planner.try_operation(offer,event.tick) end
   else
-    id,count=planner.model_operation(offer,event.tick,options)
+    id,count=planner.model_operation(offer,event.tick,options,gate)
   end
   if id and budget.book(state,id,count,event.tick,offer) and not options.reference then session.booked(id,count,event.tick) end
 end)
@@ -339,6 +374,9 @@ remote.add_interface("factorio-enemy-director", {
       result.compatibility={signature=profile.signature,integrations=profile.integrations,profiles=profile.profiles}
     end
     result.recent_decisions=storage.fed_recent_decisions
+    result.raid_reviews=storage.fed_combat and storage.fed_combat.raid_reviews
+    local corridors=storage.fed_combat and storage.fed_combat.corridors
+    result.corridor_counts=corridors and corridors.counts
     result.decision_counts=storage.fed_decision_counts
     local link=storage.fed_link
     if link and link.roles then

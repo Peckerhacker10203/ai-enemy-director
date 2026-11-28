@@ -62,9 +62,9 @@ CONDITIONAL = {
 }
 
 
-def choose(port, state, choices):
+def choose(port, state, choices, instructions="Which available option best advances the squad's current mission?"):
     body = {"state": state, "questions": {"next": {"type": "choice",
-            "instructions": "Which available option best advances the squad's current mission?",
+            "instructions": instructions,
             "criteria": dict(choices)}}}
     start = perf_counter()
     option = http(port, "/v1/systemone", body, 30)["answers"]["next"]["choice"]
@@ -98,7 +98,40 @@ def production_inputs():
                packet["expected"], [("production", labels)], True)
 
 
-def run(root, output, compare, production):
+def purpose_inputs(holdout=False, mod_zip=None):
+    from lua.test_replicas import LuaRuntime, plain, json_value
+    scene = (Path(__file__).parent / "lua/purpose_menus.lua").read_text(encoding="utf8")
+    cases = ("none", "power", "ammo")
+    if holdout:
+        cases += ("idle-changed", "scout", "reserve", "both-guarded")
+    for guarded in cases:
+        for variant, mirror in enumerate((False, True), 1):
+            lua = LuaRuntime(unpack_returned_tuples=True)
+            lua.execute("package.path='mod/?.lua;'..package.path;script={active_mods={base='2.1.25'}}")
+            if mod_zip:
+                import zipfile
+                preload = lua.eval('function(name,source) package.preload[name]=assert(load(source,"@"..name)) end')
+                with zipfile.ZipFile(mod_zip) as archive:
+                    for entry in archive.namelist():
+                        path = entry.partition("/")[2]
+                        if "/" in path and path.endswith(".lua"):
+                            preload(path[:-4].replace("/", "."), archive.read(entry).decode("utf8"))
+            packets = []
+            lua.globals().capture = lambda p: packets.append(json_value(plain(p)))
+            lua.globals().encode = lambda p: json.dumps(json_value(plain(p)), separators=(",", ":"))
+            lua.globals().mirror, lua.globals().defended = mirror, guarded
+            lua.globals().holdout = holdout
+            expected = lua.execute(scene)
+            packet = next(p for p in reversed(packets) if p["role"]=="operation")
+            labels = {o["id"]:o["label"] for o in packet["options"]}
+            assert expected in labels
+            # Both Compact (Laya) and Dual (Liquid) actually receive colony
+            # operations. Give each worker the same operation question.
+            for role in MODELS:
+                yield role, "guarded-"+guarded, variant, packet["state"], expected, [("purpose", labels)], holdout
+
+
+def run(root, output, compare, production, purpose=False):
     active = json.loads((root / "active.json").read_text(encoding="utf-8-sig"))["Current"]
     bundle = root / active["Directory"]
     receipt = json.loads((bundle / "receipt.json").read_text(encoding="utf-8-sig"))
@@ -111,7 +144,7 @@ def run(root, output, compare, production):
     dest.mkdir(parents=True)
     rows = []
     result = {"bundle": bundle.name, "device": active["Device"], "server_sha256": server_hash, "compare_prompts": compare,
-              "production_holdout": production,
+              "production_holdout": production, "purpose_menus": purpose,
               "protocol": "/v1/systemone", "workers": {}, "samples": rows}
     print(f"Probes in {dest}", flush=True)
     with ExitStack() as stack:
@@ -120,17 +153,25 @@ def run(root, output, compare, production):
             model = bundle / "weights" / filename
             if digest(model) != expected:
                 raise ValueError(f"Unexpected GGUF for {role}")
-            port, cold = stack.enter_context(worker(runtime.resolve(), model.resolve(), role, active["Device"], dest))
+            port, cold = stack.enter_context(worker(runtime.resolve(), model.resolve(), role, active["Device"], dest,
+                                                   context_tokens=1024 if purpose else 512))
             ports[role] = port
             result["workers"][role] = {"gguf": filename, "sha256": expected, "ready_s": cold}
         for role, port in ports.items():
             choose(port, "Ready. Hold the existing order.", [("hold", "Hold the existing order.")])
-        inputs = production_inputs() if production else synthetic_inputs(compare)
+        inputs = purpose_inputs() if purpose else production_inputs() if production else synthetic_inputs(compare)
         for role, name, number, state, expected, forms, held_out in inputs:
             for reversed_order in (False, True):
                 for form, choices in (reversed(forms) if reversed_order else forms):
                     options = sorted(choices.items(), reverse=reversed_order)
-                    chosen, elapsed = choose(ports[role], state, options)
+                    if purpose:
+                        raids = [label for key, label in options if key.startswith("raid:")]
+                        assert "Prefer exposed targets. At similar risk," in state and len(raids) >= 2
+                        assert any("Low-risk attack." in label for label in raids)
+                        chosen, elapsed = choose(ports[role], state, options,
+                            "What is the safest way to damage the most important visible industry?")
+                    else:
+                        chosen, elapsed = choose(ports[role], state, options)
                     rows.append(dict(role=role, scene=name, variant=number, form=form, held_out=held_out,
                                      order=[k for k, _ in options], state=state, labels=choices,
                                      expected=expected, choice=chosen, correct=chosen == expected, latency_ms=elapsed))
@@ -155,5 +196,6 @@ if __name__ == "__main__":
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--compare-prompts", action="store_true", help="run fixed-label A/B on original and held-out field situations")
     modes.add_argument("--production-holdout", action="store_true", help="capture actual Lua requests for twelve new cases; needs bundled lupa.lua52")
+    modes.add_argument("--purpose-menus", action="store_true", help="replay actual power/ammunition operation menus on Compact and Dual workers; needs lupa.lua52")
     args = parser.parse_args()
-    run(args.root.resolve(), args.output.resolve(), args.compare_prompts, args.production_holdout)
+    run(args.root.resolve(), args.output.resolve(), args.compare_prompts, args.production_holdout, args.purpose_menus)

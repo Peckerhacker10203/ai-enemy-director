@@ -5,6 +5,7 @@ local budget=require("campaign.wave_budget")
 local units=require("campaign.brood_units")
 local tech=require("campaign.brood_technology")
 local tactics=require("campaign.brood_manoeuvres")
+local families=require("compat.enemy_families")
 local groups=require("field.recruitment")
 local nodes=units.nodes
 local brood={record=trials.record,roster=trials.roster,role=units.role,is_siege=units.is_siege,siege_limit=units.siege_limit,
@@ -25,7 +26,7 @@ local function local_nest(n)
   return n and n.valid and n.active and n.unit_number and n.surface and n.surface.name=="nauvis"
     and not n.surface.peaceful_mode and not n.surface.no_enemies_mode and game and game.forces
     and n.force and n.force==game.forces.enemy and n.force.get_evolution_factor
-    and (n.name=="biter-spawner" or n.name=="spitter-spawner")
+    and families.is_nest(n.name)
 end
 
 local function branch_evidence(branch,e)
@@ -168,7 +169,7 @@ local function recall_paid(record)
     if not owns_paid_group(storage.fed_combat,group,unit.unit_number) then return end
     -- Joining then releasing a temporary group unlinks this one individual,
     -- without changing the movement or budget of its previous paid cohort.
-    local returning=unit.surface.create_unit_group{position=unit.position,force=unit.force}
+    local returning=families.create_group(unit.surface,unit.position,unit.force)
     if not returning then return end
     returning.add_member(unit)
     returning.destroy()

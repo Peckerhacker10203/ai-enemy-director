@@ -3,10 +3,12 @@ local observations = require("field.contact_map")
 local orders = require("field.squad_orders")
 local battle = require("field.battle")
 local rally = require("field.battle_rally")
+local corridor=require('field.breach_corridor')
 local bridge = require("inference.map_session")
 local fronts = require("campaign.front_recruits")
 local brood = require("campaign.brood")
 local intelligence = require("field.intelligence")
+local origin_reports=require('field.origin_reports')
 local engagements = {}
 
 local MAX_NESTS = 512
@@ -36,7 +38,12 @@ end
 
 function engagements.on_spawned(event)
   local nest = event.spawner or event.entity
-  if observations.is_nest(nest) then remember(engagements.state(),nest) end
+  if observations.is_nest(nest) then
+    local s=engagements.state()
+    local fresh=not s.index[nest.unit_number]
+    local entry=remember(s,nest)
+    if fresh and not event.spawner then s.new_origin=entry.id end
+  end
 end
 
 -- Native units can report a field hit; away from the nest its position
@@ -204,8 +211,16 @@ function engagements.hit(cause,target,damage,remaining)
   local op=engagements.owns_attacker(cause,target)
   if not op then return false end
   local command=op.group.command
+  if op.phase=='cross_opening' or op.phase=='gap_check' then return false end
+  if op.phase=='interior_attack' and (not command or command.type~=defines.command.attack or command.target~=target or
+      op.target_id~=op.objective_id or not corridor.hit(op,cause)) then return false end
   if op.model and command and command.type==defines.command.attack and command.target==target
     and op.target_id==op.objective_id then
+    if damage>0 and op.recruits and op.recruits[cause.unit_number] then
+      local s=storage.fed_combat
+      s.paid_objective_hits=(s.paid_objective_hits or 0)+1
+      if op.phase=='interior_attack' then intelligence.report_opening(s,op,cause,target,game.tick) end
+    end
     op.hits=op.hits+1
     op.damage=op.damage+damage
     if damage>0 and op.trial and op.trial.struck and op.recruits[cause.unit_number]=='melee' then
@@ -213,6 +228,7 @@ function engagements.hit(cause,target,damage,remaining)
     end
     battle.note_hit(op,game.tick,remaining)
     if remaining and remaining<=0 then
+      corridor.wall_lost(op,cause,target,game.tick)
       op.lethal_hit=true
       if op.trial and changed_front(op,op.field_observer and cause or op.nest,target) then op.trial.uncertain=true end
     end
@@ -317,7 +333,7 @@ function engagements.death(entity,cause)
   end
 end
 
-local function observe_nest(s,tick)
+local function observe_nest(s,tick,model_missions)
   local surface = game.surfaces.nauvis
   if not surface or surface.peaceful_mode or surface.no_enemies_mode then return end
   -- Existing maps can already have fully populated nests that never emit a
@@ -340,6 +356,21 @@ local function observe_nest(s,tick)
       e.targets = observations.structures(e.nest,tick)
     else
       e.targets = {}
+    end
+    if model_missions and tick>=(s.next_industry_look or 0) then
+      s.next_industry_look=tick+60
+      local entry=s.new_origin and s.nests[s.index[s.new_origin] or 0]
+      if entry and not s.last_industry_priority then
+        s.new_origin=nil
+        s.last_industry_priority=true
+      else
+        -- This once-per-second cursor must advance independently of the radar scan.
+        local slot=s.industry_scan or 1
+        entry=s.nests[slot]
+        s.industry_scan=slot%#s.nests+1
+        s.last_industry_priority=nil
+      end
+      origin_reports.inspect(s,entry,tick)
     end
   end
 end
@@ -419,10 +450,15 @@ end
 
 local function finish(s,op,tick,reason)
   if not op.model then return end
+  if reason=='ownership changed' and op.battle and op.battle.corridor and s.corridors then
+    local counters=s.corridors.counts
+    counters.ownership=(counters.ownership or 0)+1
+  end
   battle.release(op,false)
   battle.finish_whole_escort(op,reason)
   bridge.cancel("tactic",tostring(op.id))
   bridge.cancel("operation","muster:"..op.id)
+  bridge.cancel("operation","opening:"..op.id)
   if op.field_observer and ((op.deaths or 0)>=op.cost or reason=="group lost" or reason=="no surviving scout") then
     -- The home nest knows the paid departure. With no field witness it cannot
     -- attribute a kill, diagnose a weapon or train on the target's final health.
@@ -450,6 +486,7 @@ local function finish(s,op,tick,reason)
       accepted and "Witnessed trial" or "Inconclusive trial",trial.damage)
   end
   intelligence.outcome(s,op,tick,outcome)
+  intelligence.deliver_opening(s,op,tick)
   if op.nest.valid then battle.deliver_danger(s.nests[s.index[op.nest.unit_number]],op,tick) end
   local note=string.format("%s damage goal. %d units committed, %d observed recruit deaths. %d observed objective hits, %.1f damage, %s. End: %s.",
     op.kind,op.cost,op.deaths or 0,op.hits,op.damage,op.lethal_hit and "lethal hit" or "no confirmed kill",reason)
@@ -488,7 +525,7 @@ end
 
 function engagements.update(tick, rules)
   local s = engagements.state()
-  observe_nest(s,tick)
+  observe_nest(s,tick,rules.model_missions)
   rally.update(s,tick,rules)
   local active = {}
   for id, op in pairs(s.operations) do
@@ -549,7 +586,8 @@ end
 
 function engagements.status()
   local s = storage.fed_combat
-  local result = {operations={},observed_structures=0,alarms=s and s.alarms or 0}
+  local result = {operations={},observed_structures=0,alarms=s and s.alarms or 0,
+    paid_objective_hits=s and s.paid_objective_hits or 0}
   if not s then return result end
   for _, e in ipairs(s.nests) do result.observed_structures=result.observed_structures+#e.targets end
   for _, op in pairs(s.operations) do
