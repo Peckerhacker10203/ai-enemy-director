@@ -33,6 +33,8 @@ try {
     $env:DOTNET_NOLOGO='1'
     if (-not $PackageSource -and (Test-Path -LiteralPath (Join-Path $root 'out/package-feed'))) { $PackageSource=Join-Path $root 'out/package-feed' }
     $options=@('-c','Release','-r','win-x64','--self-contained','false','-p:UseAppHost=false','-p:PublishSingleFile=false','-p:DebugType=None','-p:NuGetAudit=false','--nologo')
+    # A source archive and a Git checkout must produce the same host and embedded installer pins.
+    $options += '-p:IncludeSourceRevisionInInformationalVersion=false'
     if ($PackageSource) { $options += @('--source',$PackageSource) }
     $hostOut=Join-Path $work 'host'
     & $Sdk publish (Join-Path $root 'host/EnemyDirector.Host.csproj') @options -o $hostOut
