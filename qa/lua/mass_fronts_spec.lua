@@ -178,3 +178,57 @@ assert(combat.hit(lost.scout,target,5,90))
 g.destroy() -- engine group disappeared, but none of its animals was seen dying
 combat.update(game.tick+15,rules)
 assert(lost.trial.uncertain,'unexplained group disappearance became a comparable result')
+
+-- A full raid should rally its formation outside the reach of locally observed guns.
+do
+  local fronts=require('campaign.front_recruits')
+  local f=dofile('qa/lua/front_fixture.lua')()
+  local home=f.entity('unit-spawner','biter-spawner',0,0,f.enemy)
+  local goal=f.entity('radar','radar',33,0,f.player)
+  local gun=f.entity('electric-turret','laser-turret',32,0,f.player)
+  gun.prototype.attack_parameters={range=26}
+  local map=f.map
+  local context=combat.state()
+  combat.on_spawned{spawner=home}
+  for i=1,68 do f.guard(home,'behemoth-biter') end
+  f.guard(home,'small-spitter') -- The mix selects this ranged recruit first.
+  local function gather(difficulty)
+    local r=budget.rules{difficulty=difficulty,economy={}}
+    r.recruit_limit,r.experience=60,false
+    local g,_,n=fronts.recruit(context,home,goal,100,r,60)
+    assert(g and n==60)
+    local p=g.position
+    g.destroy()
+    return p
+  end
+  local function away(p)
+    return (p.x-32)^2+p.y^2>(26+8)^2
+  end
+  assert(away(gather('nightmare')),'Nightmare must protect the rally footprint from the known laser')
+  gun.position={x=37,y=0}
+  assert(gather('hard').x==8,'a gun beyond the nest sight changed the assembly order')
+  gun.position={x=32,y=0}
+  assert(gather('easy').x==8,'Easy unexpectedly used the advanced assembly behavior')
+  map.entity_prototype_collides=function(_,p) return p.x<0 end
+  local flank=gather('hard')
+  assert(flank.x>=0 and flank.y~=0,'a blocked rear fallback should try a passable flank')
+  -- A one-tile water channel between the halfway point and the rear rally
+  -- divides the map into two shores. The near side is otherwise passable.
+  map.entity_prototype_collides=function(_,p)
+    return p.x>=-10.5 and p.x<=-9.5 or p.x*p.x+p.y*p.y<16
+  end
+  flank=gather('hard')
+  assert(flank.x>=0 and flank.y~=0,'rear rally across a water channel stranded the formation')
+  local checked={}
+  map.entity_prototype_collides=function(name,p)
+    if p.x==0 and p.y==10 then checked[name]=(checked[name] or 0)+1 end
+    if p.x>=-10.5 and p.x<=-9.5 then
+      return name=='behemoth-biter'
+    end
+    return false
+  end
+  flank=gather('nightmare')
+  assert(flank.x>=0 and flank.y~=0,'a small recruit admitted the mixed formation through a behemoth-blocked passage')
+  assert(checked['small-spitter']==1 and checked['behemoth-biter']==1,
+    'the passable flank must be checked once per paid prototype at each sample')
+end

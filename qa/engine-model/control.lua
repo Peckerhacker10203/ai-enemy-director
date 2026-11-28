@@ -1,3 +1,4 @@
+local active_mods=require('active-mods')
 -- This companion mod creates the private scene and observes the production
 -- director through its public status, real engine groups and UDP events.
 local configuration=require('qa-config')
@@ -194,36 +195,8 @@ script.on_event(defines.events.on_entity_died,function(e)
     end
   end
 end)
-local function verify_smart_ownership(r,g)
-  if not script.active_mods['smart-enemy-ai'] or r.smart_ownership or not g.command then return end
-  local paid
-  for _,departure in ipairs(r.departures) do
-    if departure.group==tostring(g.unique_id) and departure.recruits>0 then paid=departure.recruits;break end
-  end
-  if not paid then return end
-  local member=g.members[1]
-  if not member then return end
-  local surface=g.surface
-  local pos=assert(surface.find_non_colliding_position('small-biter',{84,62},12,1))
-  local unclaimed=assert(surface.create_entity{name='small-biter',force='enemy',position=pos})
-  local control=assert(surface.create_unit_group{force='enemy',position=pos})
-  control.add_member(unclaimed)
-  local destination={x=84,y=56}
-  local squad=assert(remote.call('smart-enemy-ai','test_squad_from_group',control,destination))
-  local before=g.command
-  local accepted=remote.call('smart-enemy-ai','test_squad_from_group',g,destination)
-  assert(not accepted and member.valid and member.commandable.parent_group==g)
-  local after=g.command
-  assert(after and after.type==before.type and before.target==after.target)
-  if before.destination then
-    assert(after.destination and before.destination.x==after.destination.x and before.destination.y==after.destination.y)
-  end
-  local active={}
-  for name,version in pairs(script.active_mods) do active[name]=version end
-  r.smart_ownership={tick=game.tick,active=active,control_group=control.unique_id,control_squad=squad,
-    group=tostring(g.unique_id),recruits=paid,retained_member=member.unit_number,command=after.type,declined=true}
-end
 local function record(r,s,tick)
+  if not r.active_mods then r.active_mods=active_mods() end
   for _,trace in ipairs(s.recent_decisions or {}) do
     if trace.event=='choice' then
       if configuration.console_reply and game.is_multiplayer() and trace.observed>=r.ready then
@@ -265,7 +238,6 @@ local function record(r,s,tick)
     local g=unique[op.id]
     local cmd=g and g.command
     if g then
-      verify_smart_ownership(r,g)
       if configuration.normal_damage then
         local id=tostring(op.id)
         r.battle_ledger[id]=r.battle_ledger[id] or {damage=0,targets={},destroyed=0,losses=0}

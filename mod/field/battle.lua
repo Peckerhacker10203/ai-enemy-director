@@ -2,8 +2,9 @@ local observations = require("field.contact_map")
 local weapons=require('compat.weapons')
 local trials=require('campaign.brood_trials')
 local losses=require('field.loss_observations')
-local families=require("compat.enemy_families")
+local foot_search=require('field.foot_search')
 local groups = require("field.recruitment")
+local flow=require('field.recruitment_flow')
 local bridge = require("inference.map_session")
 local battle = {}
 local corridor=require('field.breach_corridor')
@@ -52,7 +53,7 @@ local function split(op,scout,tick,ranged_only)
     elseif u~=scout and #chosen<math.floor(#members/2) then chosen[#chosen+1]=u end
   end
   if #chosen==0 or #chosen>=#members then return false end
-  local reserve=families.create_group(scout.surface,scout.position,scout.force)
+  local reserve=scout.surface.create_unit_group{position=scout.position,force=scout.force}
   if not reserve then return false end
   for _,u in ipairs(chosen) do reserve.add_member(u) end
   if not reserve.valid then return false end
@@ -75,7 +76,10 @@ function battle.release(op,rejoin)
   local reserve=b and b.reserve
   if not reserve then return end
   b.reserve=nil
-  if not groups.owned(reserve) then return end
+  if not groups.owned(reserve) then
+    flow.command_lost(storage.fed_combat,game.tick,reserve.group,op.recruits)
+    return
+  end
   if rejoin and groups.owned(op) then
     local members=reserve.group.members
     for i=#members,1,-1 do
@@ -168,6 +172,7 @@ function battle.damage(op,event)
     b.fire_at={x=unit.position.x,y=unit.position.y}
   end
   local cause=event.cause
+  if (event.final_damage_amount or 0)>0 then foot_search.observe(op,witness,event) end
   b.source_class,b.source_name=nil,nil
   b.damage_kind=event.damage_type and event.damage_type.name
   if cause and cause.valid and visible(witness,cause) and observations.hostile(witness,cause) then
@@ -314,7 +319,7 @@ local function detach_wounded(op,tick)
     return "together"
   end
   table.sort(fit,function(a,b) return a.unit_number<b.unit_number end)
-  local group=families.create_group(op.nest.surface,injured[1].position,op.nest.force)
+  local group=op.nest.surface.create_unit_group{position=injured[1].position,force=op.nest.force}
   if not group then return false end
   local payload={id=group.unique_id,group=group,command_point=op.origin,deadline=tick+900,
     members={},sent=#injured+1,injured=#injured,deaths=0}
@@ -344,6 +349,7 @@ function battle.update_rescue(op,tick,stop_reason)
   local r=b and b.rescue
   if not r then return false end
   local owned=groups.owned(r)
+  if not owned then flow.command_lost(storage.fed_combat,tick,r.group,r.members) end
   local home_exists=observations.is_nest(op.nest) and op.nest.active
   local present,returned,injured_returned=0,0,0
   if owned then

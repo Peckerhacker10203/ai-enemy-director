@@ -1,3 +1,4 @@
+local active_mods=require('active-mods')
 -- Private fixture. An ordinary loaded gun fires on an autonomous group.
 -- Model traffic and every combat order come from the released mod and host.
 local function arrange(tick)
@@ -58,7 +59,7 @@ script.on_event(defines.events.on_tick,function(event)
     local range=t.gun.valid and t.gun.prototype.attack_parameters.range or 18
     for i,d in pairs(after) do if t.before[i] and t.before[i]<=range and d>range+1 then outside=outside+1 end end
     if t.choice.id~="withdraw" or outside>0 then
-      local report={phase="complete",gun_damage=t.gun.valid and t.gun.damage_dealt,choice=t.choice,
+      local report={phase="complete",active_mods=active_mods(),gun_damage=t.gun.valid and t.gun.damage_dealt,choice=t.choice,
         counters=counts,before=t.before,after=after,range=range,withdrew=outside,finished=event.tick,
         autonomous=not t.group.valid or not t.group.is_script_driven}
       helpers.write_file("engine-model.json",helpers.table_to_json(report),false,0)

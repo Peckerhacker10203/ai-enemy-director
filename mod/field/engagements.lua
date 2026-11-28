@@ -9,6 +9,7 @@ local fronts = require("campaign.front_recruits")
 local brood = require("campaign.brood")
 local intelligence = require("field.intelligence")
 local origin_reports=require('field.origin_reports')
+local flow=require("field.recruitment_flow")
 local engagements = {}
 
 local MAX_NESTS = 512
@@ -40,6 +41,7 @@ function engagements.on_spawned(event)
   local nest = event.spawner or event.entity
   if observations.is_nest(nest) then
     local s=engagements.state()
+    if event.spawner then flow.birth(s,event.entity,nest,event.tick or game.tick) end
     local fresh=not s.index[nest.unit_number]
     local entry=remember(s,nest)
     if fresh and not event.spawner then s.new_origin=entry.id end
@@ -560,6 +562,7 @@ function engagements.update(tick, rules)
         op.trial.uncertain=active[id]+op.deaths+(rescue and rescue.returned or 0)<op.cost
       end
     else
+      if op.model and not op.primary_end and not owned then flow.command_lost(s,tick,op.group,op.recruits) end
       local reason=not op.group.valid and "group lost" or (not owned and "ownership changed" or
         (not scout and "no surviving scout" or (tick-op.started>OPERATION_TICKS and "deadline reached" or "objective no longer eligible")))
       reason=op.primary_end or (op.battle and op.battle.finished) or reason

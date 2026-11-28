@@ -47,6 +47,7 @@ function diagnostics.export(player)
     report.compatibility=status.compatibility
     report.recent_decisions=status.recent_decisions
     report.raid_reviews=status.raid_reviews
+    report.recruitment_flow=status.recruitment_flow
     report.corridor_counts=status.corridor_counts
     report.colonies=status.colonies
   end

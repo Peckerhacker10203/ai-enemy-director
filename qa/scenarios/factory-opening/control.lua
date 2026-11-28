@@ -3,6 +3,9 @@ local budget=require('campaign.wave_budget')
 local map_rules=require('campaign.map_rules')
 local bridge=require("inference.map_session")
 local intelligence=require('field.intelligence')
+local paired={['two-split']='split',['two-concentrate']='reinforce',['one-concentrate']='reinforce',
+  ['split-rebuilt']='split'}
+local function two_gaps(mode) return paired[mode] and mode~='one-concentrate' end
 
 local function place(surface,name,x,y,force)
   return assert(surface.create_entity{name=name,position={x,y},force=force or 'player',raise_built=true})
@@ -48,12 +51,18 @@ local function setup(tick)
   storage.fed_director.credits=24
   local q={start=tick}
   q.gun=place(s,'gun-turret',mode=='factory' and 323 or 316,mode=='factory' and 327 or 332)
-  if mode~='wall-loss' then assert(q.gun.insert{name='firearm-magazine',count=30}==30) end
+  if mode~='wall-loss' then
+    local magazines=two_gaps(mode) and 1 or 30
+    assert(q.gun.insert{name='firearm-magazine',count=magazines}==magazines)
+  end
   q.radar=place(s,'radar',320,332)
+  if mode=='two-split' or mode=='two-concentrate' then q.radar.health=30 end
   q.decoy=place(s,'substation',317,310)
   q.plant=place(s,mode=='infrastructure' and 'steel-chest' or 'assembling-machine-2',mode=='same-side' and 317 or 340,320)
   for y=308,332 do
-    if y<317 or y>323 then place(s,'stone-wall',327,y) end
+    local wall=y<317 or y>323
+    if two_gaps(mode) then wall=y<312 or (y>=319 and y<=321) or y>328 end
+    if wall then place(s,'stone-wall',327,y) end
   end
   if mode=='wall-loss' then
     q.helpers={}
@@ -86,7 +95,7 @@ local function setup(tick)
     q.gun.shooting_target=q.op.scout
   end
   q.spent=storage.fed_director.spent
-  if mode~='keep' and mode~='reinforce' then storage.fed_director.next_wave=tick+36000 end
+  if not paired[mode] and mode~='keep' and mode~='reinforce' then storage.fed_director.next_wave=tick+36000 end
   return q
 end
 
@@ -111,7 +120,10 @@ local function state(q,op,tick)
         assert(r and r.goal==q.plant and r.goal~=q.decoy,'same-side bait selected')
         assert(script.test_arg~='crossfire' and script.test_arg~='same-side' and
           script.test_arg~='partial' and script.test_arg~='hidden-detour','unsafe opening offered')
-        if op==q.rear then assert(q.operational=='reinforce','second mission changed without a Liquid decision') end
+        if op==q.rear then
+          assert(q.operational=='reinforce' or q.operational=='split','second mission changed without a Liquid decision')
+          assert(script.test_arg~='split-rebuilt','sealed route offered to Laya')
+        end
         reply(link,'tactic',tostring(op.id),id,tick)
       end
     end
@@ -191,7 +203,7 @@ script.on_nth_tick(1,function(event)
       q.foreign=place(game.surfaces.nauvis,'small-biter',314,322,'enemy')
       q.op.group.add_member(q.foreign)
       q.prior=q.op.group.command.destination
-    elseif (mode=='reinforce' or mode=='keep') and not q.rear and tick>=storage.fed_director.next_wave then
+    elseif (paired[mode] or mode=='reinforce' or mode=='keep') and not q.rear and tick>=storage.fed_director.next_wave then
       q.rear=book(q,tick,true)
       q.spent=storage.fed_director.spent
       storage.fed_director.next_wave=tick+36000
@@ -199,9 +211,20 @@ script.on_nth_tick(1,function(event)
   end
   if q.rear then
     local key='opening:'..q.rear.id
-    if reply(link,'operation',key,mode=='keep' and 'keep' or 'reinforce',tick) then
-      q.operational=mode=='keep' and 'keep' or 'reinforce'
+    local menu=link.pending['operation:'..key]
+    if menu and paired[mode] and not q.answer_tick then
+      assert(menu.options.keep and menu.options.reinforce,'missing independently checked shared opening')
+      assert((menu.options.split==true)==(two_gaps(mode)==true),'wrong observable pair of approaches '..
+        serpent.line{menu.options,c,q.rear.scout.position,q.rear.battle.corridor.gap,q.op.battle.corridor.gap})
+    end
+    local choice=paired[mode] or (mode=='keep' and 'keep' or 'reinforce')
+    if not q.answer_tick and reply(link,'operation',key,choice,tick) then
+      q.operational=choice
       q.answer_tick=tick
+      if mode=='split-rebuilt' then
+        local y0=q.op.battle.corridor.gap.y<320 and 322 or 312
+        for y=y0,y0+6 do place(game.surfaces.nauvis,'stone-wall',327,y) end
+      end
     end
     state(q,q.rear,tick)
   end
@@ -216,6 +239,23 @@ script.on_nth_tick(1,function(event)
       assert(q.observed_shot and q.gun.valid and q.gun.health>0 and q.gun.damage_dealt>0,
         'expected an observed shot from the surviving gun: '..tostring(q.gun.valid and q.gun.damage_dealt))
       check_homecoming(op,tick)
+    end
+  elseif mode=='split-rebuilt' then
+    passed=q.answer_tick and tick-q.answer_tick>=120 and not q['cross'..q.rear.id] and q.rear.objective==q.radar
+  elseif paired[mode] then
+    passed=q.rear and q['strike'..q.rear.id] and q.rear.hits>0 and q.op.hits>0
+    if passed then
+      local lead,rear=q.op.battle.corridor,q.rear.battle.corridor
+      assert(q.spent==8 and lead.goal==q.plant and rear.goal==q.plant)
+      assert((lead.key~=rear.key)==(q.operational=='split'),'formation used the wrong physical opening')
+      local st=combat.state()
+      local book=st.nests[st.index[q.rear.nest.unit_number]].notebook
+      if not book.opening then check_homecoming(q.rear,tick) end
+      local history=intelligence.opening_history(book,q.plant.position,tick)
+      assert(book.opening.approach==q.operational and history and
+        history:find(q.operational=='split' and 'second opening' or 'shared opening',1,true),
+        'paid outcome missing its chosen approach from delivered strategic evidence')
+      q.lead_gap,q.rear_gap=lead.gap,rear.gap
     end
   elseif mode=='keep' then
     passed=q.answer_tick and tick-q.answer_tick>60 and not q['cross'..q.rear.id] and q.rear.objective==q.radar
@@ -234,11 +274,12 @@ script.on_nth_tick(1,function(event)
   if passed then
     log('ED-FACTORY '..helpers.table_to_json{mode=mode,counts=c,spent=q.spent,paid=q.rear and 8 or 4,
       objective_hits=q.op.hits,rear_hits=q.rear and q.rear.hits or nil,goal_damage=q.op.damage,liquid=q.operational,
-      observed_shot=q.observed_shot,gun_health=q.gun.valid and q.gun.health or 0,
+      lead_gap=q.lead_gap,rear_gap=q.rear_gap,observed_shot=q.observed_shot,gun_health=q.gun.valid and q.gun.health or 0,
       gun_damage=q.gun.valid and q.gun.damage_dealt or 0})
     log('ENEMY-DIRECTOR-PASS factory-opening')
     script.finish_test(true)
   end
   assert(tick-q.start<1100,'factory opening timed out '..serpent.line(c)..' phase '..tostring(q.op.phase)
-    ..' rear '..tostring(q.rear and q.rear.phase)..' scout '..serpent.line(q.op.scout.valid and q.op.scout.position))
+    ..' rear '..tostring(q.rear and q.rear.phase)..' scout '..serpent.line(q.op.scout.valid and q.op.scout.position)
+    ..' rear scout '..serpent.line(q.rear and q.rear.scout.valid and q.rear.scout.position))
 end)

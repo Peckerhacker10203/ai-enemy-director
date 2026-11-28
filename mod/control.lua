@@ -1,7 +1,7 @@
 local map_rules = require("campaign.map_rules")
+local native_economy = require("campaign.native_economy")
 local compatibility=require('compat.rules')
 local weapons=require('compat.weapons')
-local families=require('compat.enemy_families')
 local priorities=require('compat.turret_priorities')
 local technology=require('campaign.brood_technology')
 local panel = require("interface.director_panel")
@@ -37,10 +37,9 @@ local function sync_players()
 end
 
 local function initialize()
-  families.refresh()
   local existing=storage.fed_director~=nil
-  storage.fed_reprotect_groups=existing and families.smart_active() and true or nil
   local options=map_rules.init()
+  native_economy.sync(options)
   session.init()
   battle.reindex_escorts(storage.fed_combat)
   if existing then corridor.reconfigure(storage.fed_combat) end
@@ -82,30 +81,7 @@ local function model_enabled(options)
   return options and options.enabled and not options.reference and not game.simulation
 end
 
-local function reprotect_groups()
-  local combat=storage.fed_combat or {}
-  for _,op in pairs(combat.operations or {}) do
-    if recruitment.owned(op) then families.protect_roster(op.group,op.recruits) end
-    local battle=op.battle or {}
-    for _,kind in ipairs{"reserve","rescue"} do
-      local child=battle[kind]
-      if child and recruitment.owned(child) then families.protect_roster(child.group,op.recruits) end
-    end
-  end
-  for _,trip in pairs(combat.missions or {}) do
-    if missions.owned(trip) then families.protect_roster(trip.group,trip.recruits) end
-  end
-  for _,group in ipairs(colonies.active_groups()) do
-    local colony=storage.fed_colonies.missions[group.unique_id]
-    families.protect_roster(group,colony.members)
-  end
-end
-
 script.on_event(defines.events.on_tick,function(event)
-  if storage.fed_reprotect_groups then
-    storage.fed_reprotect_groups=nil
-    reprotect_groups()
-  end
   local options=map_rules.get()
   if not model_enabled(options) then return end
   local before=storage.fed_link.status
@@ -155,6 +131,7 @@ script.on_event({
 }, function(event) panel.changed(event, mode(map_rules.get())) end)
 
 local live_settings = {
+  ["fed-native-map-pacing"] = true,
   ["fed-difficulty"] = true, ["fed-dynamic-pauses"] = true, ["fed-feints"] = true,
   ["fed-experience"] = true, ["fed-reference-mode"] = true,
   ["fed-brain-profile"] = true, ["fed-brain-images"] = true,
@@ -164,6 +141,9 @@ local live_settings = {
 script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
   if not (live_settings[event.setting] or map_rules.economy_setting[event.setting]) or not storage.fed_director then return end
   if not map_rules.accept_change(event.setting,event.player_index) then return end
+  if event.setting == "fed-difficulty" or event.setting == "fed-native-map-pacing" then
+    native_economy.sync(map_rules.get())
+  end
   storage.fed_generation = storage.fed_generation + 1
   if event.setting == "fed-reference-mode" then
     turret_reaction.suspend()
@@ -274,6 +254,10 @@ end
 
 script.on_nth_tick(15, function(event)
   local options = map_rules.get()
+  -- Factorio exposes no event for admin edits to peaceful mode or map settings.
+  if options and event.tick % 60 == 0 and (options.native_map_pacing or storage.fed_native_map_pacing) then
+    native_economy.sync(options)
+  end
   if not options or not options.enabled or options.recruitment~="free-units" or game.simulation then return end
   local state = storage.fed_director
   if not options.reference then turret_reaction.update(event.tick,options) end
@@ -375,6 +359,7 @@ remote.add_interface("factorio-enemy-director", {
     end
     result.recent_decisions=storage.fed_recent_decisions
     result.raid_reviews=storage.fed_combat and storage.fed_combat.raid_reviews
+    result.recruitment_flow=storage.fed_combat and storage.fed_combat.recruitment_flow
     local corridors=storage.fed_combat and storage.fed_combat.corridors
     result.corridor_counts=corridors and corridors.counts
     result.decision_counts=storage.fed_decision_counts

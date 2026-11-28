@@ -169,7 +169,7 @@ local function recall_paid(record)
     if not owns_paid_group(storage.fed_combat,group,unit.unit_number) then return end
     -- Joining then releasing a temporary group unlinks this one individual,
     -- without changing the movement or budget of its previous paid cohort.
-    local returning=families.create_group(unit.surface,unit.position,unit.force)
+    local returning=unit.surface.create_unit_group{position=unit.position,force=unit.force}
     if not returning then return end
     returning.add_member(unit)
     returning.destroy()

@@ -1,6 +1,5 @@
 -- Unit recognition is shared with native recruitment, including during a
 -- wave-budget census. It has no dependency on the production or funding code.
-local families=require('compat.enemy_families')
 local units={}
 units.nodes={
   ranged={name="fed-reserve-spitter",role="ranged",evolution=0.30,batch=4,price=1,delay=900},
@@ -23,8 +22,8 @@ end
 for branch,n in pairs(units.nodes) do
   roles[n.name],prices[n.name],branches[n.name]=n.role,n.price,branch
 end
-function units.role(name) return roles[families.base(name)] end
-function units.branch(name) return branches[families.base(name)] end
+function units.role(name) return roles[name] end
+function units.branch(name) return branches[name] end
 function units.is_siege(name)
   local branch=units.branch(name)
   return branch=="siege" or branch=="siege-ii"
@@ -36,7 +35,7 @@ function units.origin(unit)
   return record and record.origin
 end
 function units.birth_cost(unit)
-  local price=prices[families.base(unit.name)]
+  local price=prices[unit.name]
   return price and units.origin(unit) and price or 0
 end
 local function standby_duration(unit)

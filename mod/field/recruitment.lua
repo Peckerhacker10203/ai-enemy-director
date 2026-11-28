@@ -1,4 +1,3 @@
-local families=require("compat.enemy_families")
 local groups = {}
 local brood=require("campaign.brood_units")
 local tech=require("campaign.brood_technology")
@@ -26,9 +25,6 @@ function groups.eligible(unit, nest, defending_against, allowed)
   if pledged(unit.unit_number) then return false end
   local origin=not ai.spawner and brood.origin(unit)
   if origin and origin~=nest.unit_number then return false end
-  -- A detached Smart raid unit has no proven home. Only native ownership
-  -- or a surviving director hatch record can associate a variant with a nest.
-  if not ai.spawner and not origin and families.base(unit.name)~=unit.name then return false end
   local distraction = ai.distraction_command
   if distraction and (not defending_against or distraction.target ~= defending_against) then
     return false
@@ -70,7 +66,7 @@ end
 -- siege specialists in the actual (possibly smaller) departing group.
 function groups.form(nest, units, limit, assembly_point)
   if #units==0 or limit<1 then return end
-  local group=families.create_group(nest.surface,assembly_point or units[1].position,nest.force)
+  local group=nest.surface.create_unit_group{position=assembly_point or units[1].position,force=nest.force}
   if not group then return end
   local admitted,siege=0,0
   local allowed

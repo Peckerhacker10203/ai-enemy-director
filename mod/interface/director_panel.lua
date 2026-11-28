@@ -22,6 +22,7 @@ local map_fields = {
 
 local live_fields = {
   { key = 'fed-difficulty', field = 'difficulty', values = {'easy', 'medium', 'hard', 'nightmare'} },
+  { key = 'fed-native-map-pacing', field = 'native_map_pacing' },
   { key = 'fed-dynamic-pauses', field = 'dynamic_pauses' },
   { key = 'fed-feints', field = 'feints' },
   { key = 'fed-experience', field = 'experience' },
@@ -177,6 +178,10 @@ local function update_panel(player, panel, snapshot, status)
   end
 end
 
+local function current_panel(panel)
+  return panel.host_detail and panel.live_rules and panel.live_rules.fields['fed-native-map-pacing']
+end
+
 function ui.sync(player, status)
   if not player or not player.valid then return end
   local buttons = mod_gui.get_button_flow(player)
@@ -190,7 +195,7 @@ function ui.sync(player, status)
   local panel = player.gui.screen[panel_name]
   local snapshot = world.get()
   if panel and snapshot then
-    if not panel.host_detail then panel.destroy() ui.open(player,status)
+    if not current_panel(panel) then ui.open(player,status)
     else update_panel(player, panel, snapshot, status) end
   end
 end
@@ -201,7 +206,7 @@ function ui.open(player, status)
 
   local screen = player.gui.screen
   local panel = screen[panel_name]
-  if panel and not panel.host_detail then panel.destroy() panel=nil end
+  if panel and not current_panel(panel) then panel.destroy() panel=nil end
   if not panel then
     panel = screen.add{type = 'frame', name = panel_name, direction = 'vertical'}
     local titlebar = panel.add{type = 'flow', name = 'titlebar', direction = 'horizontal'}

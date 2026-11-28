@@ -22,8 +22,8 @@ from engine_model_run import runtime_settings
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = '2.0.77'
 PRODUCT = 'factorio-enemy-director'
-PLAYER_CASES = {'tech-progression', 'front-instruments', 'radar-car', 'settings', 'diagnostics'}
-MAX_TICKS = {'front-instruments': 3500, 'radar-car': 5000, 'tech-progression': 11000}
+PLAYER_CASES = {'tech-progression', 'front-instruments', 'radar-car', 'settings', 'diagnostics', 'foot-search'}
+MAX_TICKS = {'front-instruments': 3500, 'radar-car': 5000, 'tech-progression': 11000, 'foot-search': 1500}
 
 # Factorio 2.0 has no test_arg or finish_test. Keep every scenario assertion,
 # record a second native completion marker, and stop dispatch after the PASS.

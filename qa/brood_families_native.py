@@ -1,8 +1,4 @@
-"""Verify native recruitment, group ownership and turret shots with original Smart Enemies ZIPs.
-
-Run on Linux or WSL. Omit --smart to test the standalone director brood families.
-Pass any additional installed mod archives through repeated --extra options.
-"""
+"""Verify Director brood turret priorities in a native game with optional combat content."""
 import argparse
 import hashlib
 import json
@@ -18,8 +14,6 @@ from compat20_scenarios import PRODUCT, digest, logged, stage, write_json
 from compat_mods_matrix import SERIES_PINS
 
 ROOT = Path(__file__).resolve().parents[1]
-SMART = {"2.0": ("10.8.26", "7e8914df0c47101ac9f7d0be067b151813684ea9"),
-         "2.1": ("10.9.20", "f11f8c2c77ee512e190ed5a7d3e6a66799fb3591")}
 ENGINES = {"2.0": "2.0.77", "2.1": "2.1.25"}
 
 
@@ -43,18 +37,13 @@ def run(args, work, out):
     with (folder / "control.lua").open("a") as product:
         product.write("\nrequire('family-qa')\n")
     shutil.copyfile(ROOT / "qa/compat_mods_scenes/enemy_families.lua", folder / "family-qa.lua")
-    if args.smart:
-        pin, _ = SMART[series]
-        assert args.smart.name == f"smart-enemy-ai_{pin}.zip"
     hashes = {}
-    for path in ([args.smart] if args.smart else []) + args.extra:
-        name, version = path.stem.rsplit("_", 1)
+    for path in args.extra:
+        name, mod_version = path.stem.rsplit("_", 1)
         with path.open("rb") as stream:
             checksum = hashlib.file_digest(stream, "sha1").hexdigest()
-        if path == args.smart:
-            assert (version, checksum) == SMART[series], "Unexpected Smart Enemies archive"
-        if name in SERIES_PINS[series]:
-            assert (version, checksum) == SERIES_PINS[series][name], f"Unpinned partner archive: {path.name}"
+        if SERIES_PINS[series].get(name) != (mod_version, checksum):
+            raise ValueError(f"Unknown combat content archive: {path.name}")
         shutil.copyfile(path, mods / path.name)
         active.add(name)
         hashes[path.name] = checksum
@@ -85,10 +74,9 @@ def main():
     engine.add_argument("--engine-archive", type=Path)
     engine.add_argument("--engine-root", type=Path, help="Existing extracted Factorio directory")
     parser.add_argument("--package", type=Path, required=True)
-    parser.add_argument("--smart", type=Path)
     parser.add_argument("--extra", type=Path, action="append", default=[])
     parser.add_argument("--quality", action="store_true")
-    parser.add_argument("--output", type=Path, default=ROOT / "out/smart-enemies-qa")
+    parser.add_argument("--output", type=Path, default=ROOT / "out/brood-families-qa")
     args = parser.parse_args()
     out = args.output.resolve() / uuid4().hex[:12]
     out.mkdir(parents=True)

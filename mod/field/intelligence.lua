@@ -56,12 +56,12 @@ function intel.report_opening(s,op,cause,target,tick)
   local book=notebook(s,nest)
   if not book then return end
   if contacts.at_nest(nest,target) and dist(nest.position,r.gap)<=36^2 and dist(nest.position,cause.position)<=36^2 then
-    book.opening={seen=tick,x=target.position.x,y=target.position.y,facility=target.name}
+    book.opening={seen=tick,x=target.position.x,y=target.position.y,facility=target.name,approach=r.formation}
     op.battle.opening_hit=nil
   else
     local last=op.battle.opening_hit
     if not last or not opening_bearer(op,last.witness) then
-      op.battle.opening_hit={witness=cause,seen=tick,x=target.position.x,y=target.position.y,facility=target.name}
+      op.battle.opening_hit={witness=cause,seen=tick,x=target.position.x,y=target.position.y,facility=target.name,approach=r.formation}
     elseif last.witness==cause then
       last.seen=tick
     end
@@ -76,14 +76,15 @@ function intel.deliver_opening(s,op,tick)
       u.surface==nest.surface and dist(nest.position,u.position)<=8^2) then return end
   local book=notebook(s,nest)
   if book and (not book.opening or last.seen>=book.opening.seen) then
-    book.opening={seen=last.seen,x=last.x,y=last.y,facility=last.facility}
+    book.opening={seen=last.seen,x=last.x,y=last.y,facility=last.facility,approach=last.approach}
   end
 end
 
 function intel.opening_history(book,position,tick)
   local row=book and book.opening
   if row and position and tick>=row.seen and tick-row.seen<=1200 and dist(position,row)<=16^2 then
-    return 'Paid group hit '..row.facility..' inside this wall at tick '..row.seen..'. Recheck the opening.'
+    local route=row.approach=='split' and ' through a second opening' or row.approach=='reinforce' and ' through the shared opening' or ''
+    return 'Paid group hit '..row.facility..route..' inside this wall at tick '..row.seen..'. Recheck the opening.'
   end
 end
 

@@ -8,6 +8,15 @@ local existing={signature=old_signature}
 local learned={fronts={west={trials=2}}}
 storage={fed_generation=9,fed_compatibility=existing,fed_brood_trials=learned}
 assert(package_profile('0.7.3').signature==old_signature)
+local mods_without_partners={base='2.0.77',['factorio-enemy-director']='0.10.20'}
+local function hatching_profile(preset)
+  return rules.describe(mods_without_partners,{['fed-native-hatching']={value=preset}})
+end
+for _,neutral in ipairs{'map-default','medium'} do
+  assert(not rules.install(hatching_profile(neutral),true),'default native hatching discarded an existing save memory profile')
+  assert(storage.fed_brood_trials==learned and storage.fed_generation==9)
+end
+assert(hatching_profile('hard').signature~=old_signature,'modified birth intervals reused the original profile')
 assert(not rules.install(package_profile('0.7.4'),true),'packaging-only upgrade invalidated existing research')
 assert(storage.fed_generation==9 and storage.fed_brood_trials==learned)
 assert(rules.memory_sector('nauvis/2,4','west')==rules.memory_sector('nauvis/2,4','west',old_signature))

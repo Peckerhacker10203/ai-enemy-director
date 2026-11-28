@@ -4,7 +4,7 @@ local rules={}
 -- Advance it when Director changes the rules that interpret those observations.
 local director_rules_revision='0.7.3'
 local partners={RampantArsenalFork=true,['combat-mechanics-overhaul']=true,bobwarfare=true,
-  bobvehicleequipment=true,['alien-module']=true,['smart-enemy-ai']=true}
+  bobvehicleequipment=true,['alien-module']=true}
 
 local function hash(text)
   local value=5381
@@ -28,7 +28,10 @@ function rules.describe(active,startup)
     if partners[name] then integrations[name]=version end
   end
   for name,setting in pairs(startup or {}) do
-    rows[#rows+1]='setting/'..name..'='..flatten(setting.value)
+    -- Older saves have no hatching key. Both neutral presets still use
+    -- exactly the prototype values that produced their existing lessons.
+    local neutral_hatching=name=='fed-native-hatching' and (setting.value=='map-default' or setting.value=='medium')
+    if not neutral_hatching then rows[#rows+1]='setting/'..name..'='..flatten(setting.value) end
   end
   table.sort(rows)
   return {signature='p1-'..hash(table.concat(rows,'\n')), integrations=integrations}

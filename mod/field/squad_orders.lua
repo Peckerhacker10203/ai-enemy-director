@@ -1,13 +1,14 @@
 local groups = require("field.recruitment")
 local observations = require("field.contact_map")
 local battle = require("field.battle")
+local foot_search=require('field.foot_search')
 local intelligence = require("field.intelligence")
 local orders = {}
 
 -- Preserve both continuity and the legal default when a busy encounter has
 -- more actions than fit on the wire. Rank sightings before trimming labels.
 local urgency={evacuate=12,retreat=11,fire_wait=10,cross_opening=10,exploit_gap=9,breach=8,supply_arm=8,
-  stagger=7,worm_counter=7,intercept=5,detour=4,feint=3}
+  stagger=7,worm_counter=7,intercept=5,foot_search=5,detour=4,feint=3}
 function orders.model_menu(options,current,previous)
   if #options<=6 then return options end
   local ranked={}
@@ -33,6 +34,7 @@ function orders.field_advice(options)
   if present.exploit_gap then return 'Reserve mission: reinforce only while the lead group can still fight. An opening alone is insufficient.' end
   if present.supply_arm then return 'A witnessed reload depends on its inserter. Compare interrupting ammunition with finishing the gun.' end
   if present.intercept then return 'Intercept only during the closing window. Keep the original objective when the driver escapes.' end
+  if present.foot_search then return 'A paid recruit saw an engineer fire. Weigh checking the last firing position against finishing the assigned structure.' end
   if present.fire_wait or present.stagger then return 'Limit exposure to witnessed fire. Check the second approach before committing reserves.' end
 end
 
@@ -47,6 +49,11 @@ function orders.candidates(op, scout, tick, rules)
     extra[#extra+1]=base
     return extra
   end
+  local search=foot_search.option(op,tick,rules)
+  if op.phase=='foot_search' then
+    return search and {search,base} or {base}
+  end
+  if search then extra[#extra+1]=search end
   local approach=rules.alternate_route and intelligence.tactical_approach(op,scout,tick,rules)
   if approach then
     table.insert(extra,1,{phase="detour",id="via:"..approach.target..":"..approach.seen,
@@ -95,6 +102,7 @@ function orders.apply_order(op, generation, options, id, tick)
   for _, choice in ipairs(options) do
     if choice.id == id and (choice.point or (choice.entity and observations.hostile(op.group,choice.entity))) then
       if op.choice_id == id then return false end
+      if choice.phase=='foot_search' and not foot_search.select(op,choice,tick) then return false end
       if choice.learned then
         local current=intelligence.tactical_approach(op,op.scout,tick)
         if not current or current.seen~=choice.learned then return false end

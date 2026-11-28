@@ -19,6 +19,21 @@ Keep one game ZIP for the series you play in each mod directory. On Windows the 
 
 Before changing game series, make a copy of your save. Open the copy in the newer game and keep the original for your 2.0 installation.
 
+## How do the difficulty settings affect native enemies?
+
+Changing **Difficulty** on a running map changes the Director's decisions. Two optional controls also change how Factorio supplies enemies.
+
+* In the Director window, an admin can turn on **Scale native attack pollution cost and expansion cooldown (all surfaces)**. Easy uses 125% of the save's original cost and cooldowns, Medium 100%, Hard 80% and Nightmare 60%. A lower cost allows the same pollution to fund more native attackers. The game still needs eligible enemies and places to expand. Factorio stores these settings across the entire save, including other surfaces. Colonies directed by the mod operate on Nauvis. Disabled pollution or expansion stays disabled, and peaceful Nauvis pauses the scaling. Turn this option off and save **before removing the mod** to restore its managed settings. If an admin changes a managed value manually, the Director yields that part of the map settings until the option is switched off. A peaceful interval or a change of difficulty preserves the admin's edit.
+* Under **Settings → Mod settings → Startup**, the host can select **Native biter and spitter hatching interval** and restart Factorio. It scales the base biter and spitter nest types wherever they occur. **Map default** preserves the installed prototypes. This preset applies independently of the live difficulty. At zero evolution with room for new units, the measured median intervals on both supported engines were 451 ticks on Easy, 361 on Medium (also map default), 289 on Hard and 217 on Nightmare. Population limits and evolution still matter on a real map.
+
+The two controls start at map default or off. A host can raise tactical difficulty while preserving the save's population pacing. An admin support report records recent births, how many sampled newborns were eligible for recruitment and paid groups whose orders changed.
+
+## How do I tell whether a large wave actually attacked?
+
+In the Director panel, **Wave credits** are the colony's spending capacity. **Committed animals** counts animals assigned to funded operations. An offer for three fronts of 60 needs 180 credits, eligible recruits, enough open front slots and observed objectives. The colony may still hold its reserves or investigate a site. Even after Liquid selects a large raid, each departure checks the current recruits, guards and objective again. Look for paid departures to see what left the nests, and for hits credited to those groups to see which objectives they reached. Casualties between departures can make the largest living formation smaller than the total number sent.
+
+In an admin support report, compare the choices requested, received and taken for each model. Laya can choose to continue an existing order under fire. A consumed reply can therefore leave the squad moving toward the same target. The recruitment section distinguishes real births from the capped sample checked for eligibility. Its order-change count requires a living paid animal in a group that lost its command.
+
 ## How do I update an existing host?
 
 Back up your save, close Factorio and extract the new host ZIP to a fresh folder. Run `Start.cmd` there. Setup reuses verified files in your existing installation. If you chose custom folders, run `Install-and-Play.ps1` with the same `-HostDirectory` and `-ModDirectory` as before. Joining players update the game ZIP to match.

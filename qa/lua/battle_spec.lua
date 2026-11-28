@@ -296,6 +296,34 @@ escort.group.set_command(foreign)
 lost.valid=false
 combat.update(1745,{front_limit=1})
 assert(escort.group.valid and escort.group.command==foreign and raid.battle.rescue_result.status=='ownership changed')
+assert(storage.fed_combat.recruitment_flow[1].changed_orders==1)
+combat.update(1760,{front_limit=1})
+assert(storage.fed_combat.recruitment_flow[1].changed_orders==1,'detached escort takeover counted twice')
+do
+  local main,party=evacuation(1800)
+  main.group.set_command(foreign)
+  combat.update(1830,{front_limit=1})
+  assert(main.primary_end=='ownership changed' and main.battle.rescue)
+  local row=assert(storage.fed_combat.recruitment_flow[1])
+  assert(row.changed_orders==1,'primary takeover delayed until escort completion')
+  main.group.destroy()
+  party.group.destroy()
+  combat.update(1845,{front_limit=1})
+  assert(row.changed_orders==1,'lost escort or retired primary counted as another takeover')
+end
+do
+  local main=operation(radar)
+  main.recruits={}
+  for _,unit in ipairs(main.group.members) do main.recruits[unit.unit_number]=true end
+  storage.fed_combat={operations={[main.id]=main}}
+  wall.valid=true
+  take(main,'breach',1870)
+  local reserve=assert(main.battle.reserve).group
+  reserve.set_command(foreign)
+  battle.release(main,true)
+  battle.release(main,true)
+  assert(storage.fed_combat.recruitment_flow[1].changed_orders==1 and reserve.command==foreign)
+end
 defines.behavior_result={success=2,fail=1,deleted=3}
 defines.group_state={finished=4}
 local function park(when)
@@ -382,6 +410,17 @@ end
 
 do
   local corridor=require('field.breach_corridor')
+  local approaches=require('field.facility_approaches')
+  local lead={key='1/2/10',axis='x',side='y',sign=1,plane=15,low=2,high=5,gap={x=15,y=3.5}}
+  local same_wall={key='3/4/10',axis='x',side='y',sign=1,plane=15,low=10,high=13,gap={x=15,y=11.5}}
+  assert(approaches.kind(lead,lead)=='reinforce' and approaches.kind(lead,same_wall)=='split')
+  same_wall.plane,same_wall.gap.x=22,22
+  assert(approaches.kind(lead,same_wall)=='split','offset wall sections hid a laterally separate entrance')
+  same_wall.start,same_wall.path={x=12,y=3.5},{{x=18,y=3.5},{x=23,y=11.5}}
+  assert(not approaches.kind(lead,same_wall),'a route through both gates was offered as separate')
+  same_wall.start,same_wall.path=nil,nil
+  same_wall.low,same_wall.high,same_wall.gap.y=2,5,3.5
+  assert(not approaches.kind(lead,same_wall),'successive barriers on one approach were called two entrances')
   local s={operations={},corridors={pending={},counts={}}}
   storage.fed_combat=s
   local ms={find_entities_filtered=function() return {} end}
@@ -423,4 +462,51 @@ do
   s.corridors.pending,s.corridors.issued={},4
   corridor.option(squad,u,102,{reserve=true})
   assert(c.busy==3,'rate limit did not bound total requests')
+end
+
+do
+  local corridor=require('field.breach_corridor')
+  local goal=entity(70000,'assembling-machine',25)
+  goal.bounding_box={left_top={x=24,y=-1},right_bottom={x=26,y=1}}
+  local lead,rear=operation(goal),operation(goal)
+  local walls={}
+  local surface={}
+  local function wall_end(id,x,y)
+    local e=entity(id,'wall',x)
+    e.surface,e.position.y=surface,y
+    e.bounding_box={left_top={x=x-.4,y=y-.4},right_bottom={x=x+.4,y=y+.4}}
+    walls[#walls+1]=e
+    return e
+  end
+  local a,b=wall_end(81,10,-2),wall_end(82,10,2)
+  -- A second wall on the same line of travel scores better by distance.
+  wall_end(83,11,-2); wall_end(84,11,2)
+  wall_end(85,13,4); wall_end(86,13,8)
+  function surface.find_entities_filtered(q)
+    if q.area then return {} end
+    if type(q.type)=='table' and q.type[1]=='wall' then return walls end
+    for _,t in ipairs(type(q.type)=='table' and q.type or {}) do
+      if t==goal.type then return {goal} end
+    end
+    return {}
+  end
+  local requested
+  function surface.request_path(spec) requested=spec.goal return 101 end
+  goal.surface=surface
+  prototypes=prototypes or {}
+  prototypes.entity=prototypes.entity or {}
+  prototypes.entity['small-spitter']={collision_mask={layers={}}}
+  for _,op in ipairs{lead,rear} do
+    op.recruits={}
+    for _,m in ipairs(op.group.members) do op.recruits[m.unit_number]=true; m.surface=surface end
+    op.battle={corridor={key='81/82/70000',axis='x',side='y',sign=1,plane=10,low=-1.6,high=1.6,
+      gap={x=10,y=0},start={x=2,y=0},stage={x=21,y=0},path={{x=21,y=0}},goal=goal,a=a,b=b,
+      witness=op.scout,body='small-spitter',length=19,risk=0,expires=120}}
+  end
+  lead.battle.corridor.committed=true
+  require('inference.map_session').request=function() return false end
+  storage.fed_director={booked={[lead.id]=4,[rear.id]=4}}
+  storage.fed_combat={operations={[lead.id]=lead,[rear.id]=rear},corridors={pending={},counts={},window=0,issued=0}}
+  corridor.option(rear,rear.scout,15,rules)
+  assert(requested and requested.y==6,'the nearer serial wall masked the viable stepped-wall probe')
 end

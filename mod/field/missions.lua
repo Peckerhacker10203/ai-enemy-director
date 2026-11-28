@@ -1,6 +1,7 @@
 local intelligence=require('field.intelligence')
 local colonies=require('campaign.colonies')
 local recruits=require('field.recruitment')
+local flow=require('field.recruitment_flow')
 local contacts=require('field.contact_map')
 local bridge=require('inference.map_session')
 local combat=require('field.engagements')
@@ -133,6 +134,7 @@ function missions.update(s,tick,rules)
     if not op.group.valid or not unit.valid or not unit.commandable or unit.commandable.parent_group~=op.group then
       result={outcome='failure',reason='carrier lost'}
     elseif not owned(op) then
+      flow.command_lost(s,tick,op.group,op.recruits)
       result={outcome='aborted',reason='group ownership changed'}
     elseif not op.nest.valid or not op.nest.active or op.nest.surface.peaceful_mode or op.nest.surface.no_enemies_mode then
       result={outcome='aborted',reason='origin unavailable'}

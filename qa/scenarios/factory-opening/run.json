@@ -1,4 +1,8 @@
 [
+  {"name":"two-split","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"hard","fed-dynamic-pauses":false}},
+  {"name":"two-concentrate","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"hard","fed-dynamic-pauses":false}},
+  {"name":"one-concentrate","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"hard","fed-dynamic-pauses":false}},
+  {"name":"split-rebuilt","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"hard","fed-dynamic-pauses":false}},
   {"name":"factory","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"hard","fed-dynamic-pauses":false}},
   {"name":"reinforce","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"hard","fed-dynamic-pauses":false}},
   {"name":"keep","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"hard","fed-dynamic-pauses":false}},
