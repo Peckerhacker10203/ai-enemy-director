@@ -1,4 +1,16 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.11.21
+Date: 2026-11-29
+  Changes:
+    - On Medium, Hard and Nightmare, an outbound scout can spot a player building beyond its nest's view while it is still walking to its waypoint. A scout carrying a new or changed sighting turns back. Its nest learns the location only if the scout returns alive.
+    - The mod is now listed as AI Enemy Director (WIP). The mod ID is unchanged, so existing saves retain the same mod. Use the matching Windows host 0.11.21 for Factorio 2.1.
+---------------------------------------------------------------------------------------------------
+Version: 0.11.20
+Date: 2026-11-29
+  Changes:
+    - On Medium, Hard and Nightmare, an outbound scout can spot a player building beyond its nest's view while it is still walking to its waypoint. A scout carrying a new or changed sighting turns back. Its nest learns the location only if the scout returns alive.
+    - The mod is now listed as AI Enemy Director (WIP). The mod ID is unchanged, so existing saves retain the same mod. Use the matching Windows host 0.11.20 for Factorio 2.0.
+---------------------------------------------------------------------------------------------------
 Version: 0.10.21
 Date: 2026-11-28
   Changes:

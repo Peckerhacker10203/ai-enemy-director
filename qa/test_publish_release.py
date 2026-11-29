@@ -85,6 +85,13 @@ class PublicationTests(unittest.TestCase):
         self.assertIn("--latest=false", self.commands[-1])
         self.assertIn("AI Enemy Director 0.8.2 — Factorio 2.0.77 (Legacy)", self.commands[1])
 
+    def test_release_title_uses_the_mod_display_name(self):
+        publisher.publish("owner/repo", self.sha, self.tag[1:], self.directory,
+                          self.changelog, display_name="AI Enemy Director (WIP)")
+        command = next(cmd for cmd in self.commands if cmd[:2] == ("release", "create"))
+        self.assertEqual(command[command.index("--title") + 1],
+                         "AI Enemy Director (WIP) " + self.tag[1:] + " — Factorio 2.1.25")
+
     def test_select_notes_for_the_requested_series(self):
         other = self.changelog.replace("0.8.2", "0.8.3").replace("New artwork.", "Other build.")
         section = publisher.notes("owner/repo", "0.8.2", other + self.changelog)

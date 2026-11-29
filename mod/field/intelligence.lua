@@ -100,13 +100,14 @@ local function generated(surface,p)
   return not surface.is_chunk_generated or surface.is_chunk_generated(chunk(p))
 end
 
-local function inspect(unit,tick,origin,wanted,observe_shift)
+local function inspect(unit,tick,origin,wanted,observe_shift,outside_home)
   local sight=math.min(36,unit.prototype.vision_distance or 30)
   local seen=contacts.scout_contacts(unit,sight)
   local best,best_score,productive=nil,math.huge,false
   local best_rank,best_purpose
   for _,e in ipairs(seen) do
-    if contacts.is_objective(e) and contacts.hostile(unit,e) and dist(unit.position,e.position)<=sight^2 then
+    if contacts.is_objective(e) and contacts.hostile(unit,e) and dist(unit.position,e.position)<=sight^2
+        and (not outside_home or dist(outside_home,e.position)>36^2) then
       local working=industry[e.type] and e.status==defines.entity_status.working
       if working then productive=true end
       local rank,evidence=purpose.observe(e,unit)
@@ -460,6 +461,20 @@ function intel.step(s,op,unit,tick,arrived,rules)
         return {position=point(op.nest.position)}
       end
       return
+    end
+  end
+  -- A scout can see useful ground before the engine finishes its group walk.
+  -- Keep a real witness and require the same return trip as a waypoint sighting.
+  if not arrived and tick%60==0 and rules and rules.alternate_route and
+      v.kind=="scout" and notes.stage=="out" and not v.shift_goal and not v.prediction then
+    local card=inspect(unit,tick,op.nest.unit_number,nil,false,op.nest.position)
+    if card then
+      local previous=get(notebook(s,op.nest).cards,card.id)
+      if not previous or tick-previous.seen>fresh_ticks or previous.front~=card.front or
+          previous.purpose~=card.purpose or previous.health~=card.health then
+        notes.card,notes.bearer,notes.stage=card,unit.unit_number,"home"
+        return {position=point(op.nest.position)}
+      end
     end
   end
   if not arrived then return end

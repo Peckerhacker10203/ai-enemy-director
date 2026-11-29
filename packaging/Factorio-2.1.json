@@ -1,5 +1,5 @@
 {
-  "version": "0.10.21",
+  "version": "0.11.21",
   "factorio_version": "2.1",
   "dependencies": [
     "base >= 2.1.25",

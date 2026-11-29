@@ -77,7 +77,8 @@ def verify_draft_asset(asset, file):
             and asset.get("size") == file.stat().st_size, f"Conflicting draft asset: {file.name}")
 
 
-def publish(repo, sha, version, directory, changelog, *, series="2.1", minimum="2.1.25"):
+def publish(repo, sha, version, directory, changelog, *, series="2.1", minimum="2.1.25",
+            display_name="AI Enemy Director"):
     tag = "v" + version
     number = version_number(tag)
     require(number and re.fullmatch(r"[0-9a-f]{40}", sha), "Invalid release version or commit")
@@ -117,7 +118,7 @@ def publish(repo, sha, version, directory, changelog, *, series="2.1", minimum="
             path = Path(scratch) / "release-notes.md"
             path.write_text(description, encoding="utf-8")
             gh("release", "create", tag, "--repo", repo, "--draft", "--verify-tag", "--title",
-               f"AI Enemy Director {version} — {track}", "--notes-file", str(path))
+               f"{display_name} {version} — {track}", "--notes-file", str(path))
     if existing is None or existing["draft"]:
         # A rerun reuses complete draft uploads. Never replace an existing asset.
         uploaded = {asset["name"]: asset for asset in existing["assets"]} if existing else {}
@@ -162,4 +163,4 @@ if __name__ == "__main__":
     minimum, = [dep.removeprefix("base >= ") for dep in target["dependencies"] if dep.startswith("base >= ")]
     publish(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"], target["version"],
             root / "out/downloads" / series, (root / "mod/changelog.txt").read_text(encoding="utf-8"),
-            series=series, minimum=minimum)
+            series=series, minimum=minimum, display_name=json.loads((root/"mod/info.json").read_bytes())["title"])
