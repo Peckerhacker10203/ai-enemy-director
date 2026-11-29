@@ -356,21 +356,19 @@ print("PASS own-side cards and cards behind a turret's reach + 8 from the gap st
 -- short, and files the gap there. The walks from that station and the next
 -- two to the gap cut the gun's reach + 8. On the walk back it arrives at the
 -- station at y=80 12 tiles short, 42 tiles from the gap's middle, where the
--- way to the gap is clear: it walks to the gap, sees the assembler behind it,
--- and the card is tied to the gap.
-do
+-- way to the gap is clear.
+local function lagging_gap()
   local s,u,op=fixture(function(p) return math.max(0,p.x)+0.01*p.y end)
-  local t=op.field_notes.trail
   line("gun",-186,14,20)
   line("gun",104,300,20)
   local behind=assembler(112,59)
   meet(s,op,u,20)
-  local tick=200
+  local clock={tick=200}
   local function arrive(y,short)
-    tick=tick+1
+    clock.tick=clock.tick+1
     assert(near(op.destination,point(59,y)),"The scout was not sent to the station at y="..y)
     u.position=point(59,y+short)
-    return step(s,op,u,tick,true)
+    return step(s,op,u,clock.tick,true)
   end
   for _,y in ipairs{0,16,32,48} do arrive(y,0) end
   arrive(64,-8)
@@ -380,14 +378,29 @@ do
   local w=op.field_notes.weak_points[1]
   assert(w and w.span>=24 and near(w.position,point(85,59)),"The lagging scout did not file the gap")
   assert(near(result.position,point(59,112)),"The scout did not step on past the gap it cannot walk to")
+  return s,u,op,w,behind,arrive,clock
+end
+-- The walk back from the end of the side to the station at y=80.
+local function walk_back_to_80(arrive)
   arrive(112,-10)
-  result=arrive(128,-10)
+  local result=arrive(128,-10)
   assert(near(result.position,point(59,112)),"The scout did not walk back at the end of its side")
   result=arrive(112,0)
   assert(near(result.position,point(59,96)),"The scout looked through the gap on a walk that cuts a gun's reach + 8")
   result=arrive(96,10)
   assert(near(result.position,point(59,80)),"The scout looked through the gap on a walk that cuts a gun's reach + 8")
-  result=arrive(80,12)
+end
+local function delivered_card(s,id)
+  for _,c in ipairs(bases.book(s,n).cards) do if c.id==id then return c end end
+end
+
+-- There it walks to the gap, sees the assembler behind it, and the card is
+-- tied to the gap.
+do
+  local s,u,op,w,behind,arrive,clock=lagging_gap()
+  local t=op.field_notes.trail
+  walk_back_to_80(arrive)
+  local result=arrive(80,12)
   assert(dist(u.position,w.position)>40^2,"The scout still sees the gap")
   assert(near(result.position,w.position),"The scout did not walk to the gap it filed out of sight")
   for _,turret in ipairs(t.turrets) do
@@ -396,19 +409,35 @@ do
     assert(segment(u.position,w.position,turret.position)>=math.min(r,dist(u.position,turret.position))-1e-6,
       "The look walk from the scout comes within reach + 8")
   end
-  reach(s,op,u,tick+1)
+  reach(s,op,u,clock.tick+1)
   assert(op.field_notes.stage=="back" and t.ended=="objective","The assembler behind the gap did not turn the scout home")
-  result=home(s,op,u,tick+2)
+  result=home(s,op,u,clock.tick+2)
   assert(result.outcome=="success","The scout did not deliver its probe")
   local book=bases.book(s,n)
-  local card
-  for _,c in ipairs(book.cards) do if c.id==behind.unit_number then card=c end end
+  local card=delivered_card(s,behind.unit_number)
   assert(card and card.weak_point and card.weak_point.id==book.weak_points[1].id,"The assembler behind the gap was not tied to it")
-  local lead=lead_to(s,behind.unit_number,tick+60)
+  local lead=lead_to(s,behind.unit_number,clock.tick+60)
   assert(lead and lead.approach and lead.approach.weak_point==book.weak_points[1].id and near(lead.position,w.position),
     "The lead to the tied card does not march through the gap")
 end
 print("PASS a gap filed by a lagging scout is looked through once a clear walk leads there, out of sight")
+
+-- A gap the probe filed on its first side is one to look through from the
+-- other side too: the probe has walked back past its start and turned to the
+-- other side when the scout stands where the way to the gap is clear.
+do
+  local s,u,op,w=lagging_gap()
+  local t=op.field_notes.trail
+  local probe=t.perimeter
+  probe.switched,probe.back,probe.at,probe.steps=true,nil,nil,0
+  probe.side,probe.dir=-probe.side,{x=-probe.dir.x,y=-probe.dir.y}
+  u.position=point(59,92)
+  observer=u
+  local p=trail.perimeter_step(op.field_notes,u,400)
+  observer=nil
+  assert(p and near(p,w.position) and t.walk.kind=="look","A gap filed on the first side was not looked through from the other side")
+end
+print("PASS a gap filed on one side of the probe is looked through from the other side")
 
 -- Ten uncovered poles behind the same gap, seen only from the weak point: each
 -- is an uncovered objective in sight and the walk ends with a weak point, but

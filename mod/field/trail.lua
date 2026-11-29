@@ -416,20 +416,13 @@ function trail.close_weak_point(list,p)
   end
 end
 
--- The side the probe walks: the first until its walk back reaches where the
--- probe began, then the other.
-local function walking(probe)
-  return probe.switched and not probe.back and 2 or 1
-end
-
 -- When the scout's anchor moves on to another seen turret, the line between
 -- the two is checked. A stretch of it at least 24 tiles long where no seen
 -- turret's reach comes within 8 tiles, between the two turrets' cover and
 -- with its middle in sight, is a weak point. Open ground past the last seen
 -- turret is no evidence of one. The trip remembers what the scout knew of
--- each stretch it filed: the side of the probe it walked, whether it could
--- stand at the middle, and the far side of the line across from where it
--- stood.
+-- each stretch it filed: whether it could stand at the middle, and the far
+-- side of the line across from where it stood.
 local function sweep(notes,probe,anchor,unit,tick)
   local t=notes.trail
   local last=probe.anchor
@@ -462,7 +455,7 @@ local function sweep(notes,probe,anchor,unit,tick)
         local row=weak_point(mid,c.lo-from,tick)
         if trail.file_weak_point(notes.weak_points,row,weak_guard) then
           t.filed=t.filed or {}
-          t.filed[row.id]={side=walking(probe),ground=ground(unit,mid),far=far}
+          t.filed[row.id]={ground=ground(unit,mid),far=far}
         end
       end
       from=math.max(from,c.hi)
@@ -627,12 +620,12 @@ local function advance(t,probe,unit)
   return p or nil
 end
 
--- A stretch the scout filed on the side it walks now, with ground at its
--- middle, is one to look through: it saw the stretch when it filed it, and
--- may have fallen behind it since.
-local function lookable(t,probe,w)
+-- A stretch the probe filed on either side, with ground at its middle, is
+-- one to look through: the scout saw it when it filed it, and may have
+-- fallen behind it or walked on to the other side since.
+local function lookable(t,w)
   local filed=w.span>0 and t.filed and t.filed[w.id]
-  return filed and filed.side==walking(probe) and filed.ground
+  return filed and filed.ground
 end
 
 -- The next perimeter point. The scout backs out of a seen turret's reach + 8,
@@ -659,7 +652,7 @@ function trail.perimeter_step(notes,unit,tick)
   if probe.looked then return nil,result end
   if not inside(t,from) then
     for _,w in ipairs(notes.weak_points) do
-      if lookable(t,probe,w) and clear(t,from,w.position) and clear(t,unit.position,w.position,true) then
+      if lookable(t,w) and clear(t,from,w.position) and clear(t,unit.position,w.position,true) then
         t.walk={kind='look'}
         return point(w.position)
       end
