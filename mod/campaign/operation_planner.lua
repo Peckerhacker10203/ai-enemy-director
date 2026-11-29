@@ -804,7 +804,6 @@ function planner.model_operation(offer,tick,options,gate)
   end
   -- Breeding scouts needs neither a free front nor a recon slot.
   local scouts=brood.scout_option(hatchery,tick,offer)
-  if scouts then nursery[#nursery+1]={id=scouts.id,label=scouts.label,source='scouts',kind='brood',nest=hatchery} end
   local joint_legs
   if pool_enabled then
     offer.mobilizable,offer.mobilized_fronts,joint_legs=mobilization.capacity(link,offer,tick,storage.fed_generation)
@@ -901,6 +900,9 @@ function planner.model_operation(offer,tick,options,gate)
     end
     if alternative and not offered[alternative.id] then list[#list+1]=alternative end
   end
+  -- Scout breeding follows the drafted missions, right before wait, while
+  -- the menu stays within the host's eight options.
+  if scouts and #list<=6 then list[#list+1]={id=scouts.id,label=scouts.label,source='scouts',kind='brood',nest=hatchery} end
   if #list==0 then return end
   local first=list[1]
   local area=contacts.sector(first.nest.position)

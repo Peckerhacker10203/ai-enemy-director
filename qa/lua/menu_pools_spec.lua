@@ -389,3 +389,43 @@ do
   assert(plans==1 and w.s.awaiting_plan,'an open draft no longer asks the strategist')
 end
 print('PASS gated drafts skip the strategist')
+
+-- Scout breeding follows the drafted pools right before wait: two fronts and
+-- one reconnaissance option, the same-nest alternative, then incubate-scout,
+-- then wait.
+do
+  local w=scene()
+  w.f.enemy.get_evolution_factor=function() return 0 end
+  local ids=w.draft(w.offer(600,0,2),600)
+  assert(ids[1]:find('^raid:') and ids[2]:find('^lead:') and class(ids[3])=='recon','the draft lost its pools')
+  assert(ids[#ids-1]=='incubate-scout' and ids[#ids]=='wait','scout breeding did not come right before wait: '..table.concat(ids,','))
+end
+print('PASS scout breeding follows the drafted pools, right before wait')
+
+-- A maximal draft: two fronts, reconnaissance, a joint offensive, a massed
+-- flank and the same-nest alternative. Scout breeding still fits before wait,
+-- and the menu stays within the host's eight options.
+local mobilization=require('campaign.mobilization')
+local function maximal()
+  local w=scene()
+  w.f.enemy.get_evolution_factor=function() return 0 end
+  local capacity,concentrate,ready=mobilization.capacity,mobilization.concentrate,joint.ready
+  joint.ready=function() return true end
+  local front='G0L0F0W0'
+  local legs={{nest=w.nest,target=w.targets[1],count=4,front=front},{nest=w.nest,target=w.targets[2],count=4,front=front}}
+  local mass={{nest=w.nest,target=w.targets[1],count=4,front=front,concentrated=true},
+    {nest=w.nest,target=w.targets[1],count=4,front=front,concentrated=true}}
+  mobilization.capacity=function() return 12,2,legs end
+  mobilization.concentrate=function() return mass end
+  local o=w.offer(600,0,2)
+  o.free_fronts,o.saving_limit,o.recruit_limit=2,7,10
+  local ids=w.draft(o,600)
+  mobilization.capacity,mobilization.concentrate,joint.ready=capacity,concentrate,ready
+  return ids
+end
+do
+  local ids=maximal()
+  assert(find(ids,'joint:') and find(ids,'mass:'),'the scene drafted no joint or massed option: '..table.concat(ids,','))
+  assert(#ids==8 and ids[7]=='incubate-scout' and ids[8]=='wait','the maximal draft broke the eight-option limit: '..table.concat(ids,','))
+end
+print('PASS a maximal draft keeps scout breeding and wait within eight options')
