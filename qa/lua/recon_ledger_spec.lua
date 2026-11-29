@@ -226,6 +226,8 @@ do
   returning={[5]=true,[6]=true}
   -- A scout booked as a front before the ledger split moves to the recon ledger.
   state.booked[5],state.booked[6]=1,1
+  -- The empty scout stock reserves the clutch price (ruling R64); one credit lies above it.
+  state.recon_credits=2
   nth[15]{tick=1815}
   assert(state.booked[6]==1 and state.booked[5]==nil and state.recon_booked[5]==1,'live parties were not split by kind')
   assert(offered and offered.front_gate=='all_fronts_committed' and offered.free_recon==1,'the live recon count missed the offer')

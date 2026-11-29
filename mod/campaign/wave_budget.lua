@@ -322,10 +322,11 @@ function director.pressure(state, tick, rules, impact)
 end
 
 -- Fronts and reconnaissance are offered separately. A gated front keeps the
--- offer alive while a recon slot and a recon credit are free; the gate is
--- returned with it. Raid pacing, the unit limit and the main bank never gate
--- reconnaissance.
-function director.offer(state, rules, tick, active_count, alarm, recon_active)
+-- offer alive while a recon slot and a recon credit above the reserve are
+-- free; the gate is returned with it. Raid pacing, the unit limit and the main
+-- bank never gate reconnaissance. The recon reserve holds credits that only a
+-- scout clutch may spend (brood.scout_reserve).
+function director.offer(state, rules, tick, active_count, alarm, recon_active, recon_reserve)
   director.advance(state,rules,tick,storage and storage.fed_combat)
   local booked,units=ledger(state)
   local defense_only = tick < state.grace_until or director.phase(state, rules, tick) ~= "build"
@@ -337,7 +338,8 @@ function director.offer(state, rules, tick, active_count, alarm, recon_active)
   elseif tick<state.next_wave then front_gate="wave_cooldown"
   elseif defense_only and not logistics and not (rules.reserve and alarm) then front_gate="recovery_or_grace" end
   local free_recon=math.max(0,rules.recon_limit-math.max(recon_active or 0,recon_parties(state)))
-  local recon_open=free_recon>0 and state.recon_credits>=1
+  local reserve=recon_reserve or 0
+  local recon_open=free_recon>0 and state.recon_credits>reserve
   if front_gate and not recon_open then return nil,front_gate end
   local offer = {}
   for key, value in pairs(rules) do offer[key] = value end
@@ -354,6 +356,7 @@ function director.offer(state, rules, tick, active_count, alarm, recon_active)
   offer.free_fronts=front_gate and 0 or rules.front_limit-math.max(active_count,booked)
   offer.free_recon=free_recon
   offer.recon_open=recon_open
+  offer.recon_reserve=reserve
   offer.saving_limit=math.min(size,offer.bank_room)
   offer.recruit_limit = math.min(offer.saving_limit,state.credits)
   return offer,front_gate
@@ -373,14 +376,16 @@ function director.book(state, id, count, tick, offer)
   return true
 end
 
--- Scouts are paid from recon credits, escorts from the main bank. A recon
--- booking does not pace raids and is not an operation. The offer's recon_open
--- counts live reconnaissance; the ledger count covers bookings since the offer.
+-- Scouts are paid from recon credits above the offer's reserve, escorts from
+-- the main bank. A recon booking does not pace raids and is not an operation.
+-- The offer's recon_open counts live reconnaissance; the ledger count covers
+-- bookings since the offer.
 function director.book_recon(state, id, scouts, offer, escorts)
   escorts=escorts or 0
   if not offer or not offer.recon_open or not id or state.booked[id] or state.recon_booked[id] or type(scouts)~='number'
      or scouts<1 or scouts%1~=0 or type(escorts)~='number' or escorts<0 or escorts%1~=0 then return false end
-  if recon_parties(state)>=offer.recon_limit or scouts>state.recon_credits or escorts>state.credits then return false end
+  if recon_parties(state)>=offer.recon_limit or scouts>state.recon_credits-offer.recon_reserve
+     or escorts>state.credits then return false end
   state.recon_credits = state.recon_credits - scouts
   state.credits = state.credits - escorts
   state.recon_booked[id] = scouts + escorts

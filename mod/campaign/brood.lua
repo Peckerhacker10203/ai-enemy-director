@@ -261,6 +261,13 @@ end
 
 -- Read-only: a menu question never creates the brood state.
 local unborn={jobs={},scout_jobs={},stock={},stock_size=0,local_count={}}
+
+-- Recon credits that only a scout clutch may spend: its price while the stock,
+-- queued eggs included, is below the minimum, so reconnaissance cannot starve it.
+function brood.scout_reserve(rules)
+  local node=nodes.scout
+  return scout_stock(storage.fed_brood or unborn)<rules.scout_minimum and node.batch*node.price or 0
+end
 function brood.scout_option(nest,tick,rules)
   local s=storage.fed_brood or unborn
   if scout_room(s,nest,rules) and scout_stock(s)<scout_ceiling then

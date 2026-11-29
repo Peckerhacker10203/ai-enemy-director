@@ -380,7 +380,8 @@ setup()
 step(1)
 deliver(ready(prove(latest('hello'))))
 handlers.on_entity_spawned{tick=1,spawner=nest}
-storage.fed_director.recon_credits=1
+-- The empty scout stock keeps the clutch price in reserve (ruling R64); the scout pays the credit above it.
+storage.fed_director.recon_credits=3
 step(600)
 local survey=latest('observe','operation')
 deliver(choose(survey,find(survey,'scout:')))
@@ -406,9 +407,9 @@ trip.scout.position={x=0,y=0}
 step(645)
 assert(#book.cards==1 and book.cards[1].id==401)
 assert(iface.status().active_fronts==0 and iface.status().units_committed==0,'a scout was booked as a front')
-assert(storage.fed_director.recon_credits==0 and iface.status().funnel.recon_launched==1,'the scout did not pay a recon credit')
+assert(storage.fed_director.recon_credits==2 and iface.status().funnel.recon_launched==1,'the scout did not pay a recon credit')
 local status=iface.status()
-assert(status.recon_credits==0 and status.recon_cap>0 and status.recon_limit>0 and status.active_recon==0
+assert(status.recon_credits==2 and status.recon_cap>0 and status.recon_limit>0 and status.active_recon==0
   and type(status.scent_origins)=='number','the status lacks the reconnaissance ledger')
 assert(latest('episode').outcome=='success')
 assert(iface.status().recent_decisions and #iface.status().recent_decisions>0,'no action history for support')
