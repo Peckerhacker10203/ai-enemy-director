@@ -8,6 +8,7 @@ local combat=require('field.engagements')
 local fronts=require('campaign.front_recruits')
 local battle=require('field.battle')
 local brood=require('campaign.brood')
+local kinds=require('campaign.mission_kinds')
 local missions={}
 
 local function near(a,b,radius)
@@ -59,7 +60,8 @@ function missions.launch(s,spec,rules,tick)
   if not intelligence.eligible(s,spec,tick,rules) then return end
   s.missions=s.missions or {}
   if spec.kind=='lead' and spec.contact_id and not combat.goal_available(s,spec.contact_id) then return end
-  local limit=math.min(spec.limit or 1,rules.recruit_limit)
+  -- Reconnaissance recruits its own size; the main bank and its recruit limit pay fronts only.
+  local limit=kinds.is_recon(spec.kind) and (spec.limit or 1) or math.min(spec.limit or 1,rules.recruit_limit)
   local large=spec.kind=='lead' and spec.report and (spec.capacity or 0)>6
   local group,scout,count,front,requested_ranged
   if large then

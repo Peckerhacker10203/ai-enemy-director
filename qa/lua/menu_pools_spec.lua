@@ -45,15 +45,15 @@ local function class(id)
   return kinds.is_recon(id:match('^[^:]+')) and 'recon' or 'front'
 end
 
-local function scene()
+local function scene(third)
   local f=fixture()
   prototypes={item={},get_entity_filtered=function() return {} end}
   storage.fed_compatibility=require('compat.rules').describe(script.active_mods,{})
   local nest=f.entity('unit-spawner','biter-spawner',0,0,f.enemy)
   combat.on_spawned{spawner=nest}
   for _=1,14 do f.guard(nest,'small-biter') end
-  f.entity('solar-panel','solar-panel',22,0,f.player)
-  f.entity('solar-panel','solar-panel',-22,0,f.player)
+  local targets={f.entity('solar-panel','solar-panel',22,0,f.player),f.entity('solar-panel','solar-panel',-22,0,f.player)}
+  if third then targets[3]=f.entity('solar-panel','solar-panel',0,22,f.player) end
   local options={brain='off',difficulty='hard',experience=false,economy={start_credits=40,credit_cap=40,recruit_max=6}}
   local rules=budget.rules(options)
   rules.model_missions=true
@@ -75,7 +75,7 @@ local function scene()
     queued={[role or 'operation']=id}
     return planner.model_operation(o,tick,options)
   end
-  return {f=f,nest=nest,state=state,offer=offer,draft=draft,choose=choose,s=combat.state()}
+  return {f=f,nest=nest,targets=targets,state=state,offer=offer,draft=draft,choose=choose,s=combat.state()}
 end
 
 local function tally(ids)
@@ -269,3 +269,38 @@ do
   assert(n.recon==1 and n.wait==1,'an alarm under a gate hid reconnaissance')
 end
 print('PASS defense follows the front gate')
+
+-- A plan focus keeps the first front place even when the rotation would skip it.
+do
+  local w=scene(true)
+  local open=w.offer(600,0,2)
+  local ids=w.draft(open,600)
+  local skipped
+  for _,t in ipairs(w.targets) do
+    if not find(ids,'raid:'..w.nest.unit_number..':'..t.unit_number) then skipped=t end
+  end
+  assert(skipped,'the rotation drafted every raid; no focus case')
+  local focus='raid:'..w.nest.unit_number..':'..skipped.unit_number
+  w=scene(true)
+  open=w.offer(600,0,2)
+  storage.fed_link.plan={id='focus:'..skipped.unit_number,expires=1800,sector='nauvis/0,0',author='liquid',reference='test-focus'}
+  ids=w.draft(open,600)
+  assert(ids[1]==focus,'the plan focus lost its front place')
+  assert(ids[2]:find('^lead:') and class(ids[3])=='recon','the second front place stopped rotating')
+end
+print('PASS a plan focus keeps the first front place')
+
+-- Scouts are paid from recon credits, so an empty bank does not stop them.
+do
+  local w=scene()
+  w.state.credits=0
+  local broke=w.offer(600,0,2)
+  assert(broke.front_gate=='no_credits' and broke.recon_open and broke.recruit_limit==0)
+  local ids=w.draft(broke,600)
+  assert(#ids==2 and class(ids[1])=='recon' and ids[2]=='wait','an empty bank hid reconnaissance')
+  local id,count,kind=w.choose(broke,615,ids[1])
+  assert(id and count==1 and kind=='recon','an empty bank stopped a scout')
+  assert(budget.book_recon(w.state,id,1,615,broke,count-1) and w.state.recon_credits==1 and w.state.credits==0,
+    'the scout was not booked from recon credits')
+end
+print('PASS scouts launch and book with an empty bank')

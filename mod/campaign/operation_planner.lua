@@ -190,6 +190,20 @@ local function contradicts(focus,v)
   return false
 end
 
+-- An unexpired plan focus or the source of current savings keeps the first front place.
+local function focused(link,v,tick)
+  if v.kind~='objective' and v.kind~='lead' then return false end
+  local plan=link.plan
+  if plan and plan.expires>=tick and contacts.is_nest(v.nest) and contacts.sector(v.nest.position)==plan.sector then
+    local focus=plan.focus
+    local goal=focus and (focus.contact_id or (focus.target and focus.target.valid and focus.target.unit_number))
+      or tonumber(plan.id:match('^focus:(%d+)$'))
+    if goal and goal==(v.contact_id or (v.target and v.target.valid and v.target.unit_number)) then return true end
+  end
+  local source=link.savings and link.savings.source
+  return source~=nil and v.nest==source.nest and v.target==source.target
+end
+
 local function reserve_option(v,available,plan)
   if not available or v.kind=='defend' or v.id=='wait' then return v end
   -- Research consumes separate study points. Paid eggs can wait ten seconds.
@@ -624,7 +638,10 @@ function planner.model_operation(offer,tick,options,gate)
         if raiding and watching and watching.source and watching.source.nest==e.nest then
           observed_origin=e.nest
         end
-        local capacity=recruitment.capacity(e.nest,offer.recruit_limit,(offer.reserve and 3 or 2)+colonies.garrison(e.nest))
+        local garrison=(offer.reserve and 3 or 2)+colonies.garrison(e.nest)
+        local capacity=recruitment.capacity(e.nest,offer.recruit_limit,garrison)
+        -- A scout is paid from recon credits, so it needs one spare unit whatever the bank holds.
+        local scouts=offer.recon_open and (capacity>0 and capacity or recruitment.capacity(e.nest,1,garrison)) or 0
         if raiding and colonies.raid_allowed(e.nest,tick,offer) then
             local local_targets=contacts.model_targets(e.nest,tick)
             review.origins=review.origins+1
@@ -671,7 +688,7 @@ function planner.model_operation(offer,tick,options,gate)
               end
             end
         elseif raiding then count_reason(review,"origin_unavailable") end
-        if capacity>0 or front_recruits.enabled(offer) or (offer.experience and offer.model_missions and not nurseries[e.nest.unit_number]) then
+        if capacity>0 or scouts>0 or front_recruits.enabled(offer) or (offer.experience and offer.model_missions and not nurseries[e.nest.unit_number]) then
           for _,spec in ipairs(intelligence.propose(s,e.nest,tick,offer)) do
             if slot_open(spec,offer) and eligible(s,spec,offer,tick) then
               if spec.report and engagements.goal_available(s,spec.contact_id) then
@@ -682,9 +699,9 @@ function planner.model_operation(offer,tick,options,gate)
                     spec.report.name,spec.purpose or spec.report.type,math.floor(spec.report.position.x),math.floor(spec.report.position.y))
                 end
               end
-              if capacity>0 or spec.capacity then
-                local pool=slot_class(spec)=='recon' and recon or leads
-                pool[#pool+1]=spec
+              if slot_class(spec)=='recon' then
+                if scouts>0 then recon[#recon+1]=spec end
+              elseif capacity>0 or spec.capacity then leads[#leads+1]=spec
               elseif spec.report and not nurseries[e.nest.unit_number] then
                 local orders=actions.brood_candidates({spec},tick,offer)
                 for _,order in ipairs(orders) do nursery[#nursery+1]=order end
@@ -748,7 +765,17 @@ function planner.model_operation(offer,tick,options,gate)
       end
     end
   end
-  draw({raids,leads},2)
+  -- A focus takes its pool's place, so the second front place still comes from the other pool first.
+  local fronts_order={raids,leads}
+  for _,pool in ipairs{raids,leads} do
+    for _,v in ipairs(pool) do
+      if #list==0 and focused(link,v,tick) then
+        list[1]=v
+        if pool==raids then fronts_order={leads,raids} end
+      end
+    end
+  end
+  draw(fronts_order,2)
   draw({recon},#list+1)
   draw({building,nursery},3)
   if joint_legs and not engagements.has_alarm(tick) then

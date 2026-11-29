@@ -264,9 +264,7 @@ class ReplicaTest(unittest.TestCase):
         peer.g.advance(615)
         self.assertEqual(peer.g.storage.fed_director.spent,0)
         self.assertEqual(peer.g.storage.fed_link.last_constraint.reason,"competing-focus")
-        # Two front places: start the raid rotation at the first window so the focus is drafted.
         peer.g.storage.fed_combat.offer=1
-        peer.g.storage.fed_combat.nests[1].draft_round=0
         peer.g.advance(660)
         live=next(p for _,p in peer.packets if p.get("role")=="operation" and p["tick"]==660)
         choices=[r["id"] for r in live["options"]]
