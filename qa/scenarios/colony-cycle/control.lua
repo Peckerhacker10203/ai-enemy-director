@@ -39,7 +39,8 @@ local function offer(q,tick,kind,origin)
   local rules=budget.rules(policy.get())
   rules.model_missions=true
   local available=budget.offer(storage.fed_director,rules,tick,table_size(storage.fed_director.booked),false)
-  if not available then return end
+  -- Colony jobs are fronts: a gated front offer serves reconnaissance only.
+  if not available or available.front_gate then return end
   for _,candidate in ipairs(colonies.propose(nil,origin or q.nest,tick,available)) do
     if candidate.job==kind then return candidate,available end
   end
