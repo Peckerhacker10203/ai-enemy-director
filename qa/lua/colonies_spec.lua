@@ -409,5 +409,17 @@ do
   injured=true;colonies.update(360,rules)
   assert(#requests==2,'a new wound after recovery needs a fresh tactical choice')
 end
+do
+  -- A front-gated offer funds no colony job: propose, validate and launch all refuse it.
+  local w=world();local n=w.nest(0,0);w.units(n,9);w.native(n,45,0,100)
+  local gated={}
+  for k,v in pairs(rules) do gated[k]=v end
+  gated.front_gate='wave_cooldown'
+  assert(#colonies.propose({},n,300,gated)==0,'a gated offer proposed a colony job')
+  local spec=assert(job(n,300,'supply'))
+  assert(not colonies.valid(spec,300,gated),'a gated offer validated a colony job')
+  assert(not colonies.launch(spec,gated,300) and #colonies.active_groups()==0,'a gated offer recruited a colony party')
+  assert(colonies.launch(spec,rules,300),'the open offer still launches the job')
+end
 print("PASS colony settlement, live supplies, alternate supplier, map rules, warnings, guards, rail crossings, competition, roles, model-directed retreat and large maps")
 return true

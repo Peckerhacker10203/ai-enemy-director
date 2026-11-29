@@ -149,9 +149,10 @@ local function fair_worm(n)
   end
 end
 
+-- Colony jobs are fronts: an offer whose fronts are gated serves reconnaissance only.
 function colonies.propose(s,n,tick,rules)
   local list={}
-  if not rules or (rules.defense_only and not rules.model_missions) or not HIGH[rules.difficulty] or not sites.usable(n) then return list end
+  if not rules or rules.front_gate or (rules.defense_only and not rules.model_missions) or not HIGH[rules.difficulty] or not sites.usable(n) then return list end
   sites.sample(n,tick)
   local e=sites.get(n)
   if not e or e.mission or tick<(e.ready or 0) then return list end
@@ -203,7 +204,7 @@ function colonies.propose(s,n,tick,rules)
 end
 
 function colonies.valid(spec,tick,rules)
-  if not spec or not spec.nest or not rules or (rules.recruit_limit or 0)<spec.min_count then return false end
+  if not spec or not spec.nest or not rules or rules.front_gate or (rules.recruit_limit or 0)<spec.min_count then return false end
   -- Validate the actual offer that Liquid received. Another daughter may
   -- now occupy the family's bounded scheduling window.
   if spec.job=="supply" then
