@@ -386,38 +386,45 @@ local function visited(report,id)
   return false
 end
 
--- Relays carry reports only between bases. Each neighboring base receives
--- at its member nearest to the sending nest.
-local function relay(s,n,book,tick,learn)
-  local reports={}
-  if learn then
-    for _,a in ipairs(book.alarms) do if a.origin==n.unit_number and tick-a.seen<1800 then reports[#reports+1]=a end end
-  end
-  for _,card in ipairs(book.cards) do if tick-card.seen<=report_ticks and card.hops<2 then reports[#reports+1]=card end end
-  if #reports==0 then return end
-  local neighbors=bases.neighbors(s,n,144)
-  for _,report in ipairs(reports) do
-    for _,neighbor in ipairs(neighbors) do
-      local other=neighbor.nest
-      if live(other) and not visited(report,other.unit_number) then
-        local destination=bases.book(s,other)
-        local copy=get(report.alarm and destination.alarms or destination.cards,report.id)
-        if not copy or copy.seen<report.seen then
-          local v=spec(n,"relay",other.position,other.unit_number..":"..report.id..":"..report.seen,
-            report.alarm and "Deliver a dated alarm to the neighboring nest" or "Carry a dated field report to the neighboring nest")
-          v.receiver,v.payload=other,report
-          return v
-        end
-      end
-    end
-  end
-end
-
 local function pursued(s,base,pursuit)
   for _,trip in pairs(s.missions or {}) do
     if trip.base==base.id and trip.spec.pursuit==pursuit then return true end
   end
   return false
+end
+
+local function member(base,id)
+  for _,other in ipairs(base.members) do if other==id then return true end end
+  return false
+end
+
+-- Relays carry reports only between bases: one relay per report and receiving
+-- base, between the closest pair of living members, under the same identity
+-- whichever member proposes it.
+local function relay(s,base,book,tick,learn)
+  local reports={}
+  if learn then
+    for _,a in ipairs(book.alarms) do if member(base,a.origin) and tick-a.seen<1800 then reports[#reports+1]=a end end
+  end
+  for _,card in ipairs(book.cards) do if tick-card.seen<=report_ticks and card.hops<2 then reports[#reports+1]=card end end
+  if #reports==0 then return end
+  local links=bases.links(s,base,144)
+  for _,report in ipairs(reports) do
+    for _,link in ipairs(links) do
+      local to=link.to
+      local pursuit="relay:"..link.base.id..":"..report.id..":"..report.seen
+      if live(to) and not visited(report,to.unit_number) and not pursued(s,base,pursuit) then
+        local destination=bases.book(s,to)
+        local copy=get(report.alarm and destination.alarms or destination.cards,report.id)
+        if not copy or copy.seen<report.seen then
+          local v=spec(link.from,"relay",to.position,to.unit_number..":"..report.id..":"..report.seen,
+            report.alarm and "Deliver a dated alarm to the neighboring nest" or "Carry a dated field report to the neighboring nest")
+          v.receiver,v.payload,v.pursuit=to,report,pursuit
+          return v
+        end
+      end
+    end
+  end
 end
 
 -- A mission drawn from the base's knowledge leaves from the member nearest
@@ -505,7 +512,7 @@ function intel.propose(s,n,tick,rules)
       if offered==leads_per_base then break end
     end
   end
-  local runner=rules.reserve and relay(s,n,book,tick,learn)
+  local runner=rules.reserve and relay(s,base,book,tick,learn)
   if runner then result[#result+1]=runner end
   local prediction=learn and rules.alternate_route and survey.prediction(book,tick)
   local ore=prediction and shared('scout',prediction.position,'ore:'..prediction.pole,

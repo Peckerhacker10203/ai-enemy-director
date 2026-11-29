@@ -67,10 +67,9 @@ function bases.home(s,base,unit)
   return best
 end
 
--- Other bases with a living member within the radius, each represented by
--- its member nearest to the nest, nearest first, then by unit number.
-function bases.neighbors(s,nest,radius)
-  local own=bases.of(s,nest)
+-- Other bases with a living member within the radius of the nest, each
+-- represented by its member nearest to the nest (ties by unit number).
+local function nearest_members(s,own,nest,radius)
   local p,surface=nest.position,nest.surface.index
   local cx,cy=cell_of(p)
   local reach=math.ceil((radius+RADIUS)/CELL)
@@ -93,8 +92,31 @@ function bases.neighbors(s,nest,radius)
       end
     end
   end
-  table.sort(found,function(a,b) return a.d<b.d or (a.d==b.d and a.nest.unit_number<b.nest.unit_number) end)
   return found
+end
+
+-- Other bases within the radius of this base. Each is linked by the closest
+-- pair of a living member here and a living member there, ties by the
+-- sending, then the receiving unit number; nearest links first.
+function bases.links(s,base,radius)
+  local best={}
+  for _,e in ipairs(bases.members(s,base)) do
+    local from=e.nest
+    if living(from) then
+      for _,row in ipairs(nearest_members(s,base,from,radius)) do
+        local old=best[row.base.id]
+        if not old or row.d<old.d then best[row.base.id]={base=row.base,from=from,to=row.nest,d=row.d} end
+      end
+    end
+  end
+  local links={}
+  for _,link in pairs(best) do links[#links+1]=link end
+  table.sort(links,function(a,b)
+    if a.d~=b.d then return a.d<b.d end
+    if a.from~=b.from then return a.from.unit_number<b.from.unit_number end
+    return a.to.unit_number<b.to.unit_number
+  end)
+  return links
 end
 
 local function new_book() return {cards={},defenses={},visits={},radars={},alarms={},connections={}} end

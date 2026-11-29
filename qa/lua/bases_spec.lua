@@ -162,18 +162,36 @@ do
     'a card the base already pursues was offered again')
 end
 
--- Relays carry reports only to other bases.
+-- Relays carry reports only to other bases, once per base: every member
+-- offers the same relay between the closest pair of members.
 do
   local f,s,nest,bases=world()
   local intel=require('field.intelligence')
   local rules={difficulty='medium',recruit_limit=1,reserve=true,alternate_route=false,experience=false}
-  local a=nest(0,0)
-  nest(20,0)
+  local a,b,c=nest(0,0),nest(20,0),nest(0,20)
   local stranger=nest(100,0)
+  local farther=nest(110,10)
+  assert(bases.of(s,stranger)==bases.of(s,farther) and bases.of(s,stranger)~=bases.of(s,a),'unexpected bases')
   intel.impact(s,a,f.entity('radar','radar',300,0,f.player),100)
-  local relays={}
-  for _,v in ipairs(intel.propose(s,a,200,rules)) do if v.kind=='relay' then relays[#relays+1]=v end end
-  assert(#relays==1 and relays[1].receiver==stranger,'a relay targeted its own base')
+  local relays,ids={},{}
+  for _,n in ipairs{a,b,c} do
+    for _,v in ipairs(intel.propose(s,n,200,rules)) do
+      if v.kind=='relay' then
+        relays[#relays+1]=v
+        ids[v.id]=true
+      end
+    end
+  end
+  local count=0
+  for _ in pairs(ids) do count=count+1 end
+  assert(#relays==3 and count==1,'members offered '..count..' different relays')
+  assert(relays[1].nest==b and relays[1].receiver==stranger,'the relay did not link the closest pair of members')
+  s.missions={[1]={base=bases.of(s,a).id,spec=relays[1]}}
+  b.valid=false
+  bases.remove(s,b.unit_number)
+  for _,v in ipairs(intel.propose(s,a,210,rules)) do
+    assert(v.kind~='relay','a relay the base already pursues was offered from another member')
+  end
 end
 
 -- Migration: per-nest notebooks merge into their base in unit-number order.
