@@ -496,6 +496,13 @@ local function scented(s,n,tick,rules)
   return false
 end
 
+-- A card a trail scout saw through a weak point is approached through that
+-- weak point while the notebook still holds it open.
+local function gap_approach(book,card)
+  local w=card.weak_point and trail.find_weak_point(book.weak_points or {},card.weak_point)
+  if w then return {position=point(w.position),goal=point(card.position),seen=w.seen,weak_point=w.id} end
+end
+
 -- Every member offers what its base knows from the same origin and under the
 -- same identity, so a draft holds each base mission once. A goal the base
 -- already pursues is not offered again.
@@ -549,12 +556,12 @@ function intel.propose(s,n,tick,rules)
     end
     if origin and (not learn or not recent or experience.open_front(book,readings(s,origin),tick,rules)) then
       local v=contact_mission(origin,card,tick)
-      local approach=learn and v.kind=="lead" and experience.approved(book,card.id,tick)
+      local approach=v.kind=="lead" and (gap_approach(book,card) or learn and experience.approved(book,card.id,tick))
       if approach and dist(approach.goal,card.position)<=1 then
         v.approach=approach
         v.final_position=v.position
         v.position=point(approach.position)
-        v.label="Advance via the scout's confirmed approach to "..card.name
+        v.label=(approach.weak_point and "Advance through the scouted gap to " or "Advance via the scout's confirmed approach to ")..card.name
         v.id=v.id..":via:"..approach.seen
       end
       result[#result+1]=v
@@ -684,9 +691,10 @@ local function deliver_home(s,book,anchor,notes,op,tick,learn)
     end
   end
   deliver_sightings(s,op.nest,book,notes.cards,notes.defenses,anchor,tick,learn)
-  if notes.weak_points then
+  if notes.weak_points or notes.closed then
     book.weak_points=book.weak_points or {}
-    for i=#notes.weak_points,1,-1 do record(book.weak_points,notes.weak_points[i],kept.weak_points) end
+    for i=#(notes.weak_points or {}),1,-1 do trail.file_weak_point(book.weak_points,notes.weak_points[i],kept.weak_points) end
+    if notes.closed then trail.close_weak_point(book.weak_points,notes.closed) end
   end
   if learn and notes.invalidated and book.approved and book.approved.seen==notes.invalidated.seen
       and book.approved.target==notes.invalidated.target then book.approved=nil end
@@ -756,8 +764,9 @@ function intel.migrate(s)
 end
 
 -- A trail scout scans from where it stands at each leg end and every 60 ticks
--- on the way out. News of an unguarded worthwhile objective turns it back
--- along its trail; the trail decides its legs from what it has seen.
+-- on the way out. What it sees from an open weak point it reached is marked as
+-- seen through that weak point. News of an unguarded worthwhile objective
+-- turns it back along its trail; the trail decides its legs from what it has seen.
 local function follow_trail(s,op,unit,tick,arrived,rules)
   local notes=op.field_notes
   if notes.stage=='out' and (arrived or tick%60==0) then
@@ -767,6 +776,10 @@ local function follow_trail(s,op,unit,tick,arrived,rules)
       notes.bearer=unit.unit_number
     end
     trail.sight(notes,defenses)
+    local through=arrived and trail.vantage(notes)
+    if through then
+      for _,card in ipairs(cards) do card.weak_point={id=through.id,position=point(through.position),seen=through.seen} end
+    end
     if enough(news(bases.book(s,op.nest),cards,tick)) then return trail.return_home(op,unit,'objective') end
   end
   return trail.step(s,op,unit,tick,arrived,rules)
@@ -779,7 +792,18 @@ function intel.step(s,op,unit,tick,arrived,rules)
   end
   if notes.bearer and notes.bearer~=unit.unit_number then return {outcome="failure",reason="Field report carrier lost"} end
   if v.kind=='trail' and notes.stage~='home' then return follow_trail(s,op,unit,tick,arrived,rules) end
-  if v.approach and notes.stage=="out" and not notes.next_position then
+  -- A weak point is checked whenever the carrier sees it: a turret now
+  -- covering it ends the lead and closes the weak point in the notebook.
+  if v.approach and v.approach.weak_point and notes.stage=="out" and not notes.next_position then
+    if (arrived or tick%60==0) and dist(unit.position,v.approach.position)<=units.sight(unit)^2 then
+      local cards,_,defenses=inspect(unit,tick,op.nest.unit_number,v.contact_id)
+      if trail.covered(defenses,v.approach.position) then
+        carry(notes,cards,defenses,op.nest.position,v.contact_id)
+        notes.stage,notes.closed,notes.bearer="home",point(v.approach.position),unit.unit_number
+        return {position=point(op.nest.position)}
+      end
+    end
+  elseif v.approach and notes.stage=="out" and not notes.next_position then
     local expired=tick-v.approach.seen>1800
     local open,reason=experience.check_approach(unit,v.approach)
     if expired or open==false then

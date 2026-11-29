@@ -184,17 +184,30 @@ do
 end
 print("PASS a turret seen mid-leg cancels the leg and re-plans at reach + 8")
 
--- Every heading within 90 degrees of the mean passes the turret line: the outbound trip ends.
+-- Every heading within 90 degrees of the mean passes the turret line: the
+-- scout probes the line instead of turning home, first backing out to reach + 8.
 do
   local s,u,op=fixture()
   reach(s,op,u,1)
-  for y=-60,60,12 do gun(35+30,y) end
+  for y=-60,60,12 do gun(67+18,y) end
   local result=reach(s,op,u,2)
   local t=op.field_notes.trail
-  assert(op.field_notes.stage=="back" and t.ended=="blocked","A defended line did not end the outbound trip")
+  assert(op.field_notes.stage=="out" and t.perimeter and not t.ended,"A defended line did not start a perimeter probe")
+  assert(near(result.position,point(85-26)),"The scout did not back out to reach + 8 from the line")
+end
+print("PASS a defended line within 90 degrees starts a perimeter probe")
+
+-- Without a seen turret a blocked trail still turns home: water on every heading.
+do
+  local s,u,op=fixture()
+  reach(s,op,u,1)
+  water=function(p) return not near(p,u.position) end
+  local result=reach(s,op,u,2)
+  local t=op.field_notes.trail
+  assert(op.field_notes.stage=="back" and t.ended=="blocked" and not t.perimeter,"A blocked trail without turrets did not turn home")
   assert(near(result.position,t.legs[1]),"The blocked scout did not return along its trail")
 end
-print("PASS a defended line within 90 degrees ends the outbound trip")
+print("PASS a trail blocked by terrain turns home")
 
 -- The budget: elapsed + trail / speed x 1.25 + 300 >= deadline - 600 turns the scout home.
 do
