@@ -327,8 +327,7 @@ def main():
     evidence = args.output.resolve()/uuid4().hex
     evidence.mkdir(parents=True)
     print(evidence,flush=True)
-    snapshot = dict(engine_version=VERSION, archive_sha256=digest(args.engine),
-        next_package_sha256=digest(args.next_package) if args.next_package else None, results=[], failures=[])
+    snapshot = dict(engine_version=VERSION, archive_sha256=digest(args.engine), results=[], failures=[])
     if snapshot['archive_sha256']!='c4efc11529f74d37c96933e291e0db73fd9f5aa4738913d9301b24680b3e947f':
         raise ValueError('Unexpected official 2.0.77 archive hash')
     with tempfile.TemporaryDirectory(prefix='fed-gameplay20-') as temp:
@@ -343,6 +342,12 @@ def main():
             previous = scratch/'previous'/args.previous_package.name
             previous.parent.mkdir()
             shutil.copyfile(args.previous_package, previous)
+        next_package = None
+        if args.next_package:
+            next_package = scratch/'next'/args.next_package.name
+            next_package.parent.mkdir()
+            shutil.copyfile(args.next_package, next_package)
+        snapshot['next_package_sha256'] = digest(next_package) if next_package else None
         with tarfile.open(args.engine) as archive:
             archive.extractall(scratch, filter='data')
         root=scratch/'factorio'
@@ -355,8 +360,8 @@ def main():
             pending={}
             if not args.case or 'unpinned' in args.case:
                 for dlc in (False,True):
-                    for mode in (('single','unpinned','pinned') if args.next_package else ('single',)):
-                        future=pool.submit(combined_zip_test,root,scratch,evidence,package,args.next_package,dlc,mode)
+                    for mode in (('single','unpinned','pinned') if next_package else ('single',)):
+                        future=pool.submit(combined_zip_test,root,scratch,evidence,package,next_package,dlc,mode)
                         pending[future]=mode+'-'+('space-age' if dlc else 'base')
             for directory in sorted((ROOT/'qa/scenarios').iterdir()):
                 if not directory.is_dir() or args.case and directory.name not in args.case:

@@ -7,6 +7,9 @@ local bases=require('field.bases')
 local paired={['two-split']='split',['two-concentrate']='reinforce',['one-concentrate']='reinforce',
   ['split-rebuilt']='split'}
 local function two_gaps(mode) return paired[mode] and mode~='one-concentrate' end
+-- In these variants a paid bearer carries the opening report home through
+-- the homecoming refusal checks, exactly once.
+local function bears_report(mode) return mode=='factory' or paired[mode] and mode~='split-rebuilt' end
 
 local function place(surface,name,x,y,force)
   return assert(surface.create_entity{name=name,position={x,y},force=force or 'player',raise_built=true})
@@ -147,13 +150,14 @@ local function state(q,op,tick)
   end
 end
 
-local function check_homecoming(op,tick)
+local function check_homecoming(q,op,tick)
   local campaign=combat.state()
   local book=assert(bases.book(campaign,op.nest),'paid nest has no base notebook')
   local hit=assert(op.battle.opening_hit,'distant interior hit had no paid bearer')
   local witness=hit.witness
   local home={x=op.nest.position.x+6,y=op.nest.position.y}
-  assert(not book.opening and witness.teleport(home))
+  assert(not book.opening,'the base notebook held an opening report before the paid bearer came home')
+  assert(witness.teleport(home))
   local foreign=assert(op.nest.surface.create_unit_group{position=home,force=op.nest.force})
   foreign.add_member(witness)
   assert(witness.commandable.parent_group==foreign and op.recruits[witness.unit_number])
@@ -167,6 +171,7 @@ local function check_homecoming(op,tick)
   op.group.set_command{type=defines.command.attack,target=op.target,distraction=defines.distraction.none}
   intelligence.deliver_opening(campaign,op,tick)
   assert(book.opening and book.opening.seen==hit.seen,'a paid bearer reaching home lost its report')
+  q.homecoming=(q.homecoming or 0)+1
 end
 
 script.on_nth_tick(1,function(event)
@@ -239,7 +244,7 @@ script.on_nth_tick(1,function(event)
     if passed and mode=='factory' then
       assert(q.observed_shot and q.gun.valid and q.gun.health>0 and q.gun.damage_dealt>0,
         'expected an observed shot from the surviving gun: '..tostring(q.gun.valid and q.gun.damage_dealt))
-      check_homecoming(op,tick)
+      check_homecoming(q,op,tick)
     end
   elseif mode=='split-rebuilt' then
     passed=q.answer_tick and tick-q.answer_tick>=120 and not q['cross'..q.rear.id] and q.rear.objective==q.radar
@@ -250,10 +255,12 @@ script.on_nth_tick(1,function(event)
       assert(q.spent==8 and lead.goal==q.plant and rear.goal==q.plant)
       assert((lead.key~=rear.key)==(q.operational=='split'),'formation used the wrong physical opening')
       local st=combat.state()
-      -- Both nests stand eight tiles apart and share one base notebook.
+      -- Both nests stand eight tiles apart and share one base notebook, and
+      -- the plant lies beyond nest sight. The rear's bearer must find the
+      -- notebook empty and fill it by coming home (counted in ED-FACTORY).
       local book=assert(bases.book(st,q.rear.nest),'rear nest has no base notebook')
       assert(bases.book(st,q.op.nest)==book,'lead and rear nests keep separate notebooks')
-      if not book.opening then check_homecoming(q.rear,tick) end
+      check_homecoming(q,q.rear,tick)
       local history=intelligence.opening_history(book,q.plant.position,tick)
       assert(book.opening.approach==q.operational and history and
         history:find(q.operational=='split' and 'second opening' or 'shared opening',1,true),
@@ -275,10 +282,11 @@ script.on_nth_tick(1,function(event)
   elseif mode=='partial' then passed=(c.partial or 0)>0
   elseif mode=='same-side' then passed=tick-q.start>=90 and (c.requested or 0)==0 end
   if passed then
+    assert((q.homecoming or 0)==(bears_report(mode) and 1 or 0),'homecoming checks ran '..(q.homecoming or 0)..' times')
     log('ED-FACTORY '..helpers.table_to_json{mode=mode,counts=c,spent=q.spent,paid=q.rear and 8 or 4,
       objective_hits=q.op.hits,rear_hits=q.rear and q.rear.hits or nil,goal_damage=q.op.damage,liquid=q.operational,
       lead_gap=q.lead_gap,rear_gap=q.rear_gap,observed_shot=q.observed_shot,gun_health=q.gun.valid and q.gun.health or 0,
-      gun_damage=q.gun.valid and q.gun.damage_dealt or 0})
+      gun_damage=q.gun.valid and q.gun.damage_dealt or 0,homecoming=q.homecoming or 0})
     log('ENEMY-DIRECTOR-PASS factory-opening')
     script.finish_test(true)
   end

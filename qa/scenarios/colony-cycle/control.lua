@@ -35,15 +35,28 @@ local function setup(tick)
   storage.fed_director.credits=30
 end
 
-local function offer(q,tick,kind,origin)
+-- The director's offer while a front is open. Colony jobs are fronts: a
+-- gated front offer serves reconnaissance only.
+local function front(tick)
   local rules=budget.rules(policy.get())
   rules.model_missions=true
   local available=budget.offer(storage.fed_director,rules,tick,table_size(storage.fed_director.booked),false)
-  -- Colony jobs are fronts: a gated front offer serves reconnaissance only.
-  if not available or available.front_gate then return end
+  if available and not available.front_gate then return available end
+end
+
+local function offer(q,tick,kind,origin)
+  local available=front(tick)
+  if not available then return end
   for _,candidate in ipairs(colonies.propose(nil,origin or q.nest,tick,available)) do
     if candidate.job==kind then return candidate,available end
   end
+end
+
+-- A gated tick refuses every colony job, so a refusal is evidence only
+-- while a front is open.
+local function refused(q,tick,kind,origin)
+  assert(front(tick),'front gated while checking that '..kind..' is refused')
+  return not offer(q,tick,kind,origin)
 end
 
 local function launch(q,tick,kind,origin)
@@ -89,7 +102,7 @@ local function relief(q,tick)
     if not candidate then return end
     local donor=first and q.near or (q.stage=='relief-empty' and q.empty or q.far)
     assert(candidate.other==donor.unit_number,'wrong donor selected after lost messenger')
-    assert(not colonies.raid_allowed(q.daughter,tick) and not offer(q,tick,'supply',donor))
+    assert(not colonies.raid_allowed(q.daughter,tick) and refused(q,tick,'supply',donor))
     local messenger=launch(q,tick,'seek-supply',q.daughter)
     assert(messenger.cost==1)
     q.relief_spent=q.relief_spent+1
@@ -112,7 +125,9 @@ local function relief(q,tick)
     if not record.supplier then return end
     assert(q.messenger.valid and distance(q.messenger.position,q.far.position)<=10.5)
     assert(record.supplier==q.far.unit_number and not colonies.raid_allowed(q.daughter,tick))
-    assert(not offer(q,tick,'supply',q.nest) and not offer(q,tick,'supply',q.near))
+    -- This stage polls across gated ticks. Check the refusals on an open one.
+    if not front(tick) then return end
+    assert(refused(q,tick,'supply',q.nest) and refused(q,tick,'supply',q.near))
     if not offer(q,tick,'supply',q.far) then return end
     local convoy=launch(q,tick,'supply',q.far)
     q.relief_spent=q.relief_spent+convoy.cost
@@ -147,14 +162,14 @@ script.on_nth_tick(1,function(event)
     if distance(q.scout.position,q.point)>7 then return end
     q.report=assert(colonies.observe(q.nest,q.scout,tick))
     assert(#(q.stage=="see-mine" and q.report.mines or q.report.cleared)==1)
-    assert(not offer(q,tick,"settle"),"unreturned sighting offered a colony")
+    assert(refused(q,tick,"settle"),"unreturned sighting offered a colony")
     q.stage=q.stage=="see-mine" and "return-mine" or "return-clearing"
     travel(q.scout,{x=home.x+4,y=home.y})
   elseif q.stage=="return-mine" or q.stage=="return-clearing" then
     if distance(q.scout.position,home)>7 then return end
     colonies.deliver(q.nest,q.report,tick)
     if q.stage=="return-mine" then
-      assert(not offer(q,tick,"settle"),"occupied mine offered for settlement")
+      assert(refused(q,tick,"settle"),"occupied mine offered for settlement")
       q.drill.destroy()
       q.stage="see-clearing"
       travel(q.scout,q.point)
