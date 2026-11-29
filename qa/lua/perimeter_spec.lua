@@ -61,7 +61,7 @@ local function assembler(x,y) return building("assembling-machine","assembling-m
 
 -- A scout waits three tiles east of the nest; pollution rises toward +x unless a scene says otherwise.
 local function fixture(field)
-  game={forces={enemy=enemy,neutral={}}}
+  game={forces={enemy=enemy,player=player,neutral={}}}
   prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
   defines={entity_status={working=1},command={attack=1,go_to_location=2}}
   storage={}

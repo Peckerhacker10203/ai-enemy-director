@@ -26,8 +26,22 @@ surface.entity_prototype_collides=function(name,p)
   assert(name=="fed-scout-biter","Ground was checked for another prototype")
   return water~=nil and water(p)
 end
+-- Entities are returned in the order they were built, up to the query's limit.
+-- A saturated view is sampled by quarter areas around the scout.
+local function within(e,q)
+  if q.area then
+    local a,b=q.area[1],q.area[2]
+    return e.position.x>=a[1] and e.position.x<=b[1] and e.position.y>=a[2] and e.position.y<=b[2]
+  end
+  return dist(e.position,q.position)<=q.radius^2
+end
 surface.find_entities_filtered=function(q)
-  if observer then
+  if observer and q.area then
+    for _,corner in ipairs(q.area) do
+      assert(math.abs(corner[1]-observer.position.x)<=40 and math.abs(corner[2]-observer.position.y)<=40,
+        "Scout sampled beyond its view")
+    end
+  elseif observer then
     assert(q.position and q.radius and math.sqrt(dist(q.position,observer.position))+q.radius<=40,
       "Scout queried beyond its vision")
   end
@@ -35,7 +49,8 @@ surface.find_entities_filtered=function(q)
   for _,k in ipairs(type(q.type)=="table" and q.type or {q.type}) do kinds[k]=true end
   local result={}
   for _,e in ipairs(units) do
-    if e.valid and kinds[e.type] and dist(e.position,q.position)<=q.radius^2 then result[#result+1]=e end
+    if q.limit and #result>=q.limit then break end
+    if e.valid and kinds[e.type] and within(e,q) then result[#result+1]=e end
   end
   return result
 end
@@ -54,7 +69,7 @@ local function gun(x,y) return building("ammo-turret","gun-turret",x,y,{is_build
 
 -- A scout waits three tiles east of the nest; pollution rises toward +x unless a scene says otherwise.
 local function fixture(field)
-  game={forces={enemy=enemy,neutral={}}}
+  game={forces={enemy=enemy,player=player,neutral={}}}
   prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
   defines={entity_status={working=1},command={attack=1,go_to_location=2}}
   storage={}
@@ -236,6 +251,71 @@ do
     "The first damage did not turn the scout home along its trail")
 end
 print("PASS the first damage returns the scout at once")
+
+-- Sixty walls listed before two gun turrets fill the mixed scan; the turret
+-- scan still sees both guns and the re-planned leg keeps 18 + 8 tiles from them.
+do
+  local s,u,op=fixture()
+  reach(s,op,u,1)
+  for y=-29,30 do building("wall","stone-wall",60,y) end
+  local guns={gun(70,-8),gun(70,8)}
+  local t=op.field_notes.trail
+  local result=step(s,op,u,60,false)
+  equal(#t.turrets,2,"turrets seen behind the walls")
+  assert(result and result.position and op.field_notes.stage=="out","The scout did not re-plan its leg")
+  for _,g in ipairs(guns) do
+    assert(dist(result.position,g.position)>=26^2-1e-6,"The new walk ends within reach + 8 of a gun behind the walls")
+  end
+end
+print("PASS a wall-saturated view still shows the turrets behind it")
+
+-- A turret scan that fills its 64-turret guard is blind: the scout turns home.
+do
+  local s,u,op=fixture()
+  reach(s,op,u,1)
+  for y=-32,31 do gun(55,y) end
+  step(s,op,u,60,false)
+  local t=op.field_notes.trail
+  assert(op.field_notes.stage~="out" and t.ended=="blind","A blind turret scan did not turn the scout home")
+end
+print("PASS a full turret scan turns the scout home")
+
+-- One cover list per scan gives every card the front, risk and gun counts
+-- the full mixed scan gave it, on a saturated scene of guns, walls and machines.
+do
+  local s,u,op=fixture()
+  reach(s,op,u,1)
+  local contacts=require("field.contact_map")
+  for _,y in ipairs{-12,-4,4,12} do gun(66,y) end
+  for y=-10,9 do building("wall","stone-wall",62,y) end
+  for x=50,59 do
+    for y=-1,1 do building("assembling-machine","assembling-machine-1",x,y*3) end
+  end
+  observer=u
+  local seen=contacts.scout_contacts(u,40)
+  observer=nil
+  assert(seen.saturated,"The scene does not saturate the mixed scan")
+  local before={}
+  for _,e in ipairs(units) do
+    if e.type=="assembling-machine" then
+      observer=u
+      local front,risk,count,approach=contacts.front_key(u,e,seen)
+      observer=nil
+      before[e.unit_number]={front=front,risk=risk,guns=count,approach_guns=approach}
+    end
+  end
+  step(s,op,u,60,false)
+  local cards,guarded=op.field_notes.cards,0
+  assert(#cards==24,"The scan did not fill the trip's cards")
+  for _,card in ipairs(cards) do
+    local old=assert(before[card.id],"A card has no full-scan reading")
+    assert(card.front==old.front and card.risk==old.risk and card.guns==old.guns and card.approach_guns==old.approach_guns,
+      "Card "..card.id.." changed: "..tostring(card.front).." vs "..tostring(old.front))
+    if card.guns>0 then guarded=guarded+1 end
+  end
+  assert(guarded>0 and cards[1].front:sub(-1)=="+","The comparison saw no covered card or no partial scan")
+end
+print("PASS one cover list per scan keeps every card's front")
 
 -- Part 2: offer, launch and release through the planner's real modules.
 local fixture2=dofile('qa/lua/front_fixture.lua')

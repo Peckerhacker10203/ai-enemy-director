@@ -11,6 +11,7 @@ local verified={
 local stationary={turret=true,['ammo-turret']=true,['electric-turret']=true,['fluid-turret']=true,['artillery-turret']=true}
 local mobile={car=true,locomotive=true,['spider-vehicle']=true,['cargo-wagon']=true,
   ['fluid-wagon']=true,['artillery-wagon']=true}
+weapons.turrets={'ammo-turret','electric-turret','fluid-turret','artillery-turret','turret'}
 weapons.defenses={'ammo-turret','electric-turret','fluid-turret','artillery-turret','turret','wall','gate'}
 weapons.carriers={'car','spider-vehicle','locomotive','cargo-wagon','fluid-wagon','artillery-wagon'}
 -- Entity types also cover modded machines such as oil refineries and chemical plants.

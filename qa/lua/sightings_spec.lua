@@ -8,7 +8,7 @@ local function point(x,y) return {x=x,y=y or 0} end
 local function dist(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 local enemy={get_friend=function() return false end,get_cease_fire=function() return false end}
 local player={index=1}
-game={forces={enemy=enemy,neutral={}}}
+game={forces={enemy=enemy,player=player,neutral={}}}
 prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
 defines={entity_status={working=1,no_power=2},command={attack=1,go_to_location=2}}
 local surface={name="nauvis",index=1,is_chunk_generated=function() return true end,get_pollution=function() return 10 end,

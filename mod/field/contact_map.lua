@@ -222,16 +222,33 @@ function observations.role(kind)
   return objectives[kind] and 'defense' or 'infrastructure'
 end
 
-function observations.infrastructure(observer,radius)
-  local types=weapons.other_building_types()
-  if #types==0 then return {} end
+local function hostile_forces(observer)
   local forces={}
   for _,force in pairs(game.forces) do
     if force~=observer.force and force~=game.forces.neutral and not observer.force.get_friend(force) and
         not observer.force.get_cease_fire(force) then forces[#forces+1]=force end
   end
+  return forces
+end
+
+function observations.infrastructure(observer,radius)
+  local types=weapons.other_building_types()
+  if #types==0 then return {} end
+  local forces=hostile_forces(observer)
   if #forces==0 then return {} end
   return visible_entities(observer,radius,types,12,forces)
+end
+
+-- Turrets are read by their own query of hostile turrets, so a view crowded
+-- with walls, poles and machines cannot hide them. A query that fills its
+-- limit is blind: it cannot show that no other turret stands in view.
+function observations.turrets(observer,radius,limit)
+  local forces=hostile_forces(observer)
+  if #forces==0 then return {} end
+  local found=observer.surface.find_entities_filtered{position=observer.position,radius=radius,
+    type=weapons.turrets,force=forces,limit=limit}
+  found.blind=#found>=limit or nil
+  return found
 end
 
 function observations.scout_contacts(unit,sight)

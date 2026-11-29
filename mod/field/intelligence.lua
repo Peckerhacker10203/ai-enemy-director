@@ -148,23 +148,38 @@ end
 
 -- One scan from the scout's own position. Each card keeps the defenses seen
 -- covering its objective in the same scan. Defenses are no cards: every seen
--- weapon becomes a dated defense sighting. Entities stay out of the notes.
+-- weapon becomes a dated defense sighting. Turrets come from their own scan;
+-- when it is full, the defense sightings are marked blind. Entities stay out
+-- of the notes.
 local function inspect(unit,tick,origin,wanted,observe_shift,outside_home)
   local sight=units.sight(unit)
   local seen=contacts.scout_contacts(unit,sight)
-  local found,entities,defenses,productive={},{},{},false
+  local turrets=contacts.turrets(unit,sight,trip_defenses)
+  local function in_view(e)
+    return contacts.hostile(unit,e) and dist(unit.position,e.position)<=sight^2
+  end
+  local function away(e) return not outside_home or dist(outside_home,e.position)>36^2 end
+  -- Every card of the scan is judged against one cover list: the walls and
+  -- gates in view and the turrets of the turret scan.
+  local found,entities,defenses,productive={},{},{blind=turrets.blind},false
+  local cover={saturated=seen.saturated or #seen>=48}
   for _,e in ipairs(seen) do
-    if contacts.is_objective(e) and contacts.hostile(unit,e)
-        and dist(unit.position,e.position)<=sight^2 and (not outside_home or dist(outside_home,e.position)>36^2) then
+    if contacts.is_objective(e) and in_view(e) then
       if contacts.role(e.type)~='defense' then
-        if industry[e.type] and e.status==defines.entity_status.working then productive=true end
-        found[#found+1]=e
-      else
-        local p=weapons.of(e)
-        if p.offensive then
-          defenses[#defenses+1]={id=e.unit_number,name=e.name,type=e.type,position=point(e.position),
-            reach=p.range*(e.quality and e.quality.range_multiplier or 1),seen=tick}
+        if away(e) then
+          if industry[e.type] and e.status==defines.entity_status.working then productive=true end
+          found[#found+1]=e
         end
+      elseif e.type=='wall' or e.type=='gate' then cover[#cover+1]=e end
+    end
+  end
+  for _,e in ipairs(turrets) do
+    if in_view(e) then
+      cover[#cover+1]=e
+      local p=weapons.of(e)
+      if p.offensive and away(e) then
+        defenses[#defenses+1]={id=e.unit_number,name=e.name,type=e.type,position=point(e.position),
+          reach=p.range*(e.quality and e.quality.range_multiplier or 1),seen=tick}
       end
     end
   end
@@ -174,7 +189,7 @@ local function inspect(unit,tick,origin,wanted,observe_shift,outside_home)
     local card={id=e.unit_number,kind=e.type,name=e.name,position=point(e.position),origin=origin,
       seen=tick,hops=0,trail={origin},productive=productive,health=e.health,max_health=e.max_health,
       force_index=e.force.index,purpose_rank=rank,purpose=evidence}
-    card.front,card.risk,card.guns,card.approach_guns=contacts.front_key(unit,e,seen)
+    card.front,card.risk,card.guns,card.approach_guns=contacts.front_key(unit,e,cover)
     -- A full scan has room for the complete eight-tile patch around this radar.
     card.isolated=e.type=="radar" and not seen.saturated and #seen<48 and not productive and dist(unit.position,e.position)<=(sight-8)^2
     cards[#cards+1]=card
@@ -199,8 +214,10 @@ local function carry(notes,cards,defenses,home,wanted)
   for _,sighting in ipairs(defenses) do record(notes.defenses,sighting,trip_defenses) end
 end
 
--- Content alone turns a scout home: one unguarded worthwhile objective.
-local function enough(cards)
+-- Content alone turns a scout home: one unguarded worthwhile objective. A
+-- blind scan cannot show that an objective is unguarded.
+local function enough(cards,defenses)
+  if defenses.blind then return false end
   for _,card in ipairs(cards) do
     if card.guns==0 and card.purpose_rank>=3 then return true end
   end
@@ -813,11 +830,14 @@ local function follow_trail(s,op,unit,tick,arrived,rules)
       notes.bearer=unit.unit_number
     end
     trail.sight(notes,defenses)
+    -- A full turret scan leaves the caution list incomplete: no leg, step or
+    -- weak point can be judged from it.
+    if defenses.blind then return trail.return_home(op,unit,'blind') end
     local through=arrived and trail.vantage(notes)
     if through then
       for _,card in ipairs(cards) do card.weak_point={id=through.id,position=point(through.position),seen=through.seen} end
     end
-    if enough(news(bases.book(s,op.nest),cards,tick)) then return trail.return_home(op,unit,'objective') end
+    if enough(news(bases.book(s,op.nest),cards,tick),defenses) then return trail.return_home(op,unit,'objective') end
   end
   return trail.step(s,op,unit,tick,arrived,rules)
 end
@@ -834,7 +854,7 @@ function intel.step(s,op,unit,tick,arrived,rules)
   if v.approach and v.approach.weak_point and notes.stage=="out" and not notes.next_position then
     if (arrived or tick%60==0) and dist(unit.position,v.approach.position)<=units.sight(unit)^2 then
       local cards,_,defenses=inspect(unit,tick,op.nest.unit_number,v.contact_id)
-      if trail.covered(defenses,v.approach.position) then
+      if defenses.blind or trail.covered(defenses,v.approach.position) then
         carry(notes,cards,defenses,op.nest.position,v.contact_id)
         notes.stage,notes.closed,notes.bearer="home",point(v.approach.position),unit.unit_number
         return {position=point(op.nest.position)}
@@ -885,7 +905,7 @@ function intel.step(s,op,unit,tick,arrived,rules)
       notes.bearer=unit.unit_number
     end
     -- Only news can end the walk. A known, unchanged target was reported already.
-    if enough(news(bases.book(s,op.nest),cards,tick)) then
+    if enough(news(bases.book(s,op.nest),cards,tick),defenses) then
       notes.stage="home"
       return {position=point(op.nest.position)}
     end
