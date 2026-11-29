@@ -17,6 +17,7 @@ data={extend=function(_,rows) for _,r in ipairs(rows) do settings.global[r.name]
 dofile(module_dir..'/settings.lua')
 game={tick=0,connected_players={player},get_player=function(i) return i==1 and player or guest end,
   is_multiplayer=function() return multiplayer==true end,surfaces={}}
+prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
 remote={add_interface=function() end}
 local function routes(i)
   if i==nil then return true end

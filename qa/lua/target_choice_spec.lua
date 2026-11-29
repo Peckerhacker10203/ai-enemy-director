@@ -69,7 +69,7 @@ do
   local nest=f.entity('unit-spawner','biter-spawner',0,0,f.enemy)
   local belt=f.entity('transport-belt','transport-belt',5,0,f.player)
   local modded=f.entity('simple-entity-with-owner','test-mod-process-vessel',8,0,f.player)
-  prototypes={get_entity_filtered=function() return {belt.prototype,modded.prototype} end}
+  prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}},get_entity_filtered=function() return {belt.prototype,modded.prototype} end}
   for _,e in ipairs{belt,modded} do e.prototype.type=e.type;e.prototype.is_building=true end
   local counts={}
   for _,v in ipairs(contacts.model_targets(nest,600)) do counts[v.id]=true end

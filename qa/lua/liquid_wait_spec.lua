@@ -3,8 +3,8 @@ local session=require('inference.map_session')
 local combat=require('field.engagements')
 local budget=require('campaign.wave_budget')
 local enemy={get_friend=function() return false end,get_cease_fire=function() return false end}
-local map={name='nauvis',index=1,is_chunk_generated=function() return false end,
-  find_non_colliding_position=function(_,p) return {x=p.x,y=p.y} end}
+prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
+local map={name='nauvis',index=1,is_chunk_generated=function() return false end}
 local nest={name='biter-spawner',type='unit-spawner',unit_number=1,valid=true,active=true,
   position={x=0,y=0},surface=map,force=enemy}
 local radar={name='radar',type='radar',unit_number=10,valid=true,destructible=true,

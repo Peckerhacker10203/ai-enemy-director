@@ -53,7 +53,7 @@ local function scenario(change,preferred)
     f.enemy.get_evolution_factor=function() return .95 end
     game.forces.player=f.player
     f.player.recipes={['gun-turret']={enabled=true},['laser-turret']={enabled=true}}
-    prototypes={entity={['gun-turret']={attack_parameters={range=18}},['laser-turret']={attack_parameters={range=24}},
+    prototypes={entity={['small-biter']={collision_mask={layers={player=true}}},['gun-turret']={attack_parameters={range=18}},['laser-turret']={attack_parameters={range=24}},
       ['fed-siege-spitter']={attack_parameters={range=20}},['fed-reserve-spitter']={attack_parameters={range=14}}}}
     local actions=require('campaign.strategy_actions')
     local candidates=actions.brood_candidates(intel.propose(s,n,645,rules),645,rules)

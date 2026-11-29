@@ -131,7 +131,7 @@ assert(report and report:find('cost 60',1,true),'Mother Brain did not receive re
 assert(not next(state.booked) and brood.mix(sector,key,game.tick,target)==.75,'actual completed 30/30 trial did not trigger comparison')
 game.forces.player=player
 player.recipes={["gun-turret"]={enabled=true},["laser-turret"]={enabled=true}}
-prototypes={entity={["gun-turret"]={attack_parameters={range=18}},["laser-turret"]={attack_parameters={range=24}},
+prototypes={entity={['small-biter']={collision_mask={layers={player=true}}},["gun-turret"]={attack_parameters={range=18}},["laser-turret"]={attack_parameters={range=24}},
   ["fed-siege-spitter"]={attack_parameters={range=20}}}}
 for _,n in ipairs(nests) do
   if math.abs(n.position.x-target.position.x)<64 then

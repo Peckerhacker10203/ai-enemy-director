@@ -57,17 +57,24 @@ local tile=arrival.home(crew)
 asked=nil
 assert(tile.x==23 and arrival.home(crew)==tile and not asked,'a party keeps the home tile it was first given')
 
--- A frontier on water moves to the nearest shore tile within four tiles.
+-- Frontier waypoints read terrain only. Water moves a waypoint to the nearest
+-- ground tile within four tiles; buildings and cliffs are never read there.
+prototypes={entity={['small-biter']={collision_mask={layers={player=true,train=true}}}}}
 local intel=require('field.intelligence')
-local land={name='nauvis'}
-local placements={}
-function land.find_non_colliding_position(name,center,radius,precision)
-  placements[#placements+1]={name=name,radius=radius,precision=precision}
-  if center.x<land.shore then return point(center.x,center.y) end
-  if center.x-radius<land.shore then return point(land.shore-1,center.y) end
+local water,shallow={water_tile=true,player=true},{resource=true,doodad=true}
+local land={name='nauvis',shore=math.huge,shore_layers=water}
+function land.get_tile(x,y)
+  local layers=x>=land.shore and math.abs(y)<(land.strait or math.huge) and land.shore_layers or {}
+  return {collides_with=function(layer) return layers[layer]==true end}
 end
 function land.is_chunk_generated(c) return not (land.void and c.x==1 and c.y==0) end
-function land.find_entities_filtered() return {} end
+-- A player building and a cliff stand on the eastern frontier point.
+local entity_reads=0
+local obstacles={{type='assembling-machine',position=point(48)},{type='cliff',position=point(48,1)}}
+function land.find_entities_filtered() entity_reads=entity_reads+1 return obstacles end
+function land.find_non_colliding_position(_,p) entity_reads=entity_reads+1 return point(p.x-6,p.y) end
+function land.entity_prototype_collides() entity_reads=entity_reads+1 return true end
+function land.can_place_entity() entity_reads=entity_reads+1 return false end
 local n={name='biter-spawner',type='unit-spawner',unit_number=40,surface=land,valid=true,active=true,
   force=enemy,position=point(0)}
 local quiet={experience=false}
@@ -75,28 +82,37 @@ local function notebook() return {nests={{id=40,nest=n}},index={[40]=1}} end
 local function frontier(s)
   for _,v in ipairs(intel.propose(s,n,0,quiet)) do if v.kind=='scout' then return v end end
 end
+local v=assert(frontier(notebook()))
+assert(v.position.x==48 and v.position.y==0,'a player building or a cliff at the frontier point must not move or suppress it')
 land.shore=45
-local v=assert(frontier(notebook()),'a frontier with a shore tile stays available')
-assert(v.position.x==44 and v.position.y==0,'the waypoint must move from the water to the nearest shore tile')
-assert(placements[1].name=='small-biter' and placements[1].radius==4 and placements[1].precision==1)
-land.shore=30
+v=assert(frontier(notebook()),'a frontier with a shore tile stays available')
+assert(v.position.x==44.5 and v.position.y==0.5,'the waypoint must move from the water to the nearest ground tile')
+land.strait=3
 v=assert(frontier(notebook()))
-assert(v.position.x==0 and v.position.y==48,'deep water without a shore tile within four tiles is no frontier')
+assert(v.position.x==48.5 and v.position.y==-2.5,'equally near ground tiles are searched in a fixed order, north first')
+land.strait,land.shore_layers=nil,shallow
+v=assert(frontier(notebook()))
+assert(v.position.x==48 and v.position.y==0,'a tile sharing no layer with the walker is ground')
+land.shore,land.shore_layers=30,water
+v=assert(frontier(notebook()))
+assert(v.position.x==0 and v.position.y==48,'deep water without ground within four tiles is no frontier')
 land.shore,land.void=45,true
 v=assert(frontier(notebook()))
-assert(v.position.x==0 and v.position.y==48,'a shore tile on an ungenerated chunk is no frontier')
+assert(v.position.x==0 and v.position.y==48,'ground on an ungenerated chunk is no frontier')
 land.void=nil
+assert(entity_reads==0,'the frontier never reads entities')
+function land.find_entities_filtered() return {} end
 
 -- Field notes use the same rule: a waypoint within 4 tiles, home within 7
 -- tiles of the free tile the mission walked to.
 local s=notebook()
 v=frontier(s)
 local scout={valid=true,unit_number=60,name='small-biter',type='unit',surface=land,force=enemy,
-  position=point(39.5),prototype={vision_distance=30}}
+  position=point(v.position.x-4.5,v.position.y),prototype={vision_distance=30}}
 local op={id=1,nest=n,spec=v,origin=n.position,started=0,cost=1,scout=scout,group={valid=true},destination=v.position}
 intel.begin(s,op,0)
 assert(not intel.step(s,op,scout,60,true,quiet),'4.5 tiles short of a waypoint is not arrival')
-scout.position=point(40)
+scout.position=point(v.position.x-4,v.position.y)
 local turn=assert(intel.step(s,op,scout,120,true,quiet),'4 tiles from a waypoint is arrival')
 assert(turn.position and op.field_notes.stage=='home')
 op.destination=point(-3)

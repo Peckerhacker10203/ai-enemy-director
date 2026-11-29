@@ -4,13 +4,14 @@ assert(loaded and type(intel.propose)=='function', 'paid field intelligence is m
 local enemy = {get_friend=function() return false end, get_cease_fire=function() return false end}
 local player = {}
 game = {forces={enemy=enemy,neutral={}}}
+prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
 defines = {entity_status={working=1},command={attack=1,go_to_location=2}}
 local surface = {name='nauvis',peaceful_mode=false,no_enemies_mode=false}
 local entities, pollution = {}, {}
 local function point(x,y) return {x=x,y=y or 0} end
 local function distance(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 surface.is_chunk_generated=function() return true end
-surface.find_non_colliding_position=function(_,p) return {x=p.x,y=p.y} end
+surface.get_tile=function() return {collides_with=function() return false end} end
 surface.get_pollution=function(p) return pollution[math.floor(p.x/32)..','..math.floor(p.y/32)] or 1 end
 surface.find_entities_filtered=function(q)
   local result, types={},{}

@@ -6,9 +6,10 @@ local function dist(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 local enemy={get_friend=function() return false end,get_cease_fire=function() return false end}
 local player={index=1}
 game={forces={enemy=enemy,neutral={}}}
+prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
 defines={entity_status={working=1},command={attack=1,go_to_location=2}}
 local surface={name="nauvis",is_chunk_generated=function() return true end,get_pollution=function() return 10 end,
-  find_non_colliding_position=function(_,p) return {x=p.x,y=p.y} end}
+  get_tile=function() return {collides_with=function() return false end} end}
 surface.find_entities_filtered=function(q)
   if observer then
     assert(q.position and dist(q.position,observer.position)==0,"Scout queried a location it does not occupy")
