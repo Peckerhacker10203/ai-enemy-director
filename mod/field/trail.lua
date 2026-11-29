@@ -17,7 +17,7 @@ local step,steps_per_side,span_min,weak_guard=16,8,24,8
 -- A side ends 48 tiles past the last seen cover; a scout off its station by
 -- more than 8 tiles first settles at reach + 8 from the line; a station moves
 -- out by at most 16 tiles where the line bends away.
-local stray,aligned,bends=48,8,16
+local stray,aligned,bends,cluster=48,8,16,6
 -- Rounding room for a walk that runs exactly at reach + 8 tiles.
 local slack=1e-6
 
@@ -189,15 +189,18 @@ local function nearest(t,p)
   return best
 end
 
--- The line at a seen turret runs to its nearest seen neighbor that does not
--- lie behind it in the stepping direction (ties: the lower unit number).
--- Without such a neighbor the line keeps the stepping direction.
+-- The line at a seen turret runs to its nearest seen neighbor ahead: within
+-- 60 degrees of the stepping direction and outside the anchor's own cluster
+-- of 6 tiles, where paired turrets and second rows stand (ties: the lower
+-- unit number). Without such a neighbor the line keeps the stepping direction.
 local function course_at(t,anchor,dir)
   local best,apart
   for _,turret in ipairs(t.turrets) do
     local d={x=turret.position.x-anchor.position.x,y=turret.position.y-anchor.position.y}
     local d2=dot(d,d)
-    if d2>0 and dot(d,dir)>-slack and (not best or d2<apart or d2==apart and turret.id<best.id) then best,apart=turret,d2 end
+    if d2>=cluster^2 and dot(d,dir)>=0.5*math.sqrt(d2) and (not best or d2<apart or d2==apart and turret.id<best.id) then
+      best,apart=turret,d2
+    end
   end
   if not best then return dir end
   local length=math.sqrt(apart)
@@ -236,10 +239,10 @@ local function station(t,f,along)
 end
 
 -- The line is met at the seen turret the scout is least clear of; it runs
--- toward that turret's nearest seen neighbor, or across the bearing to the
--- scout when the turret stands alone. The scout first follows the side whose
--- next perimeter point reads the higher pollution (tie: clockwise around the
--- defended side).
+-- toward that turret's nearest seen neighbor outside its cluster, or across
+-- the bearing to the scout when the turret stands alone. The scout first
+-- follows the side whose next perimeter point reads the higher pollution
+-- (tie: clockwise around the defended side).
 local function enter(t,unit)
   local here=unit.position
   local first=nearest(t,here)
@@ -247,7 +250,7 @@ local function enter(t,unit)
   local second,apart
   for _,turret in ipairs(t.turrets) do
     local d=dist2(first.position,turret.position)
-    if d>0 and (not second or d<apart or d==apart and turret.id<second.id) then second,apart=turret,d end
+    if d>=cluster^2 and (not second or d<apart or d==apart and turret.id<second.id) then second,apart=turret,d end
   end
   local out={x=here.x-first.position.x,y=here.y-first.position.y}
   local normal
@@ -272,6 +275,7 @@ local function enter(t,unit)
   end
   local clockwise,counter=reading(1),reading(-1)
   turn(counter>clockwise and -1 or 1)
+  probe.first=probe.side
   return probe
 end
 
@@ -370,6 +374,21 @@ local function survey(notes,unit)
   notes.weak_points=list
 end
 
+-- The line has turned 90 degrees or more from where the side began.
+local function turned(probe,axis)
+  if not probe.start_dir then return false end
+  local sense=probe.side==probe.first and 1 or -1
+  return dot(axis,probe.start_dir)*sense<=slack
+end
+
+-- A station stays on the scout's side of the line. It is placed out across
+-- the line where the scout stands; the line where it lies has also turned
+-- less than 90 degrees from where the side began, so the scout never walks
+-- round to the far side.
+local function near_side(t,probe,p)
+  return not turned(probe,local_frame(t,probe,p).axis)
+end
+
 -- The next station 16 tiles along the line. A side ends where no seen turret
 -- lies within reach + 8 + 48 tiles of it: the line has ended or turned out
 -- of view. Three steps past the last cover let the scout see the far side of
@@ -389,10 +408,30 @@ local function next_step(t,probe,unit)
     p={x=p.x+f.normal.x,y=p.y+f.normal.y}
     if not standing(unit,p) then return end
   end
+  if not near_side(t,probe,p) then return end
   if #probe.path==0 then probe.path[1],probe.start_dir=point(here),f.axis end
+  probe.started=true
   t.walk={kind='step',dir=probe.dir}
   probe.steps,probe.dir=probe.steps+1,f.axis
   return p
+end
+
+-- The scout settles at its own station: out of every seen turret's reach + 8
+-- and within 8 tiles of reach + 8 from the line. Every such walk after the
+-- first back-out counts as one of the side's steps. False when the scout must
+-- move but cannot.
+local function align(t,probe,unit)
+  local here=unit.position
+  local f=local_frame(t,probe,here)
+  local own=station(t,f,(frame(f,here)))
+  if not inside(t,here) and dist2(here,own)<=aligned^2 then return end
+  local counted=probe.started
+  if counted and probe.steps>=steps_per_side or not (standing(unit,own) and clear(t,here,own,true))
+      or not near_side(t,probe,own) then return false end
+  if counted then probe.steps=probe.steps+1 end
+  probe.started=true
+  t.walk={kind='align',counted=counted}
+  return own
 end
 
 -- Back along the first side's stations to where the probe began.
@@ -404,11 +443,29 @@ local function walk_back(t,probe,unit)
   end
 end
 
--- The next perimeter point. The scout backs out or settles at reach + 8
--- from the line where it stands, looks through the first open stretch it can
--- reach, or steps 16 tiles along the line: at most 8 steps to a side, then
--- back past its start to the other side. Nil when the probe is over; the
--- reason says whether it found a weak point.
+-- The walk on along the line: settling at the station first, then the next
+-- step; when a side is over, back past the probe's start to the other side.
+local function advance(t,probe,unit)
+  if probe.back then return walk_back(t,probe,unit) end
+  local p=align(t,probe,unit)
+  if p==nil then p=next_step(t,probe,unit) end
+  if p then return p end
+  if probe.switched then return end
+  probe.switched,probe.side,probe.steps,probe.dir=true,-probe.side,0,{x=-probe.dir.x,y=-probe.dir.y}
+  if #probe.path>1 then
+    probe.back=#probe.path
+    return walk_back(t,probe,unit)
+  end
+  p=align(t,probe,unit)
+  if p==nil then p=next_step(t,probe,unit) end
+  return p or nil
+end
+
+-- The next perimeter point. The scout backs out of a seen turret's reach + 8,
+-- looks through the first open stretch it can reach, or walks on along the
+-- line: at most 8 walks to a side, then back past its start to the other
+-- side. Nil when the probe is over; the reason says whether it found a weak
+-- point.
 function trail.perimeter_step(notes,unit,tick)
   local t=notes.trail
   prune(t)
@@ -425,30 +482,15 @@ function trail.perimeter_step(notes,unit,tick)
   survey(notes,unit)
   local result=#notes.weak_points>0 and 'weak_point' or 'perimeter'
   if probe.looked then return nil,result end
-  local own=station(t,f,(frame(f,here)))
-  if inside(t,here) or dist2(here,own)>aligned^2 then
-    if standing(unit,own) and clear(t,here,own,true) then
-      t.walk={kind='align'}
-      return own
-    end
-    return nil,result
-  end
-  for _,w in ipairs(notes.weak_points) do
-    if w.span>0 and standing(unit,w.position) and clear(t,here,w.position) then
-      t.walk={kind='look',weak_point=w}
-      return point(w.position)
+  if not inside(t,here) then
+    for _,w in ipairs(notes.weak_points) do
+      if w.span>0 and standing(unit,w.position) and clear(t,here,w.position) then
+        t.walk={kind='look',weak_point=w}
+        return point(w.position)
+      end
     end
   end
-  if probe.back then return walk_back(t,probe,unit) or nil,result end
-  local p=next_step(t,probe,unit)
-  if p then return p end
-  if probe.switched then return nil,result end
-  probe.switched,probe.side,probe.steps,probe.dir=true,-probe.side,0,{x=-probe.dir.x,y=-probe.dir.y}
-  if #probe.path>1 then
-    probe.back=#probe.path
-    return walk_back(t,probe,unit) or nil,result
-  end
-  return next_step(t,probe,unit) or nil,result
+  return advance(t,probe,unit) or nil,result
 end
 
 -- The open weak point the scout has just reached to look through.
@@ -477,16 +519,28 @@ local function settle(t,arrived,position)
       end
     end
   elseif walk.kind=='leg' then t.flat,t.out=walk.flat,t.out-1
-  elseif walk.kind=='step' then probe.steps,probe.dir=probe.steps-1,walk.dir end
+  elseif walk.kind=='step' then probe.steps,probe.dir=probe.steps-1,walk.dir
+  elseif walk.kind=='align' and walk.counted then probe.steps=probe.steps-1 end
 end
 
--- The next leg endpoint on the way home, newest first. Endpoints the scout
--- already stands at, and endpoints inside a seen turret's reach + 8 tiles,
--- are passed; after the first one it walks home.
+-- The next point on the way home: the newest trail point, then the nest,
+-- that the scout does not already stand at, that lies outside every seen
+-- turret's reach + 8 tiles and that it reaches by a straight walk keeping
+-- reach + 8 from every seen turret. Without such a point the scout takes the
+-- first point outside the margins.
 local function homeward(op,unit)
   local notes=op.field_notes
   local t=notes.trail
-  repeat t.back=t.back-1 until t.back<1 or dist2(unit.position,t.legs[t.back])>passed^2 and not inside(t,t.legs[t.back])
+  local here=unit.position
+  local chosen,fallback
+  for i=t.back-1,0,-1 do
+    local p=i>0 and t.legs[i] or op.nest.position
+    if i==0 or dist2(here,p)>passed^2 and not inside(t,p) then
+      if clear(t,here,p) then chosen=i break end
+      fallback=fallback or i
+    end
+  end
+  t.back=chosen or fallback
   if t.back<1 then
     notes.stage='home'
     return {position=point(op.nest.position)}
