@@ -27,7 +27,18 @@ VERSION = '2.1.25'
 ARCHIVE_SHA256 = '78da2f5aa99e9e0af7586d6bf82c04aae91165d53036720dabb26e855688f3ae'
 
 
-def run_variant(engine, scratch, evidence, package, directory, variant):
+def install_in_mod(mods, directory, package):
+    # White-box scenarios need the product's real Lua module scope.
+    with ZipFile(package) as archive:
+        archive.extractall(mods)
+    fixture = mods / package.stem
+    shutil.copyfile(directory / 'control.lua', fixture / 'enemy-director-qa.lua')
+    with (fixture / 'control.lua').open('a') as control:
+        control.write("\nrequire('enemy-director-qa')\n")
+    return fixture
+
+
+def run_variant(engine, scratch, evidence, package, directory, variant, previous=None):
     name = variant['name']
     work = scratch / directory.name / name
     logs = work / 'logs'
@@ -36,14 +47,14 @@ def run_variant(engine, scratch, evidence, package, directory, variant):
     try:
         command, mods, world, server = stage(engine, work)
         qa_name = None
+        phases = variant.get('phases', [name])
+        # A migration variant writes its checkpoints with the previous game ZIP
+        # and loads them with this one, so on_configuration_changed runs.
+        migrating = variant.get('previousPackage')
+        if migrating and not (variant.get('inMod') and previous and len(phases) > 1):
+            raise RuntimeError('previousPackage needs an inMod variant with phases and --previous-package')
         if variant.get('inMod'):
-            # These white-box scenarios need the product's real Lua module scope.
-            with ZipFile(package) as archive:
-                archive.extractall(mods)
-            fixture = mods / package.stem
-            shutil.copyfile(directory / 'control.lua', fixture / 'enemy-director-qa.lua')
-            with (fixture / 'control.lua').open('a') as control:
-                control.write("\nrequire('enemy-director-qa')\n")
+            fixture = install_in_mod(mods, directory, previous if migrating else package)
         else:
             shutil.copyfile(package, mods / package.name)
             qa_name = PRODUCT + '-qa'
@@ -63,7 +74,6 @@ def run_variant(engine, scratch, evidence, package, directory, variant):
         if variant.get('createWithoutMod'):
             mod_list(mods, qa=qa_name)
         results = []
-        phases = variant.get('phases', [name])
         for index, phase in enumerate(phases):
             path = logs / ('test-'+phase+'.log')
             content = logged([*command, '--test-save', save, '--test-arg', phase, '--test-ticks', '36000'], path)
@@ -78,6 +88,11 @@ def run_variant(engine, scratch, evidence, package, directory, variant):
                 native_server(command, save, server, logs/('save-'+phase+'.log'), 'Saving finished', next_save)
                 knob.write_text('return false\n')
                 save = next_save
+                if migrating and index + 2 == len(phases):
+                    shutil.rmtree(fixture)
+                    fixture = install_in_mod(mods, directory, package)
+                    knob = fixture / 'enemy-director-qa-phase.lua'
+                    knob.write_text('return false\n')
         if (world/'script-output').is_dir():
             shutil.copytree(world/'script-output', logs/'write-data/script-output')
         return dict(case=directory.name, variant=name, phases=results)
@@ -90,6 +105,8 @@ def main():
     scenarios = sorted(path.parent for path in (ROOT/'qa/scenarios').glob('*/control.lua'))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--package', type=Path, default=client_package('2.1'))
+    parser.add_argument('--previous-package', type=Path,
+                        help='The previous 2.1 game ZIP that writes the checkpoints of migration variants')
     parser.add_argument('--headless-archive', type=Path, default=ROOT/f'out/factorio-headless_linux_{VERSION}.tar.xz')
     parser.add_argument('--output', type=Path, default=ROOT/'out/compat21-gameplay')
     parser.add_argument('--case', choices=[path.name for path in scenarios], action='append', help='Repeat to select scenarios')
@@ -97,6 +114,13 @@ def main():
     args = parser.parse_args()
     if not sys.platform.startswith('linux'):
         parser.error('The Linux headless engine requires Linux or WSL.')
+    for directory in scenarios:
+        spec = directory / 'run.json'
+        if args.previous_package or (args.case and directory.name not in args.case) or not spec.is_file():
+            continue
+        for variant in json.loads(spec.read_bytes()):
+            if variant.get('previousPackage'):
+                parser.error(f"{directory.name}/{variant['name']} requires --previous-package")
     package = args.package.resolve()
     if digest(args.headless_archive) != ARCHIVE_SHA256:
         parser.error(f'The supplied archive does not match Wube headless {VERSION}.')
@@ -128,7 +152,8 @@ def main():
                 spec = directory / 'run.json'
                 variants = json.loads(spec.read_bytes()) if spec.is_file() else [dict(name=directory.name)]
                 for variant in variants:
-                    job = pool.submit(run_variant, engine, scratch/'maps', evidence, snapshot, directory, variant)
+                    job = pool.submit(run_variant, engine, scratch/'maps', evidence, snapshot, directory, variant,
+                        args.previous_package and args.previous_package.resolve())
                     jobs[job] = (directory.name, variant['name'])
             for job in as_completed(jobs):
                 case, variant = jobs[job]
