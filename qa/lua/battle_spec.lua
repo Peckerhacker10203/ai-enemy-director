@@ -29,9 +29,9 @@ local function entity(id,kind,x,force)
   return e
 end
 local sequence=10
-function map.create_unit_group()
+function map.create_unit_group(q)
   sequence=sequence+1
-  local g={unique_id=sequence,surface=map,force=foe,valid=true,is_script_driven=true,members={}}
+  local g={unique_id=sequence,surface=map,force=foe,valid=true,is_script_driven=true,members={},position=q and q.position or {x=0,y=0}}
   function g.set_command(c) g.command=c end
   function g.start_moving() end
   function g.destroy() g.valid=false end
@@ -224,7 +224,8 @@ rally.update(registry,1590,rules)
 assert(registry.rally and asked==before+1,'late front prevented a decision on two physically ready fronts')
 reply='advance'
 rally.update(registry,1605,rules)
-assert(not registry.rally and not a.battle.recall and not b.battle.recall and c.battle.recall)
+assert(not registry.rally and not a.battle.recall and not b.battle.recall and c.battle.recall and c.battle.return_by,
+  'a recalled rally group has no return window of its own')
 local combat=require('field.engagements')
 local trip=operation(radar)
 trip.destination=trip.scout.position

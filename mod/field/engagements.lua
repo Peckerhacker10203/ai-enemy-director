@@ -552,8 +552,10 @@ end
 
 -- OPERATION_TICKS count from the attack command. Before it, the walk to the
 -- objective has a travel window like a mission's outbound leg; it opens once
--- the group leaves its muster, which keeps its own deadline.
+-- the group leaves its muster, which keeps its own deadline. A recall keeps
+-- its own return window (battle.recall_window).
 local function within_window(op,tick)
+  if battle.returning(op) then return true end
   if op.attack_started then return tick-op.attack_started<=OPERATION_TICKS end
   if op.battle and op.battle.muster then return true end
   op.travel_deadline=op.travel_deadline or deadlines.at(deadlines.length{op.group.position,op.destination},

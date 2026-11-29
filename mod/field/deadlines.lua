@@ -16,6 +16,12 @@ function deadlines.slowest(units)
   return speed
 end
 
+-- A recall's return window: from where its group stands to its home tile at
+-- the slowest member's speed.
+function deadlines.recall(group,home,tick)
+  return deadlines.at(deadlines.length{group.position,home},deadlines.slowest(group.members),tick)
+end
+
 -- The length of a walk through the given points in order.
 function deadlines.length(points)
   local length=0

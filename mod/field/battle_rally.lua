@@ -26,7 +26,10 @@ local function stop(s,tick,recall)
     if op and op.battle then
       op.battle.rally_point=nil
       op.battle.rally_retry=tick+1200
-      if r.gather and (recall==true or (type(recall)=="table" and recall[id])) then op.battle.recall=true end
+      if r.gather and (recall==true or (type(recall)=="table" and recall[id])) then
+        op.battle.recall=true
+        battle.recall_window(op,tick)
+      end
     end
   end
   bridge.cancel("operation","rally")

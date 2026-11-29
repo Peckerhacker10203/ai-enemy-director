@@ -203,5 +203,30 @@ do
     'a walk past its travel window ends with the deadline reason')
   s.operations[op.id]=nil
 end
+-- A recall is judged by its own return window: from where the group stands to
+-- its home tile at the slowest member's speed. A raid 250 tiles out that
+-- retreats walks home past 900 ticks and past its attack window, and fails
+-- its return only when that window ends.
+do
+  local factory=f.entity('assembling-machine','assembling-machine-2',254,0,f.player)
+  local member,g=walker(250,0)
+  local op={id=g.unique_id,group=g,scout=member,nest=nest,origin=nest.position,model=true,
+    recruits={[member.unit_number]='melee'},cost=1,started=0,hits=0,damage=0,deaths=0,kind='objective',
+    generation=0,objective=factory,objective_id=factory.unit_number,destination=factory.position,
+    samples={},retry_intercept=0}
+  local base={phase='objective',entity=factory,id='objective/'..factory.unit_number}
+  assert(orders.apply_order(op,1,{base},base.id,100) and op.attack_started==100)
+  s.operations[op.id]=op
+  local back={phase='retreat',id='retreat',point={x=0,y=0}}
+  assert(orders.apply_order(op,op.generation+1,{back},back.id,3000))
+  assert(op.battle.return_by==3000+math.ceil(250/.2*1.4)+600,'the return window does not cover the walk home')
+  for _,tick in ipairs{3800,3901,5349} do
+    combat.update(tick,rules)
+    assert(s.operations[op.id],'the retreat ended before its return window at tick '..tick)
+  end
+  combat.update(5350,rules)
+  assert(not s.operations[op.id] and notes[#notes]:find('End: return failed.',1,true),
+    'a recall past its return window did not end as a failed return')
+end
 bridge.record=record
 print('PASS deadlines per phase: missions by planned path, operations by travel and attack window')

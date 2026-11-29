@@ -7,6 +7,7 @@ local groups = require("field.recruitment")
 local flow=require('field.recruitment_flow')
 local bridge = require("inference.map_session")
 local arrival=require('field.arrival')
+local deadlines=require('field.deadlines')
 local battle = {}
 local corridor=require('field.breach_corridor')
 local tactics=require("campaign.brood_manoeuvres")
@@ -274,6 +275,20 @@ end
 -- before any of these states begins, so a recall without one is from 0.11: it
 -- keeps the point it walks to, and no home tile is chosen from a scout that
 -- may have died since.
+-- A recall is judged by its own return window, set when it starts: the walk
+-- from where the group stands to its home tile. Without a living nest there
+-- is no home, and the recall ends as a failed return.
+function battle.recall_window(op,tick)
+  local b=op.battle
+  b.return_by=observations.is_nest(op.nest) and op.group.valid and deadlines.recall(op.group,arrival.home(op),tick) or nil
+end
+
+-- A recall walks home under its own return window, never under the attack window.
+function battle.returning(op)
+  local b=op.battle
+  return op.phase=="evacuate" or op.phase=="retreat" or op.phase=="probe_retreat" or (b and b.recall) or false
+end
+
 function battle.migrate(s)
   for _,op in pairs(s and s.operations or {}) do
     local b=op.battle
@@ -331,13 +346,14 @@ local function detach_wounded(op,tick)
   local group=op.nest.surface.create_unit_group{position=injured[1].position,force=op.nest.force}
   if not group then return false end
   local home=arrival.home(op)
-  local payload={id=group.unique_id,group=group,command_point=home,deadline=tick+900,
+  local payload={id=group.unique_id,group=group,command_point=home,
     members={},sent=#injured+1,injured=#injured,deaths=0}
   for _,u in ipairs(injured) do payload.members[u.unit_number]="injured" end
   injured[#injured+1]=fit[1]
   payload.members[fit[1].unit_number]="escort"
   for _,u in ipairs(injured) do group.add_member(u) end
   if not group.valid then return false end
+  payload.deadline=deadlines.recall(group,home,tick)
   if #group.members~=payload.sent then
     local partial=group.members
     for i=#partial,1,-1 do op.group.add_member(partial[i]) end
@@ -506,6 +522,7 @@ function battle.muster_decision(op,tick,goal_available)
   if not advance and not recall then return "gather" end
   bridge.cancel("operation",key)
   b.muster,b.muster_arrived,b.recall=nil,count,recall
+  if recall then battle.recall_window(op,tick) end
   return recall and "recall" or "advance"
 end
 
@@ -602,7 +619,11 @@ function battle.candidates(op,scout,tick,rules)
   if b.recall or op.phase=="evacuate" or op.phase=="retreat" or op.phase=="probe_retreat" then
     local has_nest=observations.is_nest(op.nest)
     local homeward=has_nest and arrived(op,arrival.home(op),true)
-    if homeward or not has_nest or tick>=(b.return_by or tick+900) then
+    -- A recall started without a window (an evacuation that detached an
+    -- escort, a recall after a configuration change, or a save from 0.11) is
+    -- timed from here.
+    if has_nest and not b.return_by then battle.recall_window(op,tick) end
+    if homeward or not has_nest or tick>=b.return_by then
       b.finished=homeward and "survivors returned" or "return failed"
       return {},true
     end
@@ -816,7 +837,8 @@ function battle.selected(op,choice,tick)
       local result=detach_wounded(op,tick)
       if result~="together" then return result end
     end
-    b.recall,b.return_by=nil,tick+900
+    b.recall=nil
+    battle.recall_window(op,tick)
   end
   return true
 end
