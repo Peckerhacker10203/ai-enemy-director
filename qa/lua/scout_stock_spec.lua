@@ -1,0 +1,349 @@
+-- The colony keeps a minimum scout stock from recon credits, whether or not past
+-- experience is used. Liquid may breed scouts up to six; that option needs neither
+-- a free front nor a recon slot and never takes the reconnaissance place.
+local fixture=dofile('qa/lua/front_fixture.lua')
+local combat=require('field.engagements')
+local budget=require('campaign.wave_budget')
+local brood=require('campaign.brood')
+local units=require('campaign.brood_units')
+local planner=require('campaign.operation_planner')
+local bridge=require('inference.map_session')
+local intel=require('field.intelligence')
+local colonies=require('campaign.colonies')
+local groups=require('field.recruitment')
+local kinds=require('campaign.mission_kinds')
+
+local function equal(v,w,label) assert(v==w,(label or '')..' expected '..tostring(w)..' got '..tostring(v)) end
+local function size(t) local n=0 for _ in pairs(t) do n=n+1 end return n end
+local function counted(key) local f=storage.fed_funnel return f and f[key] or 0 end
+
+-- Nests stand 100 tiles apart on the x axis. A hatchery is crowded while its ground is.
+local function world(difficulty,experience,nests,economy)
+  local f=fixture()
+  f.enemy.index=2
+  f.enemy.get_evolution_factor=function() return 0 end
+  defines.command.stop,defines.distraction.by_enemy=6,3
+  prototypes={item={},get_entity_filtered=function() return {} end}
+  storage.fed_compatibility=require('compat.rules').describe(script.active_mods,{})
+  settings={global={['fed-experience']={value=experience}}}
+  local w={f=f,crowded={},nests={}}
+  f.map.find_non_colliding_position=function(_,p) if not w.crowded[p.x] then return {x=p.x+3,y=p.y} end end
+  f.map.create_entity=function(q)
+    local u=f.entity('unit',q.name,q.position.x,q.position.y,q.force)
+    -- The scout prototype carries join_attacks=false (ruling R20); hatching sets no AI setting.
+    u.ai_settings={join_attacks=not units.is_scout(q.name),allow_try_return_to_spawner=true}
+    u.commandable={set_command=function(c) u.commandable.command=c end}
+    u.destroy=function() u.valid=false end
+    return u
+  end
+  for i=1,nests or 1 do
+    w.nests[i]=f.entity('unit-spawner','biter-spawner',(i-1)*100,0,f.enemy)
+    combat.on_spawned{spawner=w.nests[i]}
+  end
+  w.options={brain='off',difficulty=difficulty,experience=experience,
+    economy=economy or {start_credits=40,credit_cap=40,recruit_max=6}}
+  w.rules=budget.rules(w.options)
+  w.rules.model_missions=true
+  w.account=budget.new(0,w.rules)
+  storage.fed_director=w.account
+  w.s=combat.state()
+  -- In play the budget advances every 15 ticks. Here recon credits are set by
+  -- hand, so each step starts the income period at its own tick.
+  function w.step(tick,nest)
+    game.tick=tick
+    w.account.income_tick=tick
+    brood.update(tick,w.rules,nest or w.nests[1])
+  end
+  return w
+end
+
+do
+  for _,row in ipairs{{'easy',1},{'medium',2},{'hard',2},{'nightmare',3}} do
+    equal(budget.rules{difficulty=row[1]}.scout_minimum,row[2],row[1]..' scout minimum')
+  end
+end
+print('PASS scout minimum per difficulty')
+
+-- Medium with no scouts and two recon credits starts one clutch and charges two.
+do
+  local w=world('medium',true,2)
+  local nest,id=w.nests[1],w.nests[1].unit_number
+  w.account.recon_credits=2
+  w.step(60)
+  local s=storage.fed_brood
+  local job=s.scout_jobs[id]
+  assert(job and job.remaining==2 and job.due==660,'Medium with no scouts and 2 recon credits did not start one clutch')
+  equal(w.account.recon_credits,0,'the clutch did not charge 2 recon credits')
+  equal(w.account.credits,40,'the clutch touched the main bank')
+  equal(brood.status(nil,nil,60,true).queued,2,'the queued scouts are missing from the brood status')
+  w.account.recon_credits=4
+  w.step(120,w.nests[2])
+  assert(size(s.scout_jobs)==1 and w.account.recon_credits==4,'queued scouts did not count toward the stock')
+  w.step(660)
+  local scouts=brood.scouts(nest)
+  assert(#scouts==2 and scouts[1].unit_number<scouts[2].unit_number,'the clutch did not hatch two scouts in unit order')
+  for _,u in ipairs(scouts) do
+    assert(u.name=='fed-scout-biter' and u.ai_settings.join_attacks==false,'a hatched scout may join native attacks')
+    assert(units.standby(u,u.commandable.command),'a hatched scout does not wait at its nest')
+  end
+  assert(not s.scout_jobs[id],'the hatched clutch stayed queued')
+  assert(s.stock_size==2 and s.local_count[id]==2,'scouts are not counted in the brood stock and per-nest count')
+  assert(counted('scouts_hatched_auto')==2 and storage.fed_funnel.by_kind.scouts_hatched_auto.scout==2,
+    'automatic hatching was not counted per scout')
+  equal(counted('scouts_hatched_model'),0,'automatic hatching was counted as a model choice')
+  w.step(720)
+  assert(not next(s.scout_jobs) and w.account.recon_credits==4,'a full stock started another clutch')
+
+  -- Engine model (LuaCommandable.add_member): a script may add any unit of the
+  -- group's force. join_attacks only keeps the engine's own attack gathering away.
+  local scout=brood.take_scout(nest)
+  equal(scout,scouts[1],'the lowest-numbered waiting scout was not taken')
+  local group,_,admitted=groups.form(nest,{scout},1)
+  assert(group and admitted==1 and scout.commandable.parent_group==group,
+    'groups.form did not admit a scout whose prototype has join_attacks=false')
+  equal(brood.take_scout(nest),scouts[2],'a scout in a party was offered again')
+  w.step(780)
+  assert(not next(s.scout_jobs) and w.account.recon_credits==4,'a scout out with a party left the stock')
+
+  -- A lost scout leaves the stock and is replaced.
+  scout.valid=false
+  w.step(840)
+  assert(s.stock_size==1 and s.scout_jobs[id] and w.account.recon_credits==2,'a lost scout was not replaced')
+  assert(#groups.free_units(nest)==0,'a waiting scout was offered to recruitment')
+end
+print('PASS a minimum stock hatches from recon credits, waits at the nest and joins script parties')
+
+-- Without past experience combat brood stops; the scout clutch keeps running.
+do
+  local w=world('medium',true,2)
+  local nest,id=w.nests[1],w.nests[1].unit_number
+  w.account.recon_credits=2
+  w.step(60)
+  local s=storage.fed_brood
+  local other=w.nests[2]
+  s.jobs[other.unit_number]={nest=other,branch='ranged',remaining=4,due=960,expires=2760}
+  s.project={branch='runner',action='research',due=5000,nest=other}
+  w.rules.experience=false
+  settings.global['fed-experience'].value=false
+  w.step(120)
+  assert(not next(s.jobs) and not s.project and s.failed==4,'combat brood kept hatching without past experience')
+  assert(s.scout_jobs[id],'the scout clutch stopped without past experience')
+  w.step(660)
+  equal(#brood.scouts(nest),2,'scouts did not hatch without past experience')
+
+  w=world('medium',false)
+  w.account.recon_credits=2
+  w.step(60)
+  assert(storage.fed_brood.scout_jobs[w.nests[1].unit_number] and w.account.recon_credits==0,
+    'a colony without past experience did not start its scout stock')
+end
+print('PASS the scout stock ignores the experience setting')
+
+-- A crowded hatchery keeps its clutch until expiry; it is charged once and refunds nothing.
+do
+  local w=world('medium',true)
+  local nest,id=w.nests[1],w.nests[1].unit_number
+  w.crowded[nest.position.x]=true
+  w.account.recon_credits=2
+  w.step(60)
+  local s=storage.fed_brood
+  local job=s.scout_jobs[id]
+  assert(job and w.account.recon_credits==0,'the crowded nest did not start a paid clutch')
+  w.account.recon_credits=2
+  for tick=120,job.expires,60 do w.step(tick) end
+  assert(s.scout_jobs[id]==job and job.remaining==2,'a crowded hatchery dropped its clutch before expiry')
+  equal(w.account.recon_credits,2,'a waiting clutch was charged twice')
+  equal(#brood.scouts(nest),0,'a crowded hatchery produced scouts')
+  w.account.recon_credits=0
+  w.step(job.expires+60)
+  assert(not s.scout_jobs[id],'an expired clutch stayed queued')
+  equal(s.failed,2,'the expired clutch did not count its eggs as failed')
+  equal(w.account.recon_credits,0,'an expired clutch refunded recon credits')
+  equal(counted('scouts_hatched_auto'),0,'an unhatched clutch counted scouts')
+  w.crowded[nest.position.x]=nil
+  w.account.recon_credits=2
+  w.step(job.expires+120)
+  assert(s.scout_jobs[id] and w.account.recon_credits==0,'free ground and credits did not start a new clutch')
+end
+print('PASS a crowded hatchery waits until expiry, charged once, no refund')
+
+-- Scout clutches share the brood limits: 16 per nest, 96 in all, eight clutches.
+do
+  local w=world('medium',true)
+  local nest,id=w.nests[1],w.nests[1].unit_number
+  w.step(0)
+  local s=storage.fed_brood
+  local function blocked(tick)
+    w.account.recon_credits=2
+    w.step(tick)
+    local started=s.scout_jobs[id]~=nil
+    s.scout_jobs={}
+    return not started and w.account.recon_credits==2
+  end
+  s.local_count[id]=15
+  assert(blocked(60),'a scout clutch overfilled its nest')
+  s.local_count[id]=11
+  s.jobs[id]={nest=nest,branch='ranged',remaining=4,due=1000,expires=2800}
+  assert(blocked(120),'a combat clutch at the same nest did not count toward its limit')
+  s.local_count[id]=10
+  s.jobs[id]={nest=nest,branch='ranged',remaining=4,due=1000,expires=2800}
+  assert(not blocked(180),'a nest with room for the clutch started none')
+  s.local_count[id],s.stock_size=nil,95
+  assert(blocked(240),'a scout clutch overfilled the brood stock')
+  s.stock_size=0
+  for i=1,8 do s.jobs[100+i]={nest=w.nests[1],branch='ranged',remaining=1,due=5000,expires=9000} end
+  assert(blocked(300),'a ninth clutch started')
+end
+print('PASS scout clutches share the per-nest, stock and clutch limits')
+
+-- Scouts hatch at the most polluted nest, otherwise at the first nest of the origin window.
+do
+  local w=world('medium',true,3)
+  local air={}
+  w.f.map.get_pollution=function(p) return air[p.x] or 0 end
+  equal(planner.scout_nursery(60),w.s.nests[w.s.offer].nest,'without scent the window nest is not the nursery')
+  air[200]=30
+  budget.advance(w.account,w.rules,120,w.s)
+  equal(planner.scout_nursery(180),w.nests[3],'the most polluted nest is not the nursery')
+  w.account.recon_credits=2
+  w.step(180,planner.scout_nursery(180))
+  assert(storage.fed_brood.scout_jobs[w.nests[3].unit_number],'the clutch did not start at the most polluted nest')
+end
+print('PASS scouts hatch at the most polluted nest, else at the window nest')
+
+-- Liquid's option: from the nursery pool, under gated fronts or without a recon slot.
+local menu,labels,queued
+bridge.request=function(role,_,_,_,_,_,choices)
+  if role=='operation' then
+    menu,labels={},{}
+    for i,v in ipairs(choices) do menu[i]=v.id;labels[v.id]=v.label end
+  end
+  return true
+end
+bridge.take=function(role)
+  local reply=queued and queued[role]
+  if queued then queued[role]=nil end
+  return reply
+end
+intel.propose=function(_,n)
+  return {{source='intel',nest=n,kind='scout',position={x=64,y=0},id='scout:'..n.unit_number..':2:0',
+    label='Send one scout to explore and return',limit=1}}
+end
+intel.eligible=function() return true end
+colonies.propose=function() return {} end
+
+local function find(ids,id) for _,v in ipairs(ids) do if v==id then return true end end return false end
+local function recon(ids)
+  local n=0
+  for _,v in ipairs(ids) do if kinds.is_recon(v:match('^[^:]+')) then n=n+1 end end
+  return n
+end
+
+local function planning(economy)
+  local w=world('medium',true,1,economy)
+  for _=1,14 do w.f.guard(w.nests[1],'small-biter') end
+  function w.offer(tick,fronts,recons,credits)
+    w.account.income_tick=tick
+    w.account.recon_credits=credits
+    return assert(budget.offer(w.account,w.rules,tick,fronts,false,recons))
+  end
+  function w.draft(o,tick)
+    menu,labels,queued=nil,nil,nil
+    planner.model_operation(o,tick,w.options)
+    return menu or {}
+  end
+  function w.choose(o,tick,id)
+    queued={operation=id}
+    return planner.model_operation(o,tick,w.options)
+  end
+  return w
+end
+
+do
+  local w=planning()
+  local nest,id=w.nests[1],w.nests[1].unit_number
+  local gated=w.offer(600,1,0,2)
+  assert(gated.front_gate=='all_fronts_committed' and gated.recon_open,'the scene did not gate fronts')
+  local ids=w.draft(gated,600)
+  assert(find(ids,'incubate-scout'),'gated fronts dropped the scout breeding option')
+  assert(labels['incubate-scout']:find('Breed 2 scouts for 2 recon credits in 10 s',1,true),'the option lost its label')
+  assert(kinds.is_recon(ids[1]:match('^[^:]+')) and recon(ids)==1,'scout breeding took the reconnaissance place')
+  equal(ids[#ids],'wait','the wait option is missing')
+
+  local closed=w.offer(660,0,2,2)
+  assert(not closed.recon_open and not closed.front_gate,'the scene did not close reconnaissance')
+  ids=w.draft(closed,660)
+  assert(find(ids,'incubate-scout') and recon(ids)==0,'scout breeding needed a recon slot')
+
+  equal(w.choose(gated,675,'incubate-scout'),nil,'scout breeding launched a party')
+  local job=storage.fed_brood.scout_jobs[id]
+  assert(job and job.due==1275 and w.account.recon_credits==0,'the chosen clutch was not started and charged')
+  equal(w.account.credits,40,'the chosen clutch touched the main bank')
+  w.step(1275)
+  assert(#brood.scouts(nest)==2 and counted('scouts_hatched_model')==2 and counted('scouts_hatched_auto')==0,
+    'scouts chosen by the model were not counted as such')
+end
+print('PASS Liquid breeds scouts under gated fronts and without a recon slot')
+
+-- Savings and a strategic reserve hold the main bank, not scout breeding.
+do
+  local w=planning()
+  local link=storage.fed_link
+  link.savings={points=4,expires=5000,area='nauvis/0,0',generation=storage.fed_generation,session=link.session,
+    spent=0,multiple=false}
+  assert(find(w.draft(w.offer(600,1,0,2),600),'incubate-scout'),'savings hid scout breeding')
+  link.savings=nil
+  link.plan={id='reserve',reference='test-reserve',author='mother-brain',sector='nauvis/0,0',
+    reserve_floor=w.account.credits,expires=1800,enforced_until=1800,generation=1}
+  local reserved=w.offer(660,1,0,2)
+  assert(find(w.draft(reserved,660),'incubate-scout'),'a strategic reserve hid scout breeding')
+  w.choose(reserved,675,'incubate-scout')
+  assert(storage.fed_brood.scout_jobs[w.nests[1].unit_number] and w.account.recon_credits==0,
+    'a strategic reserve refused scout breeding')
+end
+print('PASS savings and the strategic reserve leave scout breeding alone')
+
+-- A stock of six hides the option; scouts out with a party still count.
+do
+  local w=planning()
+  local nest=w.nests[1]
+  local tick=600
+  for _=1,3 do
+    w.account.recon_credits=2
+    assert(brood.choose_scouts(nest,tick,w.rules),'a clutch below the ceiling was refused')
+    tick=tick+600
+    w.step(tick)
+  end
+  local scouts=brood.scouts(nest)
+  equal(#scouts,6,'three clutches did not stock six scouts')
+  local ids=w.draft(w.offer(2460,1,0,2),2460)
+  assert(not find(ids,'incubate-scout'),'a stock of six still offered scout breeding')
+  assert(not brood.choose_scouts(nest,2460,w.rules) and w.account.recon_credits==2,'a seventh clutch was bred')
+  groups.form(nest,{brood.take_scout(nest)},1)
+  assert(not find(w.draft(w.offer(2520,1,0,2),2520),'incubate-scout'),'a scout out with a party left the ceiling')
+  scouts[6].valid=false
+  assert(find(w.draft(w.offer(2580,1,0,2),2580),'incubate-scout'),'a stock of five hid scout breeding')
+  assert(not find(w.draft(w.offer(2640,1,0,1),2640),'incubate-scout'),'one recon credit offered a clutch of two')
+end
+print('PASS a stock of six hides scout breeding')
+
+-- Stocked scouts never enter the front recruitment that raids use.
+do
+  local w=planning{start_credits=40,credit_cap=40,recruit_max=12}
+  w.account.maturity=100
+  local nest=w.nests[1]
+  w.f.entity('solar-panel','solar-panel',22,0,w.f.player)
+  w.account.recon_credits=2
+  assert(brood.choose_scouts(nest,600,w.rules))
+  w.step(1200)
+  equal(#brood.scouts(nest),2,'the scene has no stocked scouts')
+  local open=w.offer(1260,0,0,2)
+  assert(open.recruit_limit>6 and not open.front_gate,'front recruitment is not in use')
+  local raid
+  for _,v in ipairs(w.draft(open,1260)) do if v:find('^raid:') then raid=v end end
+  assert(raid,'front recruitment with stocked scouts offered no raid')
+  local id,count=w.choose(open,1275,raid)
+  assert(id and count>0,'the raid did not launch')
+  for _,u in ipairs(brood.scouts(nest)) do assert(not u.commandable.parent_group,'a raid recruited a scout') end
+end
+print('PASS stocked scouts stay out of front recruitment')

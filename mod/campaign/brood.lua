@@ -7,6 +7,7 @@ local tech=require("campaign.brood_technology")
 local tactics=require("campaign.brood_manoeuvres")
 local families=require("compat.enemy_families")
 local groups=require("field.recruitment")
+local funnel=require("field.funnel")
 local nodes=units.nodes
 local brood={record=trials.record,roster=trials.roster,role=units.role,is_siege=units.is_siege,siege_limit=units.siege_limit,
   birth_cost=units.birth_cost,origin=units.origin}
@@ -15,11 +16,17 @@ function brood.mix(sector,front,tick,target) return trials.evidence(sector,front
 local function state(tick)
   local s=storage.fed_brood
   if not s then
-    s={research=4,research_tick=tick,unlocked={},jobs={},stock={},stock_size=0,local_count={},born=0,
+    s={research=4,research_tick=tick,unlocked={},jobs={},scout_jobs={},stock={},stock_size=0,local_count={},born=0,
       spent=0,research_spent=0,failed=0}
     storage.fed_brood=s
   end
   return s
+end
+
+-- Saves from before the scout stock start without scout clutches.
+function brood.migrate()
+  local s=storage.fed_brood
+  if s then s.scout_jobs=s.scout_jobs or {} end
 end
 
 local function local_nest(n)
@@ -36,11 +43,17 @@ local function branch_evidence(branch,e)
   return branch=="armored" and e.engaged_trials>=2
 end
 
-local function stock_room(s,nest,node)
-  local jobs,eggs=0,0
-  for _,j in pairs(s.jobs) do jobs=jobs+1;eggs=eggs+j.remaining end
-  return not s.jobs[nest.unit_number] and jobs<8 and s.stock_size+eggs+node.batch<=96
-    and (s.local_count[nest.unit_number] or 0)+node.batch<=16
+-- Combat and scout clutches share the stock limits: eight clutches, 96 animals
+-- with their eggs and 16 per nest. A nest holds one clutch of each kind.
+local function stock_room(s,jobs,nest,node)
+  local clutches,eggs,here=0,0,s.local_count[nest.unit_number] or 0
+  for _,list in ipairs{s.jobs,s.scout_jobs} do
+    for id,j in pairs(list) do
+      clutches=clutches+1;eggs=eggs+j.remaining
+      if id==nest.unit_number then here=here+j.remaining end
+    end
+  end
+  return not jobs[nest.unit_number] and clutches<8 and s.stock_size+eggs+node.batch<=96 and here+node.batch<=16
 end
 
 local labels={
@@ -57,6 +70,7 @@ local labels={
   ["research-siege-ii"]="Research Siege Range II for 8 points over 60 s; a human counter is available",
   ["activate-siege-ii"]="Select Siege Range II for new eggs, warn defenders; 2 points over 60 s",
   ["incubate-siege-ii"]="Breed 2 extended siege spitters for 6 wave credits over 30 s",
+  ["incubate-scout"]="Breed 2 scouts for 2 recon credits in 10 s",
   ["research-stagger"]="Research staggered approach after observed line or area fire, 6 points over 40 s",
   ["activate-stagger"]="Select staggered attacks for future waves, 2 points over 15 s",
   ["research-breach-reserve"]="Research a melee breach with a ranged reserve, 6 points over 40 s",
@@ -99,7 +113,7 @@ function brood.options(nest,sector,front,tick,rules,target,refresh)
     if e.samples>0 and allowed[branch] and evolution>=node.evolution and branch_evidence(branch,e)
       and (not special or advanced) and (not units.is_siege(node.name) or rules.siege_trial) then
       if branch=="ranged" or (s.active==branch and not (s.project and s.project.action=="activate" and nodes[s.project.branch])) then
-        if stock_room(s,nest,node) and storage.fed_director.credits>=node.price*node.batch then
+        if stock_room(s,s.jobs,nest,node) and storage.fed_director.credits>=node.price*node.batch then
           option(result,"incubate",branch)
         end
       elseif not s.project then
@@ -140,6 +154,73 @@ function brood.choose(id,nest,sector,front,tick,rules,target)
     end
   end
   return false
+end
+
+-- The colony keeps a minimum scout stock and Liquid may top it up to six. Scout
+-- clutches are paid from recon credits when they start and, as basic colony
+-- function, run whether or not past experience is used.
+local scout_ceiling=6
+
+-- Living scouts homed at a living nest, at home or out with a party, and queued scout eggs.
+local function scout_stock(s)
+  local count=0
+  for _,record in pairs(s.stock) do
+    local u=record.unit
+    if u.valid and units.is_scout(u.name) and record.home.valid then count=count+1 end
+  end
+  for _,j in pairs(s.scout_jobs) do count=count+j.remaining end
+  return count
+end
+
+local function scout_room(s,nest,rules)
+  local node=nodes.scout
+  return rules.model_missions and local_nest(nest) and stock_room(s,s.scout_jobs,nest,node)
+    and storage.fed_director.recon_credits>=node.batch*node.price
+end
+
+local function start_scouts(s,nest,tick,rules,count)
+  local node=nodes.scout
+  if not budget.spend_recon(storage.fed_director,node.batch*node.price,tick,rules) then return false end
+  s.scout_jobs[nest.unit_number]={nest=nest,branch="scout",remaining=node.batch,due=tick+node.delay,
+    expires=tick+node.delay+1800,funnel=count}
+  return true
+end
+
+-- Stocked scouts of a nest that are in no party, by unit number.
+function brood.scouts(nest)
+  local list={}
+  local s=storage.fed_brood
+  if not (s and nest and nest.valid) then return list end
+  for _,record in pairs(s.stock) do
+    local u=record.unit
+    if record.origin==nest.unit_number and u.valid and units.is_scout(u.name) and not u.commandable.parent_group then
+      list[#list+1]=u
+    end
+  end
+  table.sort(list,function(a,b) return a.unit_number<b.unit_number end)
+  return list
+end
+
+-- The caller admits the scout to its party at once; a scout in a party is not offered again.
+function brood.take_scout(nest)
+  return brood.scouts(nest)[1]
+end
+
+function brood.ensure_scouts(tick,rules,nest)
+  local s=state(tick)
+  return scout_room(s,nest,rules) and scout_stock(s)<rules.scout_minimum
+    and start_scouts(s,nest,tick,rules,"scouts_hatched_auto") or false
+end
+
+function brood.scout_option(nest,tick,rules)
+  local s=state(tick)
+  if scout_room(s,nest,rules) and scout_stock(s)<scout_ceiling then
+    return {id="incubate-scout",label=labels["incubate-scout"]}
+  end
+end
+
+function brood.choose_scouts(nest,tick,rules)
+  return brood.scout_option(nest,tick,rules)~=nil and start_scouts(state(tick),nest,tick,rules,"scouts_hatched_model")
 end
 
 local function owns_paid_group(combat,group,unit_id)
@@ -230,13 +311,16 @@ local function progress_project(s,tick,rules,allowed)
   end
 end
 
-local function hatch(s,j,id,tick,rules,allowed)
-  if not local_nest(j.nest) or tick>j.expires or not allowed[j.branch] or (units.is_siege(nodes[j.branch].name) and not rules.siege_trial)
+-- A blocked hatchery keeps its clutch until the clutch expires.
+local function hatch(s,jobs,id,tick,rules,allowed)
+  local j=jobs[id]
+  local node=nodes[j.branch]
+  if not local_nest(j.nest) or tick>j.expires or not allowed[j.branch] or (units.is_siege(node.name) and not rules.siege_trial)
       or (j.branch=="siege-ii" and rules.difficulty~="hard" and rules.difficulty~="nightmare") then
-    s.failed=s.failed+j.remaining;s.jobs[id]=nil;return
+    s.failed=s.failed+j.remaining;jobs[id]=nil;return
   end
   if tick<j.due then return end
-  local surface,node=j.nest.surface,nodes[j.branch]
+  local surface=j.nest.surface
   for _=1,j.remaining do
     local pos=surface.find_non_colliding_position(node.name,j.nest.position,12,1)
     if not pos then break end
@@ -246,43 +330,61 @@ local function hatch(s,j,id,tick,rules,allowed)
     units.wait_at_nest(u)
     s.stock_size=s.stock_size+1;s.local_count[id]=(s.local_count[id] or 0)+1
     s.born=s.born+1;j.remaining=j.remaining-1
+    if j.funnel then funnel.count(j.funnel,1,"scout") end
   end
-  if j.remaining==0 then s.jobs[id]=nil end
+  if j.remaining==0 then jobs[id]=nil end
+end
+
+-- Nest order also determines placement when two hatcheries share open ground.
+local function hatch_all(s,jobs,tick,rules,allowed)
+  local ids={}
+  for id in pairs(jobs) do ids[#ids+1]=id end
+  table.sort(ids)
+  for _,id in ipairs(ids) do hatch(s,jobs,id,tick,rules,allowed) end
+end
+
+local function cancel(s,jobs)
+  for _,job in pairs(jobs) do s.failed=s.failed+job.remaining end
 end
 
 function brood.suspend()
   local s=storage.fed_brood
   if not s then return end
-  for _,job in pairs(s.jobs) do s.failed=s.failed+job.remaining end
-  s.jobs={};s.project=nil
+  cancel(s,s.jobs);cancel(s,s.scout_jobs)
+  s.jobs,s.scout_jobs,s.project={},{},nil
 end
 
-function brood.update(tick,rules)
+-- Scouts hatch at the given nursery whether or not past experience is used.
+-- Combat brood learns from experience and stops without it.
+function brood.update(tick,rules,nursery)
   local s=storage.fed_brood
   local allowed
-  if s and (s.active or s.maneuver or s.project or next(s.stock) or next(s.jobs)) then
+  if s and (s.active or s.maneuver or s.project or next(s.stock) or next(s.jobs) or next(s.scout_jobs)) then
     allowed=tech.allowed(game.forces.enemy,true)
     prune(s,allowed)
     if s.active and not allowed[s.active] then s.active=nil end
     if s.maneuver and not allowed[s.maneuver] then s.maneuver=nil end
   end
-  if not rules or not rules.experience or not rules.model_missions or not trials.learning() then
+  if not rules or not rules.model_missions then
     brood.suspend()
-    if storage.fed_brood then storage.fed_brood.research_tick=tick end
+    if s then s.research_tick=tick end
     return
   end
   s=state(tick)
+  hatch_all(s,s.scout_jobs,tick,rules,allowed)
+  brood.ensure_scouts(tick,rules,nursery)
+  if not rules.experience or not trials.learning() then
+    cancel(s,s.jobs)
+    s.jobs,s.project,s.research_tick={},nil,tick
+    return
+  end
   local periods=math.floor((tick-s.research_tick)/900)
   if periods>0 then
     s.research=math.min(24,s.research+periods)
     s.research_tick=s.research_tick+periods*900
   end
   progress_project(s,tick,rules,allowed)
-  -- Nest order also determines placement when two hatcheries share open ground.
-  local ids={}
-  for id in pairs(s.jobs) do ids[#ids+1]=id end
-  table.sort(ids)
-  for _,id in ipairs(ids) do hatch(s,s.jobs[id],id,tick,rules,allowed) end
+  hatch_all(s,s.jobs,tick,rules,allowed)
 end
 
 function brood.status(sector,front,tick,compact)
@@ -290,7 +392,9 @@ function brood.status(sector,front,tick,compact)
   if not compact then e=sector and trials.evidence(sector,front,tick) or trials.summary(tick) end
   local s=storage.fed_brood or {}
   local queued=0
-  for _,j in pairs(s.jobs or {}) do queued=queued+j.remaining end
+  for _,jobs in ipairs{s.jobs or {},s.scout_jobs or {}} do
+    for _,j in pairs(jobs) do queued=queued+j.remaining end
+  end
   local unlocked={}
   for _,branch in ipairs{"runner","armored","siege","siege-ii","stagger","breach-reserve"} do
     if s.unlocked and s.unlocked[branch] then unlocked[#unlocked+1]=branch end

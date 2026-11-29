@@ -1,10 +1,10 @@
 local director = {}
 
 local difficulty = {
-  easy =      {fronts=1, recon=1, recon_cap=4,  chase=120, recovery=120, route=false, reserve=false, feint=false},
-  medium =    {fronts=1, recon=2, recon_cap=6,  chase=180, recovery=90,  route=true,  reserve=false, feint=false},
-  hard =      {fronts=2, recon=2, recon_cap=8,  chase=240, recovery=60,  route=true,  reserve=true,  feint=false},
-  nightmare = {fronts=3, recon=3, recon_cap=10, chase=300, recovery=30,  route=true,  reserve=true,  feint=true}
+  easy =      {fronts=1, recon=1, recon_cap=4,  scouts=1, chase=120, recovery=120, route=false, reserve=false, feint=false},
+  medium =    {fronts=1, recon=2, recon_cap=6,  scouts=2, chase=180, recovery=90,  route=true,  reserve=false, feint=false},
+  hard =      {fronts=2, recon=2, recon_cap=8,  scouts=2, chase=240, recovery=60,  route=true,  reserve=true,  feint=false},
+  nightmare = {fronts=3, recon=3, recon_cap=10, scouts=3, chase=300, recovery=30,  route=true,  reserve=true,  feint=true}
 }
 
 local contacts = require("field.contact_map")
@@ -28,6 +28,7 @@ function director.rules(options)
     front_limit = tier.fronts,
     recon_limit = tier.recon,
     recon_cap = tier.recon_cap,
+    scout_minimum = tier.scouts,
     chase_ticks = tier.chase,
     recovery_ticks = tier.recovery * 60,
     alternate_route = tier.route,
@@ -271,6 +272,15 @@ function director.spend_brood(state,amount,tick,rules)
   if amount>state.credits then return false end
   state.credits=state.credits-amount
   state.brood_spent=(state.brood_spent or 0)+amount
+  return true
+end
+
+-- Scout clutches are paid from recon credits, like the missions that use them.
+function director.spend_recon(state,amount,tick,rules)
+  if not state or type(amount)~='number' or amount<1 or amount%1~=0 then return false end
+  director.advance(state,rules,tick,storage and storage.fed_combat)
+  if amount>state.recon_credits then return false end
+  state.recon_credits=state.recon_credits-amount
   return true
 end
 

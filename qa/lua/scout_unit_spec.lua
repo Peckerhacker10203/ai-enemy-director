@@ -95,7 +95,7 @@ local enemy={index=2,get_evolution_factor=function() return 0 end,
   get_friend=function() return false end,get_cease_fire=function() return false end}
 local nest={force=enemy,unit_number=7}
 defines={command={stop=1,wander=2,compound=3},distraction={none=0,by_enemy=1}}
-storage={fed_brood={stock={},stock_size=0,local_count={},jobs={}}}
+storage={fed_brood={stock={},stock_size=0,local_count={},jobs={},scout_jobs={}}}
 local function stocked(name,number)
   local u={valid=true,name=name,unit_number=number,force=enemy,active=true,ai_settings={join_attacks=true},commandable={}}
   u.commandable.set_command=function(c) u.commandable.command=c end
