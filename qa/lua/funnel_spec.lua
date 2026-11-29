@@ -5,7 +5,7 @@ local keys={"recon_launched","recon_returned","recon_lost","recon_timeout","reco
   "leads_offered","leads_chosen","leads_unlaunched","leads_mustered","leads_departed","leads_confirmed","leads_failed",
   "raids_launched","raids_ended","paid_objective_hits",
   "command_failures","command_reissues","lost_routes","escorts_offered","escorts_launched",
-  "scouts_hatched_auto","scouts_hatched_model","bookings_refused"}
+  "scouts_hatched_auto","scouts_hatched_model","bookings_refused","look_extensions"}
 local kinds={"scout","trail","escort","relay","search","probe","survey","lead","objective","defend","joint","front"}
 
 local fresh=funnel.status()

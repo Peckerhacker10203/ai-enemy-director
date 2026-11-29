@@ -439,6 +439,97 @@ do
 end
 print("PASS a gap filed on one side of the probe is looked through from the other side")
 
+-- R59: a budget that ends just when a clear look walk opens is extended once
+-- by 1,800 ticks, on the budget and the mission deadline alike.
+local funnel=require("field.funnel")
+local function extensions()
+  local row=funnel.status().by_kind.look_extensions
+  return funnel.status().look_extensions,row and row.trail or 0
+end
+-- The return estimate of the trail budget from where the scout stands.
+local function return_ticks(op,u)
+  local t=op.field_notes.trail
+  local path={u.position}
+  for i=#t.legs,1,-1 do path[#path+1]=t.legs[i] end
+  path[#path+1]=op.origin
+  return deadlines.length(path)/.3*1.25+300
+end
+-- A deadline the budget check at the given tick finds spent.
+local function spent_at(op,u,tick) op.deadline=tick+math.floor(return_ticks(op,u))+600 end
+-- Storage as a save holds it: plain tables, copied.
+local function reloaded(v)
+  if type(v)~="table" then return v end
+  local copy={}
+  for key,value in pairs(v) do copy[key]=reloaded(value) end
+  return copy
+end
+
+-- The budget would end at the station at y=80, where the look walk opens:
+-- the trip gets its one extension, walks to the gap and ties the card.
+do
+  local s,u,op,w,behind,arrive,clock=lagging_gap()
+  local t=op.field_notes.trail
+  walk_back_to_80(arrive)
+  u.position=point(59,92)
+  spent_at(op,u,clock.tick+1)
+  local before=op.deadline
+  local result=arrive(80,12)
+  assert(near(result.position,w.position),"The spent budget turned the scout home instead of extending it for the look walk")
+  equal(t.extended,clock.tick,"tick of the extension")
+  equal(op.deadline,before+1800,"deadline after the extension")
+  local total,trails=extensions()
+  assert(total==1 and trails==1,"The extension was not counted for the trail")
+  reach(s,op,u,clock.tick+1)
+  assert(op.field_notes.stage=="back" and t.ended=="objective","The assembler behind the gap did not turn the scout home")
+  result=home(s,op,u,clock.tick+2)
+  assert(result.outcome=="success","The scout did not deliver its probe")
+  local card=delivered_card(s,behind.unit_number)
+  assert(card and card.weak_point and card.weak_point.id==bases.book(s,n).weak_points[1].id,
+    "The card seen on the extended look walk was not tied to the gap")
+end
+print("PASS a budget ending at a clear look walk is extended once and the card is tied")
+
+-- The extension is used once per trip and kept across a save: when the
+-- budget is spent again on the extended look walk, the scout turns home
+-- although the way to the gap is still clear.
+do
+  local s,u,op,w,behind,arrive,clock=lagging_gap()
+  walk_back_to_80(arrive)
+  u.position=point(59,92)
+  spent_at(op,u,clock.tick+1)
+  local result=arrive(80,12)
+  assert(near(result.position,w.position),"The trip got no extension for its look walk")
+  local extended=op.deadline
+  op.field_notes=reloaded(op.field_notes)
+  local t=op.field_notes.trail
+  assert(t.extended==clock.tick,"The save lost the used extension")
+  u.position=point(60.5,90)
+  local tick=extended-extended%60+60
+  result=step(s,op,u,tick,false)
+  assert(op.field_notes.stage=="back" and t.ended=="budget","A spent extended budget did not turn the scout home")
+  equal(op.deadline,extended,"deadline after a second spent budget")
+  equal(t.extended,clock.tick,"tick of the one extension")
+  assert(extensions()==1,"A second extension was counted")
+end
+print("PASS a trip gets one extension only, also after a save")
+
+-- No clear look walk, no extension: the budget spent at the station at
+-- y=112, from where the walk to the gap cuts a gun's reach + 8, turns the
+-- scout home.
+do
+  local s,u,op,w,behind,arrive,clock=lagging_gap()
+  local t=op.field_notes.trail
+  arrive(112,-10)
+  arrive(128,-10)
+  u.position=point(59,112)
+  spent_at(op,u,clock.tick+1)
+  local before=op.deadline
+  arrive(112,0)
+  assert(op.field_notes.stage=="back" and t.ended=="budget","A spent budget without a clear look walk did not turn the scout home")
+  assert(t.extended==nil and op.deadline==before and extensions()==0,"A trip without a clear look walk got an extension")
+end
+print("PASS a spent budget without a clear look walk gets no extension")
+
 -- Ten uncovered poles behind the same gap, seen only from the weak point: each
 -- is an uncovered objective in sight and the walk ends with a weak point, but
 -- none pushes the gap out of the trip's list, the notebook keeps only the
