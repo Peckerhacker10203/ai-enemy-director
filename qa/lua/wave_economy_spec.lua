@@ -32,7 +32,7 @@ game={forces={enemy=enemy}}
 local registry={nests={},index={}}
 local guards={}
 local calls=0
-local surface={name='nauvis',get_pollution=function() return pollute end}
+local surface={name='nauvis',index=1,get_pollution=function() return pollute end}
 surface.find_entities_filtered=function(query)
   assert(query.radius==20 and query.type=='unit' and query.limit<=48,'census must stay local and bounded')
   calls=calls+1
@@ -218,7 +218,7 @@ local function died(n) callbacks.on_entity_died{entity=n,tick=game.tick} end
 game.tick=10
 died(spawner1);died(spawner1)
 assert(api.status().recent_nest_losses==1 and api.status().credits==3)
-spawner2.surface={name='gleba'}
+spawner2.surface={name='gleba',index=2}
 died(spawner2)
 assert(api.status().recent_nest_losses==1,'off-world event changed Nauvis funding')
 print('PASS evolving wave bank, bounded local evidence, three funded fronts, real unit cap and old saves')

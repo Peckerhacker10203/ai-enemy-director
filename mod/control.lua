@@ -12,6 +12,7 @@ local planner = require("campaign.operation_planner")
 local engagements = require("field.engagements")
 local session = require("inference.map_session")
 local intelligence = require("field.intelligence")
+local bases = require("field.bases")
 local missions = require("field.missions")
 local kinds = require("campaign.mission_kinds")
 local funnel = require("field.funnel")
@@ -236,6 +237,7 @@ end, damage_filters)
 
 script.on_event(defines.events.on_entity_died,function(event)
   if event.entity.type=="unit-spawner" then
+    bases.remove(storage.fed_combat,event.entity.unit_number)
     local o=map_rules.get()
     if o and o.enabled and o.recruitment=="free-units" and not game.simulation then
       budget.nest_lost(storage.fed_director,storage.fed_combat,event.entity,event.tick,budget.rules(o))
@@ -307,8 +309,8 @@ script.on_nth_tick(15, function(event)
           intelligence.observe(s,nest,event.tick,rules)
           colonies.sample(nest,event.tick)
           local slot=s.index[nest.unit_number]
-          local book=slot and s.nests[slot].notebook
-          if book and (next(book.cars or {}) or (book.last_alarm and event.tick-book.last_alarm<=900)) then
+          local own=slot and s.nests[slot].readings
+          if own and (next(own.cars or {}) or (own.last_alarm and event.tick-own.last_alarm<=900)) then
             s.watch_nests[nest.unit_number]=event.tick
           end
         end

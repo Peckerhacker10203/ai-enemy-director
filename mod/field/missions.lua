@@ -13,6 +13,7 @@ local units=require('campaign.brood_units')
 local arrival=require('field.arrival')
 local retry=require('field.command_retry')
 local deadlines=require('field.deadlines')
+local bases=require('field.bases')
 local missions={}
 
 local function near(a,b,radius)
@@ -51,8 +52,22 @@ local function nest_leg(op)
   return homeward(op) or op.spec.kind=='relay'
 end
 
-local function walk_home(op,unit)
+-- A carrier reports to its base at the living member nearest to it, which
+-- becomes the nest the trip answers to.
+local function walk_home(s,op,unit)
+  op.nest=bases.home(s,bases.get(s,op.base),unit) or op.nest
   walk(op,arrival.home_point(op.nest,unit))
+end
+
+-- When the nest a trip answers to dies or goes dormant, the trip answers to
+-- the nearest living member of its base; a homeward walk turns there.
+local function answering(s,op,unit)
+  if op.nest.valid and op.nest.active then return true end
+  local other=bases.home(s,bases.get(s,op.base),unit)
+  if not other then return false end
+  op.nest=other
+  if homeward(op) then walk_home(s,op,unit) end
+  return true
 end
 
 -- A completed walk can leave the courier outside the arrival radius, short of
@@ -122,7 +137,7 @@ function missions.launch(s,spec,rules,tick)
     group,scout,count=recruits.recruit(spec.nest,limit,rules.garrison or (rules.reserve and 3 or 2))
   end
   if not group then return end
-  local op={id=group.unique_id,group=group,scout=scout,spec=spec,nest=spec.nest,cost=count,
+  local op={id=group.unique_id,group=group,scout=scout,spec=spec,nest=spec.nest,base=bases.of(s,spec.nest).id,cost=count,
     sector=contacts.sector(spec.nest.position),origin=spec.nest.position,started=tick,recruits={},deaths=0}
   op.large_lead=large
   if large and rules.experience~=false then
@@ -159,7 +174,7 @@ end
 
 local function finish(s,op,tick,outcome,reason)
   if op.large_lead then bridge.cancel('operation','muster:'..op.id) end
-  local book=op.spec.kind=='probe' and op.nest.valid and s.index[op.nest.unit_number] and s.nests[s.index[op.nest.unit_number]].notebook
+  local book=op.spec.kind=='probe' and bases.book(s,op.nest)
   local route=book and book.approved
   local confirmed=route and op.field_notes and op.field_notes.approach and route.seen==op.field_notes.approach.seen
     and route.target==op.spec.contact_id and route.target
@@ -188,7 +203,7 @@ function missions.update(s,tick,rules)
     elseif not owned(op) then
       flow.command_lost(s,tick,op.group,op.recruits)
       result={outcome='aborted',reason='group ownership changed'}
-    elseif not op.nest.valid or not op.nest.active or op.nest.surface.peaceful_mode or op.nest.surface.no_enemies_mode then
+    elseif not answering(s,op,unit) or op.nest.surface.peaceful_mode or op.nest.surface.no_enemies_mode then
       result={outcome='aborted',reason='origin unavailable'}
     elseif op.large_lead and op.battle.muster then
       local point=op.battle.muster.point
@@ -198,7 +213,7 @@ function missions.update(s,tick,rules)
         schedule(op,point,op.first_leg,tick)
       elseif decision=='recall' then
         op.field_notes.stage='home'
-        walk_home(op,unit)
+        walk_home(s,op,unit)
         schedule(op,point,nil,tick)
       end
     elseif tick>=op.deadline then
@@ -218,7 +233,7 @@ function missions.update(s,tick,rules)
           if tile then walk(op,tile) end
         elseif op.spec.kind=='relay' then
           op.field_notes.stage,op.field_notes.route_failed='home',true
-          walk_home(op,unit)
+          walk_home(s,op,unit)
         else
           op.field_notes.stop={x=unit.position.x,y=unit.position.y}
         end
@@ -244,12 +259,12 @@ function missions.update(s,tick,rules)
           s.missions[id]=nil
         elseif op.large_lead then
           op.field_notes.stage='home'
-          walk_home(op,unit)
+          walk_home(s,op,unit)
         else
           result={outcome='aborted',reason='observed objective unavailable for handover'}
         end
       elseif result and result.position then
-        if homeward(op) then walk_home(op,unit) else walk(op,result.position) end
+        if homeward(op) then walk_home(s,op,unit) else walk(op,result.position) end
       elseif not arrived and not result and not retry.pending(op) then
         close_distance(op,unit,tick)
       end

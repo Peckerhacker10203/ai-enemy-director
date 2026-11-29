@@ -62,7 +62,7 @@ assert(tile.x==23 and arrival.home(crew)==tile and not asked,'a party keeps the 
 prototypes={entity={['small-biter']={collision_mask={layers={player=true,train=true}}}}}
 local intel=require('field.intelligence')
 local water,shallow={water_tile=true,player=true},{resource=true,doodad=true}
-local land={name='nauvis',shore=math.huge,shore_layers=water}
+local land={name='nauvis',index=1,shore=math.huge,shore_layers=water}
 function land.get_tile(x,y)
   local layers=x>=land.shore and math.abs(y)<(land.strait or math.huge) and land.shore_layers or {}
   return {collides_with=function(layer) return layers[layer]==true end}
@@ -78,7 +78,11 @@ function land.can_place_entity() entity_reads=entity_reads+1 return false end
 local n={name='biter-spawner',type='unit-spawner',unit_number=40,surface=land,valid=true,active=true,
   force=enemy,position=point(0)}
 local quiet={experience=false}
-local function notebook() return {nests={{id=40,nest=n}},index={[40]=1}} end
+local function notebook()
+  local s={nests={{id=40,nest=n}},index={[40]=1}}
+  require('field.bases').migrate(s)
+  return s
+end
 local function frontier(s)
   for _,v in ipairs(intel.propose(s,n,0,quiet)) do if v.kind=='scout' then return v end end
 end
@@ -135,14 +139,14 @@ package.loaded['field.intelligence']={eligible=function() return true end,
 local delivered=0
 package.loaded['campaign.colonies']={observe=function() return {} end,deliver=function() delivered=delivered+1 end}
 package.loaded['inference.map_session']={record=function() end}
-local map={name='nauvis'}
+local map={name='nauvis',index=1}
 local standable={[0]=3,[40]=35}
 local reads={}
 function map.find_non_colliding_position(name,center,radius,precision)
   reads[#reads+1]={name=name,x=center.x,radius=radius,precision=precision}
   return point(standable[center.x] or center.x,center.y)
 end
-local nest={valid=true,active=true,unit_number=4,surface=map,position=point(0)}
+local nest={name='biter-spawner',type='unit-spawner',force=enemy,valid=true,active=true,unit_number=4,surface=map,position=point(0)}
 local group,courier
 local orders,serial={},20
 package.loaded['field.recruitment']={recruit=function()
@@ -157,7 +161,8 @@ package.loaded['field.recruitment']={recruit=function()
   return group,courier,1
 end}
 local missions=require('field.missions')
-local camp={}
+local camp={nests={{id=4,nest=nest}},index={[4]=1}}
+require('field.bases').migrate(camp)
 local rules={recruit_limit=2,difficulty='medium'}
 local outbound={source='intel',kind='scout',id='arrival',nest=nest,position=point(40),limit=1}
 local id=missions.launch(camp,outbound,rules,100)

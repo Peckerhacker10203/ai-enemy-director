@@ -192,7 +192,7 @@ do
   bridge.record=record
   assert(outcomes[1][1]=='failure' and outcomes[1][2]:find('relay route failed',1,true),
     'a relay that never reached its receiver reports a failure')
-  local function cards(n) local e=s.nests[s.index[n.unit_number]] return e.notebook and #e.notebook.cards or 0 end
+  local function cards(n) return #require('field.bases').book(s,n).cards end
   assert(cards(receiver)==0 and cards(nest)==0,'the relayed report is filed nowhere')
 end
 

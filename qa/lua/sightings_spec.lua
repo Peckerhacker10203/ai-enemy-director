@@ -11,7 +11,7 @@ local player={index=1}
 game={forces={enemy=enemy,neutral={}}}
 prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
 defines={entity_status={working=1,no_power=2},command={attack=1,go_to_location=2}}
-local surface={name="nauvis",is_chunk_generated=function() return true end,get_pollution=function() return 10 end,
+local surface={name="nauvis",index=1,is_chunk_generated=function() return true end,get_pollution=function() return 10 end,
   get_tile=function() return {collides_with=function() return false end} end}
 surface.find_entities_filtered=function(q)
   -- Every read lies inside the living scout's own view.
@@ -43,6 +43,7 @@ local function fixture()
   storage={}
   units={}
   local s={nests={{id=40,nest=n}},index={[40]=1}}
+  require("field.bases").migrate(s)
   local u={type="unit",name="small-biter",surface=surface,force=enemy,unit_number=60,position=point(0),
     valid=true,active=true,prototype={vision_distance=28},health=15}
   local spec
@@ -94,7 +95,7 @@ do
   -- Delivery stores every card and offers two leads for distinct targets, best first.
   u.position=point(0)
   assert(step(s,op,u,120,true).outcome=="success")
-  local book=s.nests[1].notebook
+  local book=require("field.bases").book(s,s.nests[1].nest)
   assert(#book.cards==2 and book.cards[1].id==machine.unit_number,"Delivery lost a carried card")
   assert(funnel.status().cards_delivered==2,"Each stored card counts once")
   assert(#book.defenses==2,"Delivery lost a defense sighting")
@@ -216,7 +217,7 @@ do
   assert(#op.field_notes.cards==13)
   u.position=point(0)
   assert(step(s,op,u,120,true).outcome=="success")
-  local book=s.nests[1].notebook
+  local book=require("field.bases").book(s,s.nests[1].nest)
   assert(#book.cards==12,"Expected the notebook to keep 12 cards, got "..#book.cards)
   for _,card in ipairs(book.cards) do assert(card.id~=worst.unit_number,"The notebook kept its lowest-ranked card") end
   assert(funnel.status().cards_delivered==12,"Only stored cards count, got "..funnel.status().cards_delivered)
@@ -230,7 +231,7 @@ do
   u.position=point(0)
   op.field_notes.stage="home"
   assert(step(s,op,u,120,true).outcome=="success")
-  local book=s.nests[1].notebook
+  local book=require("field.bases").book(s,s.nests[1].nest)
   assert(#book.defenses==2)
   b.valid=false
   local c=gun(48,6)
@@ -251,7 +252,7 @@ local function home(s,op,u,tick)
   u.position=point(0)
   op.field_notes.stage="home"
   assert(step(s,op,u,tick,true).outcome=="success")
-  return s.nests[1].notebook
+  return require("field.bases").book(s,s.nests[1].nest)
 end
 local function card_missions(s,tick)
   local list={}
@@ -330,7 +331,7 @@ do
   assert(op.field_notes.stage=="home" and #op.field_notes.cards==2)
   u.position=point(0)
   assert(step(s,op,u,120,true).outcome=="success")
-  local book=s.nests[1].notebook
+  local book=require("field.bases").book(s,s.nests[1].nest)
   assert(#book.cards==1 and book.cards[1].id==other.unit_number,"A survey lost its other sightings")
   assert(#book.defenses==1 and book.defenses[1].id==guard.unit_number,"A survey lost its defense sightings")
 end
@@ -346,16 +347,18 @@ do
   local wall={id=8,seen=5,name="stone-wall",kind="wall",position=point(61)}
   local old_book={cards={wall,card}}
   local s={missions={[1]=scout,[2]=empty,[3]=current,[4]=plain},operations={[5]={field_notes={card=card}}},
-    nests={{notebook=old_book},{}}}
+    nests={{id=40,nest=n,notebook=old_book}},index={[40]=1}}
   intel.migrate(s)
   assert(#scout.field_notes.cards==1 and scout.field_notes.cards[1]==card and scout.field_notes.card==nil)
   assert(#scout.field_notes.defenses==0 and #empty.field_notes.cards==0 and #current.field_notes.cards==1)
   assert(not plain.field_notes and s.operations[5].field_notes.cards[1]==card)
-  assert(old_book.defenses and #old_book.defenses==0,"Old notebooks need defense sightings")
-  assert(#old_book.cards==1 and old_book.cards[1]==card,"Old defense cards must leave the notebook")
-  local converted,defenses,book_defenses=scout.field_notes.cards,scout.field_notes.defenses,old_book.defenses
+  local book=require("field.bases").book(s,n)
+  assert(not s.nests[1].notebook and book.defenses and #book.defenses==0,"The base notebook needs defense sightings")
+  assert(#book.cards==1 and book.cards[1]==card,"Old defense cards must leave the notebook")
+  local converted,defenses,book_defenses=scout.field_notes.cards,scout.field_notes.defenses,book.defenses
   intel.migrate(s)
-  assert(scout.field_notes.cards==converted and scout.field_notes.defenses==defenses and old_book.defenses==book_defenses
+  assert(scout.field_notes.cards==converted and scout.field_notes.defenses==defenses
+    and require("field.bases").book(s,n)==book and book.defenses==book_defenses and #book.cards==1
     and #converted==1 and current.field_notes.cards[1]==card,"A second migration changed converted notes")
   intel.migrate(nil)
 end

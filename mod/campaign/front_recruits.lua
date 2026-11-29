@@ -4,6 +4,7 @@ local intel=require("field.intelligence")
 local colonies=require("campaign.colonies")
 local brood=require("campaign.brood")
 local assembly=require('campaign.assembly_point')
+local bases=require('field.bases')
 local front={}
 
 function front.enabled(rules)
@@ -23,31 +24,41 @@ end
 
 local function distance(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 
--- Search registered neighbors only. A witnessed parent/daughter connection
--- can contribute across a longer route. Rotate the bounded window on launch.
+-- The origin's base raids together: its members come first, nearest to the
+-- origin first, then other registered neighbors. A witnessed parent/daughter
+-- connection can contribute across a longer route. Rotate the bounded window
+-- of other neighbors on launch.
 local function sources(s,origin,target,tick,rules)
-  local nearby={}
+  local function present(n) return n~=origin and contacts.is_nest(n) and n.active and n.surface==origin.surface end
+  local function allowed(n)
+    return colonies.raid_allowed(n,tick,rules) and (not target or intel.report_allowed(s,n,target,tick,rules))
+  end
+  local function nearest(a,b) return a.d<b.d or (a.d==b.d and a.nest.unit_number<b.nest.unit_number) end
+  local base=bases.of(s,origin)
+  local kin,nearby={},{}
+  for _,entry in ipairs(bases.members(s,base)) do
+    if present(entry.nest) and allowed(entry.nest) then kin[#kin+1]={nest=entry.nest,d=distance(origin.position,entry.nest.position)} end
+  end
   local sites=storage.fed_colonies and storage.fed_colonies.sites or {}
   local home=sites[origin.unit_number]
   for _,entry in ipairs(s.nests) do
     local n=entry.nest
-    if n~=origin and contacts.is_nest(n) and n.active and n.surface==origin.surface then
+    if present(n) and (not base or bases.of(s,n)~=base) then
       local d=distance(origin.position,n.position)
       local site=sites[n.unit_number]
       local family=home and site and (home.parent==site.id or site.parent==home.id)
-      if (d<=96^2 or (family and d<=224^2)) and colonies.raid_allowed(n,tick,rules)
-        and (not target or intel.report_allowed(s,n,target,tick,rules)) then
-        nearby[#nearby+1]={nest=n,d=d}
-      end
+      if (d<=96^2 or (family and d<=224^2)) and allowed(n) then nearby[#nearby+1]={nest=n,d=d} end
     end
   end
-  table.sort(nearby,function(a,b) return a.d<b.d or (a.d==b.d and a.nest.unit_number<b.nest.unit_number) end)
+  table.sort(kin,nearest)
+  table.sort(nearby,nearest)
   local list={origin}
+  for _,row in ipairs(kin) do list[#list+1]=row.nest end
   local e=s.nests[s.index[origin.unit_number]]
   local at=(e and e.donor_cursor or 0)
   -- Vanilla nests own at most seven animals. With three guards retained,
   -- a mature 60-animal front often needs considerably more than ten donors.
-  for i=1,math.min(rules.concentrated and 63 or 31,#nearby) do list[#list+1]=nearby[(at+i-1)%#nearby+1].nest end
+  for i=1,math.min((rules.concentrated and 63 or 31)-#kin,#nearby) do list[#list+1]=nearby[(at+i-1)%#nearby+1].nest end
   return list
 end
 

@@ -9,7 +9,7 @@ game={forces={enemy=enemy,neutral={}}}
 storage={}
 prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
 defines={entity_status={working=1},command={attack=1,go_to_location=2}}
-local surface={name="nauvis",is_chunk_generated=function() return true end,get_pollution=function() return 10 end,
+local surface={name="nauvis",index=1,is_chunk_generated=function() return true end,get_pollution=function() return 10 end,
   get_tile=function() return {collides_with=function() return false end} end}
 surface.find_entities_filtered=function(q)
   if observer then
@@ -30,6 +30,7 @@ local n={name="biter-spawner",type="unit-spawner",unit_number=40,surface=surface
 local rules={difficulty="medium",alternate_route=true,experience=true}
 local function fixture()
   local s={nests={{id=40,nest=n}},index={[40]=1}}
+  require("field.bases").migrate(s)
   local u={type="unit",name="small-biter",surface=surface,force=enemy,unit_number=60,position=point(0),
     valid=true,active=true,prototype={vision_distance=28},health=15}
   local machine={type="assembling-machine",name="assembling-machine-1",surface=surface,force=player,unit_number=82,

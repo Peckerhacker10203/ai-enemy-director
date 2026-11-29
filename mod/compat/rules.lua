@@ -1,4 +1,5 @@
 -- Profile keys isolate observations and host lessons across mod/setting changes.
+local bases=require('field.bases')
 local rules={}
 -- 0.7.3 saves already use this value in their combat and Mother Brain memory keys.
 -- Advance it when Director changes the rules that interpret those observations.
@@ -92,14 +93,11 @@ function rules.install(next_profile,existing)
       end
     end
     -- Preserve the sighting and its age. A removed prototype cannot be a target.
-    for _,entry in ipairs(combat.nests or {}) do
-      forget_shooter(entry.danger)
-      local book=entry.notebook
-      if book then book.routes,book.approved,book.industry,book.opening=nil,nil,nil,nil end
-      if book and book.cards then
-        for i=#book.cards,1,-1 do
-          if not retained_card(book.cards[i]) then table.remove(book.cards,i) end
-        end
+    for _,entry in ipairs(combat.nests or {}) do forget_shooter(entry.danger) end
+    for _,book in ipairs(bases.books(combat)) do
+      book.routes,book.approved,book.industry,book.opening=nil,nil,nil,nil
+      for i=#book.cards,1,-1 do
+        if not retained_card(book.cards[i]) then table.remove(book.cards,i) end
       end
     end
   end

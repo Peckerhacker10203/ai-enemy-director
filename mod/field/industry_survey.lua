@@ -3,6 +3,7 @@
 -- disclose destruction or a status change before the next actual visit.
 local contacts=require('field.contact_map')
 local units=require('campaign.brood_units')
+local bases=require('field.bases')
 local survey={}
 local producers={'mining-drill','assembling-machine','furnace','lab'}
 local function point(p) return {x=p.x,y=p.y} end
@@ -12,6 +13,8 @@ local function store(book)
   book.industry=book.industry or {checks={},effects={},sites={}}
   return book.industry
 end
+-- Each list keeps its newest rows within its limit.
+local kept={checks=4,effects=8,sites=10,shifts=8}
 local function prepend(list,row,limit)
   table.insert(list,1,row)
   if #list>limit then table.remove(list) end
@@ -36,7 +39,7 @@ function survey.strike(book,observation,tick)
   local checks=store(book).checks
   for _,check in ipairs(checks) do if check.pole==observation.pole then return end end
   observation.struck=tick
-  prepend(checks,observation,4)
+  prepend(checks,observation,kept.checks)
 end
 
 function survey.pending(book,tick)
@@ -63,7 +66,7 @@ function survey.returned(book,subject,verdict,tick)
       table.remove(state.checks,i)
       if not fresh(row.struck,tick,1800) then return end
       prepend(state.effects,{position=point(row.position),force_index=row.force_index,
-        machine=row.name,result=verdict,seen=tick},8)
+        machine=row.name,result=verdict,seen=tick},kept.effects)
       return true
     end
   end
@@ -124,7 +127,7 @@ function survey.deliver_landmark(book,note,tick,prediction)
     end
   end
   prepend(sites,{pole=note.pole,position=note.position,force_index=note.force_index,seen=tick,
-    empty=not note.running},10)
+    empty=not note.running},kept.sites)
 end
 function survey.depart(book,id,tick)
   for _,site in ipairs(book.industry and book.industry.sites or {}) do
@@ -194,7 +197,7 @@ function survey.deliver_shift(book,note)
   end
   site=site or {id=note.id,name=note.name,position=point(note.position),force_index=note.force_index,day=note.day,phases={}}
   site.seen=note.seen
-  prepend(sites,site,8)
+  prepend(sites,site,kept.shifts)
   if note.state=='working' then
     site.working=note.seen
     site.phases[note.phase]=nil
@@ -227,5 +230,18 @@ function survey.depart_shift(book,id,tick)
     if site.id==id then site.attempt=tick;return end
   end
 end
+-- A base's notebook takes over a member's survey notes, newest first.
+local merged={{'checks','struck','pole'},{'effects','seen'},{'sites','seen','pole'},{'shifts','seen','id'}}
+function survey.merge(book,old)
+  if not old.industry then return end
+  local industry=store(book)
+  for _,list in ipairs(merged) do
+    local name,date,key=list[1],list[2],list[3]
+    if industry[name] or old.industry[name] then
+      industry[name]=bases.merge(industry[name],old.industry[name],kept[name],date,key and function(row) return row[key] end)
+    end
+  end
+end
+
 return survey
 

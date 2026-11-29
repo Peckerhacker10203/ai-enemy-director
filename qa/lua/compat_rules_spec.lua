@@ -47,7 +47,7 @@ local gone={name='removed-gun',kind='electric-turret',front=plasma}
 local book={cards={radar,gone},routes={{shape='old'}},approved={shape='old'}}
 book.opening={seen=23,facility='old-machine'}
 storage.fed_combat.origin_reports={{id=1,seen=23}}
-storage.fed_combat.nests={{notebook=book}}
+storage.fed_combat.bases={{id=1,anchor={x=0,y=0},surface=1,members={},book=book}}
 local trip={id=52,spec={kind='scout',payload=gone,front=plasma},sector=colony.sector,cost=1,group={valid=false},
   field_notes={stage='home',cards={{id=21,seen=30,name='radar',kind='radar',front=plasma,risk=0,guns=0,approach_guns=0}},
     approach={shape='old'}}}

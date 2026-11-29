@@ -21,6 +21,9 @@ package.loaded['field.intelligence']={
   end
 }
 package.loaded['campaign.colonies']={observe=function() end,deliver=function() end}
+-- The origin is the only member of its base.
+package.loaded['field.bases']={of=function() return {id=1} end,get=function() return {id=1} end,
+  home=function() return nest end,book=function() end}
 package.loaded['inference.map_session']={record=function(...) reports[#reports+1]={...} end}
 local trips=require('field.missions')
 local s={}

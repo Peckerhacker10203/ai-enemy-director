@@ -13,6 +13,7 @@ local flow=require("field.recruitment_flow")
 local funnel=require("field.funnel")
 local retry=require("field.command_retry")
 local deadlines=require("field.deadlines")
+local bases=require("field.bases")
 local engagements = {}
 
 local MAX_NESTS = 512
@@ -33,10 +34,12 @@ local function remember(s, nest)
   if slot > MAX_NESTS then
     slot = s.replace
     s.replace = slot%MAX_NESTS+1
+    bases.remove(s,s.nests[slot].id)
     s.index[s.nests[slot].id] = nil
   end
   local entry = {id=id, nest=nest, targets={}}
   s.nests[slot], s.index[id] = entry, slot
+  bases.assign(s,entry)
   return entry
 end
 

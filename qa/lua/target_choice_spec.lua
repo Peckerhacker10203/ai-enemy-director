@@ -127,7 +127,8 @@ do
   local drill=f.entity('mining-drill','electric-mining-drill',22,0,f.player)
   drill.status=defines.entity_status.working
   defines.entity_status.no_power=2
-  local s={nests={{nest=n}},index={[n.unit_number]=1}}
+  local s={nests={{id=n.unit_number,nest=n}},index={[n.unit_number]=1}}
+  require("field.bases").migrate(s)
   local function offer(kind,t)
     for _,v in ipairs(i.propose(s,n,t,{experience=true,alternate_route=true})) do if v.kind==kind then return v end end
   end
@@ -147,7 +148,7 @@ do
   assert(result.outcome=='success' and trip.confirmed_supply_goal==drill.unit_number)
   assert(not offer('survey',110))
   assert(offer('lead',110).contact_id==drill.unit_number,'confirmed machine did not become a target')
-  local book=s.nests[1].notebook
+  local book=require("field.bases").book(s,s.nests[1].nest)
   assert(require('field.industry_survey').brief(book,110):find('no power'))
 end
 
@@ -195,16 +196,17 @@ do
   local f=fixture()
   local i=require('field.intelligence')
   local n=f.entity('unit-spawner','biter-spawner',0,0,f.enemy)
-  local s={nests={{nest=n}},index={[n.unit_number]=1}}
+  local s={nests={{id=n.unit_number,nest=n}},index={[n.unit_number]=1}}
+  require("field.bases").migrate(s)
   local rules={experience=true,alternate_route=true}
   local function exploration(t)
     for _,v in ipairs(i.propose(s,n,t,rules)) do if v.kind=='scout' then return v.position end end
   end
   local first=exploration(100)
   local dx,dy=0-first.x,0-first.y
-  local book=s.nests[1].notebook
-  book.rising,book.pollution=true,2
-  book.visits={{id=math.floor(dx/32)..','..math.floor(dy/32),seen=100,pollution=15,position={x=dx,y=dy}}}
+  -- The nest's own pollution readings stay with the nest; visits belong to its base.
+  s.nests[1].readings={rising=true,pollution=2}
+  require("field.bases").book(s,n).visits={{id=math.floor(dx/32)..','..math.floor(dy/32),seen=100,pollution=15,position={x=dx,y=dy}}}
   local next_point=exploration(250)
   assert(next_point.x*dx+next_point.y*dy>0,'field-measured plume did not steer the next scout')
   assert(next_point.x~=dx or next_point.y~=dy,'scout immediately revisited known plume site')

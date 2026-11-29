@@ -28,7 +28,7 @@ do
   game={forces={enemy=enemy,neutral={}}}
   prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
   defines={entity_status={working=1,no_power=2},command={attack=1,go_to_location=2}}
-  local surface={name='nauvis',is_chunk_generated=function() return true end,get_pollution=function() return 10 end,
+  local surface={name='nauvis',index=1,is_chunk_generated=function() return true end,get_pollution=function() return 10 end,
     get_tile=function() return {collides_with=function() return false end} end}
   surface.find_entities_filtered=function(q)
     if observer then
@@ -56,6 +56,7 @@ do
     local gun=building('ammo-turret',102,86,5,{is_building=true,attack_parameters={range=9}})
     things={machine,gun}
     local s={nests={{id=40,nest=n}},index={[40]=1}}
+    require("field.bases").migrate(s)
     local spec
     for _,v in ipairs(intel.propose(s,n,0,rules)) do if v.kind=='scout' then spec=v end end
     assert(spec and spec.position.x==48 and spec.position.y==0,'Expected an outbound scout waypoint at x=48')

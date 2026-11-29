@@ -7,7 +7,7 @@ game = {forces={enemy=enemy,neutral={}}}
 storage = {}
 prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
 defines = {entity_status={working=1},command={attack=1,go_to_location=2}}
-local surface = {name='nauvis',peaceful_mode=false,no_enemies_mode=false}
+local surface = {name='nauvis',index=1,peaceful_mode=false,no_enemies_mode=false}
 local entities, pollution = {}, {}
 local function point(x,y) return {x=x,y=y or 0} end
 local function distance(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
@@ -37,8 +37,11 @@ end
 local a,b,c,d=nest(10,0),nest(11,96),nest(12,192),nest(13,640)
 local unit=entity(30,'unit',point(0)); unit.force=enemy
 local rules={reserve=true,alternate_route=true,feint=true,difficulty='nightmare'}
+local bases=require('field.bases')
 local function state()
-  return {nests={{id=10,nest=a},{id=11,nest=b},{id=12,nest=c},{id=13,nest=d}},index={[10]=1,[11]=2,[12]=3,[13]=4}}
+  local s={nests={{id=10,nest=a},{id=11,nest=b},{id=12,nest=c},{id=13,nest=d}},index={[10]=1,[11]=2,[12]=3,[13]=4}}
+  bases.migrate(s)
+  return s
 end
 do
   local reports=require('field.origin_reports')
@@ -103,7 +106,7 @@ do
   local raid={id=80,group=group,nest=a,battle={corridor={gap=point(64)}},phase='interior_attack',
     paid_only=true,target=goal,target_id=goal.unit_number,recruits={[990]=true}}
   intel.report_opening(campaign,raid,fighter,goal,90)
-  local book=campaign.nests[1].notebook
+  local book=bases.book(campaign,a)
   intel.deliver_opening(campaign,raid,100)
   assert(not book.opening,'a distant hit reached a planner without a messenger')
   fighter.position=point(6)
@@ -135,16 +138,16 @@ do
 end
 do
   local campaign=state()
-  local receiver=campaign.nests[1]
+  local receiver=bases.book(campaign,a)
   storage={fed_compatibility={signature='p1-test',integrations={bobwarfare='2.1.0'}}}
   local bearer=entity(973,'unit',point(70));bearer.force=enemy
   local target=entity(974,'radar',point(71))
   intel.impact(campaign,a,target,90,bearer)
-  assert(#receiver.notebook.cards==0,'a distant field hit reached the nest before its witness')
+  assert(#receiver.cards==0,'a distant field hit reached the nest before its witness')
   target.valid=false
   bearer.position=point(2)
   intel.observe(campaign,a,110,{experience=false})
-  assert(#receiver.notebook.cards==1 and receiver.notebook.cards[1].id==974 and receiver.notebook.cards[1].seen==90)
+  assert(#receiver.cards==1 and receiver.cards[1].id==974 and receiver.cards[1].seen==90)
   bearer.valid=false
   storage={}
 end

@@ -19,6 +19,7 @@ local planner = {}
 local industry_survey=require('field.industry_survey')
 local target_purpose=require('field.target_purpose')
 local origin_reports=require('field.origin_reports')
+local bases=require('field.bases')
 
 -- Keep only aggregate counts. Targets, routes and entity references never enter this history.
 local function review_window(s,tick)
@@ -643,6 +644,21 @@ function planner.model_operation(offer,tick,options,gate)
     forecast.recruit_limit=offer.saving_limit
   end
   local window=s.nests[s.offer]
+  -- What a nest can send now: recruits for fronts, and scouts.
+  local spares={}
+  local function spare(nest)
+    local row=spares[nest.unit_number]
+    if not row then
+      local garrison=(offer.reserve and 3 or 2)+colonies.garrison(nest)
+      local capacity=recruitment.capacity(nest,offer.recruit_limit,garrison)
+      -- A scout is paid from recon credits, so it needs one spare unit whatever the bank holds.
+      row={capacity=capacity,scouts=offer.recon_open and (capacity>0 and capacity or recruitment.capacity(nest,1,garrison)) or 0}
+      spares[nest.unit_number]=row
+    end
+    return row.capacity,row.scouts
+  end
+  -- Members of one base offer their base's missions under one identity.
+  local offered_intel={}
   local checked_colonies={}
   local function colony_offers(nest)
     local id=nest.unit_number
@@ -661,10 +677,7 @@ function planner.model_operation(offer,tick,options,gate)
         if raiding and watching and watching.source and watching.source.nest==e.nest then
           observed_origin=e.nest
         end
-        local garrison=(offer.reserve and 3 or 2)+colonies.garrison(e.nest)
-        local capacity=recruitment.capacity(e.nest,offer.recruit_limit,garrison)
-        -- A scout is paid from recon credits, so it needs one spare unit whatever the bank holds.
-        local scouts=offer.recon_open and (capacity>0 and capacity or recruitment.capacity(e.nest,1,garrison)) or 0
+        local capacity,scouts=spare(e.nest)
         if raiding and colonies.raid_allowed(e.nest,tick,offer) then
             local local_targets=contacts.model_targets(e.nest,tick)
             review.origins=review.origins+1
@@ -692,9 +705,10 @@ function planner.model_operation(offer,tick,options,gate)
                   raid.purpose_rank,raid.purpose=v.purpose_rank,v.purpose
                   -- Keep role and observed cover in the first 40 bytes when the UDP budget compacts a menu.
                   describe_raid(raid,v.front,v.risk,v.guns,v.approach_guns)
-                  local effect=offer.experience and industry_survey.history(e.notebook,v.entity,tick)
+                  local book=bases.book(s,e.nest)
+                  local effect=offer.experience and industry_survey.history(book,v.entity,tick)
                   if effect then raid.label=raid.label..' '..effect end
-                  local opening=offer.experience and intelligence.opening_history(e.notebook,v.entity.position,tick)
+                  local opening=offer.experience and intelligence.opening_history(book,v.entity.position,tick)
                   if opening then raid.label=raid.label..' '..opening end
                   local losses=offer.experience and strategy.loss_pattern(contacts.sector(v.entity.position),v.front,tick)
                   if losses then raid.label=raid.label..' '..losses end
@@ -713,7 +727,11 @@ function planner.model_operation(offer,tick,options,gate)
         elseif raiding then count_reason(review,"origin_unavailable") end
         if capacity>0 or scouts>0 or front_recruits.enabled(offer) or (offer.experience and offer.model_missions and not nurseries[e.nest.unit_number]) then
           for _,spec in ipairs(intelligence.propose(s,e.nest,tick,offer)) do
-            if slot_open(spec,offer) and eligible(s,spec,offer,tick) then
+            local first=not offered_intel[spec.id]
+            offered_intel[spec.id]=true
+            if first and slot_open(spec,offer) and eligible(s,spec,offer,tick) then
+              -- A mission drawn from base knowledge can leave from another member.
+              local origin_capacity,origin_scouts=spare(spec.nest)
               if spec.report and engagements.goal_available(s,spec.contact_id) then
                 local count=front_recruits.lead_capacity(s,spec,tick,offer,stock)
                 if count>6 then
@@ -723,12 +741,12 @@ function planner.model_operation(offer,tick,options,gate)
                 end
               end
               if slot_class(spec)=='recon' then
-                if scouts>0 then recon[#recon+1]=spec end
-              elseif capacity>0 or spec.capacity then leads[#leads+1]=spec
-              elseif spec.report and not nurseries[e.nest.unit_number] then
+                if origin_scouts>0 then recon[#recon+1]=spec end
+              elseif origin_capacity>0 or spec.capacity then leads[#leads+1]=spec
+              elseif spec.report and not nurseries[spec.nest.unit_number] then
                 local orders=actions.brood_candidates({spec},tick,offer)
                 for _,order in ipairs(orders) do nursery[#nursery+1]=order end
-                if #orders>0 then nurseries[e.nest.unit_number]=true end
+                if #orders>0 then nurseries[spec.nest.unit_number]=true end
               end
             end
           end

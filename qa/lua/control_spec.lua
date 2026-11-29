@@ -19,7 +19,7 @@ settings={global={}}
 data={extend=function(_,entries) for _,v in ipairs(entries) do settings.global[v.name]={value=v.default_value} end end}
 dofile('mod/settings.lua')
 local enemy = {get_friend=function() return false end,get_cease_fire=function() return false end}
-local surface = {name='nauvis',get_random_chunk=function() end,peaceful_mode=false,
+local surface = {name='nauvis',index=1,get_random_chunk=function() end,peaceful_mode=false,
   get_tile=function() return {collides_with=function() return false end} end,
   find_non_colliding_position=function(_,p) return {x=p.x,y=p.y} end}
 prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
@@ -399,7 +399,7 @@ end
 trip.scout.position={x=field.x,y=field.y}
 handlers.on_entity_damaged{cause=trip.scout,entity=miner,tick=615,final_damage_amount=2,final_health=248}
 step(630)
-local book=storage.fed_combat.nests[1].notebook
+local book=require('field.bases').book(storage.fed_combat,storage.fed_combat.nests[1].nest)
 assert(#book.cards==0 and not storage.fed_combat.nests[1].contacts,'scout report delivered without returning')
 trip.scout.position={x=0,y=0}
 step(645)

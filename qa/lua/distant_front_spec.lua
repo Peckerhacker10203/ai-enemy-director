@@ -61,7 +61,7 @@ local function scenario(change,preferred)
     local choice
     for _,v in ipairs(candidates) do if v.id=='incubate-ranged' then choice=v end end
     assert(choice and not choice.target and actions.current(choice,645,rules),'returned report cannot propose remote research')
-    local card=s.nests[s.index[n.unit_number]].notebook.cards[1]
+    local card=require('field.bases').book(s,n).cards[1]
     card.health=card.health-25
     assert(not actions.purchase(choice,646,rules),'delayed research used an outdated scout report')
     card.health=card.health+25
