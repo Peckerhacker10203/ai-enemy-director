@@ -121,6 +121,17 @@ do
   assert(s.recon_credits==3 and s.credits==2,'a refused booking charged credits')
 end
 
+-- Live reconnaissance outside the ledger fills slots for booking as well.
+do
+  local s=budget.new(0,medium)
+  budget.advance(s,medium,5400)
+  assert(budget.book_recon(s,90,1,5400,assert(budget.offer(s,medium,5400,0,false,0))))
+  local offer=assert(budget.offer(s,medium,5400,0,false,2),'open fronts lost the offer')
+  assert(offer.front_gate==nil and offer.free_recon==0 and not offer.recon_open,'live reconnaissance left a slot open')
+  assert(not budget.book_recon(s,91,1,5400,offer,1),'a scout was booked past the live recon limit')
+  assert(s.recon_credits==2 and s.credits==12 and s.recon_booked[91]==nil,'a refused booking charged credits')
+end
+
 -- A lower limit holds new reconnaissance back until the load is under it.
 do
   local s=budget.new(0,medium)
