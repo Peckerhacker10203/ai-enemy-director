@@ -266,7 +266,9 @@ end
 -- otherwise live promise.
 local function origins(s,priority,tick,rules)
   local entries=priority and {priority} or {}
-  local sighting=origin_reports.take(s,tick)
+  -- An industry sighting is spent only on a draft that can offer its raid.
+  local sighting
+  if not rules.front_gate then sighting=origin_reports.take(s,tick) end
   if sighting and sighting~=priority then entries[#entries+1]=sighting end
   local scent=scent_origin(storage.fed_director,s,tick,priority,sighting,rules)
   if scent then entries[#entries+1]=scent end
@@ -478,7 +480,8 @@ function planner.model_operation(offer,tick,options,gate)
         session.applied("plan")
         directives.accept(link,plan,storage.fed_generation,tick,link.plan_sector,nil,'mother-brain',plan_request)
         offer.recruit_limit=math.min(offer.recruit_limit,storage.fed_director.credits)
-        if offer.recruit_limit==0 then offer=nil end
+        -- An empty bank gates fronts; reconnaissance and a waiting plan stay.
+        if offer.recruit_limit==0 then offer.front_gate,offer.free_fronts=offer.front_gate or 'no_credits',0 end
       end
     elseif not (plan=='test-route' or plan=='verify-supply') or (subject and subject.condition and
         offer and tick<subject.deadline and not engagements.has_alarm(tick) and eligible(s,subject.condition,offer,tick)) then

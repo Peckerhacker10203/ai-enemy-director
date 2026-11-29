@@ -85,7 +85,7 @@ offer.garrison=2
 local trip
 for _,v in ipairs(intel.propose(s,nest,900,offer)) do if v.kind=='trail' then trip=v end end
 local id,count=missions.launch(s,assert(trip,'no trail on offer'),offer,900)
-assert(id and budget.book_recon(account,id,1,900,offer,count-1),'the trail was not booked')
+assert(id and budget.book_recon(account,id,1,offer,count-1),'the trail was not booked')
 local op=s.missions[id]
 local scout=op.scout
 assert(scout.name=='fed-scout-biter','the trail left without a stocked scout')

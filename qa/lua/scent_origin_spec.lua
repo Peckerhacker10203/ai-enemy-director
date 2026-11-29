@@ -157,6 +157,20 @@ do
 end
 print('PASS a listed nest passes the scent place on')
 
+-- A draft whose fronts are gated keeps an industry sighting for the next
+-- draft that can raid it.
+do
+  local w=planning{0,0,0,0,0,0,0,0,0,30,20,10}
+  local panel=w.f.entity('solar-panel','solar-panel',1020,0,w.f.player)
+  w.s.origin_reports={{id=10,goal=panel,seen=600}}
+  local gated=assert(budget.offer(w.state,w.rules,600,0,false))
+  gated.front_gate='no_credits'
+  planner.model_operation(gated,600,{brain='off',difficulty='medium',experience=false})
+  assert(#w.s.origin_reports==1,'a gated draft spent the industry sighting')
+  assert(w.draft(660):sub(1,2)=='10','the next open draft did not take the sighting first')
+end
+print('PASS a gated draft keeps its industry sighting')
+
 -- Without polluted nests the four places rotate exactly as before.
 do
   local w=planning{0,0,0,0,0,0,0,0,0,0,0,0}

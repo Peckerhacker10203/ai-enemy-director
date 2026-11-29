@@ -302,7 +302,7 @@ do
   assert(#ids==2 and class(ids[1])=='recon' and ids[2]=='wait','an empty bank hid reconnaissance')
   local id,count,kind=w.choose(broke,615,ids[1])
   assert(id and count==1 and kind=='recon','an empty bank stopped a scout')
-  assert(budget.book_recon(w.state,id,1,615,broke,count-1) and w.state.recon_credits==1 and w.state.credits==0,
+  assert(budget.book_recon(w.state,id,1,broke,count-1) and w.state.recon_credits==1 and w.state.credits==0,
     'the scout was not booked from recon credits')
 end
 print('PASS scouts launch and book with an empty bank')
@@ -319,7 +319,7 @@ do
   assert(scout and tally(ids).recon==1,'a reserve with no spare credits hid reconnaissance')
   local id,count,kind=w.choose(reserved,615,scout)
   assert(id and count==1 and kind=='recon','a reserve with no spare credits stopped a scout')
-  assert(budget.book_recon(w.state,id,1,615,reserved,count-1) and w.state.credits==credits and w.state.recon_credits==1,
+  assert(budget.book_recon(w.state,id,1,reserved,count-1) and w.state.credits==credits and w.state.recon_credits==1,
     'a scout under the reserve touched the bank')
 end
 print('PASS scouts ignore a strategic reserve with nothing to spare')
@@ -429,3 +429,25 @@ do
   assert(#ids==8 and ids[7]=='incubate-scout' and ids[8]=='wait','the maximal draft broke the eight-option limit: '..table.concat(ids,','))
 end
 print('PASS a maximal draft keeps scout breeding and wait within eight options')
+
+-- A strategist's brood purchase that empties the bank gates the fronts but
+-- keeps the offer: the same update still drafts reconnaissance.
+do
+  local w=scene()
+  local current,purchase=actions.current,actions.purchase
+  actions.current=function() return true end
+  actions.purchase=function() w.state.credits=0 return true end
+  local clutch={id='incubate-ranged',label='Incubate ranged',source='brood',kind='brood',nest=w.nest,sector='nauvis/0,0'}
+  local link=storage.fed_link
+  link.plan,link.plan_sector,link.plan_purchases=nil,'nauvis/0,0',{['incubate-ranged']=clutch}
+  queued={plan='incubate-ranged'}
+  menu=nil
+  local open=w.offer(600,0,2)
+  planner.model_operation(open,600,{brain='off',difficulty='hard',experience=false,economy={start_credits=40,credit_cap=40,recruit_max=6}})
+  actions.current,actions.purchase=current,purchase
+  assert(open.front_gate=='no_credits' and open.free_fronts==0,'the emptied bank did not gate the fronts')
+  local ids={}
+  for i,v in ipairs(menu or {}) do ids[i]=v.id end
+  assert(tally(ids).recon==1 and tally(ids).front==0,'the purchase discarded the reconnaissance draft: '..table.concat(ids,','))
+end
+print('PASS a plan purchase that empties the bank keeps reconnaissance')

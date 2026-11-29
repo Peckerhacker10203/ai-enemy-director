@@ -107,7 +107,7 @@ do
   local credits,recon=account.credits,account.recon_credits
   local id,count=missions.launch(w.s,assert(w.offered('trail',200,offer)),offer,200)
   equal(count,1,'trail party')
-  assert(budget.book_recon(account,id,1,200,offer,count-1),'the trail was not booked')
+  assert(budget.book_recon(account,id,1,offer,count-1),'the trail was not booked')
   equal(account.recon_credits,recon-1,'recon credits after a trail')
   equal(account.credits,credits,'bank credits after a trail')
   equal(account.recon_booked[id],1,'trail booking')
@@ -210,7 +210,7 @@ do
   equal(op.deadline,missions.deadline(trail.route,.2,600),'the escort walks at its slowest member')
   local account=storage.fed_director
   local credits,recon=account.credits,account.recon_credits
-  assert(budget.book_recon(account,id,1,600,offer,count-1),'the escort was not booked')
+  assert(budget.book_recon(account,id,1,offer,count-1),'the escort was not booked')
   missions.booked(w.s,id)
   equal(counted('escorts_launched','escort'),1,'escorts_launched')
   equal(counted('recon_launched','escort'),1,'recon_launched of the escort')
@@ -246,7 +246,7 @@ do
   offer.recruit_limit=math.min(offer.recruit_limit,2)
   id,count=missions.launch(small.s,assert(small.offered('escort',600,offer)),offer,600)
   equal(count,3,'escorts sized by the bank')
-  assert(budget.book_recon(storage.fed_director,id,1,600,offer,count-1) and storage.fed_director.credits==0,
+  assert(budget.book_recon(storage.fed_director,id,1,offer,count-1) and storage.fed_director.credits==0,
     'the booking refused a group that formed')
   -- The escort's budget counts the walk home at its slowest member's speed:
   -- 140 tiles out at tick 4,980 leave time at the scout's own speed, not at

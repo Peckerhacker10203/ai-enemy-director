@@ -371,7 +371,7 @@ end
 -- Scouts are paid from recon credits, escorts from the main bank. A recon
 -- booking does not pace raids and is not an operation. The offer's recon_open
 -- counts live reconnaissance; the ledger count covers bookings since the offer.
-function director.book_recon(state, id, scouts, tick, offer, escorts)
+function director.book_recon(state, id, scouts, offer, escorts)
   escorts=escorts or 0
   if not offer or not offer.recon_open or not id or state.booked[id] or state.recon_booked[id] or type(scouts)~='number'
      or scouts<1 or scouts%1~=0 or type(escorts)~='number' or escorts<0 or escorts%1~=0 then return false end

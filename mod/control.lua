@@ -355,7 +355,7 @@ script.on_nth_tick(15, function(event)
   local booked
   if class=="recon" then
     -- The scout pays from recon credits; the rest of the party are escorts paid from the bank.
-    booked=budget.book_recon(state,id,1,event.tick,offer,count-1)
+    booked=budget.book_recon(state,id,1,offer,count-1)
     if booked then missions.booked(engagements.state(),id) end
   else
     booked=budget.book(state,id,count,event.tick,offer)
