@@ -4,6 +4,7 @@ using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
+using EnemyDirector.Host;
 using GegnerKI.Brain;
 
 static class Checks
@@ -82,6 +83,11 @@ static class Checks
             using var brain=new BrainService(directory);
             brain.Begin("w","s","n999","off",true);
             Check(!brain.Record(Episode("new","node","n999",500,"Refused write")), "read-only SQLite degrades without acknowledging writes");
+            string reason="";
+            using (var db=new Sqlite(file))
+                try { _=db.Rows("CREATE TABLE refused(x)").ToList(); }
+                catch(IOException e) { reason=LogReason.Of(e); }
+            Check(reason=="HostFault: SQLite error 8", "a refused SQLite write keeps its fixed log text");
         }
         finally { File.SetAttributes(file,FileAttributes.Normal); }
     }

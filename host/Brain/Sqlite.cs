@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
+using EnemyDirector.Host;
 
 namespace GegnerKI.Brain;
 
@@ -32,7 +33,7 @@ sealed class Sqlite : IDisposable
     }
     static void Check(int status)
     {
-        if (status != 0) throw new IOException($"SQLite error {status.ToString(CultureInfo.InvariantCulture)}");
+        if (status != 0) throw new HostFault($"SQLite error {status.ToString(CultureInfo.InvariantCulture)}");
     }
     public string[]? One(string sql, params string[] values) => Rows(sql, values).FirstOrDefault();
     public IEnumerable<string[]> Rows(string sql, params string[] values)
