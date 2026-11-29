@@ -60,7 +60,8 @@ end
 local function assembler(x,y) return building("assembling-machine","assembling-machine-1",x,y) end
 
 -- A scout waits three tiles east of the nest; pollution rises toward +x unless a scene says otherwise.
-local function fixture(field)
+-- The base's recent lost routes, when given, are filed before the trip begins.
+local function fixture(field,routes)
   game={forces={enemy=enemy,player=player,neutral={}}}
   prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
   defines={entity_status={working=1},command={attack=1,go_to_location=2}}
@@ -70,6 +71,7 @@ local function fixture(field)
   water=nil
   local s={nests={{id=40,nest=n}},index={[40]=1}}
   bases.migrate(s)
+  if routes then bases.book(s,n).lost_routes=routes end
   local u={type="unit",name="fed-scout-biter",surface=surface,force=enemy,unit_number=60,position=point(3),
     valid=true,active=true,prototype={vision_distance=40,speed=.3},health=15}
   local spec={source="intel",kind="trail",nest=n,position=point(0),id="trail:40:scent",pursuit="trail:40",limit=1}
@@ -579,15 +581,13 @@ do
     equal(t.turrets[1].reach,range,kind.." reach")
     local across=line_x-(range+8)
     assert(near(result.position,point(across)),"The scout did not back out to reach + 8 from the "..kind.." line")
-    -- Arriving at step k, the scout plans step k + 1. From reach + 8 tiles of
-    -- a rocket line it sees no turret: once its own views have covered reach
-    -- + 8 + 48 = 92 tiles past the one it saw, at step 6, the line is out of
-    -- view and the scout walks back.
+    -- Arriving at step k, the scout plans step k + 1. From reach + 8 = 44
+    -- tiles of a rocket line it sees no turret and none of the line, so its
+    -- views cover none of it and it steps on like along the other lines.
     for k=0,6 do
       result=reach(s,op,u,200+k)
       assert(near(u.position,point(across,-16*k)),"The scout left the "..kind.." perimeter at step "..k)
-      local planned=(k<6 or kind~="rocket") and -16*(k+1) or -16*5
-      assert(result.position and near(result.position,point(across,planned)),"The scout did not plan its "..kind.." walk after step "..k)
+      assert(result.position and near(result.position,point(across,-16*(k+1))),"The scout did not plan its "..kind.." walk after step "..k)
     end
     local found={}
     for _,card in ipairs(op.field_notes.cards) do found[card.id]=true end
@@ -1205,3 +1205,32 @@ do
   equal(#op.field_notes.weak_points,0,"weak points of a line that ends")
 end
 print("PASS a side ends from what the lagging scout saw: past a gap it steps on to the far turret, a line that ends ends it")
+
+-- Every heading has a recent loss, so the trip keeps reach + 16 tiles: the
+-- stations along a flamethrower line stand 46 tiles out, beyond the scout's
+-- 40 tiles of sight. Its views there saw none of the line and cover none of
+-- it, so the side runs to its eight-step cap instead of ending once the
+-- scout has walked 94 tiles past the last flamethrower.
+do
+  local losses={}
+  for heading=0,270,90 do losses[#losses+1]={heading=heading,seen=0} end
+  local s,u,op=fixture(function(p) return math.max(0,p.x)+0.01*p.y end,losses)
+  local t=op.field_notes.trail
+  equal(t.margin,16,"margin with every heading lost")
+  line("flame",-200,0,8)
+  meet(s,op,u,40)
+  local probe=t.perimeter
+  local ended
+  local plan=trail.perimeter_step
+  trail.perimeter_step=function(notes,unit,tick,...)
+    local before=probe.switched
+    local p,reason=plan(notes,unit,tick,...)
+    if not before and probe.switched and not ended then ended={steps=#probe.path-1} end
+    return p,reason
+  end
+  lagging(s,op,u,6000)
+  trail.perimeter_step=plan
+  assert(ended,"The side of a line seen from beyond sight never ended")
+  equal(ended.steps,8,"steps of a side whose line the scout never saw")
+end
+print("PASS views beyond sight of the line cover none of it: a wide-margin flamethrower side runs to its cap")

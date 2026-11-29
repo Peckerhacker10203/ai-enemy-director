@@ -532,7 +532,8 @@ end
 -- The line ahead is seen out once the scout's own views have covered reach +
 -- 8 + 48 tiles past the last seen turret along the side's direction, with no
 -- further turret in them: the line has ended or turned out of view. A view
--- covers the line as far ahead as the scout's sight reaches it across.
+-- covers the line as far ahead as the scout's sight reaches it across; a view
+-- at sight or farther across from the line saw none of it and covers nothing.
 local function seen_out(t,probe,unit)
   local d,last=probe.dir
   for _,turret in ipairs(t.turrets) do
@@ -545,7 +546,7 @@ local function seen_out(t,probe,unit)
   for _,v in ipairs(probe.views or {}) do
     local x,y=v.x-a.x,v.y-a.y
     local across=x*d.y-y*d.x
-    covered=math.max(covered,x*d.x+y*d.y+math.sqrt(math.max(0,sight*sight-across*across)))
+    if across*across<sight*sight then covered=math.max(covered,x*d.x+y*d.y+math.sqrt(sight*sight-across*across)) end
   end
   return covered>=last.turret.reach+t.margin+stray
 end
