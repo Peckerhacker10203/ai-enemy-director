@@ -46,7 +46,7 @@ end
 
 -- The slot to free, or nil when every entry is protected. An entry whose nest
 -- is gone is freed on sight. A living entry is protected while it stands in
--- the scent list, the trail-scouting origins, or while its base has an active
+-- the scent list (the trail origins), or while its base has an active
 -- job or a card younger than report_ticks. The hand visits at most two laps:
 -- the first clears every second chance, the second finds an unused entry.
 local function victim(s,tick)

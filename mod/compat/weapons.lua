@@ -145,7 +145,6 @@ local function ammo_index()
   ammunition=catalog
   return catalog
 end
-function weapons.ammunition(category) return ammo_index()[category] or {} end
 local function describe(p,name,kind)
   local class,known=identify(name,kind)
   local a=attack_for(p,kind)

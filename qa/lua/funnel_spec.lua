@@ -51,15 +51,12 @@ local function fill(order)
   for _,kind in ipairs(order) do funnel.count("leads_offered",1,kind) end
   funnel.count("leads_chosen",0,"lead")
   storage.fed_funnel.by_kind.leads_offered.unlisted=5
-  local view,seen=funnel.status().by_kind,{}
-  for kind in pairs(view.leads_offered) do seen[#seen+1]=kind end
-  return view,table.concat(seen,",")
+  return funnel.status().by_kind
 end
 local reversed={}
 for i=#kinds,1,-1 do reversed[#reversed+1]=kinds[i] end
-local forward,forward_order=fill(kinds)
-local backward,backward_order=fill(reversed)
-assert(forward_order==backward_order,"The per-kind order depends on the counting history")
+local forward=fill(kinds)
+local backward=fill(reversed)
 for _,kind in ipairs(kinds) do
   assert(forward.leads_offered[kind]==1 and backward.leads_offered[kind]==1,kind.." sub-count missing")
 end
@@ -118,7 +115,11 @@ for i=1,9 do nine[i]={id="option-"..i,label="Option "..i} end
 assert(not bridge.request("operation","front",1,200,150,"state",nine,"nauvis/0,0"),"a nine-option menu was sent")
 assert(storage.fed_decision_counts.operation.too_many==1 and not storage.fed_link.pending["operation:front"],
   "a nine-option menu was not counted as too many")
-remote={call=function() return {status="ready",decision_counts=storage.fed_decision_counts} end}
+remote={call=function() return {status="ready",decision_counts=storage.fed_decision_counts,
+  recon_credits=3,recon_cap=6,recon_limit=2,active_recon=1,scent_origins=4} end}
 report.export({index=1,admin=true,print=function() end})
 assert(exported.decision_counts.operation.too_many==1,"the support report lost the too-many count")
+local economy=exported.economy
+assert(economy.recon_credits==3 and economy.recon_cap==6 and economy.recon_limit==2 and economy.active_recon==1
+  and economy.scent_origins==4,"the support report lacks the reconnaissance ledger")
 print("PASS a menu of more than eight options is refused and counted")

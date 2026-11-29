@@ -133,7 +133,7 @@ assert(intel.step(s,op,scout,240,true,quiet).outcome=='success',
 -- Missions walk home to the free tile and re-walk to the nearest standable tile.
 local seen={}
 package.loaded['field.intelligence']={eligible=function() return true end,
-  begin=function(_,trip) trip.field_notes={stage='out'} end,scout_timeout=function() end,
+  begin=function(_,trip) trip.field_notes={stage='out'} end,
   step=function(_,trip,_,_,arrived)
     seen.arrived=arrived
     local plan=seen.plan
