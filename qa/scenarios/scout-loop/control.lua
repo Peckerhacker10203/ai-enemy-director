@@ -224,6 +224,14 @@ local function trip_id(op)
   end
 end
 
+-- Follows the trip q.op through a regroup: q.mid becomes the id it runs
+-- under now. True while the trip runs.
+local function follow(q)
+  local mid=trip_id(q.op)
+  if mid then q.mid=mid end
+  return mid~=nil
+end
+
 local function card(book,id)
   for _,c in ipairs(book.cards) do if c.id==id then return c end end
 end
@@ -266,17 +274,17 @@ function recon_slot.update(q,tick)
       check(d.credits==q.before.credits and d.recon_credits==q.before.recon-1,'the scout was not paid from recon credits',
         {before=q.before,credits=d.credits,recon=d.recon_credits})
       check(kind_count(counts(),'recon_launched',op.spec.kind)==1,'recon launch not counted')
-      q.mid,q.kind,q.stage=mid,op.spec.kind,'raid'
+      q.op,q.mid,q.kind,q.stage=op,mid,op.spec.kind,'raid'
     end
   elseif q.stage=='raid' then
-    check(s.missions[q.mid],'the reconnaissance ended before a raid was offered')
+    check(follow(q),'the reconnaissance ended before a raid was offered')
     local id=pick('^raid:',function(id) return id==raid end)
     if id then q.stage='raided' q.chosen=tick end
   elseif q.stage=='raided' then
     for id,op in pairs(s.operations) do
       if op.objective==q.goal then
         check(d.booked[id]~=nil and d.recon_booked[id]==nil,'the raid was not booked as a front',{fronts=d.booked})
-        check(s.missions[q.mid] and d.recon_booked[q.mid],'the scout lost its recon slot when the raid launched')
+        check(follow(q) and d.recon_booked[q.mid],'the scout lost its recon slot when the raid launched')
         check(table_size(d.booked)==1 and table_size(d.recon_booked)==1,'unexpected ledger contents',
           {fronts=d.booked,recon=d.recon_booked})
         return pass{recon_kind=q.kind,recon=q.recon,raid=raid,raid_members=#op.group.members,ticks=tick-q.start}
@@ -313,7 +321,7 @@ function spawner_return.update(q,tick)
     local op,mid=mission(q.trail)
     if op then q.op,q.mid,q.scout,q.stage=op,mid,op.scout,'trip' end
   elseif q.stage=='trip' then
-    if s.missions[q.mid] then
+    if follow(q) then
       q.far=math.max(q.far or 0,q.scout.valid and distance(q.scout.position,q.nest.position) or 0)
       return
     end
@@ -360,9 +368,9 @@ function two_sightings.update(q,tick)
     if id then q.trail,q.stage=id,'out' end
   elseif q.stage=='out' then
     local op,mid=mission(q.trail)
-    if op then q.mid,q.scout,q.stage=mid,op.scout,'trip' end
+    if op then q.op,q.mid,q.scout,q.stage=op,mid,op.scout,'trip' end
   elseif q.stage=='trip' then
-    if s.missions[q.mid] then return end
+    if follow(q) then return end
     local status=counts()
     check(kind_count(status,'recon_returned','trail')==1,'the trail scout did not return',status)
     local book=bases.book(s,q.nest)
@@ -416,7 +424,7 @@ function trail_250.update(q,tick)
       q.op,q.mid,q.scout,q.stage=op,mid,op.scout,'trip'
     end
   elseif q.stage=='trip' then
-    if s.missions[q.mid] then
+    if follow(q) then
       if q.scout.valid then q.far=math.max(q.far or 0,distance(q.scout.position,q.nest.position)) end
       return
     end
@@ -531,9 +539,9 @@ function lost_routes.setup(tick)
   director(12,6)
   return {nest=nest,cluster=cluster,stage='first',heading=heading({x=0,y=0},d),cells=line_plume(o,d.x,d.y,3,20,30,0)}
 end
-local function lost_trip(q,tick,s,next_stage)
-  local op=s.missions[q.mid]
-  if op then
+local function lost_trip(q,tick,next_stage)
+  if follow(q) then
+    local op=q.op
     if not q.killed and op.scout.valid then
       q.from=q.from or {x=op.scout.position.x,y=op.scout.position.y}
       if distance(op.scout.position,q.from)<16 then return end
@@ -559,11 +567,11 @@ function lost_routes.update(q,tick)
   elseif q.stage=='first-out' then
     local op,mid=mission(q.first)
     if op then
-      q.mid,q.first_heading,q.stage=mid,op.field_notes.trail.sent.heading,'first-trip'
+      q.op,q.mid,q.first_heading,q.stage=op,mid,op.field_notes.trail.sent.heading,'first-trip'
       check(turn(q.first_heading,q.heading)<=30,'the first trail did not follow the plume',{sent=q.first_heading,plume=q.heading})
     end
   elseif q.stage=='first-trip' then
-    if lost_trip(q,tick,s,'avoid') then
+    if lost_trip(q,tick,'avoid') then
       local book=bases.book(s,q.nest)
       local row=book.lost_routes and book.lost_routes[1]
       check(row and turn(row.heading,q.first_heading)<1,'the loss did not record the route',book.lost_routes)
@@ -591,9 +599,9 @@ function lost_routes.update(q,tick)
     if id then q.third,q.stage=id,'second-out' end
   elseif q.stage=='second-out' then
     local op,mid=mission(q.third)
-    if op then q.mid,q.stage=mid,'second-trip' end
+    if op then q.op,q.mid,q.stage=op,mid,'second-trip' end
   elseif q.stage=='second-trip' then
-    if lost_trip(q,tick,s,'escort') then
+    if lost_trip(q,tick,'escort') then
       local book=bases.book(s,q.nest)
       check(#book.lost_routes>=2,'the second loss was not recorded',book.lost_routes)
     end
@@ -716,8 +724,8 @@ function perimeter_gap.update(q,tick)
     local op,mid=mission(q.trail)
     if op then q.op,q.mid,q.scout,q.stage=op,mid,op.scout,'trip' end
   elseif q.stage=='trip' then
-    local op=s.missions[q.mid]
-    if op then
+    if follow(q) then
+      local op=q.op
       if q.scout.valid then
         local p=q.scout.position
         q.path=q.path or {}
@@ -811,9 +819,9 @@ function end_to_end.update(q,tick)
     if id then q.trail,q.stage=id,'out' end
   elseif q.stage=='out' then
     local op,mid=mission(q.trail)
-    if op then q.mid,q.stage=mid,'trip' end
+    if op then q.op,q.mid,q.stage=op,mid,'trip' end
   elseif q.stage=='trip' then
-    if s.missions[q.mid] then return end
+    if follow(q) then return end
     check(kind_count(counts(),'recon_returned','trail')==1,'the scout did not bring the sighting home',counts())
     q.stage='lead'
   elseif q.stage=='lead' then
@@ -830,12 +838,13 @@ function end_to_end.update(q,tick)
     local op,mid=mission(q.lead)
     if op then
       check(d.booked[mid]~=nil and d.recon_booked[mid]==nil,'the lead was not booked as a front',d.booked)
-      q.mid,q.size,q.mustered,q.stage=mid,op.cost,op.large_lead==true,'march'
+      q.op,q.mid,q.size,q.mustered,q.stage=op,mid,op.cost,op.large_lead==true,'march'
     end
   elseif q.stage=='march' then
+    local marching=follow(q)
     local op=s.operations[q.mid]
     if op and op.objective==q.goal then q.stage='attack' q.adopted=tick return end
-    check(s.missions[q.mid],'the lead ended without handing over to an attack')
+    check(marching,'the lead ended without handing over to an attack')
   elseif q.stage=='attack' then
     local status=counts()
     if status.paid_objective_hits>0 then
@@ -905,29 +914,30 @@ function save_new.setup(tick)
     'the in-flight scout was not migrated',op and op.field_notes)
   check(bases.of(s,op.nest),'the origin nest has no base after migration')
   check(s.operations[saved.raid],'the booked raid did not survive the load')
-  return {saved=saved,stage='moved',scout=op.scout}
+  return {saved=saved,stage='moved',op=op,mid=saved.mission,scout=op.scout}
 end
 function save_new.update(q,tick)
   local s=engagements.state()
   local d=storage.fed_director
-  local id,raid=q.saved.mission,q.saved.raid
+  local raid=q.saved.raid
   if q.stage=='moved' then
     if tick-q.start<30 then return end
-    check(d.recon_booked[id] and not d.booked[id],'the scout booking did not move to the recon ledger',
+    follow(q)
+    check(d.recon_booked[q.mid] and not d.booked[q.mid],'the scout booking did not move to the recon ledger',
       {fronts=d.booked,recon=d.recon_booked})
     if s.operations[raid] then check(d.booked[raid],'the raid lost its front booking',d.booked) end
     q.stage='trip'
   elseif q.stage=='trip' then
-    if s.missions[id] then
-      check(d.recon_booked[id],'the in-flight scout lost its recon booking')
+    if follow(q) then
+      check(d.recon_booked[q.mid],'the in-flight scout lost its recon booking')
       return
     end
     local status=counts()
     check(kind_count(status,'recon_returned','scout')==1,'the migrated scout did not return home',status)
-    check(d.recon_booked[id]==nil and d.booked[id]==nil,'the finished scout left a stuck booking',{d.booked,d.recon_booked})
+    check(d.recon_booked[q.mid]==nil and d.booked[q.mid]==nil,'the finished scout left a stuck booking',{d.booked,d.recon_booked})
     if not s.operations[raid] then check(d.booked[raid]==nil,'the finished raid left a stuck booking',d.booked) end
     check(q.scout.valid,'the migrated carrier died at home')
-    pass{mission=id,raid=raid,raid_live=s.operations[raid]~=nil,cards_delivered=status.cards_delivered,ticks=tick-q.start}
+    pass{mission=q.saved.mission,raid=raid,raid_live=s.operations[raid]~=nil,cards_delivered=status.cards_delivered,ticks=tick-q.start}
   end
 end
 
