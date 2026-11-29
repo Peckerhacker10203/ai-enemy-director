@@ -1,15 +1,17 @@
 -- The nest registry: s.nests is a dense array of at most 512 entries and
 -- s.index maps a nest's unit number to its slot. remember is the only path
 -- that writes either. A full registry evicts with second-chance (clock)
--- eviction: the planner, the census, the observation cursor and mission
--- launches touch the entries they use, and the hand s.replace clears a
+-- eviction. Only real use touches an entry: the planner drafting the nest
+-- as an origin, a mission or operation launching from it, and a card
+-- delivered to its base at this member. Cursors that visit every nest by
+-- construction (census, observation) do not. The hand s.replace clears a
 -- touched entry once before it may take that slot. A new entry starts
 -- untouched, so a nest nothing has used yet goes before one in use. The new
 -- nest takes the evicted slot in place, so the array stays dense, its length
 -- never shrinks and every cursor over it stays valid.
 local contacts=require('field.contact_map')
 local bases=require('field.bases')
-local intelligence=require('field.intelligence')
+local budget=require('campaign.wave_budget')
 local registry={limit=512}
 local LIMIT=registry.limit
 
@@ -36,17 +38,20 @@ end
 
 local function recent_card(book,tick)
   for _,card in ipairs(book.cards) do
-    if card.seen<=tick and tick-card.seen<=intelligence.report_ticks then return true end
+    if card.seen<=tick and tick-card.seen<=bases.report_ticks then return true end
   end
   return false
 end
 
 -- The slot to free, or nil when every entry is protected. An entry whose nest
--- is gone is freed on sight. A living entry is protected while its base has an
--- active job or a card younger than report_ticks. The hand visits at most two
--- laps: the first clears every second chance, the second finds an unused entry.
+-- is gone is freed on sight. A living entry is protected while it stands in
+-- the scent list, the trail-scouting origins, or while its base has an active
+-- job or a card younger than report_ticks. The hand visits at most two laps:
+-- the first clears every second chance, the second finds an unused entry.
 local function victim(s,tick)
-  local busy,fresh=busy_bases(s),{}
+  local busy,fresh,scented=busy_bases(s),{},{}
+  local director=storage.fed_director
+  for _,e in ipairs(director and budget.scent_origins(director,s,tick) or {}) do scented[e.id]=true end
   local function protected(base)
     if busy[base.id] then return true end
     if fresh[base.id]==nil then fresh[base.id]=recent_card(base.book,tick) end
@@ -58,7 +63,7 @@ local function victim(s,tick)
     local e=s.nests[slot]
     if not contacts.is_nest(e.nest) then return slot end
     local base=bases.get(s,e.base)
-    if not (base and protected(base)) then
+    if not (scented[e.id] or (base and protected(base))) then
       if not e.used then return slot end
       e.used=false
     end

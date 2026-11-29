@@ -18,8 +18,6 @@ local min_wave_spacing = 300
 local opening_size = 6
 local recruitment=require('field.recruitment')
 local colonies=require('campaign.colonies')
--- The registry module directly: field.engagements loads this module through campaign.brood.
-local nest_registry=require('field.nest_registry')
 
 function director.rules(options)
   local tier = difficulty[options.difficulty] or difficulty.medium
@@ -140,7 +138,6 @@ local function observe_nests(state,registry,rules,tick,payday)
     local n=entry.nest
     entry.census,entry.air=nil,nil
     if usable(n) then
-      nest_registry.touch(registry,n.unit_number)
       sampled[n.unit_number]=true
       if n.surface.get_pollution then
         entry.air={tick=tick,value=math.min(100,n.surface.get_pollution(n.position))}

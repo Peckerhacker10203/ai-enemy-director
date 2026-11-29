@@ -79,13 +79,13 @@ do
   assert(#bases.book(s,guarded).cards==1)
   for i=2,LIMIT do spawn(i) end
   for i=1,10000 do
-    game.tick=math.floor(i*intel.report_ticks/10000)
+    game.tick=math.floor(i*bases.report_ticks/10000)
     spawn(LIMIT+i)
     assert(s.index[guarded.unit_number],'a nest with a fresh card was evicted')
   end
   consistent(s)
   local id=bases.of(s,guarded).id
-  game.tick=intel.report_ticks+1
+  game.tick=bases.report_ticks+1
   for i=1,2*LIMIT do spawn(LIMIT+10000+i) end
   assert(not s.index[guarded.unit_number] and not s.bases[id],'an expired card still protected its base')
   consistent(s)
@@ -140,16 +140,51 @@ do
   consistent(s)
 end
 
--- The income census touches the nests its batch samples.
+-- Visits are no use: a nest the census samples on every pass is evicted
+-- after one lap without use, while a drafted origin keeps its place.
+do
+  local _,s,spawn,combat=world()
+  local budget=require('campaign.wave_budget')
+  local rules=budget.rules{difficulty='medium'}
+  local bank=budget.new(0,rules)
+  local nests={}
+  for i=1,LIMIT do nests[i]=spawn(i) end
+  combat.migrate(s)
+  for _,e in ipairs(s.nests) do e.used=true end
+  local drafted=nests[2]
+  local tick=1800
+  local function census()
+    bank.census_next=1
+    budget.advance(bank,rules,tick,s)
+    tick=tick+120
+  end
+  for i=1,2 do
+    census()
+    combat.touch(s,drafted.unit_number)
+    local cost=visits(s,function() spawn(LIMIT+i) end)
+    assert(cost<=2*LIMIT+1,'an insert visited more than two laps')
+  end
+  assert(not s.index[nests[1].unit_number] and not s.index[nests[3].unit_number],
+    'a nest only the census visited kept its place')
+  assert(s.index[drafted.unit_number],'a drafted origin was evicted')
+  consistent(s)
+end
+
+-- A nest in the standing scent list, a trail-scouting origin, is protected
+-- while its row stands.
 do
   local _,s,spawn=world()
   local budget=require('campaign.wave_budget')
-  local rules=budget.rules{difficulty='medium'}
-  local dead=spawn(1)
-  for i=2,4 do spawn(i) end
-  dead.valid=false
-  budget.advance(budget.new(0,rules),rules,1800,s)
-  for _,e in ipairs(s.nests) do assert(e.used==(e.nest~=dead),'the census touched the wrong nests') end
+  storage.fed_director=budget.new(0,budget.rules{difficulty='medium'})
+  local polluted=spawn(1)
+  for i=2,LIMIT do spawn(i) end
+  storage.fed_director.scent={{id=polluted.unit_number,value=50,tick=0}}
+  for i=1,3*LIMIT do spawn(LIMIT+i) end
+  assert(s.index[polluted.unit_number],'a scent-row nest was evicted')
+  storage.fed_director.scent={}
+  for i=1,2*LIMIT do spawn(4*LIMIT+i) end
+  assert(not s.index[polluted.unit_number],'a nest kept its protection after its scent row went')
+  consistent(s)
 end
 
 -- Old registries count every entry as used.
@@ -161,4 +196,4 @@ do
   for _,e in ipairs(s.nests) do assert(e.used==true,'migration left an entry unused') end
 end
 
-print('PASS nest registry: clock eviction, protected bases, refused inserts, bounded visits, census touches and migration')
+print('PASS nest registry: clock eviction, protected bases, refused inserts, bounded visits, visits without use, scent rows and migration')

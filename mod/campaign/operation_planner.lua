@@ -962,7 +962,6 @@ function planner.try_operation(rules, tick)
     local e = s.nests[s.offer]
     s.offer = s.offer%#s.nests+1
     if contacts.is_nest(e.nest) and e.nest.active and not e.nest.surface.peaceful_mode and not e.nest.surface.no_enemies_mode then
-      engagements.touch(s,e.id)
       -- Wave and observation cursors can diverge during cooldowns. Refresh
       -- these at most four origins to keep a busy world from starving a front.
       e.targets = contacts.structures(e.nest,tick)

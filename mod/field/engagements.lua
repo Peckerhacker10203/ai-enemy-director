@@ -157,6 +157,7 @@ local function start(s,rules,tick,nest,target,kind,model,group,first,count,trip,
   if not first_order or not orders.apply_order(op,1,options,first_order.id,tick) then return end
   intelligence.observe_industry(op,tick)
   s.operations[op.id] = op
+  engagements.touch(s,nest.unit_number)
   return op.id, count
 end
 

@@ -307,7 +307,6 @@ script.on_nth_tick(15, function(event)
       s.watch_nests=s.watch_nests or {}
       local function see(nest)
         if nest and nest.valid and nest.active and not nest.surface.peaceful_mode and not nest.surface.no_enemies_mode then
-          engagements.touch(s,nest.unit_number)
           intelligence.observe(s,nest,event.tick,rules)
           colonies.sample(nest,event.tick)
           local slot=s.index[nest.unit_number]
