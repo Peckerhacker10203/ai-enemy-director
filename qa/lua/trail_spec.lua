@@ -537,6 +537,7 @@ do
   planner.model_operation(offer,660,{brain='off',difficulty='medium',experience=false})
   local id='trail:'..w.nest.unit_number..':scent'
   assert(labels and labels[id] and labels[id]:find(trail.label,1,true),'the menu did not offer the trail')
+  dofile('qa/lua/host_contract.lua')(w.s.proposed,'trail draft')
   equal(menu[#menu],'wait','last option')
 end
 print("PASS the planner offers a trail from a scent nest without spare recruits")

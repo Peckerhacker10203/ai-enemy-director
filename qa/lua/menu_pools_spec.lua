@@ -424,7 +424,7 @@ local function maximal()
   o.free_fronts,o.saving_limit,o.recruit_limit=2,7,10
   local ids=w.draft(o,600)
   mobilization.capacity,mobilization.concentrate,joint.ready=capacity,concentrate,ready
-  return ids
+  return ids,w
 end
 do
   local ids=maximal()
@@ -488,3 +488,11 @@ do
   assert(count==6,'a slow unit that would not march rejected the lead: '..count)
 end
 print('PASS lead capacity counts the travel of the units that march')
+
+-- The released host's contract holds on every option of a maximal Phase 1 draft.
+do
+  local ids,w=maximal()
+  assert(#w.s.proposed==#ids,'the drafted candidates differ from the sent menu')
+  dofile('qa/lua/host_contract.lua')(w.s.proposed,'maximal draft')
+end
+print('PASS a maximal draft keeps the host contract on ids, labels and size')

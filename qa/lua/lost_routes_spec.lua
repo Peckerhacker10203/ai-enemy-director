@@ -380,6 +380,7 @@ do
     planner.model_operation(assert(budget.offer(account,w.rules,tick,0,false,0)),tick,
       {brain='off',difficulty='medium',experience=false})
     assert(labels and not labels[lone],'the menu offered a lone trail beside the escort')
+    dofile('qa/lua/host_contract.lua')(w.s.proposed,'escort draft')
     if labels[escort] then
       drafts=drafts+1
       assert(labels[escort]:find(trail.escort_label,1,true),'the escort label')

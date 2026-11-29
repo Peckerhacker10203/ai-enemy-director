@@ -270,6 +270,8 @@ do
     return table.concat(menu,'\n'),built
   end
   local plain,plain_links=drafted(false)
+  -- The drafted lead, relay and their labels keep the released host's contract.
+  dofile('qa/lua/host_contract.lua')(storage.fed_combat.proposed,'base-knowledge draft')
   local kept,kept_links=drafted(true)
   assert(plain:find('lead:',1,true) and plain:find('relay:',1,true),'the scene drafts no lead or relay:\n'..plain)
   assert(kept==plain,'the memo changed the drafted menu:\n'..kept..'\nvs\n'..plain)
