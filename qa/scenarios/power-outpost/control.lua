@@ -61,7 +61,8 @@ script.on_nth_tick(30,function(event)
     assert(u.teleport{plant.position.x+3,plant.position.y})
     local returning=intel.step(state.campaign,trip,u,tick,true,rules)
     assert(returning and returning.position and not trip.confirmed_supply_goal)
-    assert(not survey.brief(bases.book(state.campaign,n),tick),'survey reached home early')
+    local book=assert(bases.book(state.campaign,n),'registered nest has no base notebook')
+    assert(not survey.brief(book,tick),'survey reached home early')
     trip.destination=arrival.home_point(n,u)
     local verdict=trip.field_notes.verdict
     local expected=script.test_arg=='single-supply' and 'interrupted' or 'working'
