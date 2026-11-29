@@ -16,6 +16,7 @@ local deadlines=require("field.deadlines")
 local bases=require("field.bases")
 local registry=require("field.nest_registry")
 local units=require("campaign.brood_units")
+local ordered=require("field.ordered")
 local engagements = {}
 
 local ALARM_TICKS = 360
@@ -570,7 +571,9 @@ function engagements.update(tick, rules)
   observe_nest(s,tick,rules.model_missions)
   rally.update(s,tick,rules)
   local active = {}
-  for id, op in pairs(s.operations) do
+  -- Operations can compete for one goal or slot in one tick: they move by id.
+  for _,id in ipairs(ordered.keys(s.operations)) do
+    local op=s.operations[id]
     local escort_pending=battle.update_rescue(op,tick)
     -- An escort walks home on its own, also after its parent ended, and
     -- keeps its own deadline when its re-issues are exhausted.

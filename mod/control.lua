@@ -24,6 +24,7 @@ local battle = require("field.battle")
 local retry = require("field.command_retry")
 local corridor=require('field.breach_corridor')
 local turret_reaction = require("field.turret_reaction")
+local ordered = require("field.ordered")
 
 local function mode(world_options)
   if not world_options.enabled then return "disabled" end
@@ -326,9 +327,12 @@ script.on_nth_tick(15, function(event)
       end
       -- Prioritize the few currently observed fronts. Even with 96 quiet nests
       -- the background cursor revisits a nest within 180 simulation ticks.
+      -- Base members share alarms, so the order of the looks decides which
+      -- member claims one: nests are looked at by unit number.
       if event.tick%60==0 then
-        for _,op in pairs(s.operations) do see(op.nest) end
-        for id,seen in pairs(s.watch_nests) do
+        for _,id in ipairs(ordered.keys(s.operations)) do see(s.operations[id].nest) end
+        for _,id in ipairs(ordered.keys(s.watch_nests)) do
+          local seen=s.watch_nests[id]
           if event.tick-seen>600 or not s.index[id] then s.watch_nests[id]=nil
           else see(s.nests[s.index[id]].nest) end
         end

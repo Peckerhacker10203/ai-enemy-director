@@ -17,6 +17,7 @@ local bases=require('field.bases')
 local funnel=require('field.funnel')
 local trail=require('field.trail')
 local budget=require('campaign.wave_budget')
+local ordered=require('field.ordered')
 local missions={}
 
 local function near(a,b,radius)
@@ -304,7 +305,9 @@ end
 
 function missions.update(s,tick,rules)
   local active,regrouped={},{}
-  for id,op in pairs(s.missions or {}) do
+  -- Trips can compete for one goal in one tick: they move by id.
+  for _,id in ipairs(ordered.keys(s.missions)) do
+    local op=s.missions[id]
     local result
     local unit=op.scout
     if op.large_lead and op.group.valid and not op.field_notes.bearer and
