@@ -47,6 +47,7 @@ local function initialize()
   session.init()
   battle.reindex_escorts(storage.fed_combat)
   missions.migrate(storage.fed_combat)
+  battle.migrate(storage.fed_combat)
   engagements.migrate(storage.fed_combat)
   if existing then corridor.reconfigure(storage.fed_combat) end
   if not storage.fed_director then storage.fed_director = budget.new(game.tick,budget.rules(options)) end

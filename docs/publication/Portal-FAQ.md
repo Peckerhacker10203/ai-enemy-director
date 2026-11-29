@@ -38,6 +38,12 @@ The **violet siege spitter** is a slower big-spitter variant with longer reach. 
 
 The amber **runner biter** has 30% more speed and 20% less health than a big biter. The blue **armored biter** has 45% more health and 20% less speed. A turret whose manual priority list covers only the parent species may pass over the new brood. Select the turret in reach and run `/enemy-director-target-families`, or bind **Include enemy variants in selected turret priorities**. It extends the existing priorities and preserves circuit-controlled lists.
 
+## How do I stop enemy scouts?
+
+Deny them information. The pale **scout biter** deals no damage, has 15 health and sees 40 tiles. It keeps 8 tiles beyond the reach of every turret it has seen, and a trail scout turns home the first time it is hit. Your turret line mainly decides how much the scout gets to see. A scout looking past a complete line sees about 14 tiles behind gun turrets, 8 behind laser turrets, 2 behind flamethrowers and nothing behind rocket turrets. Gaps of 24 tiles or more and buildings no turret covers are exactly what it reports.
+
+Combat robots, vehicles, spidertrons and you can still catch a scout. A killed scout reports nothing. Its base remembers the heading it lost the scout on and avoids it for five minutes. After two losses on similar headings, the next scout may come with up to four ordinary units that absorb fire but do not fight. [How the colony remembers](https://github.com/Peckerhacker10203/ai-enemy-director-WIP-/blob/main/docs/How-the-director-works.md#what-the-colony-remembers)
+
 ## Can the colony attack a building from an unfamiliar mod?
 
 Yes. If your warehouse is within sight, belongs to a hostile force, can take damage and has a stable entity ID, the Director can offer it as a raid target. It uses the building's Factorio prototype to recognize infrastructure. A working assembler making ammunition has an observable purpose. Storing ammunition in a warehouse gives it no such priority.

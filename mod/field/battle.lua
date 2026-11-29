@@ -269,6 +269,24 @@ function battle.reindex_escorts(s)
   end
 end
 
+-- Recalls and escorts saved by 0.11 walk to the spawner centre and record a
+-- successful home walk as home_completed. Current saves choose the home tile
+-- before any of these states begins, so a recall without one is from 0.11: it
+-- keeps the point it walks to, and no home tile is chosen from a scout that
+-- may have died since.
+function battle.migrate(s)
+  for _,op in pairs(s and s.operations or {}) do
+    local b=op.battle
+    local recall=op.phase=="evacuate" or op.phase=="retreat" or op.phase=="probe_retreat" or
+      (b and (b.recall or b.finished or b.rescue or b.rescue_all))
+    if recall and not op.home_tile then op.home_tile=op.origin end
+    for _,party in ipairs{op,b and b.rescue} do
+      if party.home_completed then party.walk_completed=true end
+      party.home_completed=nil
+    end
+  end
+end
+
 -- Factorio clears the group's command before firing its completion event.
 -- A deleted or failed home order cannot be credited by a later command.
 function battle.command_completed(event)

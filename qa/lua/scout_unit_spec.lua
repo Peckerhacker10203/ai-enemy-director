@@ -212,7 +212,7 @@ do
     locale[text]=true
   end
   assert(locale['fed-scout-biter=Scout biter'],'scout entity name')
-  assert(locale['fed-scout-biter=Pale scout brood. Fast, fragile and harmless; sees farther than any standard turret reaches.'],
+  assert(locale['fed-scout-biter=Pale scout brood. Fast, fragile and harmless; sees farther than most turrets reach.'],
     'scout entity description')
 end
 print('PASS scout prototype and locale')

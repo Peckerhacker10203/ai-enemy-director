@@ -504,6 +504,26 @@ class ReplicaTest(unittest.TestCase):
             self.assertIn(f"F{i} goal{i}",plan["state"])
             self.assertIn(f"T{i} observed",plan["state"])
 
+    def test_scout_loop_state_matches_in_two_vms(self):
+        # Separate VMs lay out memory and hash strings differently, so any
+        # decision that depends on table iteration order makes the states differ.
+        scene = Path(__file__).with_name("scout_scene.lua").read_text(encoding="utf8")
+        states = []
+        for padding in (0, 5000):
+            lua = LuaRuntime(unpack_returned_tuples=True)
+            g = lua.globals()
+            g.module_dir = (PROJECT / "mod").as_posix()
+            g.qa_dir = Path(__file__).parent.as_posix()
+            lua.execute(f"padding={{}} for i=1,{padding} do padding[i]={{tostring(i)}} end")
+            lua.execute(scene)
+            combat = g.storage.fed_combat
+            base = combat.bases[combat.nests[1].base]
+            self.assertEqual(len(base.book.lost_routes), 1)
+            self.assertEqual(len(base.members), 2)
+            self.assertEqual(g.storage.fed_brood.stock_size, 3)
+            states.append(g.snapshot())
+        self.assertEqual(states[0], states[1])
+
     def test_map_rule_change_releases_the_previous_mobilization_roster(self):
         peer = Peer(True)
         peer.lua.execute("""
