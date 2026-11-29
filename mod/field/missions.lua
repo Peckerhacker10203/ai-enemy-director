@@ -10,6 +10,9 @@ local battle=require('field.battle')
 local brood=require('campaign.brood')
 local kinds=require('campaign.mission_kinds')
 local units=require('campaign.brood_units')
+local arrival=require('field.arrival')
+local retry=require('field.command_retry')
+local deadlines=require('field.deadlines')
 local missions={}
 
 local function near(a,b,radius)
@@ -19,29 +22,53 @@ end
 
 local function march(op,point)
   op.command_point={x=point.x,y=point.y}
+  op.walk_completed=nil
   op.group.set_command{type=defines.command.go_to_location,destination=op.command_point,radius=2,
     distraction=defines.distraction.none}
   op.group.start_moving()
 end
 
+local function reissue(op)
+  march(op,op.command_point)
+  return true
+end
+
+-- A new leg ends an observation stop left by an unreachable waypoint.
 local function walk(op,position)
   op.destination={x=position.x,y=position.y}
   op.approaches,op.last_approach=0,nil
+  if op.field_notes then op.field_notes.stop=nil end
+  retry.forget(op)
   march(op,op.destination)
 end
 
--- The engine sometimes completes a group walk with the actual courier ten
--- tiles short. Aim through the waypoint using only the courier's local view.
+local function homeward(op)
+  return op.field_notes and op.field_notes.stage=='home'
+end
+
+-- Home and a relay's receiving nest are points next to a spawner.
+local function nest_leg(op)
+  return homeward(op) or op.spec.kind=='relay'
+end
+
+local function walk_home(op,unit)
+  walk(op,arrival.home_point(op.nest,unit))
+end
+
+-- A completed walk can leave the courier outside the arrival radius, short of
+-- a destination inside a building or a spawner. Walk again, at most three
+-- times per leg, to the nearest tile next to the destination the courier can
+-- stand on. The search stays inside the courier's own sight.
 local function close_distance(op,unit,tick)
   if op.group.command or (op.approaches or 0)>=3 or (op.last_approach and tick-op.last_approach<60) then return end
   local p=op.destination
   local dx,dy=p.x-unit.position.x,p.y-unit.position.y
-  local length=math.sqrt(dx*dx+dy*dy)
-  if length<=4 or length+10>units.sight(unit) then return end
-  local past={x=p.x+10*dx/length,y=p.y+10*dy/length}
-  if unit.surface.entity_prototype_collides(unit.name,past,false) then past=p end
+  if math.sqrt(dx*dx+dy*dy)+8>units.sight(unit) then return end
+  local reachable=unit.surface.find_non_colliding_position(unit.name,p,8,1)
+  if not reachable then return end
   op.approaches,op.last_approach=(op.approaches or 0)+1,tick
-  march(op,past)
+  retry.forget(op)
+  march(op,reachable)
 end
 
 local function owned(op)
@@ -56,6 +83,26 @@ local function owned(op)
 end
 
 missions.owned=owned
+missions.deadline=deadlines.at
+
+-- The deadline covers the planned walk in straight legs: from the given
+-- point out through the departure and any final position, then home.
+local function schedule(op,from,departure,tick)
+  local path={from}
+  if departure then
+    path[#path+1]=departure
+    if op.spec.final_position then path[#path+1]=op.spec.final_position end
+  end
+  path[#path+1]=op.origin
+  op.deadline=missions.deadline(deadlines.length(path),deadlines.slowest(op.group.members),tick)
+end
+
+-- Missions saved before deadlines were planned keep the old fixed limit.
+function missions.migrate(s)
+  for _,op in pairs(s and s.missions or {}) do
+    if not op.deadline then op.deadline=op.started+3600 end
+  end
+end
 
 function missions.launch(s,spec,rules,tick)
   if not intelligence.eligible(s,spec,tick,rules) then return end
@@ -104,6 +151,8 @@ function missions.launch(s,spec,rules,tick)
     op.leave_after,op.first_leg=tick+180,departure
     walk(op,op.origin)
   else walk(op,departure) end
+  -- A muster keeps its own deadline; the march is scheduled when it ends.
+  if not large then schedule(op,op.origin,departure,tick) end
   s.missions[op.id]=op
   return op.id,count
 end
@@ -141,49 +190,73 @@ function missions.update(s,tick,rules)
       result={outcome='aborted',reason='group ownership changed'}
     elseif not op.nest.valid or not op.nest.active or op.nest.surface.peaceful_mode or op.nest.surface.no_enemies_mode then
       result={outcome='aborted',reason='origin unavailable'}
-    elseif tick-op.started>=3600 then
-      intelligence.scout_timeout(s,op.spec,tick)
-      result={outcome='failure',reason='mission deadline'}
     elseif op.large_lead and op.battle.muster then
+      local point=op.battle.muster.point
       local decision=battle.muster_decision(op,tick,tick<=op.spec.fresh_until)
-      if decision=='advance' then walk(op,op.first_leg)
+      if decision=='advance' then
+        walk(op,op.first_leg)
+        schedule(op,point,op.first_leg,tick)
       elseif decision=='recall' then
         op.field_notes.stage='home'
-        walk(op,op.origin)
+        walk_home(op,unit)
+        schedule(op,point,nil,tick)
       end
+    elseif tick>=op.deadline then
+      result={outcome='failure',reason='mission deadline'}
     elseif op.leave_after then
       if tick>=op.leave_after then
         walk(op,op.first_leg)
         op.leave_after,op.first_leg=nil,nil
       end
     else
-      local arrived=near(unit.position,op.destination,op.field_notes and op.field_notes.stage=='home' and 6 or 4)
+      -- After its second re-issue fails, a homeward walk tries the next home
+      -- tile, a relay turns home and any other outbound leg observes where
+      -- the scout stands, then continues or turns home.
+      if retry.update(op,tick,reissue)=='exhausted' then
+        if homeward(op) then
+          local tile=arrival.next_home_point(op.nest,unit,op.destination)
+          if tile then walk(op,tile) end
+        elseif op.spec.kind=='relay' then
+          op.field_notes.stage,op.field_notes.route_failed='home',true
+          walk_home(op,unit)
+        else
+          op.field_notes.stop={x=unit.position.x,y=unit.position.y}
+        end
+      end
+      local stop=op.field_notes and op.field_notes.stop
+      local arrived=arrival.reached(op,stop or op.destination,not stop and nest_leg(op))
       if op.large_lead and op.field_notes.stage=='home' then
         local present,alive=battle.at_muster(op,op.destination)
-        arrived=near(unit.position,op.destination,8) and present>=math.ceil(.75*alive)
+        arrived=arrived and present>=math.ceil(.75*alive)
       end
       if arrived or tick%60==0 then
         op.colony_report=colonies.observe(op.nest,unit,tick) or op.colony_report
       end
-      result=intelligence.step(s,op,unit,tick,arrived,rules)
+      -- A relay that could not reach its receiver files its payload nowhere.
+      if arrived and homeward(op) and op.field_notes.route_failed then
+        result={outcome='failure',reason='relay route failed'}
+      else
+        result=intelligence.step(s,op,unit,tick,arrived,rules)
+      end
       if result and result.attack and result.attack.valid and contacts.hostile(unit,result.attack) and
         near(unit.position,result.attack.position,math.min(36,unit.prototype.vision_distance or 30)) then
         if combat.adopt(s,rules,tick,op,result.attack) then
           s.missions[id]=nil
         elseif op.large_lead then
           op.field_notes.stage='home'
-          walk(op,op.origin)
+          walk_home(op,unit)
         else
           result={outcome='aborted',reason='observed objective unavailable for handover'}
         end
       elseif result and result.position then
-        walk(op,result.position)
-      elseif not arrived and not result then
+        if homeward(op) then walk_home(op,unit) else walk(op,result.position) end
+      elseif not arrived and not result and not retry.pending(op) then
         close_distance(op,unit,tick)
       end
     end
     if result and result.outcome then
-      if result.outcome=='success' and op.colony_report and unit.valid and op.nest.valid and near(unit.position,op.nest.position,6) then
+      if result.outcome=='success' and op.colony_report and op.nest.valid and homeward(op) and
+          arrival.reached(op,op.destination,true) then
         colonies.deliver(op.nest,op.colony_report,tick)
       end
       finish(s,op,tick,result.outcome,result.reason or op.spec.kind)

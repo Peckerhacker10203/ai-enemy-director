@@ -1,5 +1,5 @@
 package.path='mod/?.lua;'..package.path
-local first={valid=true,health=100,unit_number=11,position={x=0,y=0},commandable={}}
+local first={valid=true,health=100,unit_number=11,position={x=0,y=0},commandable={},prototype={speed=.2}}
 local group={valid=true,unique_id=9,is_script_driven=true,members={first}}
 first.commandable.parent_group=group
 group.set_command=function(cmd) group.command=cmd end
@@ -54,7 +54,7 @@ trips.update(s,450,{})
 assert(group.command.destination.x==0)
 trips.update(s,480,{})
 assert(group.command.destination.x==10,'assembled scout did not leave')
-trips.update(s,3900,{})
-assert(timed_out and timed_out[1]==spec.id and timed_out[2]==3900,'deadline did not mark the abandoned waypoint')
-assert(reports[#reports][2]=='failure')
+assert(trips.update(s,1039,{})[id],'the 20-tile round trip ended before its deadline')
+assert(not trips.update(s,1040,{})[id] and reports[#reports][2]=='failure')
+assert(not timed_out,'a living scout that ran out of time marked its frontier overdue')
 print('PASS physical courier return, once-only delivery and foreign command preservation')

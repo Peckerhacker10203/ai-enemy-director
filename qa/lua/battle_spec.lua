@@ -20,6 +20,8 @@ function map.find_entities_filtered(q)
   return found
 end
 function map.entity_prototype_collides(_,p) return map.blocked and (p.x>9 and p.x<12) or false end
+-- A spawner fills its centre; the nearest free tile lies three tiles east.
+function map.find_non_colliding_position(_,p) return {x=p.x+3,y=p.y} end
 local function entity(id,kind,x,force)
   local e={unit_number=id,name=kind,type=kind,surface=map,position={x=x,y=0},health=100,max_health=100,
     destructible=true,active=true,valid=true,force=force or player,prototype={vision_distance=30,speed=.2}}
@@ -140,10 +142,12 @@ op.scout.health=15
 op.scout.position={x=16,y=0}
 take(op,'evacuate',300)
 assert(groups.owned(op) and not op.battle.finished)
+assert(op.group.command.destination.x==op.origin.x+3,'a recall walks to the free tile next to the spawner, not its centre')
 for _,u in ipairs(op.group.members) do u.position={x=18,y=0} end
 choice(op,'evacuate',315)
 assert(not op.battle.finished,'command treated as arrival')
-for _,u in ipairs(op.group.members) do u.position={x=2,y=0} end
+-- Home is judged at the free tile: 6.5 tiles from it, 9.5 from the spawner centre.
+for _,u in ipairs(op.group.members) do u.position={x=9.5,y=0} end
 choice(op,'evacuate',330)
 assert(op.battle.finished,'actual return ignored')
 battle.finish_whole_escort(op,'home')
@@ -247,7 +251,8 @@ local reporting=operation(radar)
 battle.damage(reporting,{entity=reporting.scout,damage_type={name='physical'},tick=1200})
 assert(not battle.deliver_danger(nest_entry,reporting,1215),'distant damage became shared knowledge')
 reporting.battle.finished='survivors returned'
-assert(battle.deliver_danger(nest_entry,reporting,1230))
+for _,u in ipairs(reporting.group.members) do u.position={x=9.5,y=0} end
+assert(battle.deliver_danger(nest_entry,reporting,1230),'survivors at the free tile, 9.5 tiles from the centre, are home')
 assert(nest_entry.danger and not nest_entry.danger.turret_seen,'unseen shooter gained a turret identity')
 reporting.battle.finished=nil
 assert(not battle.deliver_danger(nest_entry,reporting,1300))
@@ -265,7 +270,7 @@ local function evacuation(now)
   local escort=assert(raid.battle.rescue,'wounded and one paid escort must form a physical group')
   assert(#raid.group.members==2 and #escort.group.members==2 and raid.cost==5)
   assert(raid.phase=='objective' and raid.group.command.target==enemy_target,'remaining fit units lost their order')
-  assert(escort.group.command.destination.x==raid.origin.x)
+  assert(escort.group.command.destination.x==raid.origin.x+3,'the wounded walk to the free tile next to the spawner')
   storage.fed_combat={nests={},index={},operations={[raid.id]=raid}}
   game.surfaces={}
   return raid,escort,enemy_target
@@ -276,7 +281,8 @@ assert(escort.sent==2 and escort.injured==1)
 lost.valid=false
 local live=combat.update(1530,{front_limit=1})
 assert(live[raid.id] and not live[escort.id] and raid.battle.rescue,'main objective loss abandoned return or double-booked it')
-for _,u in ipairs(escort.group.members) do u.position={x=0,y=0} end
+-- Within 7 tiles of the free tile, 9.5 tiles from the spawner centre.
+for _,u in ipairs(escort.group.members) do u.position={x=9.5,y=0} end
 live=combat.update(1545,{front_limit=1})
 assert(not live[raid.id] and not storage.fed_combat.operations[raid.id])
 local result=raid.battle.rescue_result
@@ -379,6 +385,13 @@ do
   for _,u in ipairs(op.group.members) do u.position={x=v.point.x,y=v.point.y} end
   choice(op,'stagger',140)
   assert(reserve.command_point.y~=0 and reserve.command_point.y*v.point.y<0,'second wave must use the other sighted leg')
+  local right=reserve.command_point
+  for _,u in ipairs(reserve.group.members) do u.position={x=right.x,y=right.y} end
+  op.group.members[1].position={x=v.point.x+5,y=v.point.y}
+  assert(choice(op,'stagger',145),'a front five tiles from its waypoint has not arrived')
+  op.group.members[1].position={x=v.point.x,y=v.point.y}
+  reserve.group.members[1].position={x=right.x+5,y=right.y}
+  assert(choice(op,'stagger',150),'a reserve five tiles from its waypoint has not arrived')
   for _,u in ipairs(reserve.group.members) do u.position=reserve.command_point end
   choice(op,'objective',155)
   assert(not op.battle.reserve and #op.group.members==4,'paid group reunited after physical arrival')

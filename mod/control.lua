@@ -20,6 +20,7 @@ local recovery = require("campaign.local_recovery")
 local watch = require("interface.front_watch")
 local recruitment = require("field.recruitment")
 local battle = require("field.battle")
+local retry = require("field.command_retry")
 local corridor=require('field.breach_corridor')
 local turret_reaction = require("field.turret_reaction")
 
@@ -44,6 +45,7 @@ local function initialize()
   native_economy.sync(options)
   session.init()
   battle.reindex_escorts(storage.fed_combat)
+  missions.migrate(storage.fed_combat)
   if existing then corridor.reconfigure(storage.fed_combat) end
   if not storage.fed_director then storage.fed_director = budget.new(game.tick,budget.rules(options)) end
   budget.migrate(storage.fed_director)
@@ -241,7 +243,7 @@ script.on_event(defines.events.on_entity_died,function(event)
   else engagements.death(event.entity,event.cause) end
 end,{{filter="type",type="unit"},{filter="type",type="unit-spawner"}})
 
-script.on_event(defines.events.on_ai_command_completed,battle.command_completed)
+script.on_event(defines.events.on_ai_command_completed,retry.on_completed)
 script.on_event(defines.events.on_script_path_request_finished,corridor.path_finished)
 
 local function paid_party_size(job,roster)

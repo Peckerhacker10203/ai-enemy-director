@@ -4,6 +4,7 @@ local purpose=require('field.target_purpose')
 local groups=require('field.recruitment')
 local bridge=require('inference.map_session')
 local approaches=require('field.facility_approaches')
+local arrival=require('field.arrival')
 local corridor={}
 
 local function distance(a,b)
@@ -437,7 +438,9 @@ local function abandon(s,op,why)
   b.corridor=nil
   if b.crossing_used then
     b.recall=true
-    return {phase='retreat',id='retreat',point=op.origin,label='Return after losing the factory approach'},true
+    -- Without a living nest the recall ends as a failed return.
+    if not contacts.is_nest(op.nest) then return nil,true end
+    return {phase='retreat',id='retreat',point=arrival.home(op),label='Return after losing the factory approach'},true
   end
 end
 

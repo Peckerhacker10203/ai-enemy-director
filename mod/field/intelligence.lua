@@ -14,6 +14,7 @@ local directions = {{x=1,y=0},{x=0,y=1},{x=-1,y=0},{x=0,y=-1}}
 local weapons=require('compat.weapons')
 local industry=weapons.facility_roles
 local purpose=require('field.target_purpose')
+local arrival=require('field.arrival')
 
 local function point(p) return {x=p.x,y=p.y} end
 local function dist(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
@@ -252,6 +253,42 @@ local function migrate_hits(entry,book,n,tick)
   end
 end
 
+-- Frontier waypoints are read from terrain only. The nest cannot see buildings
+-- or cliffs there, and a blocked walk is retried later. A generated tile is
+-- ground when it shares no collision layer with the smallest recruit.
+local walker='small-biter'
+local nearby={}
+for y=-4,4 do
+  for x=-4,4 do if x*x+y*y<=16 then nearby[#nearby+1]={x=x,y=y} end end
+end
+table.sort(nearby,function(a,b)
+  local da,db=a.x*a.x+a.y*a.y,b.x*b.x+b.y*b.y
+  if da~=db then return da<db end
+  return a.y<b.y or a.y==b.y and a.x<b.x
+end)
+
+local function ground(surface,x,y,layers)
+  if not generated(surface,{x=x,y=y}) then return false end
+  local tile=surface.get_tile(x,y)
+  for layer in pairs(layers) do
+    if tile.collides_with(layer) then return false end
+  end
+  return true
+end
+
+-- The frontier point itself, or the centre of the nearest ground tile within
+-- four tiles, searched nearest first in a fixed order.
+local function walkable(surface,p)
+  local layers=prototypes.entity[walker].collision_mask.layers
+  local x,y=math.floor(p.x),math.floor(p.y)
+  for i,o in ipairs(nearby) do
+    if ground(surface,x+o.x,y+o.y,layers) then
+      if i==1 then return p end
+      return {x=x+o.x+.5,y=y+o.y+.5}
+    end
+  end
+end
+
 local function frontier(n,book,tick,diagonal)
   local plume
   if diagonal and book.rising and book.pollution then
@@ -271,14 +308,16 @@ local function frontier(n,book,tick,diagonal)
       local next_dir=directions[(n.unit_number+offset+1)%4+1]
       dx,dy=(direction.x+next_dir.x)*34,(direction.y+next_dir.y)*34
     end
-    local dest={x=n.position.x+dx,y=n.position.y+dy}
-    local visited=get(book.visits,key(dest))
-    local missed=book.overdue_scouts and get(book.overdue_scouts,key(dest))
-    local last=visited and visited.seen or -1
-    local toward=plume and (dx*(plume.position.x-n.position.x)+dy*(plume.position.y-n.position.y)) or 0
-    if (not missed or tick-missed.seen>=3600) and (not visited or tick-last>=900)
-      and (not oldest or last<oldest or last==oldest and toward>alignment) and generated(n.surface,dest) then
-      chosen,oldest,alignment=dest,last,toward
+    local dest=walkable(n.surface,{x=n.position.x+dx,y=n.position.y+dy})
+    if dest then
+      local visited=get(book.visits,key(dest))
+      local missed=book.overdue_scouts and get(book.overdue_scouts,key(dest))
+      local last=visited and visited.seen or -1
+      local toward=plume and (dx*(plume.position.x-n.position.x)+dy*(plume.position.y-n.position.y)) or 0
+      if (not missed or tick-missed.seen>=3600) and (not visited or tick-last>=900)
+        and (not oldest or last<oldest or last==oldest and toward>alignment) then
+        chosen,oldest,alignment=dest,last,toward
+      end
     end
   end
   return chosen
@@ -611,8 +650,11 @@ function intel.step(s,op,unit,tick,arrived,rules)
   end
   if not arrived then return end
   local here=unit.position
-  local expected=notes.stage=="home" and op.nest.position or (notes.next_position or v.position)
-  if dist(here,expected)>8^2 then return end
+  -- The mission walks home to a free tile next to the spawner. An outbound
+  -- waypoint it could not reach is observed from the stop where it stands.
+  local home=notes.stage=="home"
+  local expected=home and op.destination or notes.stop or notes.next_position or v.position
+  if not arrival.reached(op,expected,home or v.kind=="relay") then return end
   local learn=learning(rules)
   if notes.stage=="home" then return deliver_home(notebook(s,op.nest),notes,op,tick,learn) end
   if v.kind=="relay" then

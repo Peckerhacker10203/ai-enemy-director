@@ -69,7 +69,7 @@ do
   local nest=f.entity('unit-spawner','biter-spawner',0,0,f.enemy)
   local belt=f.entity('transport-belt','transport-belt',5,0,f.player)
   local modded=f.entity('simple-entity-with-owner','test-mod-process-vessel',8,0,f.player)
-  prototypes={get_entity_filtered=function() return {belt.prototype,modded.prototype} end}
+  prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}},get_entity_filtered=function() return {belt.prototype,modded.prototype} end}
   for _,e in ipairs{belt,modded} do e.prototype.type=e.type;e.prototype.is_building=true end
   local counts={}
   for _,v in ipairs(contacts.model_targets(nest,600)) do counts[v.id]=true end
@@ -137,7 +137,7 @@ do
   i.outcome(s,attack,50,'success')
   local v=assert(offer('survey',60))
   assert(v.contact_id==drill.unit_number)
-  local trip={nest=n,spec=v,origin=n.position}
+  local trip={nest=n,spec=v,origin=n.position,scout=scout,destination=n.position}
   i.begin(s,trip,65)
   scout.position=v.position;drill.status=defines.entity_status.no_power
   assert(i.step(s,trip,scout,75,true).position)
