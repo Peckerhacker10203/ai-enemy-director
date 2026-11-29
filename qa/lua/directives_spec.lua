@@ -99,7 +99,8 @@ print('PASS bounded route campaigns advance only on matching, returned evidence'
 for _,author in ipairs{'mother-brain','liquid','laya'} do
   storage.fed_director.credits=80
   d.accept(campaign,'test-route',1,100,a,{goal=99,origin=8},author,'conditional')
-  assert(campaign.plan.reserve_floor==79,'conditional recon left the other groups unreserved')
+  assert(campaign.plan.stage=='recon' and not campaign.plan.reserve_floor and not campaign.plan.enforced_until,
+    'reconnaissance paid from recon credits held the main bank')
   assert(not d.due(campaign,state,raids,rules,a,101,1),'routine planning displaced active conditional recon')
   d.outcome(campaign,a,'probe','success',125,'conditional',99)
   assert(campaign.plan.stage=='exploit' and not campaign.plan.reserve_floor,'returned scout failed to release the reserve')

@@ -166,14 +166,13 @@ function directives.accept(link,id,generation,tick,area,source,author,reference)
     end
     if plan.enforced_until then plan.expires=plan.enforced_until-1 end
   end
+  -- Reconnaissance pays from recon credits, so a route test or supply check
+  -- holds no main-bank reserve, whoever chose it.
   if (id=='test-route' or id=='verify-supply') and source and source.goal then
     link.plan.stage,link.plan.goal='recon',source.goal
     link.plan.origin=source.origin
     plan.generation,plan.session=generation,link.session
     plan.expires=math.min(plan.expires,source.deadline or (tick+1800))
-    plan.enforced_until=plan.expires+1
-    local account=storage and storage.fed_director
-    plan.reserve_floor=math.max(0,(account and account.credits or 0)-1)
   end
 end
 

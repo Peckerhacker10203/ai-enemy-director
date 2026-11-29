@@ -166,7 +166,6 @@ local function limits(s,link,rules,tick)
   local plan=link.plan
   if not rules or not plan or tick>=(plan.enforced_until or 0) then return end
   if plan.reserve_floor then
-    if plan.stage=='recon' then return nil,math.max(0,storage.fed_director.credits-plan.reserve_floor) end
     return nil,math.min(6,math.max(0,storage.fed_director.credits-plan.reserve_floor))
   end
   local v=plan.focus
@@ -218,14 +217,10 @@ local function focused(link,v,tick)
 end
 
 -- The reserve protects main-bank credits; reconnaissance and scout breeding are paid from recon credits.
-local function reserve_option(v,available,plan)
+local function reserve_option(v,available)
   if not available or v.kind=='defend' or v.id=='wait' or slot_class(v)~='front' then return v end
   -- Research consumes separate study points. Paid eggs can wait ten seconds.
   if v.source=='brood' then return not v.id:match('^incubate%-') and v or nil end
-  -- Keep the final credit usable by precisely the outstanding investigation.
-  if available==1 and plan and plan.stage=='recon' and
-      (v.kind~=(plan.id=='verify-supply' and 'survey' or 'probe') or v.contact_id~=plan.goal
-       or not contacts.is_nest(v.nest) or (plan.origin and v.nest.unit_number~=plan.origin)) then return end
   if v.legs then
     local total=0
     for _,leg in ipairs(v.legs) do total=total+leg.count end
@@ -307,7 +302,7 @@ local function submit_wave(s,draft,link,tick,rules,memo)
         touches_focus=true
         link.last_constraint={tick=tick,plan=link.plan.reference,action=v.id,reason='competing-focus'}
       else
-        local allowed=reserve_option(v,available,link.plan)
+        local allowed=reserve_option(v,available)
         if available and allowed~=v then
           link.last_constraint={tick=tick,plan=link.plan.reference,action=v.id,reason='reserve',
             floor=link.plan.reserve_floor,available=available,offered=v.capacity or v.limit}
@@ -328,7 +323,7 @@ local function submit_wave(s,draft,link,tick,rules,memo)
   local seen={}
   for _,v in ipairs(candidates) do seen[v.id]=true end
   for _,v in ipairs(developments) do
-    if #candidates<8 and not seen[v.id] and slot_open(v,rules) and reserve_option(v,available,link.plan) and eligible(s,v,rules,tick,memo) then candidates[#candidates+1]=v;seen[v.id]=true end
+    if #candidates<8 and not seen[v.id] and slot_open(v,rules) and reserve_option(v,available) and eligible(s,v,rules,tick,memo) then candidates[#candidates+1]=v;seen[v.id]=true end
   end
   local using_plan
   local recommended={}
@@ -533,7 +528,7 @@ function planner.model_operation(offer,tick,options,gate)
             link.last_constraint={tick=tick,plan=link.plan.reference,action=v.id,reason='competing-focus',stale=true}
             return
           end
-          v=reserve_option(v,available,link.plan)
+          v=reserve_option(v,available)
           if not v then return end
           if available and v.kind~='defend' then offer.recruit_limit=math.min(offer.recruit_limit,available) end
           if order and (available and v.kind~='defend' or focus and v.id==focus.id) then
