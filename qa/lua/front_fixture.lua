@@ -2,7 +2,8 @@
 return function()
   local enemy={get_friend=function() return false end,get_cease_fire=function() return false end}
   local player={index=1}
-  local map={name='nauvis',index=1,entity_prototype_collides=function() return false end,get_random_chunk=function() end}
+  local map={name='nauvis',index=1,entity_prototype_collides=function() return false end,get_random_chunk=function() end,
+    find_non_colliding_position=function(_,p) return {x=p.x,y=p.y} end}
   game={forces={enemy=enemy,neutral={},player=player},tick=0,surfaces={nauvis=map},connected_players={player},is_multiplayer=function() return false end}
   defines={command={attack=1,go_to_location=2,wander=3},distraction={none=0},entity_status={working=1}}
   storage={fed_generation=1,fed_link={roles={operation='ready',tactic='ready',brain='off'},session='s',world='w',

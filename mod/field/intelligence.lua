@@ -10,6 +10,7 @@ local directions = {{x=1,y=0},{x=0,y=1},{x=-1,y=0},{x=0,y=-1}}
 local weapons=require('compat.weapons')
 local industry=weapons.facility_roles
 local purpose=require('field.target_purpose')
+local arrival=require('field.arrival')
 
 local function point(p) return {x=p.x,y=p.y} end
 local function dist(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
@@ -173,6 +174,9 @@ local function migrate_hits(entry,book,n,tick)
   end
 end
 
+-- A frontier waypoint is generated ground the smallest recruit can stand on.
+local walker='small-biter'
+
 local function frontier(n,book,tick,diagonal)
   local plume
   if diagonal and book.rising and book.pollution then
@@ -192,14 +196,17 @@ local function frontier(n,book,tick,diagonal)
       local next_dir=directions[(n.unit_number+offset+1)%4+1]
       dx,dy=(direction.x+next_dir.x)*34,(direction.y+next_dir.y)*34
     end
-    local dest={x=n.position.x+dx,y=n.position.y+dy}
-    local visited=get(book.visits,key(dest))
-    local missed=book.overdue_scouts and get(book.overdue_scouts,key(dest))
-    local last=visited and visited.seen or -1
-    local toward=plume and (dx*(plume.position.x-n.position.x)+dy*(plume.position.y-n.position.y)) or 0
-    if (not missed or tick-missed.seen>=3600) and (not visited or tick-last>=900)
-      and (not oldest or last<oldest or last==oldest and toward>alignment) and generated(n.surface,dest) then
-      chosen,oldest,alignment=dest,last,toward
+    -- Water, cliffs or buildings move a waypoint to the nearest free tile.
+    local dest=n.surface.find_non_colliding_position(walker,{x=n.position.x+dx,y=n.position.y+dy},4,1)
+    if dest and generated(n.surface,dest) then
+      local visited=get(book.visits,key(dest))
+      local missed=book.overdue_scouts and get(book.overdue_scouts,key(dest))
+      local last=visited and visited.seen or -1
+      local toward=plume and (dx*(plume.position.x-n.position.x)+dy*(plume.position.y-n.position.y)) or 0
+      if (not missed or tick-missed.seen>=3600) and (not visited or tick-last>=900)
+        and (not oldest or last<oldest or last==oldest and toward>alignment) then
+        chosen,oldest,alignment=dest,last,toward
+      end
     end
   end
   return chosen
@@ -479,8 +486,10 @@ function intel.step(s,op,unit,tick,arrived,rules)
   end
   if not arrived then return end
   local here=unit.position
-  local expected=notes.stage=="home" and op.nest.position or (notes.next_position or v.position)
-  if dist(here,expected)>8^2 then return end
+  -- The mission walks home to a free tile next to the spawner.
+  local home=notes.stage=="home"
+  local expected=home and op.destination or (notes.next_position or v.position)
+  if not arrival.reached(op,expected,home or v.kind=="relay") then return end
   local learn=learning(rules)
   if notes.stage=="home" then return deliver_home(notebook(s,op.nest),notes,op,tick,learn) end
   if v.kind=="relay" then

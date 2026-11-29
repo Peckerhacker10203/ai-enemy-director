@@ -3,7 +3,8 @@
 local combat=require('field.engagements')
 local enemy={get_friend=function() return false end,get_cease_fire=function() return false end}
 local map={name='nauvis',index=1,get_random_chunk=function() end,
-  is_chunk_generated=function() return false end,entity_prototype_collides=function() return false end}
+  is_chunk_generated=function() return false end,entity_prototype_collides=function() return false end,
+  find_non_colliding_position=function(_,p) return {x=p.x,y=p.y} end}
 local guards,targets,sites={},{},{}
 game.forces,game.surfaces.nauvis={enemy=enemy,neutral={}},map
 settings.global['fed-difficulty'].value='nightmare'

@@ -120,7 +120,7 @@ function orders.apply_order(op, generation, options, id, tick)
       -- A group created at its assembly point must remain in Factorio's
       -- gathering state while its recruits approach from different nests.
       if choice.phase~="muster" then
-        op.home_completed,op.home_interrupted=nil,nil
+        op.walk_completed,op.home_interrupted=nil,nil
         if choice.point then
           local crossing=choice.phase=='cross_opening'
           op.group.set_command{type=defines.command.go_to_location,destination=choice.point,

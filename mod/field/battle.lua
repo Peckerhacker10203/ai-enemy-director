@@ -6,6 +6,7 @@ local foot_search=require('field.foot_search')
 local groups = require("field.recruitment")
 local flow=require('field.recruitment_flow')
 local bridge = require("inference.map_session")
+local arrival=require('field.arrival')
 local battle = {}
 local corridor=require('field.breach_corridor')
 local tactics=require("campaign.brood_manoeuvres")
@@ -189,7 +190,7 @@ end
 function battle.deliver_danger(entry,op,tick)
   local b=op.battle
   if not entry or not b or b.finished~="survivors returned" or not b.danger_at or
-    tick-b.last_hurt>1800 or not op.group.valid or not battle.arrived(op,op.origin) then return false end
+    tick-b.last_hurt>1800 or not op.group.valid or not battle.arrived(op,op.origin,true) then return false end
   entry.danger={position=b.danger_at,seen=b.last_hurt,turret_seen=b.turret_seen,source_class=b.source_class,
     damage_kind=b.damage_kind}
   return true
@@ -285,20 +286,10 @@ function battle.command_completed(event)
   if not party or party.id~=id or not party.command_point or
       distance(party.command_point,op.origin)>.01^2 then return end
   if event.result==defines.behavior_result.success then
-    if not party.home_interrupted and groups.owned(party) then party.home_completed=true end
+    if not party.home_interrupted and groups.owned(party) then party.walk_completed=true end
   elseif event.result==defines.behavior_result.fail or event.result==defines.behavior_result.deleted then
-    party.home_interrupted,party.home_completed=true,nil
+    party.home_interrupted,party.walk_completed=true,nil
   end
-end
-
-local function arrival_radius(party,point)
-  -- A successful native group walk can park its centre eight tiles from
-  -- the spawner and leave its rear fighters thirteen tiles from the centre.
-  -- The group and each real animal must be inside the nest's guard area.
-  local g=party.group
-  if party.home_completed and not g.command and g.state==defines.group_state.finished and
-      distance(g.position,point)<=10^2 then return 14 end
-  return 7
 end
 
 -- Transfer only paid members. Two fit units must be able to carry on
@@ -353,7 +344,7 @@ function battle.update_rescue(op,tick,stop_reason)
   local home_exists=observations.is_nest(op.nest) and op.nest.active
   local present,returned,injured_returned=0,0,0
   if owned then
-    local radius=arrival_radius(r,op.origin)
+    local radius=arrival.radius(r,op.origin,true)
     for _,u in ipairs(r.group.members) do
       if u.valid and u.commandable and u.commandable.parent_group==r.group and r.members[u.unit_number] then
         present=present+1
@@ -390,7 +381,7 @@ function battle.finish_whole_escort(op,reason)
   if not r then return end
   local returned,injured=0,0
   if observations.is_nest(op.nest) and groups.owned(op) then
-    local radius=arrival_radius(op,op.origin)
+    local radius=arrival.radius(op,op.origin,true)
     for _,u in ipairs(op.group.members) do
       if u.valid and r.members[u.unit_number] and distance(u.position,op.origin)<=radius^2 then
         returned=returned+1
@@ -435,10 +426,11 @@ function battle.condition(op,tick)
   return text
 end
 
-local function arrived(op,point)
+-- Each real animal must arrive, not only the scout.
+local function arrived(op,point,near_nest)
   local members=op.group.members
   if #members==0 then return false end
-  local radius=arrival_radius(op,point)
+  local radius=arrival.radius(op,point,near_nest)
   for _,member in ipairs(members) do
     if not member.valid or distance(member.position,point)>radius^2 then return false end
   end
@@ -587,7 +579,7 @@ function battle.candidates(op,scout,tick,rules)
   if b.rally_point then return {option("rally","Meet the other paid squad",nil,b.rally_point)},true end
   if b.recall or op.phase=="evacuate" or op.phase=="retreat" or op.phase=="probe_retreat" then
     local has_nest=observations.is_nest(op.nest)
-    local homeward=has_nest and arrived(op,op.origin)
+    local homeward=has_nest and arrived(op,op.origin,true)
     if homeward or not has_nest or tick>=(b.return_by or tick+900) then
       b.finished=homeward and "survivors returned" or "return failed"
       return {},true
@@ -638,7 +630,7 @@ function battle.candidates(op,scout,tick,rules)
       reserve.group.start_moving()
       reserve.command_point,stage.sent=stage.right,true
     end
-    if stage.sent and arrived(op,stage.left) and arrived(reserve,stage.right) then
+    if stage.sent and arrived(op,stage.left,false) and arrived(reserve,stage.right,false) then
       b.stagger=nil
       battle.release(op,true)
     else

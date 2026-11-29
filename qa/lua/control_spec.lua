@@ -19,7 +19,8 @@ settings={global={}}
 data={extend=function(_,entries) for _,v in ipairs(entries) do settings.global[v.name]={value=v.default_value} end end}
 dofile('mod/settings.lua')
 local enemy = {get_friend=function() return false end,get_cease_fire=function() return false end}
-local surface = {name='nauvis',get_random_chunk=function() end,peaceful_mode=false}
+local surface = {name='nauvis',get_random_chunk=function() end,peaceful_mode=false,
+  find_non_colliding_position=function(_,p) return {x=p.x,y=p.y} end}
 local player = {index=1,valid=true,admin=true,force={index=1},gui={screen=gui(nil,{})}}
 local mp = false
 game={tick=0,forces={enemy=enemy,neutral={}},surfaces={nauvis=surface},is_multiplayer=function() return mp end,

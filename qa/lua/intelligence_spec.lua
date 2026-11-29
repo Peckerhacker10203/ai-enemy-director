@@ -10,6 +10,7 @@ local entities, pollution = {}, {}
 local function point(x,y) return {x=x,y=y or 0} end
 local function distance(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 surface.is_chunk_generated=function() return true end
+surface.find_non_colliding_position=function(_,p) return {x=p.x,y=p.y} end
 surface.get_pollution=function(p) return pollution[math.floor(p.x/32)..','..math.floor(p.y/32)] or 1 end
 surface.find_entities_filtered=function(q)
   local result, types={},{}
@@ -151,7 +152,9 @@ end
 local serial=0
 local function start(s,n,spec,tick)
   serial=serial+1
-  local op={id=serial,nest=n,spec=spec,origin=n.position,started=tick,cost=1}
+  -- Intelligence reads the mission's destination on the home leg only. This
+  -- surface is free everywhere, so the walked home tile is the nest position.
+  local op={id=serial,nest=n,spec=spec,origin=n.position,started=tick,cost=1,scout=unit,destination=n.position}
   assert(intel.eligible(s,spec,tick,rules),'fresh mission invalid')
   intel.begin(s,op,tick)
   return op

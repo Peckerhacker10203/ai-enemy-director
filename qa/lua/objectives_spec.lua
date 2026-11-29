@@ -5,7 +5,7 @@ local enemies={get_friend=function() return false end,get_cease_fire=function() 
 local friendly={}
 game={forces={enemy=enemies,neutral={}}}
 storage={}
-local surface={name='nauvis',peaceful_mode=false}
+local surface={name='nauvis',peaceful_mode=false,find_non_colliding_position=function(_,p) return {x=p.x,y=p.y} end}
 local function entity(i,kind,x)
   return {unit_number=i,name=kind,type=kind,position={x=x,y=0},health=100,destructible=true,
     valid=true,active=true,surface=surface,force=friendly}

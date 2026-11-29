@@ -137,7 +137,7 @@ do
   i.outcome(s,attack,50,'success')
   local v=assert(offer('survey',60))
   assert(v.contact_id==drill.unit_number)
-  local trip={nest=n,spec=v,origin=n.position}
+  local trip={nest=n,spec=v,origin=n.position,scout=scout,destination=n.position}
   i.begin(s,trip,65)
   scout.position=v.position;drill.status=defines.entity_status.no_power
   assert(i.step(s,trip,scout,75,true).position)

@@ -7,7 +7,8 @@ local enemy={get_friend=function() return false end,get_cease_fire=function() re
 local player={index=1}
 game={forces={enemy=enemy,neutral={}}}
 defines={entity_status={working=1},command={attack=1,go_to_location=2}}
-local surface={name="nauvis",is_chunk_generated=function() return true end,get_pollution=function() return 10 end}
+local surface={name="nauvis",is_chunk_generated=function() return true end,get_pollution=function() return 10 end,
+  find_non_colliding_position=function(_,p) return {x=p.x,y=p.y} end}
 surface.find_entities_filtered=function(q)
   if observer then
     assert(q.position and dist(q.position,observer.position)==0,"Scout queried a location it does not occupy")
@@ -35,7 +36,7 @@ local function fixture()
   local spec
   for _,v in ipairs(intel.propose(s,n,0,rules)) do if v.kind=="scout" then spec=v end end
   assert(spec and spec.position.x==48 and spec.position.y==0,"Expected an outbound scout waypoint at x=48")
-  local op={id=1,nest=n,spec=spec,origin=n.position,started=0,cost=1}
+  local op={id=1,nest=n,spec=spec,origin=n.position,started=0,cost=1,scout=u}
   intel.begin(s,op,0)
   return s,u,op,machine
 end
@@ -59,6 +60,7 @@ for _,survives in ipairs{false,true} do
   assert(queries>0 and op.field_notes.card.id==machine.unit_number and not lead(s,121),
     "A field observation must stay with its scout")
   if survives then
+    op.destination=home.position
     u.position=point(0)
     assert(step(s,op,u,180,true).outcome=="success")
     assert(lead(s,181).contact_id==machine.unit_number,"A surviving return failed to deliver the sighting")

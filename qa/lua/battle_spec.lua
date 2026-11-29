@@ -379,6 +379,13 @@ do
   for _,u in ipairs(op.group.members) do u.position={x=v.point.x,y=v.point.y} end
   choice(op,'stagger',140)
   assert(reserve.command_point.y~=0 and reserve.command_point.y*v.point.y<0,'second wave must use the other sighted leg')
+  local right=reserve.command_point
+  for _,u in ipairs(reserve.group.members) do u.position={x=right.x,y=right.y} end
+  op.group.members[1].position={x=v.point.x+5,y=v.point.y}
+  assert(choice(op,'stagger',145),'a front five tiles from its waypoint has not arrived')
+  op.group.members[1].position={x=v.point.x,y=v.point.y}
+  reserve.group.members[1].position={x=right.x+5,y=right.y}
+  assert(choice(op,'stagger',150),'a reserve five tiles from its waypoint has not arrived')
   for _,u in ipairs(reserve.group.members) do u.position=reserve.command_point end
   choice(op,'objective',155)
   assert(not op.battle.reserve and #op.group.members==4,'paid group reunited after physical arrival')

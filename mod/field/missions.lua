@@ -8,6 +8,7 @@ local combat=require('field.engagements')
 local fronts=require('campaign.front_recruits')
 local battle=require('field.battle')
 local brood=require('campaign.brood')
+local arrival=require('field.arrival')
 local missions={}
 
 local function near(a,b,radius)
@@ -28,18 +29,32 @@ local function walk(op,position)
   march(op,op.destination)
 end
 
--- The engine sometimes completes a group walk with the actual courier ten
--- tiles short. Aim through the waypoint using only the courier's local view.
+local function homeward(op)
+  return op.field_notes and op.field_notes.stage=='home'
+end
+
+-- Home and a relay's receiving nest are points next to a spawner.
+local function nest_leg(op)
+  return homeward(op) or op.spec.kind=='relay'
+end
+
+local function walk_home(op,unit)
+  walk(op,arrival.home_point(op.nest,unit))
+end
+
+-- A completed walk can leave the courier outside the arrival radius, short of
+-- a destination inside a building or a spawner. Walk again, at most three
+-- times per leg, to the nearest tile next to the destination the courier can
+-- stand on. The search stays inside the courier's own sight.
 local function close_distance(op,unit,tick)
   if op.group.command or (op.approaches or 0)>=3 or (op.last_approach and tick-op.last_approach<60) then return end
   local p=op.destination
   local dx,dy=p.x-unit.position.x,p.y-unit.position.y
-  local length=math.sqrt(dx*dx+dy*dy)
-  if length<=4 or length+10>math.min(36,unit.prototype.vision_distance or 30) then return end
-  local past={x=p.x+10*dx/length,y=p.y+10*dy/length}
-  if unit.surface.entity_prototype_collides(unit.name,past,false) then past=p end
+  if math.sqrt(dx*dx+dy*dy)+8>math.min(36,unit.prototype.vision_distance or 30) then return end
+  local reachable=unit.surface.find_non_colliding_position(unit.name,p,8,1)
+  if not reachable then return end
   op.approaches,op.last_approach=(op.approaches or 0)+1,tick
-  march(op,past)
+  march(op,reachable)
 end
 
 local function owned(op)
@@ -146,7 +161,7 @@ function missions.update(s,tick,rules)
       if decision=='advance' then walk(op,op.first_leg)
       elseif decision=='recall' then
         op.field_notes.stage='home'
-        walk(op,op.origin)
+        walk_home(op,unit)
       end
     elseif op.leave_after then
       if tick>=op.leave_after then
@@ -154,10 +169,10 @@ function missions.update(s,tick,rules)
         op.leave_after,op.first_leg=nil,nil
       end
     else
-      local arrived=near(unit.position,op.destination,op.field_notes and op.field_notes.stage=='home' and 6 or 4)
+      local arrived=arrival.reached(op,op.destination,nest_leg(op))
       if op.large_lead and op.field_notes.stage=='home' then
         local present,alive=battle.at_muster(op,op.destination)
-        arrived=near(unit.position,op.destination,8) and present>=math.ceil(.75*alive)
+        arrived=arrived and present>=math.ceil(.75*alive)
       end
       if arrived or tick%60==0 then
         op.colony_report=colonies.observe(op.nest,unit,tick) or op.colony_report
@@ -169,18 +184,19 @@ function missions.update(s,tick,rules)
           s.missions[id]=nil
         elseif op.large_lead then
           op.field_notes.stage='home'
-          walk(op,op.origin)
+          walk_home(op,unit)
         else
           result={outcome='aborted',reason='observed objective unavailable for handover'}
         end
       elseif result and result.position then
-        walk(op,result.position)
+        if homeward(op) then walk_home(op,unit) else walk(op,result.position) end
       elseif not arrived and not result then
         close_distance(op,unit,tick)
       end
     end
     if result and result.outcome then
-      if result.outcome=='success' and op.colony_report and unit.valid and op.nest.valid and near(unit.position,op.nest.position,6) then
+      if result.outcome=='success' and op.colony_report and op.nest.valid and homeward(op) and
+          arrival.reached(op,op.destination,true) then
         colonies.deliver(op.nest,op.colony_report,tick)
       end
       finish(s,op,tick,result.outcome,result.reason or op.spec.kind)
