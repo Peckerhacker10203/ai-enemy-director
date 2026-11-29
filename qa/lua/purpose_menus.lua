@@ -49,6 +49,7 @@ local rules=budget.rules(options)
 rules.model_missions=true
 storage.fed_director=budget.new(0,rules)
 storage.fed_director.maturity=100
+storage.fed_director.recon_credits=1
 helpers.table_to_json=function(payload)
   if payload.kind=='observe' then capture(payload) end
   return encode(payload)

@@ -99,7 +99,7 @@ local function branch(demolish,legacy,tick,repair_window)
     end
     return true
   end
-  planner.model_operation({difficulty='medium',model_missions=true,recruit_limit=2,alternate_route=true},
+  planner.model_operation({difficulty='medium',model_missions=true,recruit_limit=2,alternate_route=true,recon_open=true},
     tick,{brain='off',difficulty='medium'})
   return table.concat(actual,';')
 end

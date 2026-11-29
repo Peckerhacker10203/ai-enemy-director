@@ -330,14 +330,23 @@ script.on_nth_tick(15, function(event)
   if options.reference and event.tick % 60 ~= 0 then return end
   local offer, gate = budget.offer(state, rules, event.tick, table_size(live), engagements.has_alarm(event.tick),
     table_size(live_recon))
-  local id,count
+  local id,count,class
   if options.reference then
     -- Reference play has no reconnaissance. It plans fronts only.
     if offer and not offer.front_gate then id,count=planner.try_operation(offer,event.tick) end
   else
-    id,count=planner.model_operation(offer,event.tick,options,gate)
+    id,count,class=planner.model_operation(offer,event.tick,options,gate)
   end
-  if id and budget.book(state,id,count,event.tick,offer) and not options.reference then session.booked(id,count,event.tick) end
+  if not id then return end
+  local booked
+  if class=="recon" then
+    -- The scout pays from recon credits; the rest of the party are escorts paid from the bank.
+    booked=budget.book_recon(state,id,1,event.tick,offer,count-1)
+    if booked then funnel.count("recon_launched",1,engagements.state().missions[id].spec.kind) end
+  else
+    booked=budget.book(state,id,count,event.tick,offer)
+  end
+  if booked and not options.reference then session.booked(id,count,event.tick) end
 end)
 
 remote.add_interface("factorio-enemy-director", {
