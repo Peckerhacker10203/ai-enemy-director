@@ -88,6 +88,10 @@ local function branch(demolish,legacy,tick,repair_window)
   if legacy then
     home.contacts={{id=30,x=120,y=0,seen=100,health=95,entity=setmetatable({},{
       __index=function() error('migration consulted a remote entity') end})}}
+    -- A 0.2 save migrates its hit list on the configuration change.
+    game.tick=tick
+    require('field.intelligence').migrate(storage.fed_combat)
+    assert(not home.contacts,'the 0.2 hit list survived its migration')
   else
     combat.report_contact{entity=e,cause=scout,tick=100}
   end

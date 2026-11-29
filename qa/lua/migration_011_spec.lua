@@ -124,8 +124,13 @@ local raid={id=20,group=raid_group,scout=first,nest=west,origin=west.position,de
   recruits={[70]=true,[71]=true,[72]=true},deaths=1,phase='retreat',choice_id='retreat',since=1100,
   command_point=point(0),home_completed=true,battle={repairs=0,recall=true,return_by=1900}}
 
-local old_book={cards={card(90,52,6,1000),card(95,30,0,900,'ammo-turret')},visits={},radars={},alarms={}}
-local east_book={cards={card(96,70,0,1050)},visits={},radars={},alarms={}}
+local old_book={cards={card(90,52,6,1000),card(95,30,0,900,'ammo-turret')},visits={},radars={},alarms={},
+  routes={{target=91,side='west',seen=900,failures=0}},connections={{origin=40,last=800}},
+  industry={checks={{pole=5,struck=800}},effects={},sites={{pole=6,seen=700}}}}
+local east_book={cards={card(96,70,0,1050)},visits={},radars={},alarms={},
+  routes={{target=91,side='west',seen=1000,failures=0},{target=91,side='east',seen=950,failures=0}},
+  connections={{origin=40,last=1000},{origin=41,last=900}},
+  industry={checks={{pole=5,struck=1000}},effects={{seen=900}},sites={{pole=7,seen=950}}}}
 storage={
   fed_director={credits=5,income_tick=0,grace_until=600,next_wave=1000,booked={[9]=1,[20]=3},pressure_count=0,
     operations=2,spent=4},
@@ -148,6 +153,21 @@ for _,e in ipairs(s.nests) do assert(e.used==true and e.notebook==nil,'a registr
 local ids={}
 for _,c in ipairs(base.book.cards) do ids[c.id]=true end
 assert(ids[90] and ids[96] and not ids[95],'per-nest notebooks did not merge into the base without defense cards')
+-- Approach routes merge by target and side, connections by origin and survey
+-- lists by their keys; the newest row of each identity is kept.
+local book=base.book
+local function rows(list,field)
+  local out={}
+  for _,row in ipairs(list or {}) do out[#out+1]=tostring(row[field]) end
+  table.sort(out)
+  return table.concat(out,',')
+end
+local west_route
+for _,row in ipairs(book.routes or {}) do if row.side=='west' then west_route=row end end
+assert(#book.routes==2 and west_route.seen==1000,'approach routes did not merge by target and side')
+assert(rows(book.connections,'last')=='1000,900','connections did not merge by origin')
+assert(#book.industry.checks==1 and book.industry.checks[1].struck==1000,'survey checks did not merge by pole')
+assert(rows(book.industry.sites,'pole')=='6,7' and #book.industry.effects==1,'survey sites and effects did not merge')
 assert(trip.deadline==4200 and trip.base==base.id,'the scout trip did not gain its deadline and base')
 assert(trip.field_notes.card==nil and trip.field_notes.cards[1]==carried and #trip.field_notes.defenses==0,
   'the scout lost its card')

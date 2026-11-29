@@ -563,7 +563,6 @@ function intel.propose(s,n,tick,rules,memo)
   if not book then return {} end
   local cached=memo and memo.proposals[n.unit_number]
   if cached then return cached end
-  migrate_hits(s.nests[s.index[n.unit_number]],book,base.anchor,n,tick)
   local own=readings(s,n)
   local result,spare={},memo and memo.spare or {}
   local learn=learning(rules)
@@ -807,8 +806,9 @@ local function merge_book(book,old,anchor)
   survey.merge(book,old)
 end
 
--- Field notes from 0.11 carried a single card and no defense sightings, and
--- notebooks could hold walls and turrets as cards. Each registered nest kept
+-- Field notes from 0.11 carried a single card and no defense sightings,
+-- notebooks could hold walls and turrets as cards, and 0.2 nests kept a list
+-- of hits. Each registered nest kept
 -- its own notebook; bases form in unit-number order and take them over in
 -- that order. Runs on every configuration change.
 function intel.migrate(s)
@@ -839,6 +839,13 @@ function intel.migrate(s)
     entry.readings=own
     local book,base=bases.book(s,entry.nest)
     if book then merge_book(book,old,base.anchor) end
+  end
+  -- A 0.2 hit list joins its base's notebook as dated field hits.
+  for _,entry in ipairs(s.nests or {}) do
+    if entry.contacts then
+      local book,base=bases.book(s,entry.nest)
+      if book then migrate_hits(entry,book,base.anchor,entry.nest,game.tick) else entry.contacts=nil end
+    end
   end
 end
 
