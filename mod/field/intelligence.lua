@@ -15,7 +15,9 @@ local budget=require('campaign.wave_budget')
 local kinds=require('campaign.mission_kinds')
 local intel = {}
 local fresh_ticks, report_ticks, lead_ticks = 1800, bases.report_ticks, 3600
--- Trip guards are technical bounds, never a reason to turn home.
+-- Trip guards are technical bounds, never a reason to turn home. The base
+-- book keeps its dated defense sightings as base knowledge; no Phase 1 code
+-- reads them yet.
 local trip_cards, trip_defenses, book_cards, book_defenses, leads_per_base = 24, 64, 12, 128, 2
 -- Dated notebook lists keep their newest records within these limits.
 local dated={{'defenses',book_defenses},{'visits',12},{'radars',8},{'alarms',4},{'overdue_scouts',4},{'returning_hits',8},

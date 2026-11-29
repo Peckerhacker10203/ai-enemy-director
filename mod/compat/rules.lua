@@ -93,9 +93,12 @@ function rules.install(next_profile,existing)
       end
     end
     -- Preserve the sighting and its age. A removed prototype cannot be a target.
-    for _,entry in ipairs(combat.nests or {}) do forget_shooter(entry.danger) end
+    -- Weak points and dated defense sightings were measured with the old
+    -- weapon reaches; lost routes are only headings and stay.
     for _,book in ipairs(bases.books(combat)) do
+      forget_shooter(book.danger)
       book.routes,book.approved,book.industry,book.opening=nil,nil,nil,nil
+      book.weak_points,book.defenses=nil,{}
       for i=#book.cards,1,-1 do
         if not retained_card(book.cards[i]) then table.remove(book.cards,i) end
       end
