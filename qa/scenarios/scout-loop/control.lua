@@ -1,0 +1,940 @@
+-- The Phase 1 scouting loop on real Nauvis (design section 6, items 1-8 and
+-- 6b). Every variant builds its own fixture, lets the Director draft its menus
+-- in the live update and answers them through the same bridge the host uses.
+-- A variant passes only when every assertion of its design item holds.
+local checkpoint=require('enemy-director-qa-phase')
+local engagements=require('field.engagements')
+local budget=require('campaign.wave_budget')
+local bridge=require('inference.map_session')
+local intelligence=require('field.intelligence')
+local units=require('campaign.brood_units')
+local map_rules=require('campaign.map_rules')
+-- The 0.11 game package that writes the save-011 checkpoint has none of these.
+local function optional(name)
+  local ok,module=pcall(require,name)
+  return ok and module or nil
+end
+local funnel=optional('field.funnel')
+local bases=optional('field.bases')
+
+local NAME='scout-loop'
+local directions={[0]={x=1,y=0},{x=0,y=1},{x=-1,y=0},{x=0,y=-1}}
+
+local function distance(a,b) return math.sqrt((a.x-b.x)^2+(a.y-b.y)^2) end
+local function heading(from,to) return math.deg(math.atan2(to.y-from.y,to.x-from.x))%360 end
+local function turn(a,b) return math.abs((a-b+180)%360-180) end
+local function at(o,x,y) return {x=o.x+x,y=o.y+y} end
+
+local function variant() return script.test_arg or checkpoint end
+
+local function check(condition,message,detail)
+  if not condition then
+    error('scout-loop '..tostring(variant())..': '..message..(detail and (' '..serpent.line(detail)) or ''),2)
+  end
+end
+
+local function note(label,value)
+  log('SCOUT-LOOP '..variant()..' '..label..' '..helpers.table_to_json(value))
+end
+
+local function pass(evidence)
+  storage.qa_scout_loop.done=true
+  note('evidence',evidence)
+  log('ENEMY-DIRECTOR-PASS '..NAME)
+  script.finish_test(true)
+end
+
+local function counts()
+  return funnel.status()
+end
+
+local function kind_count(status,key,kind)
+  local row=status.by_kind[key]
+  return row and row[kind] or 0
+end
+
+-- Fixture ground: generated, cleared of every entity and native enemy, grass only.
+local function prepare(o,x1,y1,x2,y2)
+  local s=game.surfaces.nauvis
+  for x=o.x+x1,o.x+x2+64,64 do
+    for y=o.y+y1,o.y+y2+64,64 do s.request_to_generate_chunks({x,y},1) end
+  end
+  s.force_generate_chunk_requests()
+  for _,e in ipairs(s.find_entities_filtered{area={{o.x+x1,o.y+y1},{o.x+x2,o.y+y2}}}) do
+    if e.valid and e.type~='character' then e.destroy() end
+  end
+  for _,e in ipairs(s.find_entities_filtered{force='enemy'}) do
+    if e.valid then e.destroy() end
+  end
+  local tiles={}
+  for x=o.x+x1,o.x+x2-1 do
+    for y=o.y+y1,o.y+y2-1 do tiles[#tiles+1]={name='grass-1',position={x,y}} end
+  end
+  s.set_tiles(tiles)
+  s.clear_pollution()
+  s.peaceful_mode=false
+  game.map_settings.enemy_expansion.enabled=false
+  -- Fixture defenders stay at home: plumes never buy native attacks.
+  game.map_settings.pollution.enemy_attack_pollution_consumption_modifier=1000
+  -- One registry for the fixture: only nests built below are Director nests.
+  storage.fed_combat=nil
+  return s
+end
+
+local function build(s,name,p,force,extra)
+  local spec={name=name,position=p,force=force or 'player',raise_built=force=='enemy'}
+  for k,v in pairs(extra or {}) do spec[k]=v end
+  return assert(s.create_entity(spec),'could not place '..name)
+end
+
+-- A nest with the given number of neighbor spawners. Recruits are the
+-- spawners' own defenders, which the engine spawns; the fixture waits for them.
+local neighbors={{-14,10},{14,10},{0,18},{-16,-8},{16,-8}}
+local function nest_with(s,p,extra)
+  local nest=build(s,'biter-spawner',p,'enemy')
+  local cluster={nest}
+  for i=1,extra or 0 do cluster[#cluster+1]=build(s,'biter-spawner',at(p,neighbors[i][1],neighbors[i][2]),'enemy') end
+  return nest,cluster
+end
+
+local function defenders(nest)
+  local count=0
+  for _,u in ipairs(nest.surface.find_entities_filtered{position=nest.position,radius=20,force=nest.force,type='unit'}) do
+    if u.commandable and u.commandable.spawner==nest then count=count+1 end
+  end
+  return count
+end
+
+-- Stock scouts as the brood mechanism keeps them: homed at the nest and waiting there.
+local function stock_scouts(nest,count)
+  local b=storage.fed_brood
+  check(b and b.stock,'brood state missing before stocking scouts')
+  local list={}
+  for _=1,count do
+    local p=nest.surface.find_non_colliding_position('fed-scout-biter',at(nest.position,-15,-4),4,1)
+    local u=assert(nest.surface.create_entity{name='fed-scout-biter',position=p,force=nest.force})
+    b.stock[u.unit_number]={unit=u,origin=nest.unit_number,home=nest}
+    b.stock_size=b.stock_size+1
+    b.local_count[nest.unit_number]=(b.local_count[nest.unit_number] or 0)+1
+    units.wait_at_nest(u)
+    list[#list+1]=u
+  end
+  return list
+end
+
+-- A polluting factory leaves a plume: chunk readings rising toward it. The
+-- fixture keeps every listed chunk at least at its reading.
+local function plume(s,cells)
+  for _,cell in ipairs(cells) do
+    local p={x=cell.x*32+16,y=cell.y*32+16}
+    local now=s.get_pollution(p)
+    if now<cell.value then s.pollute(p,cell.value-now) end
+  end
+end
+
+-- A plume along a heading from the origin's chunk: rising by step per chunk
+-- for the given number of chunks, then flat, with lower side rows.
+local function line_plume(o,dx,dy,length,base,step,beyond)
+  local cx,cy=math.floor(o.x/32),math.floor(o.y/32)
+  local cells={}
+  for i=0,length+(beyond or 0) do
+    local value=base+step*math.min(i,length)
+    cells[#cells+1]={x=cx+dx*i,y=cy+dy*i,value=value}
+    for side=1,2 do
+      for _,sign in ipairs{-1,1} do
+        cells[#cells+1]={x=cx+dx*i+dy*side*sign,y=cy+dy*i+dx*side*sign,value=value*(side==1 and .5 or .2)}
+      end
+    end
+  end
+  return cells
+end
+
+local function connect()
+  local link=storage.fed_link
+  link.roles={operation='ready',tactic='ready',brain='off'}
+  link.world,link.session,link.brainStatus='qa','scout-loop','off'
+  link.pending=link.pending or {}
+end
+
+local function keep_link(tick)
+  local link=storage.fed_link
+  if not link.roles or link.session~='scout-loop' then connect() end
+  link.last_packet=tick
+end
+
+local function director(credits,recon)
+  local d=storage.fed_director
+  d.grace_until,d.next_wave=0,0
+  d.credits=credits
+  if recon then d.recon_credits=recon end
+  return d
+end
+
+-- The operation menu the Director currently waits on.
+local function menu()
+  local p=storage.fed_link.pending['operation:front']
+  if p and not p.choice and p.expires>=game.tick then return p end
+end
+
+local function options(p,pattern)
+  local ids={}
+  for id in pairs(p.options) do if id:match(pattern) then ids[#ids+1]=id end end
+  table.sort(ids)
+  return ids
+end
+
+local function answer(p,option)
+  local link=storage.fed_link
+  local console=bridge.console_input()
+  local index
+  if not console then index=game.is_multiplayer() and 0 or (game.connected_players[1] and game.connected_players[1].index) end
+  bridge.receive({tick=game.tick,player_index=index,source_port=link.host_port,payload=helpers.table_to_json{
+    v=1,kind='choice',world=link.world,session=link.session,role='operation',group='front',request=p.request,
+    generation=p.generation,option=option}},console)
+  check(p.choice==option,'the bridge rejected the menu reply',option)
+end
+
+-- Answer the menu with the first option matching the pattern and the filter.
+-- A menu without one is withdrawn, so the planner drafts again.
+local function pick(pattern,filter)
+  local p=menu()
+  if not p then return end
+  for _,id in ipairs(options(p,pattern)) do
+    if not filter or filter(id,p) then
+      answer(p,id)
+      return id,p
+    end
+  end
+  bridge.cancel('operation','front')
+end
+
+local function mission(id)
+  local s=engagements.state()
+  for mid,op in pairs(s.missions or {}) do
+    if op.spec.id==id then return op,mid end
+  end
+end
+
+local function card(book,id)
+  for _,c in ipairs(book.cards) do if c.id==id then return c end end
+end
+
+local function kill(unit)
+  check(unit.valid,'the carrier to remove is already gone')
+  unit.die(game.forces.player)
+end
+
+-- 1. A scout on a recon slot; a raid is still offered and launched on Medium.
+local recon_slot={}
+function recon_slot.setup(tick)
+  local o={x=816,y=-784}
+  local s=prepare(o,-64,-64,64,64)
+  local nest,cluster=nest_with(s,o,0)
+  local goal=build(s,'solar-panel',at(o,24,0))
+  stock_scouts(nest,2)
+  director(12,3)
+  return {nest=nest,cluster=cluster,need=5,goal=goal,stage='recon',o=o,cells=line_plume(o,1,0,1,20,20,1)}
+end
+function recon_slot.update(q,tick)
+  local s=engagements.state()
+  local d=storage.fed_director
+  plume(game.surfaces.nauvis,q.cells)
+  local raid='raid:'..q.nest.unit_number..':'..q.goal.unit_number
+  if q.stage=='recon' then
+    local before={credits=d.credits,recon=d.recon_credits,next_wave=d.next_wave,operations=d.operations}
+    local id,p=pick('^trail:'..q.nest.unit_number..':')
+    if id then
+      check(p.options[raid],'the menu with reconnaissance left out the visible raid',options(p,'.'))
+      q.recon,q.before,q.stage=id,before,'launched'
+    end
+  elseif q.stage=='launched' then
+    local op,mid=mission(q.recon)
+    if op then
+      check(d.recon_booked[mid]~=nil and d.booked[mid]==nil,'reconnaissance was not booked on the recon ledger',
+        {recon=d.recon_booked,fronts=d.booked})
+      check(d.next_wave==q.before.next_wave and d.operations==q.before.operations,'reconnaissance paced raids',
+        {before=q.before,next_wave=d.next_wave,operations=d.operations})
+      check(d.credits==q.before.credits and d.recon_credits==q.before.recon-1,'the scout was not paid from recon credits',
+        {before=q.before,credits=d.credits,recon=d.recon_credits})
+      check(kind_count(counts(),'recon_launched',op.spec.kind)==1,'recon launch not counted')
+      q.mid,q.kind,q.stage=mid,op.spec.kind,'raid'
+    end
+  elseif q.stage=='raid' then
+    check(s.missions[q.mid],'the reconnaissance ended before a raid was offered')
+    local id=pick('^raid:',function(id) return id==raid end)
+    if id then q.stage='raided' q.chosen=tick end
+  elseif q.stage=='raided' then
+    for id,op in pairs(s.operations) do
+      if op.objective==q.goal then
+        check(d.booked[id]~=nil and d.recon_booked[id]==nil,'the raid was not booked as a front',{fronts=d.booked})
+        check(s.missions[q.mid] and d.recon_booked[q.mid],'the scout lost its recon slot when the raid launched')
+        check(table_size(d.booked)==1 and table_size(d.recon_booked)==1,'unexpected ledger contents',
+          {fronts=d.booked,recon=d.recon_booked})
+        return pass{recon_kind=q.kind,recon=q.recon,raid=raid,raid_members=#op.group.members,ticks=tick-q.start}
+      end
+    end
+    check(tick-q.chosen<300,'the chosen raid did not launch beside the scout')
+  end
+end
+
+-- 2. Return into a spawner cluster with worms and neighbors; delivery succeeds.
+local spawner_return={}
+function spawner_return.setup(tick)
+  local o={x=-784,y=816}
+  local s=prepare(o,-64,-64,128,64)
+  local nest=nest_with(s,o,0)
+  local cluster={nest}
+  for _,p in ipairs{{-11,-7},{11,-8},{-9,10},{10,11}} do cluster[#cluster+1]=build(s,'biter-spawner',at(o,p[1],p[2]),'enemy') end
+  for _,p in ipairs{{0,-8},{-7,1},{6,-3},{1,8},{-13,2},{14,2}} do
+    build(s,p[2]%2==0 and 'small-worm-turret' or 'medium-worm-turret',at(o,p[1],p[2]),'enemy')
+  end
+  local goals={}
+  for i=0,1 do goals[#goals+1]=build(s,'solar-panel',at(o,72,-2+i*4)) end
+  stock_scouts(nest,2)
+  director(12,3)
+  return {nest=nest,cluster=cluster,populate={nest},goals=goals,stage='recon',cells=line_plume(o,1,0,2,20,20,1)}
+end
+function spawner_return.update(q,tick)
+  local s=engagements.state()
+  plume(game.surfaces.nauvis,q.cells)
+  if q.stage=='recon' then
+    local id=pick('^trail:'..q.nest.unit_number..':')
+    if id then q.trail,q.stage=id,'out' end
+  elseif q.stage=='out' then
+    local op,mid=mission(q.trail)
+    if op then q.op,q.mid,q.scout,q.stage=op,mid,op.scout,'trip' end
+  elseif q.stage=='trip' then
+    if s.missions[q.mid] then
+      q.far=math.max(q.far or 0,q.scout.valid and distance(q.scout.position,q.nest.position) or 0)
+      return
+    end
+    local status=counts()
+    check(kind_count(status,'recon_returned','trail')==1,'the trail scout did not return home',status)
+    check(kind_count(status,'recon_lost','trail')==0 and kind_count(status,'recon_timeout','trail')==0,'trail lost or timed out',status)
+    check(q.scout.valid,'the scout died in its own cluster')
+    local book=bases.book(s,q.nest)
+    local delivered={}
+    for _,goal in ipairs(q.goals) do
+      local c=card(book,goal.unit_number)
+      if c then delivered[#delivered+1]={id=c.id,delivered=c.delivered} end
+    end
+    check(#delivered>=1 and delivered[1].delivered and delivered[1].delivered>=q.start,'no sighting delivered at the cluster',book.cards)
+    local home
+    for _,n in ipairs(q.cluster) do home=math.min(home or math.huge,distance(q.scout.position,n.position)) end
+    check(home<=16,'the scout did not stand next to a spawner of its cluster',{distance=home})
+    pass{delivered=delivered,farthest=q.far,home_distance=home,cards_delivered=status.cards_delivered,ticks=tick-q.start}
+  end
+end
+
+-- 3. Equally distant turret-covered solar panel and unguarded assembler: both
+-- delivered, the assembler ranked first, a lead offered for it.
+local two_sightings={}
+function two_sightings.setup(tick)
+  local o={x=1840,y=1808}
+  local s=prepare(o,-64,-96,192,96)
+  local nest,cluster=nest_with(s,o,0)
+  -- The turret stands 28 tiles off the trail, nearer the nest than the
+  -- panel it covers, so the scout sees it first and never needs to turn.
+  local assembler=build(s,'assembling-machine-1',at(o,80,-28))
+  local solar=build(s,'solar-panel',at(o,80,28))
+  local turret=build(s,'gun-turret',at(o,68,28))
+  turret.insert{name='firearm-magazine',count=50}
+  stock_scouts(nest,2)
+  director(12,3)
+  return {nest=nest,cluster=cluster,assembler=assembler,solar=solar,stage='recon',cells=line_plume(o,1,0,2,20,20,0)}
+end
+function two_sightings.update(q,tick)
+  local s=engagements.state()
+  plume(game.surfaces.nauvis,q.cells)
+  if q.stage=='recon' then
+    local id=pick('^trail:'..q.nest.unit_number..':')
+    if id then q.trail,q.stage=id,'out' end
+  elseif q.stage=='out' then
+    local op,mid=mission(q.trail)
+    if op then q.mid,q.scout,q.stage=mid,op.scout,'trip' end
+  elseif q.stage=='trip' then
+    if s.missions[q.mid] then return end
+    local status=counts()
+    check(kind_count(status,'recon_returned','trail')==1,'the trail scout did not return',status)
+    local book=bases.book(s,q.nest)
+    local a,b=card(book,q.assembler.unit_number),card(book,q.solar.unit_number)
+    check(a and b,'both sightings were not delivered',book.cards)
+    check(a.delivered and b.delivered,'a delivered card has no delivery tick',{a,b})
+    check((b.guns or 0)>=1 and (a.guns or 0)==0,'the cards lost the observed cover',{assembler=a,solar=b})
+    q.cards={assembler={risk=a.risk,guns=a.guns,rank=a.purpose_rank},solar={risk=b.risk,guns=b.guns,rank=b.purpose_rank}}
+    -- Observed risk first, then purpose rank, then distance (design 5.5).
+    check(a.risk<b.risk,'the covered solar panel did not rank below the unguarded assembler',q.cards)
+    local leads={}
+    for _,v in ipairs(intelligence.propose(s,q.nest,tick,budget.rules(map_rules.get()))) do
+      if v.kind=='lead' then leads[#leads+1]=v.contact_id end
+    end
+    check(leads[1]==q.assembler.unit_number,'the base does not lead with the assembler',leads)
+    q.stage='lead'
+  elseif q.stage=='lead' then
+    local p=menu()
+    if not p then return end
+    local found=options(p,'^lead:%d+:'..q.assembler.unit_number..':')
+    if #found>0 then return pass{cards=q.cards,lead=found[1],menu=options(p,'.'),ticks=tick-q.start} end
+    bridge.cancel('operation','front')
+  end
+end
+
+-- 4. Trail: a polluting factory 250 tiles from a polluted nest; the scout
+-- follows the trail, sees the factory, returns and delivers.
+local trail_250={}
+function trail_250.setup(tick)
+  local o={x=-1776,y=-1808}
+  local s=prepare(o,-48,-64,320,64)
+  local nest,cluster=nest_with(s,o,0)
+  local factory={}
+  for i=0,2 do factory[#factory+1]=build(s,'solar-panel',at(o,250,-4+i*4)) end
+  for i=0,1 do factory[#factory+1]=build(s,'assembling-machine-1',at(o,256,-2+i*4)) end
+  stock_scouts(nest,2)
+  director(12,3)
+  return {nest=nest,cluster=cluster,factory=factory,stage='recon',cells=line_plume(o,1,0,8,10,25,1)}
+end
+function trail_250.update(q,tick)
+  local s=engagements.state()
+  plume(game.surfaces.nauvis,q.cells)
+  if q.stage=='recon' then
+    local id=pick('^trail:'..q.nest.unit_number..':')
+    if id then q.trail,q.stage=id,'out' end
+  elseif q.stage=='out' then
+    local op,mid=mission(q.trail)
+    if op then
+      check(op.spec.kind=='trail' and op.scout.name=='fed-scout-biter','the trail did not take the stocked scout',
+        {kind=op.spec.kind,unit=op.scout.name})
+      q.op,q.mid,q.scout,q.stage=op,mid,op.scout,'trip'
+    end
+  elseif q.stage=='trip' then
+    if s.missions[q.mid] then
+      if q.scout.valid then q.far=math.max(q.far or 0,distance(q.scout.position,q.nest.position)) end
+      return
+    end
+    local status=counts()
+    local route=q.op.field_notes.trail
+    note('route',{legs=route and #route.legs,ended=route and route.ended,farthest=q.far})
+    check(kind_count(status,'recon_returned','trail')==1,'the trail scout did not return home',status)
+    check((q.far or 0)>=200,'the scout did not follow the trail toward the factory',{farthest=q.far})
+    local book=bases.book(s,q.nest)
+    local seen
+    for _,e in ipairs(q.factory) do
+      local c=card(book,e.unit_number)
+      if c and c.delivered then seen=seen or {id=c.id,name=c.name,delivered=c.delivered,distance=distance(c.position,q.nest.position)} end
+    end
+    check(seen,'no factory sighting was delivered',book.cards)
+    pass{farthest=q.far,legs=#route.legs,ended=route.ended,card=seen,ticks=tick-q.start}
+  end
+end
+
+-- 5. Blocked path: the order is re-issued twice, then the scout returns.
+local blocked_path={}
+function blocked_path.setup(tick)
+  local o={x=2832,y=-2800}
+  local s=prepare(o,-80,-80,80,80)
+  local nest,cluster=nest_with(s,o,0)
+  -- Every frontier point the nest can choose is an island in a ring of water.
+  local tiles={}
+  for _,p in ipairs{{48,0},{0,48},{-48,0},{0,-48},{34,34},{-34,34},{-34,-34},{34,-34}} do
+    local c=at(o,p[1],p[2])
+    for x=-9,9 do
+      for y=-9,9 do
+        local r=math.sqrt(x*x+y*y)
+        if r>=3.5 and r<=9 then tiles[#tiles+1]={name='water',position={math.floor(c.x)+x,math.floor(c.y)+y}} end
+      end
+    end
+  end
+  s.set_tiles(tiles)
+  director(12,3)
+  return {nest=nest,cluster=cluster,stage='recon',failures={},reissues={}}
+end
+function blocked_path.update(q,tick)
+  local s=engagements.state()
+  if q.stage=='recon' then
+    local id=pick('^scout:'..q.nest.unit_number..':')
+    if id then q.scout_id,q.stage=id,'out' end
+  elseif q.stage=='out' then
+    local op,mid=mission(q.scout_id)
+    if op then q.op,q.mid,q.stage=op,mid,'trip' end
+  elseif q.stage=='trip' then
+    local op=s.missions[q.mid]
+    if op then
+      q.last={unit=op.scout.valid,group=op.group.valid,member=op.scout.valid and op.group.valid
+        and op.scout.commandable.parent_group==op.group,health=op.scout.valid and op.scout.health or nil}
+      local r=op.retry
+      if r and r.failed_at and r.failed_at~=q.failures[#q.failures] then q.failures[#q.failures+1]=r.failed_at end
+      if r and r.reissues and r.reissues>#q.reissues then q.reissues[#q.reissues+1]=tick end
+      if op.field_notes.stage=='home' and not q.home then q.home=tick end
+      return
+    end
+    local status=counts()
+    note('retries',{failures=q.failures,reissues=q.reissues,home=q.home,last=q.last,status=status.by_kind})
+    check(kind_count(status,'recon_lost','scout')==0 and kind_count(status,'recon_timeout','scout')==0,
+      'the blocked scout was lost instead of turning home',{failures=q.failures,reissues=q.reissues,status=status.by_kind})
+    check(kind_count(status,'command_failures','scout')>=3,'the blocked walk did not fail three times',status)
+    check(kind_count(status,'command_reissues','scout')==2,'the blocked walk was not re-issued exactly twice',status)
+    for i,reissued in ipairs(q.reissues) do
+      check(q.failures[i] and reissued-q.failures[i]>=60,'a re-issue came sooner than 60 ticks after its failure',
+        {failures=q.failures,reissues=q.reissues})
+    end
+    check(q.home and q.home>=q.failures[3],'the scout did not turn home after the second re-issue failed',
+      {failures=q.failures,home=q.home})
+    check(kind_count(status,'recon_returned','scout')==1,'the scout did not return home',status)
+    pass{failures=q.failures,reissues=q.reissues,turned_home=q.home,ticks=tick-q.start}
+  end
+end
+
+-- 6. Two scouts lost on one heading: the next offer avoids it; after the
+-- second loss an escorted mission is offered.
+local lost_routes={}
+function lost_routes.setup(tick)
+  local o={x=-2800,y=2832}
+  local s=prepare(o,-160,-160,160,160)
+  local nest,cluster=nest_with(s,o,0)
+  -- The nest's own first frontier heading: the route both losses take.
+  local d=directions[nest.unit_number%4]
+  stock_scouts(nest,2)
+  director(12,6)
+  return {nest=nest,cluster=cluster,stage='first',heading=heading({x=0,y=0},d),cells=line_plume(o,d.x,d.y,3,20,30,0)}
+end
+local function lost_trip(q,tick,s,next_stage)
+  local op=s.missions[q.mid]
+  if op then
+    if not q.killed and op.scout.valid then
+      q.from=q.from or {x=op.scout.position.x,y=op.scout.position.y}
+      if distance(op.scout.position,q.from)<16 then return end
+      kill(op.scout)
+      q.killed=tick
+    end
+    return
+  end
+  check(q.killed,'the trip ended before its carrier was lost')
+  q.killed,q.from,q.stage=nil,nil,next_stage
+  return true
+end
+function lost_routes.update(q,tick)
+  local s=engagements.state()
+  local d=storage.fed_director
+  -- Recon credits are topped up for the fixture; the escort's payment is measured.
+  if q.stage~='escort-out' then d.recon_credits=math.max(d.recon_credits,4) end
+  plume(game.surfaces.nauvis,q.cells)
+  local n=q.nest.unit_number
+  if q.stage=='first' then
+    local id=pick('^trail:'..n..':')
+    if id then q.first,q.stage=id,'first-out' end
+  elseif q.stage=='first-out' then
+    local op,mid=mission(q.first)
+    if op then
+      q.mid,q.first_heading,q.stage=mid,op.field_notes.trail.sent.heading,'first-trip'
+      check(turn(q.first_heading,q.heading)<=30,'the first trail did not follow the plume',{sent=q.first_heading,plume=q.heading})
+    end
+  elseif q.stage=='first-trip' then
+    if lost_trip(q,tick,s,'avoid') then
+      local book=bases.book(s,q.nest)
+      local row=book.lost_routes and book.lost_routes[1]
+      check(row and turn(row.heading,q.first_heading)<1,'the loss did not record the route',book.lost_routes)
+      check(kind_count(counts(),'recon_lost','trail')==1,'the loss was not counted')
+    end
+  elseif q.stage=='avoid' then
+    local id,p=pick('^trail:'..n..':')
+    if id then
+      check(#options(p,'^escort:')==0,'one loss already called for an escort',options(p,'.'))
+      q.second,q.stage=id,'avoid-out'
+    end
+  elseif q.stage=='avoid-out' then
+    local op=mission(q.second)
+    if op then
+      q.avoided=op.field_notes.trail.sent.heading
+      check(turn(q.avoided,q.first_heading)>45,'the next trail did not avoid the lost heading',{sent=q.avoided,lost=q.first_heading})
+      q.stage='second'
+    end
+  elseif q.stage=='second' then
+    local id=pick('^scout:'..n..':',function(id)
+      local v
+      for _,c in ipairs(s.proposed or {}) do if c.id==id then v=c end end
+      return v and turn(heading(q.nest.position,v.position),q.first_heading)<=45
+    end)
+    if id then q.third,q.stage=id,'second-out' end
+  elseif q.stage=='second-out' then
+    local op,mid=mission(q.third)
+    if op then q.mid,q.stage=mid,'second-trip' end
+  elseif q.stage=='second-trip' then
+    if lost_trip(q,tick,s,'escort') then
+      local book=bases.book(s,q.nest)
+      check(#book.lost_routes>=2,'the second loss was not recorded',book.lost_routes)
+    end
+  elseif q.stage=='escort' then
+    local before={credits=d.credits,recon=d.recon_credits}
+    local id,p=pick('^escort:'..n..':')
+    if id then
+      check(#options(p,'^trail:'..n..':')==0,'a lone trail was offered beside the escort',options(p,'.'))
+      q.escort,q.before,q.stage=id,before,'escort-out'
+    end
+  elseif q.stage=='escort-out' then
+    local op,mid=mission(q.escort)
+    if op then
+      local members=op.group.members
+      local scouts,ordinary=0,0
+      for _,u in ipairs(members) do
+        if units.is_scout(u.name) then scouts=scouts+1 else ordinary=ordinary+1 end
+      end
+      check(scouts==1 and ordinary>=1 and ordinary<=4 and op.scout.name=='fed-scout-biter','the escort party is not a scout with up to four escorts',
+        {scouts=scouts,ordinary=ordinary})
+      check(d.recon_booked[mid]==#members and d.booked[mid]==nil,'the escort was not booked on the recon ledger',d.recon_booked)
+      check(d.recon_credits==q.before.recon-1 and d.credits==q.before.credits-ordinary,'the escort was not paid as designed',
+        {before=q.before,credits=d.credits,recon=d.recon_credits,escorts=ordinary})
+      pass{lost=q.first_heading,avoided=q.avoided,escort=q.escort,escorts=ordinary,ticks=tick-q.start}
+    end
+  end
+end
+
+-- 6b. A turret line with one undefended 30-tile stretch: the scout survives,
+-- follows the line, reports the weak point and the objective behind it, and
+-- sees no deeper behind each turret type than reach + 8 allows.
+local perimeter_gap={}
+local margin,vision=8,40
+local function reach(name)
+  local p=prototypes.entity[name]
+  local attack=p and p.attack_parameters
+  return attack and attack.range
+end
+function perimeter_gap.setup(tick)
+  local o={x=3856,y=3888}
+  local s=prepare(o,-240,-260,320,48)
+  local line=-160
+  local nest,cluster=nest_with(s,o,0)
+  local segments={}
+  local function segment(name,from,to,spacing)
+    local row={name=name,reach=reach(name),turrets={}}
+    for x=from,to,spacing do
+      local t=build(s,name,at(o,x,line),'player',{direction=defines.direction.south})
+      if name=='gun-turret' then t.insert{name='firearm-magazine',count=50} end
+      if name=='flamethrower-turret' then t.insert_fluid{name='crude-oil',amount=100} end
+      row.turrets[#row.turrets+1]=t
+    end
+    row.from,row.to=from,to
+    segments[#segments+1]=row
+    return row
+  end
+  -- From west to east: the gun line where the trail meets it, the flame,
+  -- laser and (when the engine has it) rocket segments the probe walks
+  -- along, the gap, then guns again.
+  segment('gun-turret',-224,16,8)
+  local kinds_along={'flamethrower-turret','laser-turret'}
+  if prototypes.entity['rocket-turret'] then kinds_along[#kinds_along+1]='rocket-turret' end
+  local x=24
+  local tested={}
+  for _,name in ipairs(kinds_along) do
+    local row=segment(name,x,x+24,8)
+    tested[#tested+1]=row
+    x=x+32
+  end
+  -- Lasers draw from a hidden source behind the line.
+  local power=build(s,'electric-energy-interface',at(o,0,line-60))
+  power.power_production,power.electric_buffer_size=1e6,1e8
+  for px=0,x,16 do build(s,'substation',at(o,px,line-8)) end
+  for py=line-60,line-24,12 do build(s,'substation',at(o,0,py)) end
+  local last=tested[#tested]
+  local gap_from=last.to+last.reach+margin
+  local gap_to=gap_from+30
+  local resume=gap_to+reach('gun-turret')+margin
+  segment('gun-turret',resume,resume+120,8)
+  local middle=(gap_from+gap_to)/2
+  local objective=build(s,'solar-panel',at(o,middle,line-28))
+  -- Behind every walked segment: a marker the scout may see (within
+  -- 40 - (reach + 8) of the line) and one it must never see.
+  for _,row in ipairs(tested) do
+    local depth=vision-(row.reach+margin)
+    local mid=(row.from+row.to)/2
+    if depth>3 then row.shallow=build(s,'solar-panel',at(o,mid,line-depth+2)) end
+    row.deep=build(s,'solar-panel',at(o,mid,line-depth-6))
+    row.depth=depth
+  end
+  stock_scouts(nest,2)
+  director(12,3)
+  -- The plume rises toward the far side of the gap.
+  local cx,cy=math.floor(o.x/32),math.floor(o.y/32)
+  local gx,gy=math.floor((o.x+middle)/32),math.floor((o.y+line-40)/32)
+  local cells={}
+  for i=cx-1,gx+2 do
+    for j=gy-1,cy+1 do
+      local d=math.sqrt((i-gx)^2+(j-gy)^2)
+      cells[#cells+1]={x=i,y=j,value=math.max(5,200-20*d)}
+    end
+  end
+  return {nest=nest,cluster=cluster,o=o,line=line,segments=segments,tested=tested,objective=objective,gap={from=gap_from,to=gap_to},
+    stage='recon',cells=cells,seen={}}
+end
+function perimeter_gap.update(q,tick)
+  local s=engagements.state()
+  plume(game.surfaces.nauvis,q.cells)
+  if q.stage=='recon' then
+    local id=pick('^trail:'..q.nest.unit_number..':')
+    if id then q.trail,q.stage=id,'out' end
+  elseif q.stage=='out' then
+    local op,mid=mission(q.trail)
+    if op then q.op,q.mid,q.scout,q.stage=op,mid,op.scout,'trip' end
+  elseif q.stage=='trip' then
+    local op=s.missions[q.mid]
+    if op then
+      if q.scout.valid then
+        local p=q.scout.position
+        q.path=q.path or {}
+        if tick%60==0 then q.path[#q.path+1]={math.floor(p.x-q.o.x),math.floor(p.y-q.o.y)} end
+        -- The scout keeps reach + 8 from every turret it has seen.
+        for _,row in ipairs(q.segments) do
+          for _,t in ipairs(row.turrets) do
+            local d=distance(p,t.position)
+            if d<row.reach and not q.inside then
+              local route=op.field_notes.trail
+              q.inside={turret=row.name,distance=d,at={p.x-q.o.x,p.y-q.o.y},tick=tick,walk=route and route.walk and route.walk.kind,
+                perimeter=route and route.perimeter~=nil,seen=route and #route.turrets}
+            end
+          end
+        end
+      end
+      for _,c in ipairs(op.field_notes.cards or {}) do q.seen[c.id]=true end
+      q.last={unit=op.scout.valid,group=op.group.valid,member=op.scout.valid and op.group.valid
+        and op.scout.commandable.parent_group==op.group,health=op.scout.valid and op.scout.health or nil}
+      if op.field_notes.trail and op.field_notes.trail.perimeter then q.probed=true end
+      return
+    end
+    local status=counts()
+    local notes=q.op.field_notes
+    note('path',{path=q.path,ended=notes.trail and notes.trail.ended,probed=q.probed,weak_points=notes.weak_points,last=q.last})
+    check(not q.inside,'the scout walked inside a turret reach',q.inside)
+    check(q.scout.valid and not notes.hit,'the scout did not survive the defended line',{hit=notes.hit})
+    check(kind_count(status,'recon_returned','trail')==1,'the scout did not return home',status)
+    check(q.probed,'the scout never followed the defended line')
+    local book=bases.book(s,q.nest)
+    local gap
+    for _,w in ipairs(book.weak_points or {}) do
+      local x=w.position.x-q.o.x
+      if w.span>=24 and x>=q.gap.from-4 and x<=q.gap.to+4 then gap=w end
+    end
+    check(gap,'the undefended stretch was not reported as a weak point',book.weak_points)
+    local behind=card(book,q.objective.unit_number)
+    check(behind and behind.delivered,'the objective behind the gap was not reported',book.cards)
+    check(behind.weak_point,'the objective behind the gap was not tied to the weak point',behind)
+    local depths={}
+    for _,row in ipairs(q.tested) do
+      check(not q.seen[row.deep.unit_number] and not card(book,row.deep.unit_number),
+        'the scout saw deeper than reach + 8 allows behind '..row.name,{depth=row.depth})
+      depths[#depths+1]={turret=row.name,reach=row.reach,visible_depth=row.depth,
+        shallow_seen=row.shallow and (q.seen[row.shallow.unit_number] or card(book,row.shallow.unit_number)~=nil) or nil}
+    end
+    if not prototypes.entity['rocket-turret'] then note('rocket',{available=false}) end
+    pass{weak_point={x=gap.position.x-q.o.x,span=gap.span},objective=behind.id,depths=depths,ended=notes.trail.ended,
+      ticks=tick-q.start}
+  end
+end
+
+-- 7. End to end with a fixture controller choosing the lead: muster,
+-- departure, confirmation, paid objective hits > 0.
+local end_to_end={}
+function end_to_end.setup(tick)
+  local o={x=-3824,y=-3856}
+  local s=prepare(o,-64,-64,160,64)
+  local nest,cluster=nest_with(s,o,3)
+  local goals={}
+  for i=0,2 do goals[#goals+1]=build(s,'solar-panel',at(o,90,-4+i*4)) end
+  stock_scouts(nest,2)
+  local d=director(40,3)
+  d.maturity=100
+  return {nest=nest,cluster=cluster,goals=goals,stage='recon',cells=line_plume(o,1,0,2,20,20,0)}
+end
+function end_to_end.update(q,tick)
+  local s=engagements.state()
+  local d=storage.fed_director
+  d.credits=math.max(d.credits,40)
+  plume(game.surfaces.nauvis,q.cells)
+  if q.stage=='recon' then
+    local id=pick('^trail:'..q.nest.unit_number..':')
+    if id then q.trail,q.stage=id,'out' end
+  elseif q.stage=='out' then
+    local op,mid=mission(q.trail)
+    if op then q.mid,q.stage=mid,'trip' end
+  elseif q.stage=='trip' then
+    if s.missions[q.mid] then return end
+    check(kind_count(counts(),'recon_returned','trail')==1,'the scout did not bring the sighting home',counts())
+    q.stage='lead'
+  elseif q.stage=='lead' then
+    local wanted={}
+    for _,g in ipairs(q.goals) do wanted[g.unit_number]=g end
+    local id=pick('^lead:',function(id)
+      local target=tonumber(id:match('^lead:%d+:(%d+):'))
+      return target and wanted[target]
+    end)
+    if id then
+      q.lead,q.goal,q.stage=id,wanted[tonumber(id:match('^lead:%d+:(%d+):'))],'lead-out'
+    end
+  elseif q.stage=='lead-out' then
+    local op,mid=mission(q.lead)
+    if op then
+      check(d.booked[mid]~=nil and d.recon_booked[mid]==nil,'the lead was not booked as a front',d.booked)
+      q.mid,q.size,q.mustered,q.stage=mid,op.cost,op.large_lead==true,'march'
+    end
+  elseif q.stage=='march' then
+    local op=s.operations[q.mid]
+    if op and op.objective==q.goal then q.stage='attack' q.adopted=tick return end
+    check(s.missions[q.mid],'the lead ended without handing over to an attack')
+  elseif q.stage=='attack' then
+    local status=counts()
+    if status.paid_objective_hits>0 then
+      local funnel_rows={}
+      for _,key in ipairs{'leads_offered','leads_chosen','leads_mustered','leads_departed','leads_confirmed'} do
+        funnel_rows[key]=status[key]
+        check(status[key]>=1,'the lead funnel skipped '..key,status)
+      end
+      check(q.mustered,'a lead at raid capacity did not muster first',{size=q.size})
+      return pass{lead=q.lead,size=q.size,funnel=funnel_rows,hits=status.paid_objective_hits,ticks=tick-q.start}
+    end
+    check(s.operations[q.mid],'the adopted attack ended without a paid hit')
+  end
+end
+
+-- 8. A 0.11 save with an in-flight scout and booked fronts loads and continues.
+-- Phase save-011-old runs on the 0.11 game package and writes the checkpoint.
+local save_old={}
+function save_old.setup(tick)
+  local o={x=4880,y=-4848}
+  local s=prepare(o,-80,-80,80,80)
+  local nest,cluster=nest_with(s,o,0)
+  local goal=build(s,'rocket-silo',at(o,26,0))
+  director(3)
+  return {nest=nest,cluster=cluster,goal=goal,stage='raid'}
+end
+function save_old.update(q,tick)
+  local s=engagements.state()
+  local d=storage.fed_director
+  if q.stage=='raid' then
+    local id=pick('^raid:'..q.nest.unit_number..':'..q.goal.unit_number..'$')
+    if id then q.raid,q.stage=id,'raid-out' end
+  elseif q.stage=='raid-out' then
+    for id,op in pairs(s.operations) do
+      if op.objective==q.goal then q.raid_id,q.stage=id,'scout' end
+    end
+  elseif q.stage=='scout' then
+    check(s.operations[q.raid_id],'the raid ended before the scout left')
+    d.credits=math.max(d.credits,2)
+    local id=pick('^scout:'..q.nest.unit_number..':')
+    if id then q.scout,q.stage=id,'scout-out' end
+  elseif q.stage=='scout-out' then
+    local op,mid=mission(q.scout)
+    if op and d.booked[mid] and d.booked[q.raid_id] then
+      check(op.field_notes and op.field_notes.stage=='out','the scout is not in flight')
+      storage.qa_save={mission=mid,raid=q.raid_id,nest=q.nest.unit_number,booked=table_size(d.booked),tick=tick}
+      q.stage='saved'
+      if checkpoint=='save-011-old' then
+        game.server_save('qa-save-011-old')
+      else
+        pass{mission=mid,raid=q.raid_id,booked=table_size(d.booked)}
+      end
+    end
+  end
+end
+
+-- Phase save-011 loads that checkpoint with this package.
+local save_new={}
+function save_new.setup(tick)
+  local saved=storage.qa_save
+  check(saved,'the checkpoint holds no 0.11 fixture')
+  local s=engagements.state()
+  local d=storage.fed_director
+  check(type(d.recon_credits)=='number' and type(d.recon_booked)=='table','the configuration change did not add the recon ledger')
+  local op=s.missions and s.missions[saved.mission]
+  check(op and op.deadline and op.field_notes and type(op.field_notes.cards)=='table' and op.field_notes.card==nil,
+    'the in-flight scout was not migrated',op and op.field_notes)
+  check(bases.of(s,op.nest),'the origin nest has no base after migration')
+  check(s.operations[saved.raid],'the booked raid did not survive the load')
+  return {saved=saved,stage='moved',scout=op.scout}
+end
+function save_new.update(q,tick)
+  local s=engagements.state()
+  local d=storage.fed_director
+  local id,raid=q.saved.mission,q.saved.raid
+  if q.stage=='moved' then
+    if tick-q.start<30 then return end
+    check(d.recon_booked[id] and not d.booked[id],'the scout booking did not move to the recon ledger',
+      {fronts=d.booked,recon=d.recon_booked})
+    if s.operations[raid] then check(d.booked[raid],'the raid lost its front booking',d.booked) end
+    q.stage='trip'
+  elseif q.stage=='trip' then
+    if s.missions[id] then
+      check(d.recon_booked[id],'the in-flight scout lost its recon booking')
+      return
+    end
+    local status=counts()
+    check(kind_count(status,'recon_returned','scout')==1,'the migrated scout did not return home',status)
+    check(d.recon_booked[id]==nil and d.booked[id]==nil,'the finished scout left a stuck booking',{d.booked,d.recon_booked})
+    if not s.operations[raid] then check(d.booked[raid]==nil,'the finished raid left a stuck booking',d.booked) end
+    check(q.scout.valid,'the migrated carrier died at home')
+    pass{mission=id,raid=raid,raid_live=s.operations[raid]~=nil,cards_delivered=status.cards_delivered,ticks=tick-q.start}
+  end
+end
+
+-- A periodic snapshot of the loop for the evidence log.
+local function trace(q)
+  local s=engagements.state()
+  local d=storage.fed_director
+  local trips={}
+  for id,op in pairs(s.missions or {}) do
+    local u=op.scout
+    local cmd=op.group.valid and op.group.command
+    trips[#trips+1]={id=id,spec=op.spec.id,stage=op.field_notes and op.field_notes.stage,
+      unit=u.valid and u.name or 'lost',at=u.valid and {math.floor(u.position.x),math.floor(u.position.y)} or nil,
+      command=cmd and cmd.type,group=op.group.valid and op.group.state,deadline=op.deadline,
+      gat=op.group.valid and {math.floor(op.group.position.x),math.floor(op.group.position.y)} or nil,
+      dest=op.destination,point=op.command_point,walked=op.walk_completed,approaches=op.approaches,retry=op.retry,
+      members=op.group.valid and #op.group.members or nil}
+  end
+  local p=storage.fed_link.pending['operation:front']
+  note('trace',{stage=q.stage,tick=game.tick,missions=trips,fronts=d.booked,recon=d.recon_booked,credits=d.credits,
+    recon_credits=d.recon_credits,menu=p and options(p,'.') or nil,funnel=funnel and funnel.status() or nil})
+end
+
+local variants={
+  ['recon-slot']={recon_slot,3000},
+  ['spawner-return']={spawner_return,6000},
+  ['two-sightings']={two_sightings,9000},
+  ['trail-250']={trail_250,12000},
+  ['blocked-path']={blocked_path,8000},
+  ['lost-routes']={lost_routes,24000},
+  ['perimeter-gap']={perimeter_gap,16000},
+  ['end-to-end']={end_to_end,16000},
+  ['save-011-old']={save_old,6000},
+  ['save-011']={save_new,8000},
+}
+
+script.on_nth_tick(1,function(event)
+  local name=variant()
+  if not name or event.tick<600 then return end
+  local row=variants[name]
+  check(row,'unknown variant')
+  local tick=event.tick
+  keep_link(tick)
+  local q=storage.qa_scout_loop
+  if q and q.variant~=name then q=nil end
+  if not q then
+    q=row[1].setup(tick)
+    q.variant,q.start=name,tick
+    storage.qa_scout_loop=q
+    note('setup',{tick=tick})
+  end
+  if q.stage=='saved' or q.done then return end
+  -- The engine spawns each fixture spawner's own defenders before the test starts.
+  if q.populating~=false and q.cluster then
+    local ready=true
+    for _,n in ipairs(q.populate or q.cluster) do ready=ready and defenders(n)>=(q.need or 4) end
+    if not ready then
+      check(tick-q.start<4000,'the fixture spawners did not spawn their defenders')
+      return
+    end
+    q.populating,q.start=false,tick
+    director(storage.fed_director.credits,storage.fed_director.recon_credits)
+    note('populated',{tick=tick})
+  end
+  if (tick-q.start)%(q.populating==false and tick-q.start<900 and 60 or 600)==0 then trace(q) end
+  row[1].update(q,tick)
+  check(tick-q.start<row[2],'timed out in stage '..tostring(q.stage))
+end)
