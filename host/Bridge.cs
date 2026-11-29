@@ -203,7 +203,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
                     brain.Begin(assigned, session.Id, checkpoint, profile, experience, images);
                     return brain;
                 }
-                catch (Exception e) { brain?.Dispose(); log.Write($"brain unavailable {e.GetType().Name}"); return null; }
+                catch (Exception e) { brain?.Dispose(); log.Write($"brain unavailable {LogReason.Of(e)}"); return null; }
             });
             sessions[peer.Port] = s;
             tokens[s.Id] = s;
@@ -225,7 +225,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
             {
                 try { if ((await active.Brain) is { } brain) await brain.ProbeAsync(token); }
                 catch (OperationCanceledException) { }
-                catch (Exception e) { log.Write($"profile probe unavailable {e.GetType().Name}"); }
+                catch (Exception e) { log.Write($"profile probe unavailable {LogReason.Of(e)}"); }
                 finally { lock (gate) { active.Probing = false; } }
             });
         }
@@ -263,7 +263,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
             File.Move(tmp, Path.Combine(dir, name + ".ok"), true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        { log.Write($"slot validation marker unavailable {e.GetType().Name}"); }
+        { log.Write($"slot validation marker unavailable {LogReason.Of(e)}"); }
     }
     private readonly string metricBackend = config.Device.ToLowerInvariant() switch
     {
@@ -367,7 +367,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
             catch (Exception e)
             {
                 outcome = "unavailable";
-                log.Write($"decision unavailable role={role} {e.GetType().Name}");
+                log.Write($"decision unavailable role={role} {LogReason.Of(e)}");
             }
             finally
             {
@@ -402,7 +402,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
                     lock (gate)
                         if (tokens.ContainsKey(s.Id)) Send(s.Peer, s.ConsoleReply, new { v = 1, kind = "ack", world = s.World, session = s.Id, id, checkpoint });
             }
-            catch (Exception e) { log.Write($"episode unavailable {e.GetType().Name}"); }
+            catch (Exception e) { log.Write($"episode unavailable {LogReason.Of(e)}"); }
             finally { lock (gate) { s.Writing.Remove(id); } }
         });
     }
@@ -438,7 +438,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
         {
             await cancelled;
             try { (await s.Brain)?.Dispose(); }
-            catch (Exception e) { log.Write($"close session {e.GetType().Name}"); }
+            catch (Exception e) { log.Write($"close session {LogReason.Of(e)}"); }
             s.End.Dispose();
         });
         closing.RemoveWhere(t => t.IsCompleted);
