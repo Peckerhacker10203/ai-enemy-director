@@ -688,9 +688,10 @@ end
 
 -- At delivery each card of the trip that lies on the far side of a stretch
 -- the trip filed is tied to that weak point when the straight way from its
--- middle to the card keeps reach + 8 tiles from every turret the trip saw,
--- wherever the scout stood when it saw the card: the nearest such weak point
--- (ties: the lower id). Cards on the scout's own side are never tied.
+-- middle to the card keeps reach + 8 tiles from every turret in the trip's
+-- caution list (the 64 newest it saw), wherever the scout stood when it saw
+-- the card: the nearest such weak point (ties: the lower id). Cards on the
+-- scout's own side are never tied.
 function trail.tie(notes)
   local t=notes.trail
   local filed=t and t.filed
