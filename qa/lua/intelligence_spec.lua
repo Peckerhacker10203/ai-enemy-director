@@ -201,17 +201,17 @@ assert(lead.position.x==drill.position.x and not lead.target,'lead leaks a live 
 local raid=start(s,a,lead,500)
 unit.position=lead.position
 assert(intel.step(s,raid,unit,550,true).attack==drill,'confirmed nearby target not acquired')
-local old=assert(proposal(s,a,2600,'search'))
+local old=assert(proposal(s,a,4100,'search'))
 local oldId=old.id
 drill.valid=false
-assert(proposal(s,a,2601,'search').id==oldId and intel.eligible(s,old,2601,rules),'unobserved removal leaked')
-local survey=start(s,a,old,2601)
+assert(proposal(s,a,4101,'search').id==oldId and intel.eligible(s,old,4101,rules),'unobserved removal leaked')
+local survey=start(s,a,old,4101)
 unit.position=old.position
-assert(intel.step(s,survey,unit,2650,true).position,'empty site must be reported physically')
-assert(proposal(s,a,2660,'search') or not intel.eligible(s,old,2660,rules))
+assert(intel.step(s,survey,unit,4150,true).position,'empty site must be reported physically')
+assert(proposal(s,a,4160,'search') or not intel.eligible(s,old,4160,rules))
 unit.position=a.position
-assert(intel.step(s,survey,unit,2700,true).outcome=='success')
-assert(not proposal(s,a,2701,'search'),'searched empty contact persisted')
+assert(intel.step(s,survey,unit,4200,true).outcome=='success')
+assert(not proposal(s,a,4201,'search'),'searched empty contact persisted')
 
 s=state()
 drill.valid=true
@@ -227,7 +227,7 @@ assert(chain.position.x==c.position.x,'report echo sent back to origin')
 local second=start(s,b,chain,3351)
 unit.position=c.position
 assert(intel.step(s,second,unit,3500,true).outcome=='success')
-assert(not proposal(s,c,3501,'relay') and proposal(s,c,5500,'search'),'chain rejuvenated or echoed the report')
+assert(not proposal(s,c,3501,'relay') and proposal(s,c,7101,'search'),'chain echoed the report or outlived its delivery window')
 assert(not proposal(s,d,3501,'search') and not proposal(s,d,3501,'lead'))
 print('PASS scout custody, real homecoming, stale positions, local reacquisition and bounded relay')
 
@@ -236,27 +236,27 @@ s=state()
 drill.valid=false
 local radar=entity(41,'radar',point(0))
 report(s,a,radar,4000)
-local inspect_old=assert(proposal(s,a,6100,'search'))
-local revisit=start(s,a,inspect_old,6100)
+local inspect_old=assert(proposal(s,a,7800,'search'))
+local revisit=start(s,a,inspect_old,7800)
 unit.position=inspect_old.position
-assert(intel.step(s,revisit,unit,6150,true).position)
+assert(intel.step(s,revisit,unit,7850,true).position)
 unit.position=a.position
-assert(intel.step(s,revisit,unit,6250,true).outcome=='success')
-assert(not intel.raid_allowed(s,a,radar,6251),'repeated empty radar did not reduce local interest')
-assert(intel.raid_allowed(s,a,radar,6251,{difficulty='nightmare',experience=false}),'learning switch did not disable decoy bias')
-assert(intel.raid_allowed(s,b,radar,6251),'one nest silently instructed its neighbor')
+assert(intel.step(s,revisit,unit,7950,true).outcome=='success')
+assert(not intel.raid_allowed(s,a,radar,7951),'repeated empty radar did not reduce local interest')
+assert(intel.raid_allowed(s,a,radar,7951,{difficulty='nightmare',experience=false}),'learning switch did not disable decoy bias')
+assert(intel.raid_allowed(s,b,radar,7951),'one nest silently instructed its neighbor')
 -- Physically arrange two independent survey runs at this site with unchanged coordinates.
 drill.valid=true; drill.position=point(radar.position.x+1,radar.position.y)
-intel.observe(s,a,6300)
-local newScout=assert(proposal(s,a,7000,'scout'))
+intel.observe(s,a,8000)
+local newScout=assert(proposal(s,a,8700,'scout'))
 -- Carry the scout to a survey point coincident with the real industrial site.
 drill.position=point(newScout.position.x+1,newScout.position.y)
-local resolved=start(s,a,newScout,7000)
+local resolved=start(s,a,newScout,8700)
 unit.position=newScout.position
-assert(intel.step(s,resolved,unit,7060,true).position)
+assert(intel.step(s,resolved,unit,8760,true).position)
 unit.position=a.position
-assert(intel.step(s,resolved,unit,7100,true).outcome=='success')
-assert(proposal(s,a,7110,'lead').contact_id==drill.unit_number,'productive site suppressed')
+assert(intel.step(s,resolved,unit,8800,true).outcome=='success')
+assert(proposal(s,a,8810,'lead').contact_id==drill.unit_number,'productive site suppressed')
 drill.valid,radar.valid=false,false
 
 -- Pollution is read only at the nest or at places the scout actually occupies.

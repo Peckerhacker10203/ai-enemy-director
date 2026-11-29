@@ -153,10 +153,13 @@ local function travel_ticks(spec,units)
   return math.ceil(length/math.max(.001,speed))
 end
 
+-- A lead is a raid of normal capacity that must arrive within the window
+-- its card's delivery opened. Only a dated report can be confirmed after a
+-- muster, so a lead without one takes at most six.
 function front.lead_capacity(s,spec,tick,rules,cache)
-  if not spec.report or not front.enabled(rules) then return 0 end
   local count,units=front.capacity(s,spec.nest,spec.report,tick,rules,cache,spec.front)
-  if count>6 and tick+90+travel_ticks(spec,units)<=spec.fresh_until then return count end
+  if not spec.report then count=math.min(6,count) end
+  if count>0 and tick+90+travel_ticks(spec,units)<=spec.fresh_until then return count end
   return 0
 end
 

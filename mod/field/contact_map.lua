@@ -328,11 +328,10 @@ function observations.can_strike(unit,target)
   return reach>0 and d<=reach^2 and d>=p.min_range^2 and not observations.blocking_wall(unit,target)
 end
 
-function observations.confirmed(nest,target,tick,contact)
-  if not observations.is_objective(target) or not observations.hostile(nest,target) then return false end
-  if observations.at_nest(nest,target) then return true end
-  return contact and contact.entity==target and contact.seen<=tick and tick-contact.seen<=900
-    and contact.x==target.position.x and contact.y==target.position.y
+-- A nest confirms only what it sees itself. Reports from beyond its sight
+-- become leads, which confirm their goal on arrival.
+function observations.confirmed(nest,target)
+  return observations.is_objective(target) and observations.at_nest(nest,target)
 end
 
 -- Every sighting is ordered the same way: observed risk, then purpose, then
@@ -347,7 +346,7 @@ function observations.rank_sighting(a,b)
 end
 
 -- Separate bounded queries keep dense infrastructure from hiding industry.
-function observations.model_targets(nest,tick,contacts)
+function observations.model_targets(nest,tick)
   local sections={observations.structures(nest,tick)}
   local visible_defenses
   for _,types in ipairs{industries,defenses} do
@@ -379,13 +378,6 @@ function observations.model_targets(nest,tick,contacts)
   end
   table.sort(ranked,observations.rank_sighting)
   local result,seen={},{}
-  for _,c in ipairs(contacts or {}) do
-    if observations.confirmed(nest,c.entity,tick,c) then
-      result[#result+1]={entity=c.entity,id=c.id,contact=c}
-      seen[c.id]=true
-      break
-    end
-  end
   for _,entry in ipairs(ranked) do
     if not seen[entry.id] then result[#result+1]=entry;seen[entry.id]=true end
   end

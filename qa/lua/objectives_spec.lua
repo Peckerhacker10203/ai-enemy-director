@@ -34,20 +34,20 @@ scout.prototype={vision_distance=25}
 local function report(tick)
   combat.report_contact({tick=tick,cause=scout,entity=distant,final_health=distant.health,final_damage_amount=3})
 end
-assert(not obs.confirmed(nest,distant,100,nil), 'unobserved cross-map target')
+assert(not obs.confirmed(nest,distant), 'unobserved cross-map target')
 report(100)
 local entry=storage.fed_combat.nests[1]
 local cards=require('field.bases').book(storage.fed_combat,entry.nest).cards
 assert(#cards==1 and cards[1].id==distant.unit_number and not cards[1].entity, 'remote impact must store only a dated position')
 local original=cards[1]
 distant.position.x=135
-assert(not obs.confirmed(nest,distant,150,original),'unobserved relocation leaked')
+assert(not obs.confirmed(nest,distant),'unobserved relocation leaked')
 distant.position.x=130
 distant.health=60
 assert(original.health==100, 'unobserved health leaked')
 report(200)
 assert(#cards==1 and cards[1].seen==200 and cards[1].health==60, 'repeated observation not replaced')
-assert(not obs.confirmed(nest,distant,2000,cards[1]), 'a field report authorized a remote entity attack')
+assert(not obs.confirmed(nest,distant), 'a field report authorized a remote entity attack')
 for i=1,12 do
   distant=entity(10+i,'electric-pole',130+i)
   report(200+i)
@@ -76,6 +76,8 @@ local planner=require('campaign.operation_planner')
 local bridge=require('inference.map_session')
 local budget=require('campaign.wave_budget')
 require('field.recruitment').capacity=function() return 2 end
+-- A lead takes the normal raid capacity of the origin's sources.
+require('campaign.front_recruits').capacity=function() return 2,{} end
 surface.find_entities_filtered=function() return {} end
 local function branch(demolish,legacy,tick,repair_window)
   storage={fed_generation=1,fed_link={roles={operation='ready'},pending={},outbox={},session='test'},fed_director=budget.new(0)}
@@ -109,9 +111,9 @@ local function branch(demolish,legacy,tick,repair_window)
 end
 for _,legacy in ipairs{true,false} do
   local fresh=branch(false,legacy,180)
-  local old=branch(false,legacy,1260)
+  local old=branch(false,legacy,3780)
   assert(fresh:find('lead:1:30') and old:find('search:1:30'),'missing position-only fresh or ageing mission')
-  assert(fresh==branch(true,legacy,180) and old==branch(true,legacy,1260),'unseen demolition changed planner options')
+  assert(fresh==branch(true,legacy,180) and old==branch(true,legacy,3780),'unseen demolition changed planner options')
 end
 assert(not branch(false,false,180,true):find('lead:1:30'),'approach waypoint bypassed the target repair window')
 print('PASS observed industrial targets, defensive works, bounded scout contacts and expiry')

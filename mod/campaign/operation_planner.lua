@@ -20,6 +20,7 @@ local industry_survey=require('field.industry_survey')
 local target_purpose=require('field.target_purpose')
 local origin_reports=require('field.origin_reports')
 local bases=require('field.bases')
+local funnel=require('field.funnel')
 
 -- Keep only aggregate counts. Targets, routes and entity references never enter this history.
 local function review_window(s,tick)
@@ -92,20 +93,20 @@ local function relief_candidate(s,alarm,rules)
   end
 end
 
-local function opportunity(list,s,nest,target,kind,capacity,tick,contact)
+local function opportunity(list,s,nest,target,kind,capacity,tick)
   if not contacts.is_nest(nest) or not nest.active or nest.surface.peaceful_mode then return "inactive_origin" end
   if not engagements.target_available(s,target) then return "already_assigned" end
   local defense=kind=="defend"
   if defense then
     if not contacts.at_nest(nest,target) then return end
-  elseif not contacts.confirmed(nest,target,tick,contact) then return "sighting_expired" end
+  elseif not contacts.confirmed(nest,target) then return "sighting_expired" end
   if capacity<1 then return "no_recruitable_surplus" end
   local prefix=defense and "defend" or "raid"
   local p,q=nest.position,target.position
   local distance=math.floor(math.sqrt((p.x-q.x)^2+(p.y-q.y)^2))
   list[#list+1]={id=prefix..":"..nest.unit_number..":"..target.unit_number,
-    label=string.format("%s: %s, %d tiles, observed %d HP, %d units",prefix,target.name:sub(1,48),distance,math.ceil(contact and contact.health or target.health),capacity),
-    kind=kind,nest=nest,target=target,contact=contact,capacity=capacity}
+    label=string.format("%s: %s, %d tiles, observed %d HP, %d units",prefix,target.name:sub(1,48),distance,math.ceil(target.health),capacity),
+    kind=kind,nest=nest,target=target,capacity=capacity}
 end
 
 local function eligible(s,v,rules,tick)
@@ -133,7 +134,7 @@ local function eligible(s,v,rules,tick)
   end
   return not rules.defense_only and (not front_recruits.enabled(rules) or front_recruits.available(s,v.nest))
     and colonies.raid_allowed(v.nest,tick,rules) and recovery.open(s,v.target,tick)
-    and intelligence.raid_allowed(s,v.nest,v.target,tick,rules) and contacts.confirmed(v.nest,v.target,tick,v.contact)
+    and intelligence.raid_allowed(s,v.nest,v.target,tick,rules) and contacts.confirmed(v.nest,v.target)
 end
 
 -- Compare material changes, not every repaired HP or moved wall tile.
@@ -165,8 +166,7 @@ local function limits(s,link,rules,tick)
   if v and eligible(s,v,rules,tick) then
     if v.kind=='lead' then
       if v.report and intelligence.current_report(s,v,tick) and engagements.goal_available(s,v.contact_id) then
-        if (front_recruits.lead_capacity(s,v,tick,rules,{}) or 0)>0 or
-          recruitment.capacity(v.nest,1,(rules.reserve and 3 or 2)+colonies.garrison(v.nest))>0 then return v end
+        if front_recruits.lead_capacity(s,v,tick,rules,{})>0 then return v end
       end
     elseif v.kind=='joint' then
       return v
@@ -396,6 +396,7 @@ local function submit_wave(s,draft,link,tick,rules)
     for _,v in ipairs(candidates) do
       raid=raid or v.kind=="objective"
       lead=lead or v.kind=="lead"
+      if v.kind=="lead" then funnel.count("leads_offered",1,"lead") end
       joint_offer=joint_offer or v.kind=="joint"
     end
     if raid then count_reason(review,"menus_with_raid") end
@@ -499,6 +500,7 @@ function planner.model_operation(offer,tick,options,gate)
     for _,original in ipairs(snapshot) do
       local v=original
       if v.id==chosen then
+        if v.kind=='lead' then funnel.count("leads_chosen",1,"lead") end
         if not slot_open(v,offer) then return end
         if contradicts(focus,v) then
           link.last_constraint={tick=tick,plan=link.plan.reference,action=v.id,reason='competing-focus',stale=true}
@@ -695,7 +697,7 @@ function planner.model_operation(offer,tick,options,gate)
                 elseif forecast~=offer then
                   strength=recruitment.capacity(e.nest,forecast.recruit_limit,(offer.reserve and 3 or 2)+colonies.garrison(e.nest))
                 end
-                local reason=opportunity(raids,s,e.nest,v.entity,"objective",math.min(strength,offer.recruit_limit),tick,v.contact)
+                local reason=opportunity(raids,s,e.nest,v.entity,"objective",math.min(strength,offer.recruit_limit),tick)
                 if reason then count_reason(review,reason) end
                 if #raids>previous then
                   review.candidate=review.candidate+1
@@ -731,18 +733,20 @@ function planner.model_operation(offer,tick,options,gate)
             offered_intel[spec.id]=true
             if first and slot_open(spec,offer) and eligible(s,spec,offer,tick) then
               -- A mission drawn from base knowledge can leave from another member.
-              local origin_capacity,origin_scouts=spare(spec.nest)
-              if spec.report and engagements.goal_available(s,spec.contact_id) then
+              local _,origin_scouts=spare(spec.nest)
+              -- A lead is a full raid: it takes the normal raid capacity, and
+              -- more than six gather at a muster point first.
+              if spec.kind=='lead' and engagements.goal_available(s,spec.contact_id) then
                 local count=front_recruits.lead_capacity(s,spec,tick,offer,stock)
-                if count>6 then
-                  spec.capacity,spec.limit=count,count
+                if count>0 then spec.capacity,spec.limit=count,count end
+                if spec.report and count>6 then
                   spec.label=string.format("Muster %d for reported %s (%s) at %d,%d; confirm on arrival",count,
                     spec.report.name,spec.purpose or spec.report.type,math.floor(spec.report.position.x),math.floor(spec.report.position.y))
                 end
               end
               if slot_class(spec)=='recon' then
                 if origin_scouts>0 then recon[#recon+1]=spec end
-              elseif origin_capacity>0 or spec.capacity then leads[#leads+1]=spec
+              elseif spec.capacity then leads[#leads+1]=spec
               elseif spec.report and not nurseries[spec.nest.unit_number] then
                 local orders=actions.brood_candidates({spec},tick,offer)
                 for _,order in ipairs(orders) do nursery[#nursery+1]=order end

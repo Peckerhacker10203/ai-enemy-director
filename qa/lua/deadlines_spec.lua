@@ -24,15 +24,18 @@ bridge.record=function(_,_,_,note) notes[#notes+1]=note end
 local real_groups=require('field.recruitment')
 local courier,party_group
 local courier_speed=.2
-package.loaded['field.recruitment']=setmetatable({recruit=function()
+local function party()
   courier,party_group=walker(1)
   courier.prototype.speed=courier_speed
   return party_group,courier,1
-end},{__index=real_groups})
+end
+package.loaded['field.recruitment']=setmetatable({recruit=party},{__index=real_groups})
+-- A lead recruits as a raid through the front recruits.
+package.loaded['campaign.front_recruits']=setmetatable({recruit=party},{__index=require('campaign.front_recruits')})
 local timeouts=0
 package.loaded['field.intelligence']=setmetatable({eligible=function() return true end,
   scout_timeout=function() timeouts=timeouts+1 end},{__index=intel})
-package.loaded['campaign.colonies']={observe=function() end,deliver=function() end}
+package.loaded['campaign.colonies']={observe=function() end,deliver=function() end,raid_allowed=function() return true end}
 local missions=require('field.missions')
 
 -- The formula: a 300-tile round trip at speed 0.2 takes 1,500 ticks, with
