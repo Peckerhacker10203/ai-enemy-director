@@ -5,12 +5,14 @@ local keys={"recon_launched","recon_returned","recon_lost","recon_timeout","card
   "leads_offered","leads_chosen","leads_mustered","leads_departed","leads_confirmed","paid_objective_hits",
   "command_failures","command_reissues","lost_routes","escorts_offered","escorts_launched",
   "scouts_hatched_auto","scouts_hatched_model"}
+local kinds={"scout","trail","escort","relay","search","probe","survey","lead","objective","defend","colony","joint"}
 
 local fresh=funnel.status()
 local listed=0
-for _ in pairs(fresh) do listed=listed+1 end
+for key in pairs(fresh) do if key~="by_kind" then listed=listed+1 end end
 assert(listed==#keys,"The funnel must report exactly the allowed counts")
 for _,key in ipairs(keys) do assert(fresh[key]==0,key.." must start at zero") end
+assert(next(fresh.by_kind)==nil,"A fresh funnel reported per-kind counts")
 assert(storage.fed_funnel==nil,"Reading the funnel created storage")
 
 funnel.count("recon_launched")
@@ -30,8 +32,47 @@ copy.unlisted=1
 assert(storage.fed_funnel.recon_launched==3 and funnel.status().recon_launched==3 and funnel.status().unlisted==nil,
   "Mutating the status changed storage")
 
+-- A mission kind adds a sub-count beside the unchanged total.
+funnel.count("recon_launched",nil,"scout")
+funnel.count("recon_launched",2,"escort")
+local counted=funnel.status()
+assert(counted.recon_launched==6 and counted.by_kind.recon_launched.scout==1 and counted.by_kind.recon_launched.escort==2,
+  "A kind did not update both the total and its sub-count")
+assert(counted.by_kind.recon_returned==nil,"A count without a kind gained a sub-count")
+ok,message=pcall(funnel.count,"recon_launched",1,"raid")
+assert(not ok and tostring(message):find("raid",1,true),"An unknown kind was accepted")
+assert(storage.fed_funnel.recon_launched==6 and storage.fed_funnel.by_kind.recon_launched.raid==nil,
+  "An unknown kind reached storage")
+
+-- Per-kind counts follow the fixed key and kind lists, whatever the counting history.
+local function fill(order)
+  storage={}
+  for _,kind in ipairs(order) do funnel.count("leads_offered",1,kind) end
+  funnel.count("leads_chosen",0,"lead")
+  storage.fed_funnel.by_kind.leads_offered.unlisted=5
+  local view,seen=funnel.status().by_kind,{}
+  for kind in pairs(view.leads_offered) do seen[#seen+1]=kind end
+  return view,table.concat(seen,",")
+end
+local reversed={}
+for i=#kinds,1,-1 do reversed[#reversed+1]=kinds[i] end
+local forward,forward_order=fill(kinds)
+local backward,backward_order=fill(reversed)
+assert(forward_order==backward_order,"The per-kind order depends on the counting history")
+for _,kind in ipairs(kinds) do
+  assert(forward.leads_offered[kind]==1 and backward.leads_offered[kind]==1,kind.." sub-count missing")
+end
+assert(forward.leads_offered.unlisted==nil and forward.leads_chosen==nil,"An unlisted or zero sub-count was reported")
+local view=funnel.status()
+view.by_kind.leads_offered.scout=99
+view.by_kind.cards_delivered={scout=1}
+assert(storage.fed_funnel.by_kind.leads_offered.scout==1 and funnel.status().by_kind.leads_offered.scout==1 and
+  funnel.status().by_kind.cards_delivered==nil,"Mutating the per-kind status changed storage")
+
 -- A save from before the funnel existed gains it on its first count.
 storage={fed_combat={alarms=4}}
+assert(not pcall(funnel.count,"paid_objective_hits",1,"raid") and storage.fed_funnel==nil,
+  "An unknown kind touched storage")
 funnel.count("paid_objective_hits")
 assert(storage.fed_funnel.paid_objective_hits==1 and storage.fed_combat.alarms==4,"A legacy save did not gain the funnel")
 
@@ -47,4 +88,4 @@ viewer.admin=true
 report.export(viewer)
 assert(exported.funnel and exported.funnel.paid_objective_hits==1 and exported.funnel.recon_launched==0,
   "The admin support report lost the funnel")
-print("PASS funnel counts, unknown keys, status copies, legacy saves and admin-only export")
+print("PASS funnel counts, mission kinds, unknown keys and kinds, status copies, legacy saves and admin-only export")

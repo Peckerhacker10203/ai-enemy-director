@@ -5,20 +5,46 @@ local KEYS={"recon_launched","recon_returned","recon_lost","recon_timeout","card
   "leads_offered","leads_chosen","leads_mustered","leads_departed","leads_confirmed","paid_objective_hits",
   "command_failures","command_reissues","lost_routes","escorts_offered","escorts_launched",
   "scouts_hatched_auto","scouts_hatched_model"}
-local allowed={}
+local KINDS={"scout","trail","escort","relay","search","probe","survey","lead","objective","defend","colony","joint"}
+local allowed,known={},{}
 for _,key in ipairs(KEYS) do allowed[key]=true end
+for _,kind in ipairs(KINDS) do known[kind]=true end
 
-function funnel.count(key,amount)
+-- A mission kind, when given, also adds the amount to that kind's sub-count.
+function funnel.count(key,amount,kind)
   if not allowed[key] then error("unknown funnel count "..tostring(key),2) end
+  if kind~=nil and not known[kind] then error("unknown funnel kind "..tostring(kind),2) end
+  amount=amount or 1
   local counts=storage.fed_funnel or {}
   storage.fed_funnel=counts
-  counts[key]=(counts[key] or 0)+(amount or 1)
+  counts[key]=(counts[key] or 0)+amount
+  if kind then
+    local by_kind=counts.by_kind or {}
+    counts.by_kind=by_kind
+    local row=by_kind[key] or {}
+    by_kind[key]=row
+    row[kind]=(row[kind] or 0)+amount
+  end
 end
 
 function funnel.status()
   local counts=storage.fed_funnel or {}
-  local result={}
-  for _,key in ipairs(KEYS) do result[key]=counts[key] or 0 end
+  local stored=counts.by_kind or {}
+  local result,by_kind={},{}
+  for _,key in ipairs(KEYS) do
+    result[key]=counts[key] or 0
+    local row=stored[key]
+    if row then
+      for _,kind in ipairs(KINDS) do
+        local value=row[kind]
+        if value and value~=0 then
+          by_kind[key]=by_kind[key] or {}
+          by_kind[key][kind]=value
+        end
+      end
+    end
+  end
+  result.by_kind=by_kind
   return result
 end
 
