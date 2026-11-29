@@ -4,6 +4,7 @@ local worms=require("campaign.brood_units").fortifications
 local groups=require("field.recruitment")
 local bridge=require("inference.map_session")
 local contacts=require("field.contact_map")
+local arrival=require("field.arrival")
 -- A minimum expansion distance is configurable on the 2.1 branch.
 local supports_expansion_minimum=not (script and script.active_mods and script.active_mods.base:match("^2%.0%."))
 local colonies={
@@ -281,16 +282,21 @@ end
 
 local function present(m,units)
   local result={}
-  -- Factorio stops the group's centre at its formation radius. Even when
-  -- aimed at the exact site the fourth builder can stand nine tiles away.
   for _,u in ipairs(units) do
-    if sites.distance(u.position,m.p)<=10^2 then result[#result+1]=u end
+    -- Home is a free tile next to the spawner, judged by the arrival rule.
+    if m.phase=="home" then
+      if arrival.reached({group=m.group,scout=u},m.p,true) then result[#result+1]=u end
+    -- Factorio stops the group's centre at its formation radius. Even when
+    -- aimed at the exact site the fourth builder can stand nine tiles away.
+    elseif sites.distance(u.position,m.p)<=10^2 then result[#result+1]=u end
   end
   return result
 end
 
 local function travel_home(m,e,tick)
-  m.phase="home";m.p=sites.copy(e.nest.position);m.train_until=nil;m.deadline=tick+2400
+  local units=real_members(m)
+  m.phase="home";m.train_until=nil;m.deadline=tick+2400
+  m.p=units[1] and sites.copy(arrival.home_point(e.nest,units[1])) or sites.copy(e.nest.position)
   travel(m,m.p)
 end
 

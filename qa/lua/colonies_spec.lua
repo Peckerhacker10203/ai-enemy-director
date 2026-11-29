@@ -24,6 +24,8 @@ local function world()
   prototypes={entity={["small-biter"]={collision_mask={layers={player=true}}}}}
   local w={name="nauvis",index=1,no_enemies_mode=false,peaceful_mode=false,things={}, pollution=0,serial=20}
   function w.get_tile() return {collides_with=function() return false end} end
+  -- The free tile next to a spawner lies three tiles east of its centre.
+  function w.find_non_colliding_position(_,p) return {x=p.x+3,y=p.y} end
   function w.entity(name,type,x,y,owner)
     w.serial=w.serial+1
     local e={valid=true,active=true,force=owner or force,unit_number=w.serial,position={x=x,y=y},name=name,type=type,surface=w}
@@ -267,7 +269,7 @@ do
   colonies.update(115,rules)
   assert(#requests==1 and requests[1][1]=="tactic" and #requests[1][7]==2,"loss en route offers Laya a real choice")
   answer="return-home";colonies.update(130,rules)
-  assert(g.command.destination.x==n.position.x)
+  assert(g.command.destination.x==n.position.x+3,'the return does not walk to the free tile next to the spawner')
   move(g,n.position);colonies.update(145,rules)
   assert(not colonies.raid_allowed(child,145))
   assert(#reports>0 and reports[#reports][2]=="failure","returned but failed delivery supplies Mother Brain evidence")
