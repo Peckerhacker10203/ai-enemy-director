@@ -83,9 +83,8 @@ local budget=require('campaign.wave_budget')
 local session=require('inference.map_session')
 local fronts=require('campaign.front_recruits')
 
--- One nest with the given guards and an unguarded working assembler 150
--- tiles east, seen and delivered by a scout of the nest.
-local function world(guards)
+-- One nest with the given guards on a front fixture.
+local function front(guards)
   local f=fixture()
   local opts={brain='off',difficulty='nightmare',experience=false,economy={start_credits=180,credit_cap=180,
     recruit_max=60,active_limit=180,max_fronts=3}}
@@ -98,6 +97,13 @@ local function world(guards)
   local n=f.entity('unit-spawner','biter-spawner',0,0,f.enemy)
   combat.on_spawned{spawner=n}
   for _=1,guards do f.guard(n,'small-biter') end
+  return f,s,n,rules,opts,state
+end
+
+-- An unguarded working assembler 150 tiles east, seen and delivered by a
+-- scout of the nest.
+local function world(guards)
+  local f,s,n,rules,opts,state=front(guards)
   local target=f.entity('assembling-machine','assembling-machine-2',150,0,f.player)
   target.status=defines.entity_status.working
   local scout
@@ -175,3 +181,53 @@ end
 lead_raid(false)
 lead_raid(true)
 print('PASS a lead takes the normal raid capacity, launches 5 without a muster and confirms its goal on arrival')
+
+-- A field hit gets the same window from its filing at the base. A hit that
+-- names its target beyond the nest's sight gets a dated report, and with
+-- capacity 20 it becomes a muster lead of 20.
+do
+  local f,s,n,rules,opts,state=front(0)
+  local offer=assert(budget.offer(state,rules,900,0,false))
+  local garrison=(offer.reserve and 3 or 2)+require('campaign.colonies').garrison(n)
+  for _=1,20+garrison do f.guard(n,'small-biter') end
+  local radar=f.entity('radar','radar',150,0,f.player)
+  intel.impact(s,n,radar,600)
+  local card=bases.book(s,n).cards[1]
+  assert(card.impact and card.seen==600 and card.delivered==600,'A field hit was not delivered when filed')
+  local function lead(tick)
+    for _,v in ipairs(intel.propose(s,n,tick,rules)) do
+      if v.kind=='lead' and v.contact_id==radar.unit_number then return v end
+    end
+  end
+  assert(lead(4200) and lead(4200).fresh_until==4200 and not lead(4201),'A field hit lost the common 3,600-tick window')
+  local reported=lead(900)
+  assert(reported.report and reported.report.name=='radar' and reported.report.type=='radar',
+    'A hit that names its target beyond sight got no dated report')
+  planner.model_operation(offer,900,opts)
+  local spec
+  for _,v in ipairs(s.proposed or {}) do if v.kind=='lead' then spec=v end end
+  assert(spec and spec.report and spec.capacity==20 and spec.label:find('Muster 20',1,true),
+    'A reported hit with capacity 20 did not become a muster lead of 20')
+  local pending=storage.fed_link.pending['operation:front']
+  session.receive{source_port=10,player_index=1,tick=906,payload=helpers.table_to_json{v=1,kind='choice',world='w',
+    session='s',role='operation',group='front',request=pending.request,generation=pending.generation,option=spec.id}}
+  local gid,size=planner.model_operation(offer,915,opts)
+  assert(size==20 and s.missions[gid].large_lead and s.missions[gid].battle.muster,'The reported hit did not muster 20')
+  -- Arrival still confirms it: the radar stands where it was hit.
+  local trip=s.missions[gid]
+  for _,u in ipairs(trip.group.members) do u.position=trip.battle.muster.point end
+  trips.update(s,1020,rules)
+  for _,u in ipairs(trip.group.members) do u.position=point(138) end
+  trips.update(s,1140,rules)
+  assert(s.operations[gid] and s.operations[gid].objective==radar,'The muster lead did not confirm its hit on arrival')
+end
+-- A hit within the nest's own sight stays on the nest's objective raid path.
+do
+  local f,s,n,rules=front(12)
+  local near=f.entity('radar','radar',20,0,f.player)
+  intel.impact(s,n,near,600)
+  for _,v in ipairs(intel.propose(s,n,900,rules)) do
+    assert(not (v.contact_id==near.unit_number and v.report),'A hit within the nest sight got a remote report')
+  end
+end
+print('PASS field hits share the 3,600-tick window; a named hit beyond sight musters a full lead of 20')

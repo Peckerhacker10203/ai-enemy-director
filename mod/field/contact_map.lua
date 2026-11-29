@@ -330,7 +330,7 @@ end
 
 -- A nest confirms only what it sees itself. Reports from beyond its sight
 -- become leads, which confirm their goal on arrival.
-function observations.confirmed(nest,target,tick)
+function observations.confirmed(nest,target)
   return observations.is_objective(target) and observations.at_nest(nest,target)
 end
 

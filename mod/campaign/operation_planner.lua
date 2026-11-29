@@ -99,7 +99,7 @@ local function opportunity(list,s,nest,target,kind,capacity,tick)
   local defense=kind=="defend"
   if defense then
     if not contacts.at_nest(nest,target) then return end
-  elseif not contacts.confirmed(nest,target,tick) then return "sighting_expired" end
+  elseif not contacts.confirmed(nest,target) then return "sighting_expired" end
   if capacity<1 then return "no_recruitable_surplus" end
   local prefix=defense and "defend" or "raid"
   local p,q=nest.position,target.position
@@ -134,7 +134,7 @@ local function eligible(s,v,rules,tick)
   end
   return not rules.defense_only and (not front_recruits.enabled(rules) or front_recruits.available(s,v.nest))
     and colonies.raid_allowed(v.nest,tick,rules) and recovery.open(s,v.target,tick)
-    and intelligence.raid_allowed(s,v.nest,v.target,tick,rules) and contacts.confirmed(v.nest,v.target,tick)
+    and intelligence.raid_allowed(s,v.nest,v.target,tick,rules) and contacts.confirmed(v.nest,v.target)
 end
 
 -- Compare material changes, not every repaired HP or moved wall tile.

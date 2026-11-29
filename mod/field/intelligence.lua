@@ -231,11 +231,12 @@ local function accept(book,card,learn,from,tick)
   return stored
 end
 
--- A hit on a wall or turret is no card. Defenses only describe cover.
-local function field_hit(book,anchor,n,id,name,kind,position,health,seen,tick)
+-- A hit on a wall or turret is no card. Defenses only describe cover. A hit
+-- is delivered when it is filed at the base.
+local function field_hit(book,anchor,n,id,name,kind,position,health,seen,delivered,tick)
   if contacts.role(kind)=='defense' then return end
   file_card(book,{id=id,name=name,kind=kind,impact=true,position=point(position),health=health,
-    seen=seen,origin=n.unit_number,hops=0,trail={n.unit_number}},anchor,tick)
+    seen=seen,delivered=delivered,origin=n.unit_number,hops=0,trail={n.unit_number}},anchor,tick)
 end
 
 function intel.impact(s,n,target,tick,bearer)
@@ -248,7 +249,7 @@ function intel.impact(s,n,target,tick,bearer)
     record(book.returning_hits,{id=bearer.unit_number,bearer=bearer,seen=tick,profile=profile.signature,
       target=target.unit_number,name=target.name,kind=target.type,position=point(target.position),health=target.health},kept.returning_hits)
   else
-    field_hit(book,base.anchor,n,target.unit_number,target.name,target.type,target.position,target.health,tick,tick)
+    field_hit(book,base.anchor,n,target.unit_number,target.name,target.type,target.position,target.health,tick,tick,tick)
   end
 end
 
@@ -261,7 +262,8 @@ local function migrate_hits(entry,book,anchor,n,tick)
     if c.seen<=tick and tick-c.seen<=report_ticks then
       -- In 0.2 the only trustworthy saved observations are id, health, x, y
       -- and tick. Even reading c.entity.valid would disclose a later change.
-      field_hit(book,anchor,n,c.id,"reported structure","unknown",{x=c.x,y=c.y},c.health,c.seen,tick)
+      -- A 0.2 hit was filed at the nest when it was seen.
+      field_hit(book,anchor,n,c.id,"reported structure","unknown",{x=c.x,y=c.y},c.health,c.seen,c.seen,tick)
     end
   end
 end
@@ -350,11 +352,16 @@ local function spec(n,kind,position,suffix,label,limit)
     pursuit=kind..":"..suffix,label=label,limit=limit or 1}
 end
 
--- A delivered card supports a lead for a window after its delivery. Field
--- hits filed at the nest and cards from older saves were never delivered:
--- their sighting counts as their delivery.
+-- A delivered card supports a lead for a window after its delivery. Cards
+-- from older saves carry no delivery: their sighting counts as their delivery.
 local function lead_until(card)
-  return (card.delivered or card.seen)+(card.impact and 900 or lead_ticks)
+  return (card.delivered or card.seen)+lead_ticks
+end
+
+-- A scouted card, or a hit that names its target, can be confirmed against
+-- a dated report on arrival. A 0.2 hit knows only a position.
+local function reportable(card)
+  return card.front or (card.impact and card.kind~="unknown")
 end
 
 -- A lead is sized by the planner from the normal raid capacity.
@@ -369,7 +376,7 @@ local function contact_mission(n,card,tick)
   v.front=card.front or "unknown"
   v.purpose_rank,v.purpose=card.purpose_rank,card.purpose
   if card.purpose then v.label=v.label.." ("..card.purpose..")" end
-  if recent and not card.impact and card.front and dist(n.position,card.position)>36^2 then
+  if recent and reportable(card) and dist(n.position,card.position)>36^2 then
     v.report={position=point(card.position),unit_number=card.id,name=card.name,type=card.kind,
       health=card.health,max_health=card.max_health,force_index=card.force_index,seen=card.seen,fresh_until=until_tick,
       purpose_rank=card.purpose_rank,purpose=card.purpose}
@@ -384,8 +391,8 @@ function intel.current_report(s,v,tick)
   if not (s and v and v.report and live(v.nest)) then return end
   local book=bases.book(s,v.nest)
   local card=book and get(book.cards,v.contact_id)
-  if not card or card.impact or tick<card.seen or tick>lead_until(card)
-      or card.seen~=v.seen or card.front~=v.front then return end
+  if not card or tick<card.seen or tick>lead_until(card)
+      or card.seen~=v.seen or (card.front or "unknown")~=v.front then return end
   local current=contact_mission(v.nest,card,tick).report
   local old=v.report
   if current and current.unit_number==old.unit_number and current.name==old.name and current.type==old.type
@@ -732,7 +739,7 @@ function intel.step(s,op,unit,tick,arrived,rules)
       -- covering the goal can be compared from the two actual sightings.
       if card and card.name==report.name and card.kind==report.type and
           (not report.force_index or card.force_index==report.force_index) and dist(card.position,report.position)<=1 and
-          contacts.same_destination(card.front,v.front) then
+          (v.front=="unknown" or contacts.same_destination(card.front,v.front)) then
         return {attack=entities[card.id],reason="Paid scout confirmed the reported objective on site"}
       end
       if arrived or dist(unit.position,report.position)<=16^2 then
@@ -834,7 +841,7 @@ function intel.observe(s,n,tick,rules)
         or unit.force~=n.force or unit.surface~=n.surface or (unit.health or 0)<=0 then
       table.remove(book.returning_hits,i)
     elseif dist(unit.position,n.position)<=8^2 then
-      field_hit(book,base.anchor,n,row.target,row.name,row.kind,row.position,row.health,row.seen,tick)
+      field_hit(book,base.anchor,n,row.target,row.name,row.kind,row.position,row.health,row.seen,tick,tick)
       table.remove(book.returning_hits,i)
     end
   end
