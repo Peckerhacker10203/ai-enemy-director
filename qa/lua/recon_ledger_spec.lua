@@ -197,7 +197,7 @@ do
   local updates,fronts_planned,offered=0,0,nil
   local returning={}
   package.loaded['field.missions']={update=function() updates=updates+1 return returning end,
-    suspend=function() end,attacker=function() end}
+    suspend=function() end,attacker=function() end,migrate=function() end}
   package.loaded['campaign.operation_planner']={try_operation=function() fronts_planned=fronts_planned+1 end,
     model_operation=function(offer) offered=offer end}
   dofile('mod/control.lua')

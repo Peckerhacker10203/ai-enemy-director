@@ -26,8 +26,10 @@ do
   local enemy={get_friend=function() return false end,get_cease_fire=function() return false end}
   local player={index=1}
   game={forces={enemy=enemy,neutral={}}}
+  prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
   defines={entity_status={working=1,no_power=2},command={attack=1,go_to_location=2}}
-  local surface={name='nauvis',is_chunk_generated=function() return true end,get_pollution=function() return 10 end}
+  local surface={name='nauvis',is_chunk_generated=function() return true end,get_pollution=function() return 10 end,
+    get_tile=function() return {collides_with=function() return false end} end}
   surface.find_entities_filtered=function(q)
     if observer then
       assert(q.position and q.radius and math.sqrt(dist(q.position,observer.position))+q.radius<=observer.prototype.vision_distance,
@@ -61,6 +63,7 @@ do
     intel.begin(s,op,0)
     local u=animal(name,40,48)
     u.surface,u.force=surface,enemy
+    op.scout=u
     observer=u
     local turn=intel.step(s,op,u,60,true,rules)
     observer=nil

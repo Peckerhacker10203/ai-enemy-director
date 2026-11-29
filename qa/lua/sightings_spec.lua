@@ -9,8 +9,10 @@ local function dist(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 local enemy={get_friend=function() return false end,get_cease_fire=function() return false end}
 local player={index=1}
 game={forces={enemy=enemy,neutral={}}}
+prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
 defines={entity_status={working=1,no_power=2},command={attack=1,go_to_location=2}}
-local surface={name="nauvis",is_chunk_generated=function() return true end,get_pollution=function() return 10 end}
+local surface={name="nauvis",is_chunk_generated=function() return true end,get_pollution=function() return 10 end,
+  get_tile=function() return {collides_with=function() return false end} end}
 surface.find_entities_filtered=function(q)
   -- Every read lies inside the living scout's own view.
   if observer then
@@ -46,7 +48,9 @@ local function fixture()
   local spec
   for _,v in ipairs(intel.propose(s,n,0,rules)) do if v.kind=="scout" then spec=v end end
   assert(spec and spec.position.x==48 and spec.position.y==0,"Expected an outbound scout waypoint at x=48")
-  local op={id=1,nest=n,spec=spec,origin=n.position,started=0,cost=1}
+  -- Intelligence reads the mission's destination on the home leg only. This
+  -- surface is free everywhere, so the walked home tile is the nest position.
+  local op={id=1,nest=n,spec=spec,origin=n.position,started=0,cost=1,scout=u,destination=n.position}
   intel.begin(s,op,0)
   return s,u,op
 end
