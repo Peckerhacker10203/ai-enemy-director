@@ -131,9 +131,21 @@ do
   assert(combat.on_damage{entity=stranger,cause=attacker,final_damage_amount=5,final_health=95,tick=0}==false,
     'an unregistered nest raised an alarm')
   assert(not s.index[stranger.unit_number])
+  -- Inside the refusal window further births and hits refuse without a sweep.
   local dead=nests[300]
   local base=bases.of(s,dead).id
   dead.valid=false
+  for tick=0,59 do
+    game.tick=tick
+    cost=visits(s,function()
+      combat.on_spawned{entity=stranger}
+      combat.on_damage{entity=stranger,cause=attacker,final_damage_amount=5,final_health=95,tick=tick}
+    end)
+    assert(cost==0,'a refusal inside the window swept the registry')
+    assert(not s.index[stranger.unit_number],'an insert inside the refusal window registered a nest')
+  end
+  -- The first insert after the window sweeps again and frees the dead entry.
+  game.tick=60
   combat.on_spawned{entity=stranger}
   assert(s.index[stranger.unit_number] and not s.index[dead.unit_number],'a dead entry was not evicted')
   assert(not s.bases[base],'the evicted dead nest stayed in its base')

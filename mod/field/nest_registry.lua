@@ -14,6 +14,7 @@ local bases=require('field.bases')
 local budget=require('campaign.wave_budget')
 local registry={limit=512}
 local LIMIT=registry.limit
+local REFUSAL_TICKS=60
 
 function registry.touch(s,unit_number)
   local e=s.nests[s.index[unit_number] or 0]
@@ -71,14 +72,21 @@ local function victim(s,tick)
 end
 
 -- The nest's entry, registering it when it is unknown. Returns nil when the
--- registry is full and nothing in it may be evicted.
+-- registry is full and nothing in it may be evicted. A refused sweep refuses
+-- every insert for REFUSAL_TICKS without sweeping again, so births and hits
+-- at unknown nests stay cheap while memory is full; a dead entry then waits
+-- at most that long to be freed.
 function registry.remember(s,nest,tick)
   local id=nest.unit_number
   if s.index[id] then return s.nests[s.index[id]] end
   local slot=#s.nests+1
   if slot>LIMIT then
+    if s.refused_until and tick<s.refused_until then return end
     slot=victim(s,tick)
-    if not slot then return end
+    if not slot then
+      s.refused_until=tick+REFUSAL_TICKS
+      return
+    end
     local old=s.nests[slot].id
     bases.remove(s,old)
     s.index[old]=nil
