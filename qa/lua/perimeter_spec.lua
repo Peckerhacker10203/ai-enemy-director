@@ -741,3 +741,28 @@ do
     "A blind 15-tick read planned a walk out")
 end
 print("PASS a blind 15-tick turret read on the way out turns the scout home")
+
+-- A turret first seen by a 15-tick read becomes a dated defense sighting
+-- with its reach, on the way out and on the way home, as from a full scan.
+do
+  local s,u,op=fixture()
+  local notes=op.field_notes
+  reach(s,op,u,1)
+  local gun=turret("gun",83.5,0)
+  u.position=point(40)
+  step(s,op,u,60,false)
+  assert(#notes.defenses==0,"The scout saw the gun from x=40")
+  u.position=point(44.5)
+  step(s,op,u,75,false)
+  local row=notes.defenses[1]
+  assert(#notes.defenses==1 and row.id==gun.unit_number and row.seen==75 and row.reach==18,
+    "A turret seen by a 15-tick read was not filed as a dated defense sighting")
+  assert(notes.bearer==u.unit_number,"The scout does not carry its defense sightings")
+  trail.return_home(op,u,'budget')
+  local other=turret("laser",44.5,39)
+  step(s,op,u,90,false)
+  local filed
+  for _,d in ipairs(notes.defenses) do if d.id==other.unit_number then filed=d end end
+  assert(filed and filed.seen==90 and filed.reach==24,"A turret read on the way home was not filed")
+end
+print("PASS turrets seen by 15-tick reads become dated defense sightings")

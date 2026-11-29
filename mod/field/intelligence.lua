@@ -209,6 +209,11 @@ local function inspect(unit,tick,origin,wanted,observe_shift,outside_home)
   return ranked(cards,unit.position),entities,defenses,observe_shift and survey.shift_note(unit,seen,tick,wanted) or nil
 end
 
+-- Every turret the scout sees is a dated defense sighting of its trip.
+local function file_defenses(notes,defenses)
+  for _,sighting in ipairs(defenses) do record(notes.defenses,sighting,trip_defenses) end
+end
+
 -- A scout keeps every distinct sighting of its trip, the goal of the trip
 -- first, then the best. The newer sighting of an entity replaces the older.
 local function carry(notes,cards,defenses,home,wanted)
@@ -222,7 +227,7 @@ local function carry(notes,cards,defenses,home,wanted)
     if i>trip_cards then break end
     notes.cards[i]=card
   end
-  for _,sighting in ipairs(defenses) do record(notes.defenses,sighting,trip_defenses) end
+  file_defenses(notes,defenses)
 end
 
 -- Content alone turns a scout home: one unguarded worthwhile objective. A
@@ -869,8 +874,9 @@ end
 -- turns it back along its trail; the trail decides its legs from what it has seen.
 -- Between those scans, on the way out and back, it reads the turrets in view
 -- every 15 ticks: at 0.30 tiles per tick a turret is seen at most 4.5 tiles
--- inside the 40-tile view, outside the reach of any turret up to 35 tiles. A
--- full read on the way out turns it home like a full scan.
+-- inside the 40-tile view, outside the reach of any turret up to 35 tiles.
+-- Each turret read joins the trip's defense sightings. A full read on the way
+-- out turns it home like a full scan.
 local function follow_trail(s,op,unit,tick,arrived,rules)
   local notes=op.field_notes
   local sighted
@@ -891,6 +897,10 @@ local function follow_trail(s,op,unit,tick,arrived,rules)
     if enough(news(bases.book(s,op.nest),cards,tick),defenses,notes.trail.turrets) then return trail.return_home(op,unit,'objective') end
   elseif tick%15==0 then
     local defenses=turret_scan(unit,tick,op.nest.position)
+    if #defenses>0 then
+      file_defenses(notes,defenses)
+      notes.bearer=unit.unit_number
+    end
     sighted=trail.sight(notes,defenses)
     -- On the way out a full read judges nothing either; on the way home the
     -- scout only chooses among its own trail points.
