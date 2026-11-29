@@ -283,11 +283,10 @@ do
   s.operations[parent.id]=parent
   s.escort_parents={[escort.id]=parent.id}
   complete(escort,'fail',4000)
-  assert(escort.home_interrupted and escort.retry.failed_at==4000)
+  assert(not escort.walk_completed and escort.retry.failed_at==4000)
   combat.update(4060,rules)
   assert(eg.command and eg.command.destination==home and eg.command.radius==3 and escort.retry.reissues==1,
     'an escort of an ended parent repeats its failed home walk')
-  assert(not escort.home_interrupted)
   eg.command=nil
   complete(escort,'success',4100)
   assert(escort.walk_completed,'a re-issued escort walk that succeeds is credited')

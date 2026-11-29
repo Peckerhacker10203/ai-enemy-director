@@ -304,29 +304,6 @@ function battle.migrate(s)
   end
 end
 
--- Factorio clears the group's command before firing its completion event.
--- A deleted or failed home order cannot be credited by a later command.
-function battle.command_completed(event)
-  local s=storage.fed_combat
-  if not s or event.was_distracted then return end
-  local id=event.unit_number
-  local op=s.operations[id]
-  local party=op
-  if op then
-    if op.phase~="evacuate" and op.phase~="retreat" and op.phase~="probe_retreat" then return end
-  else
-    op=s.escort_parents and s.operations[s.escort_parents[id]]
-    party=op and op.battle and op.battle.rescue
-  end
-  if not party or party.id~=id or not party.command_point or not op.home_tile or
-      distance(party.command_point,op.home_tile)>.01^2 then return end
-  if event.result==defines.behavior_result.success then
-    if not party.home_interrupted and groups.owned(party) then party.walk_completed=true end
-  elseif event.result==defines.behavior_result.fail or event.result==defines.behavior_result.deleted then
-    party.home_interrupted,party.walk_completed=true,nil
-  end
-end
-
 -- Transfer only paid members. Two fit units must be able to carry on
 -- together. Otherwise the existing group escorts its wounded home as one.
 local function detach_wounded(op,tick)

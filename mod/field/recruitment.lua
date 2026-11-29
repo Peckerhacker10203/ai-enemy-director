@@ -124,11 +124,6 @@ function groups.owned(op)
       math.abs(p.x-op.command_point.x)<0.01 and math.abs(p.y-op.command_point.y)<0.01
   end
   if not cmd or not op.target then return true end
-  if op.phase == "detour" then
-    local p = cmd.destination
-    return cmd.type == defines.command.go_to_location and p and
-      math.abs(p.x-op.waypoint.x)<0.01 and math.abs(p.y-op.waypoint.y)<0.01
-  end
   if cmd.type ~= defines.command.attack then return false end
   local target = cmd.target
   if target and target.valid then return target.unit_number == op.target_id end

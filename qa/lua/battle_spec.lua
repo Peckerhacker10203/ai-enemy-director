@@ -375,12 +375,13 @@ local function park(when)
 end
 local main,party=park(1900)
 assert(battle.update_rescue(main,1930),"a silent/cancelled walk claimed an arrival")
+local retry=require('field.command_retry')
 local function complete(p,result)
-  battle.command_completed{unit_number=p.id,result=result,was_distracted=false}
+  retry.on_completed{unit_number=p.id,result=result,was_distracted=false,tick=1940}
 end
+-- A cancelled home walk is no arrival; only a later walk's success counts.
 complete(party,defines.behavior_result.deleted)
-complete(party,defines.behavior_result.success)
-assert(battle.update_rescue(main,1945),"a different command completed after the home order was cancelled")
+assert(battle.update_rescue(main,1945),"a cancelled home walk claimed an arrival")
 main,party=park(2000)
 storage.fed_combat.escort_parents=nil
 battle.reindex_escorts(storage.fed_combat)

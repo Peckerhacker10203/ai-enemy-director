@@ -100,7 +100,7 @@ end
 
 -- A new command starts a new walk: forget the last one's completion.
 local function command(op, phase, point, entity)
-  op.walk_completed,op.home_interrupted=nil,nil
+  op.walk_completed=nil
   if point then
     local crossing=phase=='cross_opening'
     op.group.set_command{type=defines.command.go_to_location,destination=point,

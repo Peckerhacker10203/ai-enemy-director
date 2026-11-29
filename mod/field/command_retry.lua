@@ -1,7 +1,6 @@
 -- Recovers a Director party whose own group command failed or was deleted:
 -- a mission, an operation (a recall included), a stagger reserve or an
 -- escort. The state lives in the party table, keyed by the order it repeats.
-local battle=require('field.battle')
 local funnel=require('field.funnel')
 local limits=require('field.command_limits')
 local retry={}
@@ -34,7 +33,6 @@ end
 -- Factorio clears the group's command before firing this event. A group that
 -- already holds a newer command reports an order it replaced, not its own.
 function retry.on_completed(event)
-  battle.command_completed(event)
   local s=storage.fed_combat
   if not s or event.was_distracted then return end
   local party,kind=party_of(s,event.unit_number)
@@ -43,7 +41,7 @@ function retry.on_completed(event)
   local result=event.result
   if result==defines.behavior_result.success then
     party.retry=nil
-    if party.command_point and not party.home_interrupted then party.walk_completed=true end
+    if party.command_point then party.walk_completed=true end
   elseif result==defines.behavior_result.fail or result==defines.behavior_result.deleted then
     retry.failed(party,kind,event.tick)
   end

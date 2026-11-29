@@ -533,7 +533,7 @@ end
 -- A stagger reserve and an escort repeat the walk to their own point.
 local function walk_again(part,radius)
   if not groups.owned(part) then return false end
-  part.walk_completed,part.home_interrupted=nil,nil
+  part.walk_completed=nil
   part.group.set_command{type=defines.command.go_to_location,destination=part.command_point,radius=radius,
     distraction=defines.distraction.none}
   part.group.start_moving()
