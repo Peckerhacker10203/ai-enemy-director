@@ -489,27 +489,42 @@ local function near_side(t,probe,p)
   return not turned(probe,local_frame(t,probe,p).axis)
 end
 
+-- A group walk leaves a lone scout 9 to 14 tiles short of its point. The
+-- probe plans each walk from the station it planned last, so the shortfall
+-- does not add up from step to step. The first station of a side, and the
+-- walk after one that ended short of its station (cancelled by the re-check,
+-- or stopped by a failed command), are planned from where the scout stands.
+local function origin(probe,unit)
+  return probe.at or unit.position
+end
+
+-- A perimeter walk keeps reach + 8 on its straight way from the planned start
+-- and never comes closer to a seen turret than the scout stands now.
+local function walkable(t,from,unit,p)
+  return clear(t,from,p,true) and clear(t,unit.position,p,true)
+end
+
 -- The next station 16 tiles along the line. A side ends where no seen turret
 -- lies within reach + 8 + 48 tiles of it: the line has ended or turned out
 -- of view. Three steps past the last cover let the scout see the far side of
 -- a 24-tile gap in a gun or laser line.
 local function next_step(t,probe,unit)
   if probe.steps>=steps_per_side then return end
-  local here=unit.position
-  local f=local_frame(t,probe,here)
-  local p=station(t,f,(frame(f,here))+step)
+  local from=origin(probe,unit)
+  local f=local_frame(t,probe,from)
+  local p=station(t,f,(frame(f,from))+step)
   if not (standing(unit,p) and covers(t.turrets,p,t.margin+stray)) then return end
   -- Where the line bends away, the straight walk cuts toward it; the station
   -- moves out a tile at a time until the walk keeps reach + 8.
   local out=0
-  while not clear(t,here,p,true) do
+  while not walkable(t,from,unit,p) do
     if out==bends then return end
     out=out+1
     p={x=p.x+f.normal.x,y=p.y+f.normal.y}
     if not standing(unit,p) then return end
   end
   if not near_side(t,probe,p) then return end
-  if #probe.path==0 then probe.path[1],probe.start_dir,probe.start_side=point(here),f.axis,probe.side end
+  if #probe.path==0 then probe.path[1],probe.start_dir,probe.start_side=point(from),f.axis,probe.side end
   probe.started=true
   t.walk={kind='step',dir=probe.dir}
   probe.steps,probe.dir=probe.steps+1,f.axis
@@ -517,16 +532,16 @@ local function next_step(t,probe,unit)
 end
 
 -- The scout settles at its own station: out of every seen turret's reach + 8
--- and within 8 tiles of reach + 8 from the line. Every such walk after the
--- first back-out counts as one of the side's steps. False when the scout must
--- move but cannot.
+-- and within 8 tiles of reach + 8 from the line, judged where the next walk
+-- starts. Every such walk after the first back-out counts as one of the
+-- side's steps. False when the scout must move but cannot.
 local function align(t,probe,unit)
-  local here=unit.position
-  local f=local_frame(t,probe,here)
-  local own=station(t,f,(frame(f,here)))
-  if not inside(t,here) and dist2(here,own)<=aligned^2 then return end
+  local from=origin(probe,unit)
+  local f=local_frame(t,probe,from)
+  local own=station(t,f,(frame(f,from)))
+  if not inside(t,from) and dist2(from,own)<=aligned^2 then return end
   local counted=probe.started
-  if counted and probe.steps>=steps_per_side or not (standing(unit,own) and clear(t,here,own,true))
+  if counted and probe.steps>=steps_per_side or not (standing(unit,own) and walkable(t,from,unit,own))
       or not near_side(t,probe,own) then return false end
   if counted then probe.steps=probe.steps+1 end
   probe.started=true
@@ -537,7 +552,7 @@ end
 -- Back along the first side's stations to where the probe began.
 local function walk_back(t,probe,unit)
   local p=probe.path[probe.back-1]
-  if standing(unit,p) and clear(t,unit.position,p,true) then
+  if standing(unit,p) and walkable(t,origin(probe,unit),unit,p) then
     t.walk={kind='back',index=probe.back-1}
     return point(p)
   end
@@ -556,6 +571,7 @@ local function advance(t,probe,unit)
     probe.back=#probe.path
     return walk_back(t,probe,unit)
   end
+  probe.at=nil
   p=align(t,probe,unit)
   if p==nil then p=next_step(t,probe,unit) end
   return p or nil
@@ -576,15 +592,15 @@ function trail.perimeter_step(notes,unit,tick)
     t.perimeter=probe
   end
   notes.weak_points=notes.weak_points or {}
-  local here=unit.position
-  local f=local_frame(t,probe,here)
+  local from=origin(probe,unit)
+  local f=local_frame(t,probe,from)
   if not probe.looked then sweep(notes,probe,f.anchor,unit,tick) end
   survey(notes,unit)
   local result=#notes.weak_points>0 and 'weak_point' or 'perimeter'
   if probe.looked then return nil,result end
-  if not inside(t,here) then
+  if not inside(t,from) then
     for _,w in ipairs(notes.weak_points) do
-      if w.span>0 and standing(unit,w.position) and clear(t,here,w.position) then
+      if w.span>0 and standing(unit,w.position) and clear(t,from,w.position) and clear(t,unit.position,w.position,true) then
         t.walk={kind='look',weak_point=w}
         return point(w.position)
       end
@@ -602,20 +618,23 @@ end
 
 -- The walk in flight ends. An arrival completes it: a station of the first
 -- side joins the way back, and back where the probe began the scout's trail
--- forgets the first side, so the return does not walk it again. A walk
--- cancelled by the re-check counts for nothing.
-local function settle(t,arrived,position)
+-- forgets the first side, so the return does not walk it again; the other
+-- side starts from where the scout stands. A walk that reached its point
+-- leaves its station as the start of the next one. A walk cancelled by the
+-- re-check counts for nothing.
+local function settle(t,arrived,position,reached)
   local walk,probe=t.walk,t.perimeter
   t.walk=nil
   if not walk then return end
+  if probe then probe.at=reached and point(t.goal) or nil end
   if arrived then
     if walk.kind=='look' then probe.looked=true
-    elseif walk.kind=='step' and not probe.switched then probe.path[#probe.path+1]=point(position)
+    elseif walk.kind=='step' and not probe.switched then probe.path[#probe.path+1]=point(probe.at or position)
     elseif walk.kind=='back' then
       probe.back=walk.index
       if walk.index==1 then
         for i=#t.legs,probe.mark+1,-1 do t.legs[i]=nil end
-        probe.back,probe.dir=nil,{x=-probe.start_dir.x,y=-probe.start_dir.y}
+        probe.back,probe.dir,probe.at=nil,{x=-probe.start_dir.x,y=-probe.start_dir.y},nil
       end
     end
   elseif walk.kind=='leg' then t.flat,t.out=walk.flat,t.out-1
@@ -686,7 +705,7 @@ function trail.step(s,op,unit,tick,arrived,rules,sighted)
     if tick%60~=0 and not sighted then return end
     if (tick%60~=0 or not spent(op,t,unit,tick)) and clear(t,unit.position,t.goal,t.perimeter~=nil) then return end
   end
-  settle(t,arrived,unit.position)
+  settle(t,arrived,unit.position,arrived and not notes.stop)
   t.legs[#t.legs+1]=point(unit.position)
   if spent(op,t,unit,tick) then return trail.return_home(op,unit,'budget') end
   local p,reason

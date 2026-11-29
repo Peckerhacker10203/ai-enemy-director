@@ -766,3 +766,91 @@ do
   assert(filed and filed.seen==90 and filed.reach==24,"A turret read on the way home was not filed")
 end
 print("PASS turrets seen by 15-tick reads become dated defense sightings")
+
+-- Walking as a group walks: in the engine a lone scout's walk ends with the
+-- scout 9 to 14 tiles short of its point. The probe plans each station from
+-- the station it planned last, so the stations still run 16 tiles apart at
+-- reach + 8 and the scout reaches the gap within its eight steps. No station
+-- and no planned walk, from the last station or from where the scout lags,
+-- comes within reach + 8 of a seen turret, and the scout never stands inside
+-- a turret's reach.
+do
+  local s,u,op=fixture(function(p) return math.max(0,p.x)+0.01*p.y end)
+  local t=op.field_notes.trail
+  line("gun",-200,60,20)
+  line("gun",142,300,20)
+  assembler(112,100)
+  local result=meet(s,op,u,20)
+  assert(near(result.position,point(59,0)),"The scout did not back out to reach + 8")
+  local lags={9,12,14,11,10,13}
+  local planned_from=point(u.position.x,u.position.y)
+  local function check(p,from)
+    for _,turret in ipairs(t.turrets) do
+      local r=(turret.reach+8)^2
+      assert(dist(p,turret.position)>=r-1e-6,"A planned point lies within reach + 8")
+      assert(segment(from,p,turret.position)>=math.min(r,dist(from,turret.position))-1e-6,
+        "A walk planned from the last station comes within reach + 8")
+      assert(segment(u.position,p,turret.position)>=math.min(r,dist(u.position,turret.position))-1e-6,
+        "A walk planned from where the scout stands comes within reach + 8")
+    end
+  end
+  local stations,k={},0
+  repeat
+    k=k+1
+    local d=op.destination
+    local dx,dy=d.x-u.position.x,d.y-u.position.y
+    local length=math.sqrt(dx*dx+dy*dy)
+    local lag=math.min(lags[(k-1)%#lags+1],length)
+    u.position=point(d.x-lag*dx/length,d.y-lag*dy/length)
+    for _,turret in ipairs(t.turrets) do
+      assert(dist(u.position,turret.position)>=turret.reach^2,"The lagging scout stood inside a turret's reach")
+    end
+    planned_from=point(d.x,d.y)
+    result=step(s,op,u,200+k,true)
+    if result.position and op.field_notes.stage=="out" then
+      check(result.position,planned_from)
+      stations[#stations+1]=result.position
+    end
+  until op.field_notes.stage~="out" or k>40
+  -- Where the walk from the lagging scout would cut a turret's reach + 8,
+  -- the station moves out from the line; it still lies 16 tiles on.
+  for i=1,7 do
+    local p=stations[i]
+    assert(math.abs(p.y-16*i)<1e-6 and p.x<=59+1e-6,"Station "..i.." is not 16 tiles on from the last station")
+  end
+  local w=op.field_notes.weak_points[1]
+  assert(w and w.span>=24 and math.abs(w.position.y-101)<1e-6,"The lagging scout did not find the gap")
+  assert(#stations<=9 and t.perimeter.steps<=8,"The gap took more than the side's eight steps")
+end
+print("PASS a scout lagging 9 to 14 tiles behind each station still reaches the gap within eight steps")
+
+-- A station the scout did not reach is no start for the next walk: after a
+-- walk stopped by a failed command, and after the re-check cancelled one for
+-- a newly seen turret, the next station is planned from where the scout
+-- stands.
+do
+  local s,u,op=fixture(function(p) return math.max(0,p.x)+0.01*p.y end)
+  local t=op.field_notes.trail
+  line("gun",-200,60,20)
+  line("gun",142,300,20)
+  meet(s,op,u,20)
+  reach(s,op,u,201)
+  local station=op.destination
+  assert(near(station,point(59,16)),"The first step is not on the line")
+  -- The engine gave up the walk 6 tiles short: the scout observes where it stands.
+  u.position=point(59,10)
+  op.field_notes.stop=point(59,10)
+  local result=step(s,op,u,202,true)
+  op.field_notes.stop=nil
+  assert(t.perimeter.at==nil and near(result.position,point(59,26)),"A stopped walk was planned on from its station")
+  -- A gun ahead comes into view mid-walk and makes the step unacceptable.
+  u.position=point(59,14)
+  turret("gun",76,40)
+  result=step(s,op,u,240,false)
+  assert(t.perimeter.at==nil and result.position,"The re-check did not plan the cancelled step again")
+  for _,turret in ipairs(t.turrets) do
+    assert(segment(u.position,result.position,turret.position)>=math.min((turret.reach+8)^2,dist(u.position,turret.position))-1e-6,
+      "The step planned again from the scout comes within reach + 8")
+  end
+end
+print("PASS a station the scout did not reach is no start for the next walk")
