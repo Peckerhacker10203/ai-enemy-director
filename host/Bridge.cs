@@ -116,8 +116,8 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
         text.Length > 0 && text.Length <= max && !text.Any(c => char.IsControl(c) && c != '\n' && c != '\t') ? text : null;
     private static string? Id(JsonElement p, string key)
     {
-        var id = Text(p, key, 96);
-        return id != null && id.All(c => char.IsAsciiLetterOrDigit(c) || "-_.:/,".Contains(c)) ? id : null;
+        var id = Text(p, key, PacketId.MaxLength);
+        return id != null && PacketId.Valid(id) ? id : null;
     }
     private static bool Flag(JsonElement p, string key) => p.TryGetProperty(key, out var f) && f.ValueKind == JsonValueKind.True;
 
