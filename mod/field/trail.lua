@@ -106,6 +106,8 @@ end
 
 -- A weak point is covered once a seen turret's reach comes within 8 tiles.
 function trail.covered(defenses,p) return covers(defenses,p,weak_margin) end
+-- A point lies within a seen turret's reach.
+function trail.in_reach(turrets,p) return covers(turrets,p,0) end
 
 -- The lost routes still recent at the tick, newest first as the notebook keeps them.
 function trail.recent_losses(routes,tick)

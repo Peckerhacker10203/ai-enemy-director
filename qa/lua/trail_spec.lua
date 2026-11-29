@@ -269,6 +269,20 @@ do
 end
 print("PASS a wall-saturated view still shows the turrets behind it")
 
+-- A turret the trip saw earlier still covers a factory that comes into view
+-- without it: the factory is no unguarded news and does not turn the scout home.
+do
+  local s,u,op=fixture()
+  reach(s,op,u,1)
+  local t=op.field_notes.trail
+  t.turrets={{id=999,position=point(88),reach=18}}
+  local factory=building("assembling-machine","assembling-machine-1",73,0)
+  step(s,op,u,60,false)
+  assert(op.field_notes.cards[1] and op.field_notes.cards[1].id==factory.unit_number,"The factory was not seen")
+  assert(t.ended~="objective","A factory in the reach of a turret seen earlier turned the scout home")
+end
+print("PASS an objective covered by a turret seen earlier is no reason to turn home")
+
 -- A turret scan that fills its 64-turret guard is blind: the scout turns home.
 do
   local s,u,op=fixture()

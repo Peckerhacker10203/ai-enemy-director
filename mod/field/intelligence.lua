@@ -215,11 +215,12 @@ local function carry(notes,cards,defenses,home,wanted)
 end
 
 -- Content alone turns a scout home: one unguarded worthwhile objective. A
--- blind scan cannot show that an objective is unguarded.
-local function enough(cards,defenses)
+-- blind scan cannot show that an objective is unguarded, and a turret the
+-- trip saw earlier still covers what lies in its reach.
+local function enough(cards,defenses,turrets)
   if defenses.blind then return false end
   for _,card in ipairs(cards) do
-    if card.guns==0 and card.purpose_rank>=3 then return true end
+    if card.guns==0 and card.purpose_rank>=3 and not (turrets and trail.in_reach(turrets,card.position)) then return true end
   end
   return false
 end
@@ -274,6 +275,8 @@ local function field_hit(book,anchor,n,id,name,kind,position,health,seen,deliver
 end
 
 function intel.impact(s,n,target,tick,bearer)
+  -- A hit on a wall or turret is no card and never takes a returning-hit slot.
+  if contacts.role(target.type)=='defense' then return end
   local book,base=bases.book(s,n)
   if not book then return end
   local profile=storage and storage.fed_compatibility
@@ -869,7 +872,7 @@ local function follow_trail(s,op,unit,tick,arrived,rules)
     if through then
       for _,card in ipairs(cards) do card.weak_point={id=through.id,position=point(through.position),seen=through.seen} end
     end
-    if enough(news(bases.book(s,op.nest),cards,tick),defenses) then return trail.return_home(op,unit,'objective') end
+    if enough(news(bases.book(s,op.nest),cards,tick),defenses,notes.trail.turrets) then return trail.return_home(op,unit,'objective') end
   end
   return trail.step(s,op,unit,tick,arrived,rules)
 end
