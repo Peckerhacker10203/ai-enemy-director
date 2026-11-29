@@ -408,3 +408,19 @@ do
   assert(not scout.commandable.parent_group,'the refused scout was left in a party')
 end
 print('PASS a stocked scout that cannot join leaves the reconnaissance to an ordinary unit')
+
+-- A reconnaissance party whose booking is refused after it formed ends at
+-- once: it counts as launched and failed ("not booked"), its group is gone
+-- and its stocked scout waits in the stock again.
+do
+  local w=world(3)
+  local scout=w.scout()
+  local id=missions.launch(w.s,assert(w.offered('scout',200),'no scout on offer'),w.offer(200),200)
+  local group=w.s.missions[id].group
+  missions.refused(w.s,id,200)
+  assert(not w.s.missions[id] and not group.valid and not scout.commandable.parent_group,'the refused party kept running')
+  equal(counted('recon_launched','scout'),1,'recon_launched')
+  equal(counted('recon_failed','scout'),1,'recon_failed')
+  assert(require('campaign.brood').take_scout(w.nest)==scout,'the refused scout did not return to the stock')
+end
+print('PASS a refused reconnaissance booking ends the party as launched and failed')

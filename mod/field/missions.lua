@@ -276,6 +276,14 @@ local function finish(s,op,tick,outcome,reason)
   s.missions[op.id]=nil
 end
 
+-- A party whose booking is refused after it formed ends at once, its units
+-- released as on any abort. It counts as launched and failed, so every
+-- launched party has one outcome.
+function missions.refused(s,id,tick)
+  missions.booked(s,id)
+  finish(s,s.missions[id],tick,'failure','not booked')
+end
+
 -- After repeated command failures the engine can dissolve a party's group
 -- while its scout lives. The party forms a new group around the scout and its
 -- living escorts in the scout's sight, the dissolution counts as one failed
