@@ -314,7 +314,8 @@ local function submit_wave(s,draft,link,tick,rules,memo)
             floor=link.plan.reserve_floor,available=available,offered=v.capacity or v.limit}
         end
         if allowed then candidates[#candidates+1]=allowed end
-        if focus and v.id==focus.id then found_focus=true end
+        -- The same goal offered from another member is the focus too.
+        if focus and (v.id==focus.id or focus.pursuit and v.pursuit==focus.pursuit) then found_focus=true end
       end
     end
   end

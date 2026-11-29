@@ -18,7 +18,7 @@ intel.propose=function(_,n)
     return {source='intel',nest=n,kind=kind,position={x=x,y=y},id=kind..':'..n.unit_number..':'..suffix,label=label,limit=1}
   end
   local lead=spec('lead','77:100',40,40,'Advance to last reported radar')
-  lead.limit,lead.contact_id,lead.seen,lead.fresh_until,lead.front=3,77,100,100000,'unknown'
+  lead.limit,lead.contact_id,lead.seen,lead.fresh_until,lead.front,lead.pursuit=3,77,100,100000,'unknown','card:77'
   return {lead,spec('scout','2:0',64,0,'Send one scout to explore and return'),
     spec('scout','0:2',0,64,'Send one scout to explore and return')}
 end
@@ -454,3 +454,37 @@ do
   assert(tally(ids).recon==1 and tally(ids).front==0,'the purchase discarded the reconnaissance draft: '..table.concat(ids,','))
 end
 print('PASS a plan purchase that empties the bank keeps reconnaissance')
+
+-- A lead held as the plan's focus, offered again from another member under
+-- the same pursuit, is not drafted twice.
+do
+  local w=scene()
+  local fronts=require('campaign.front_recruits')
+  local current,capacity=intel.current_report,fronts.lead_capacity
+  intel.current_report=function() return {} end
+  fronts.lead_capacity=function() return 3 end
+  local focus={source='intel',nest=w.nest,kind='lead',id='lead:99:77:100',pursuit='card:77',contact_id=77,report={},
+    position={x=40,y=40},limit=3,label='Advance to last reported radar'}
+  storage.fed_link.plan={id='focus',focus=focus,expires=1800,enforced_until=1800,sector='nauvis/0,0',
+    author='mother-brain',reference='test-focus'}
+  local ids=w.draft(w.offer(600,0,2),600)
+  intel.current_report,fronts.lead_capacity=current,capacity
+  local leads=0
+  for _,id in ipairs(ids) do if id:find('^lead:') then leads=leads+1 end end
+  assert(leads==1,'the focused lead was drafted twice: '..table.concat(ids,','))
+end
+print('PASS a focused lead offered from another member is drafted once')
+
+-- A lead is sized on the units that would march: a slow seventh unit beyond
+-- the six of a report-less lead does not reject it.
+do
+  local fronts=require('campaign.front_recruits')
+  local capacity=fronts.capacity
+  local fast,slow={prototype={speed=.3}},{prototype={speed=.01}}
+  fronts.capacity=function() return 7,{fast,fast,fast,fast,fast,fast,slow} end
+  local spec={nest={position={x=0,y=0}},position={x=150,y=0},fresh_until=2000}
+  local count=fronts.lead_capacity(nil,spec,0,{},{})
+  fronts.capacity=capacity
+  assert(count==6,'a slow unit that would not march rejected the lead: '..count)
+end
+print('PASS lead capacity counts the travel of the units that march')

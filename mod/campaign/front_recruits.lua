@@ -159,7 +159,10 @@ end
 function front.lead_capacity(s,spec,tick,rules,cache)
   local count,units=front.capacity(s,spec.nest,spec.report,tick,rules,cache,spec.front)
   if not spec.report then count=math.min(6,count) end
-  if count>0 and tick+90+travel_ticks(spec,units)<=spec.fresh_until then return count end
+  -- The group forms from the first selected units; only they march.
+  local marching={}
+  for i=1,math.min(count,#units) do marching[i]=units[i] end
+  if count>0 and tick+90+travel_ticks(spec,marching)<=spec.fresh_until then return count end
   return 0
 end
 
