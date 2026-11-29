@@ -171,19 +171,33 @@ def completion(log, case):
     return int(completed[0])
 
 
-def scenario(root, scratch, evidence, package, player_save, case, config):
+def install_in_mod(mods, package):
+    with zipfile.ZipFile(package) as archive:
+        archive.extractall(mods)
+    mod = mods/package.stem
+    with (mod/'control.lua').open('a') as product_control:
+        product_control.write('\nrequire("enemy-director-qa")\n')
+    return mod, mod/'enemy-director-qa.lua'
+
+
+def scenario(root, scratch, evidence, package, player_save, case, config, previous=None):
     variant = config['name']
     work = scratch/(case+'-'+variant)
     retained = work/'logs'
     retained.mkdir(parents=True)
     try:
-        return run_phases(root,work,retained,package,player_save,case,config)
+        return run_phases(root,work,retained,package,player_save,case,config,previous)
     finally:
         shutil.copytree(retained,evidence/work.name,copy_function=shutil.copyfile)
 
 
-def run_phases(root, work, retained, package, player_save, case, config):
+def run_phases(root, work, retained, package, player_save, case, config, previous=None):
     variant=config['name']
+    # A migration variant writes its checkpoints with the previous game ZIP
+    # and loads them with this one, so on_configuration_changed runs.
+    migrating = config.get('previousPackage')
+    if migrating and not (config.get('inMod') and previous and len(config.get('phases',[])) > 1):
+        raise RuntimeError('previousPackage needs an inMod variant with phases and --previous-package')
     command, mods, world, server = stage(root, work)
     external = not config.get('inMod')
     qa_name = PRODUCT+'-qa' if external else None
@@ -195,12 +209,7 @@ def run_phases(root, work, retained, package, player_save, case, config):
             author='QA', factorio_version='2.0', dependencies=['base', PRODUCT+' = '+package.stem.split('_')[-1]]))
         control = mod/'control.lua'
     else:
-        with zipfile.ZipFile(package) as archive:
-            archive.extractall(mods)
-        mod = mods/package.stem
-        with (mod/'control.lua').open('a') as product_control:
-            product_control.write('\nrequire("enemy-director-qa")\n')
-        control = mod/'enemy-director-qa.lua'
+        mod, control = install_in_mod(mods, previous if migrating else package)
     directory = ROOT/'qa/scenarios'/case
     qa_name = stage_scenario_prototypes(directory, mods, qa_name, '2.0')
     source = (directory/'control.lua').read_text()
@@ -256,6 +265,10 @@ def run_phases(root, work, retained, package, player_save, case, config):
             native_server(command, initial, server, retained/('checkpoint-'+phase+'.log'), 'Saving finished', next_save)
             # This checkpoint has no player, so use the scenario's own headless
             # phase gate. Its reload assertions compare against the persisted state.
+            if migrating and index+2 == len(phases):
+                shutil.rmtree(mod)
+                mod, control = install_in_mod(mods, package)
+                check_module = mod/'enemy-director-qa-phase.lua'
             check_module.write_text('return '+json.dumps(phases[index+1])+'\n')
             initial = next_save
     for exported in (world/'script-output').glob('*.json'):
@@ -288,6 +301,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--engine',type=Path,default=ROOT/'out/factorio-headless_linux_2.0.77.tar.xz')
     parser.add_argument('--package',type=Path,default=client_package('2.0'))
+    parser.add_argument('--previous-package',type=Path,
+                        help='The previous 2.0 game ZIP that writes the checkpoints of migration variants')
     archived = client_package('2.1')
     parser.add_argument('--next-package',type=Path,default=archived if archived.is_file() else None,
                         help='Optional archived 2.1 game ZIP for cross-edition resolution checks')
@@ -299,6 +314,13 @@ def main():
     args = parser.parse_args()
     if args.case and 'unpinned' in args.case and not args.next_package:
         parser.error('--case unpinned requires --next-package')
+    for directory in sorted((ROOT/'qa/scenarios').iterdir()):
+        config=directory/'run.json'
+        if args.previous_package or (args.case and directory.name not in args.case) or not config.is_file():
+            continue
+        for variant in json.loads(config.read_bytes()):
+            if variant.get('previousPackage'):
+                parser.error(f"{directory.name}/{variant['name']} requires --previous-package")
     evidence = ROOT/'out/compat20-gameplay'/uuid4().hex
     evidence.mkdir(parents=True)
     print(evidence,flush=True)
@@ -329,7 +351,8 @@ def main():
                 config=directory/'run.json'
                 variants=json.loads(config.read_bytes()) if config.exists() else [dict(name=directory.name)]
                 for variant in variants:
-                    future=pool.submit(scenario,root,scratch,evidence,args.package,player_save,directory.name,variant)
+                    future=pool.submit(scenario,root,scratch,evidence,args.package,player_save,directory.name,variant,
+                        args.previous_package)
                     pending[future]=directory.name+'/'+variant['name']
             for future in concurrent.futures.as_completed(pending):
                 try:
