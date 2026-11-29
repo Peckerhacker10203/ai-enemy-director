@@ -148,27 +148,43 @@ local function keep_best(cards,from,limit)
   end
 end
 
+local function in_view(unit,e)
+  return contacts.hostile(unit,e) and dist(unit.position,e.position)<=units.sight(unit)^2
+end
+local function away(outside_home,e) return not outside_home or dist(outside_home,e.position)>36^2 end
+
+-- The turret scan from the scout's own position: every offensive turret in
+-- view and more than 36 tiles from home becomes a dated defense sighting with
+-- its reach. A full scan marks the sightings blind.
+local function turret_scan(unit,tick,outside_home)
+  local turrets=contacts.turrets(unit,units.sight(unit),trip_defenses)
+  local defenses={blind=turrets.blind}
+  for _,e in ipairs(turrets) do
+    local p=in_view(unit,e) and away(outside_home,e) and weapons.of(e)
+    if p and p.offensive then
+      defenses[#defenses+1]={id=e.unit_number,name=e.name,type=e.type,position=point(e.position),
+        reach=p.range*(e.quality and e.quality.range_multiplier or 1),seen=tick}
+    end
+  end
+  return defenses,turrets
+end
+
 -- One scan from the scout's own position. Each card keeps the defenses seen
 -- covering its objective in the same scan. Defenses are no cards: every seen
--- weapon becomes a dated defense sighting. Turrets come from their own scan;
--- when it is full, the defense sightings are marked blind. Entities stay out
--- of the notes.
+-- weapon becomes a dated defense sighting of the turret scan. Entities stay
+-- out of the notes.
 local function inspect(unit,tick,origin,wanted,observe_shift,outside_home)
   local sight=units.sight(unit)
   local seen=contacts.scout_contacts(unit,sight)
-  local turrets=contacts.turrets(unit,sight,trip_defenses)
-  local function in_view(e)
-    return contacts.hostile(unit,e) and dist(unit.position,e.position)<=sight^2
-  end
-  local function away(e) return not outside_home or dist(outside_home,e.position)>36^2 end
+  local defenses,turrets=turret_scan(unit,tick,outside_home)
   -- Every card of the scan is judged against one cover list: the walls and
   -- gates in view and the turrets of the turret scan.
-  local found,entities,defenses,productive={},{},{blind=turrets.blind},false
+  local found,entities,productive={},{},false
   local cover={saturated=seen.saturated or #seen>=48}
   for _,e in ipairs(seen) do
-    if contacts.is_objective(e) and in_view(e) then
+    if contacts.is_objective(e) and in_view(unit,e) then
       if contacts.role(e.type)~='defense' then
-        if away(e) then
+        if away(outside_home,e) then
           if industry[e.type] and e.status==defines.entity_status.working then productive=true end
           found[#found+1]=e
         end
@@ -176,14 +192,7 @@ local function inspect(unit,tick,origin,wanted,observe_shift,outside_home)
     end
   end
   for _,e in ipairs(turrets) do
-    if in_view(e) then
-      cover[#cover+1]=e
-      local p=weapons.of(e)
-      if p.offensive and away(e) then
-        defenses[#defenses+1]={id=e.unit_number,name=e.name,type=e.type,position=point(e.position),
-          reach=p.range*(e.quality and e.quality.range_multiplier or 1),seen=tick}
-      end
-    end
+    if in_view(unit,e) then cover[#cover+1]=e end
   end
   local cards={}
   for _,e in ipairs(found) do
@@ -858,8 +867,12 @@ end
 -- on the way out. What it sees from an open weak point it reached is marked as
 -- seen through that weak point. News of an unguarded worthwhile objective
 -- turns it back along its trail; the trail decides its legs from what it has seen.
+-- Between those scans, on the way out and back, it reads the turrets in view
+-- every 15 ticks: at 0.30 tiles per tick a turret is seen at most 4.5 tiles
+-- inside the 40-tile view, outside the reach of any turret up to 35 tiles.
 local function follow_trail(s,op,unit,tick,arrived,rules)
   local notes=op.field_notes
+  local sighted
   if notes.stage=='out' and (arrived or tick%60==0) then
     local cards,_,defenses=inspect(unit,tick,op.nest.unit_number,nil,false,op.nest.position)
     if #cards>0 or #defenses>0 then
@@ -875,8 +888,10 @@ local function follow_trail(s,op,unit,tick,arrived,rules)
       for _,card in ipairs(cards) do card.weak_point={id=through.id,position=point(through.position),seen=through.seen} end
     end
     if enough(news(bases.book(s,op.nest),cards,tick),defenses,notes.trail.turrets) then return trail.return_home(op,unit,'objective') end
+  elseif tick%15==0 then
+    sighted=trail.sight(notes,turret_scan(unit,tick,op.nest.position))
   end
-  return trail.step(s,op,unit,tick,arrived,rules)
+  return trail.step(s,op,unit,tick,arrived,rules,sighted)
 end
 
 function intel.step(s,op,unit,tick,arrived,rules)

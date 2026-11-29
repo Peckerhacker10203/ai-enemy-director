@@ -195,16 +195,20 @@ function trail.begin(op,routes,tick)
 end
 
 -- Every newly seen turret joins the trip's caution list with its reach; the
--- newest sightings are kept within the trip's defense guard.
+-- newest sightings are kept within the trip's defense guard. True when a
+-- turret not on the list joined it.
 function trail.sight(notes,defenses)
-  local turrets=notes.trail.turrets
+  local turrets,joined=notes.trail.turrets,false
   for _,d in ipairs(defenses) do
+    local known=false
     for i,old in ipairs(turrets) do
-      if old.id==d.id then table.remove(turrets,i) break end
+      if old.id==d.id then table.remove(turrets,i) known=true break end
     end
     table.insert(turrets,1,{id=d.id,position=point(d.position),reach=d.reach})
     if #turrets>turret_guard then table.remove(turrets) end
+    joined=joined or not known
   end
+  return joined
 end
 
 -- The next leg from the scout's position. The highest probe within 90 degrees
@@ -667,17 +671,21 @@ end
 -- One step of a trail scout, after intelligence has filed what it sees. On
 -- the way out it re-checks its walk every 60 ticks: a turret that makes the
 -- walk unacceptable, or a spent budget, ends it where the scout stands. A
--- defended line turns the trail into a perimeter probe. The first damage
--- turns it home at once.
-function trail.step(s,op,unit,tick,arrived,rules)
+-- turret newly sighted in between ends an unacceptable walk at once, out or
+-- on the way home. A defended line turns the trail into a perimeter probe.
+-- The first damage turns it home at once.
+function trail.step(s,op,unit,tick,arrived,rules,sighted)
   local notes=op.field_notes
   local t=notes.trail
   if notes.stage=='back' then
-    if arrived then return homeward(op,unit) end
+    if arrived or sighted and not clear(t,unit.position,t.legs[t.back]) then return homeward(op,unit) end
     return
   end
   if notes.hit then return trail.return_home(op,unit,'hit') end
-  if not arrived and (tick%60~=0 or not spent(op,t,unit,tick) and clear(t,unit.position,t.goal,t.perimeter~=nil)) then return end
+  if not arrived then
+    if tick%60~=0 and not sighted then return end
+    if (tick%60~=0 or not spent(op,t,unit,tick)) and clear(t,unit.position,t.goal,t.perimeter~=nil) then return end
+  end
   settle(t,arrived,unit.position)
   t.legs[#t.legs+1]=point(unit.position)
   if spent(op,t,unit,tick) then return trail.return_home(op,unit,'budget') end

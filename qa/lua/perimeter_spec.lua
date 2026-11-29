@@ -592,3 +592,123 @@ do
   assert(gap and gap.position.x>=112 and gap.position.x<=142 and gap.span>=24,"The 30-tile gap was not reported")
 end
 print("PASS the scenario line: every planned walk keeps reach + 8 from the turrets seen so far")
+
+-- Walking as the engine walks: the mission update runs every 15 ticks and the
+-- scout covers 0.30 tiles per tick, 4.5 tiles per update, from where it stands
+-- toward its destination. The scout never stands inside the reach of any
+-- turret, seen or not. Full inspections run only at walk ends and every 60
+-- ticks; in between the scout reads the turrets in view alone.
+local turret_types=require("compat.weapons").turrets
+local function walk_trip(s,op,u,tick)
+  local find,now,log=surface.find_entities_filtered,tick,{full={},turrets={},arrivals={}}
+  surface.find_entities_filtered=function(q)
+    if observer then
+      if q.type==turret_types then log.turrets[now]=true else log.full[now]=true end
+    end
+    return find(q)
+  end
+  local result
+  repeat
+    now=now+15
+    local d=op.destination
+    local dx,dy=d.x-u.position.x,d.y-u.position.y
+    local length=math.sqrt(dx*dx+dy*dy)
+    local arrived=length<=4.5
+    u.position=arrived and point(d.x,d.y) or point(u.position.x+4.5*dx/length,u.position.y+4.5*dy/length)
+    for _,e in ipairs(units) do
+      local p=e.prototype.attack_parameters
+      assert(not p or dist(u.position,e.position)>=p.range^2,string.format(
+        "The scout stood %.2f tiles from a %s (reach %d) at tick %d",math.sqrt(dist(u.position,e.position)),e.name,p and p.range or 0,now))
+    end
+    log.arrivals[now]=arrived or nil
+    result=step(s,op,u,now,arrived)
+  until result and result.outcome or now>=op.deadline
+  surface.find_entities_filtered=find
+  for at in pairs(log.full) do
+    assert(at%60==0 or log.arrivals[at],"A full inspection ran between two 60-tick re-checks at tick "..at)
+  end
+  return result,now,log
+end
+
+-- The engine geometry of item 6b, one turret: a leg east from x=35 ends 2.4
+-- tiles inside the reach of a laser (24) or a flamethrower (30) that the scout
+-- cannot see when it plans the leg. The turret comes into view mid-leg; the
+-- next 15-tick read sees it, within 4.5 tiles of the edge of the view, and the
+-- leg it makes unacceptable stops there and is planned again. Each leg starts
+-- so that a 60-tick re-check falls just before the turret comes into view:
+-- that cadence alone let the scout finish the leg inside the turret's reach.
+for _,case in ipairs{{"laser",15},{"flame",60}} do
+  local kind,start=case[1],case[2]
+  local s,u,op=fixture()
+  local t=op.field_notes.trail
+  reach(s,op,u,1)
+  local reach_of=weapons[kind][3]
+  local e=turret(kind,67+reach_of-2.4,0)
+  assert(near(op.destination,point(67)),"The second leg does not end at x=67 ("..kind..")")
+  local first
+  local find=surface.find_entities_filtered
+  surface.find_entities_filtered=function(q)
+    local found=find(q)
+    for _,f in ipairs(found) do
+      if f==e and observer and not first then first=math.sqrt(dist(observer.position,e.position)) end
+    end
+    return found
+  end
+  local _,_,log=walk_trip(s,op,u,start)
+  surface.find_entities_filtered=find
+  assert(first and first>40-4.5-1e-6,"The "..kind.." was first seen "..tostring(first).." tiles away")
+  assert(t.turrets[#t.turrets].id==e.unit_number or t.turrets[1].id==e.unit_number,"The "..kind.." did not join the caution list")
+  for _,p in ipairs(t.legs) do
+    assert(math.abs(p.x-67)>1e-6 or math.abs(p.y)>1e-6,"The scout finished the leg into the "..kind.."'s reach")
+  end
+  local between=false
+  for at in pairs(log.turrets) do between=between or at%60~=0 and not log.full[at] end
+  assert(between,"No turret read ran between two 60-tick re-checks ("..kind..")")
+end
+print("PASS a laser and a flamethrower seen mid-leg: the walk stops and is planned again outside their reach")
+
+-- The scenario line of item 6b, walked: a turret that comes into view during
+-- a walk ends it outside its reach, and the scout gets home alive. Planned
+-- again from where the lasers came into view, the trail finds the gap itself
+-- and walks through it as legs.
+do
+  local s,u,op=fixture(function(p) return math.max(5,200-math.sqrt((p.x-127)^2+(p.y+200)^2)*0.6) end)
+  local function row(kind,from,to) for x=from,to,8 do turret(kind,x,-160) end end
+  row("gun",-224,16)
+  row("flame",24,48)
+  row("laser",56,80)
+  row("gun",168,288)
+  for x=0,104,16 do building("electric-pole","substation",x,-168) end
+  local result=walk_trip(s,op,u,0)
+  local t=op.field_notes.trail
+  assert(result.outcome=="success","The walked trail did not get home: "..tostring(result.reason))
+  local through=false
+  for _,p in ipairs(t.legs) do through=through or p.y<-160 and p.x>80 and p.x<168 end
+  assert(through,"The walked trail did not pass the line through its gap")
+end
+print("PASS the scenario line walked at 15-tick updates: never inside reach, through the gap and home")
+
+-- On the way home the 15-tick read re-plans too: a gun the scout could not see
+-- when it turned home lies within reach + 8 of the trail point it walks to.
+-- The read sees it mid-walk, and the walk turns at once to the next trail
+-- point, by the rule of the way home.
+do
+  local s,u,op=fixture()
+  local t=op.field_notes.trail
+  for leg=1,3 do reach(s,op,u,leg) end
+  op.destination=trail.return_home(op,u,'budget').position
+  assert(near(op.destination,point(67)),"The way home does not start toward x=67")
+  local gun=turret("gun",62,24)
+  local tick,result=15
+  repeat
+    tick=tick+15
+    u.position=point(u.position.x-4.5)
+    result=step(s,op,u,tick,false)
+  until result or u.position.x<=67
+  assert(result and near(result.position,point(35)) and u.position.x>67,
+    "The walk home to a trail point near a newly seen gun was not planned again")
+  assert(t.turrets[1].id==gun.unit_number and dist(u.position,gun.position)>18^2,"The gun was not seen outside its reach")
+  result=walk_trip(s,op,u,tick)
+  equal(result.outcome,"success","outcome of the re-planned way home")
+end
+print("PASS a gun seen on the way home: the walk to the trail point near it is planned again at once")
