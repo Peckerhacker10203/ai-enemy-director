@@ -109,6 +109,21 @@ local function meet(s,op,u,gap)
   return step(s,op,u,120,false)
 end
 
+-- Walk home and deliver. Every point on the way home lies clear of every
+-- seen turret's reach + 8 tiles.
+local function home(s,op,u,tick)
+  local t=op.field_notes.trail
+  local result
+  for i=1,40 do
+    result=reach(s,op,u,tick+i)
+    if not result.position then return result end
+    for _,turret in ipairs(t.turrets) do
+      assert(dist(result.position,turret.position)>=(turret.reach+8)^2,"The way home enters a seen turret's reach + 8")
+    end
+  end
+  error("The scout did not get home")
+end
+
 -- Part 1: the fixes to trail legs a perimeter probe depends on.
 -- A blocked plan leaves the count of legs without a gain alone.
 do
@@ -140,12 +155,28 @@ do
 end
 print("PASS a cancelled leg counts neither as a leg nor as one without a gain")
 
+-- A turret seen after the scout passed puts an earlier trail point inside
+-- its reach + 8 tiles: the way home passes that point.
+do
+  local s,u,op=fixture()
+  local t=op.field_notes.trail
+  for leg=1,3 do reach(s,op,u,leg) end
+  trail.sight(op.field_notes,{{id=1,position=point(67,-20),reach=18}})
+  op.field_notes.hit=true
+  local result=step(s,op,u,77,false)
+  assert(op.field_notes.stage=="back" and near(result.position,point(35)),"The way home did not pass the covered point")
+  result=home(s,op,u,80)
+  assert(result.outcome=="success","The scout did not get home")
+end
+print("PASS the way home passes trail points inside a seen turret's reach + 8")
+
 -- Part 2: following the line.
 -- Turrets every 20 tiles; the two either side of the gap stand 82 tiles
 -- apart, so 30 tiles of the line lie beyond every turret's reach + 8.
 -- Pollution is higher to the south: the scout follows the line south first,
--- finds the gap within eight steps, looks through it and sees the assembler
--- behind the line.
+-- walks on past the last turret until it sees the far one, finds the gap
+-- within eight steps, looks through it and sees the assembler behind the line.
+-- Its cancel point inside the first turret's reach + 8 is no way home.
 do
   local s,u,op=fixture(function(p) return math.max(0,p.x)+0.01*p.y end)
   local t=op.field_notes.trail
@@ -157,33 +188,33 @@ do
   equal(t.perimeter.side,-1,"first side")
   assert(near(result.position,point(59,0)),"The scout did not back out to reach + 8")
   local tick=200
-  -- Arriving at step k-1, the scout plans step k; up to step 4 it sees no gap.
-  for k=1,5 do
+  -- Arriving at step k-1, the scout plans step k; until it sees the turret
+  -- beyond the gap from step 7 it reports no weak point.
+  for k=1,7 do
     result=reach(s,op,u,tick+k)
     assert(near(result.position,point(59,16*k)),"Step "..k.." does not follow the line south at reach + 8")
     equal(#op.field_notes.weak_points,0,"weak points before step "..k)
   end
-  result=reach(s,op,u,tick+6)
+  result=reach(s,op,u,tick+8)
   local w=op.field_notes.weak_points[1]
-  assert(w and w.span>=24 and w.seen==tick+6,"The gap was not recorded at step 5 as a weak point")
-  assert(math.abs(w.position.x-line_x)<1e-6 and w.position.y>86 and w.position.y<116,"The weak point lies outside the gap")
+  assert(w and w.span>=24 and w.seen==tick+8,"The gap was not recorded at step 7 as a weak point")
+  assert(math.abs(w.position.x-line_x)<1e-6 and math.abs(w.position.y-101)<1e-6 and math.abs(w.span-30)<1e-6,
+    "The weak point is not the open 30 tiles of the gap")
   for _,turret in ipairs(t.turrets) do
     assert(dist(w.position,turret.position)>=(turret.reach+8)^2,"A seen turret covers the weak point")
   end
   assert(near(result.position,w.position),"The scout did not walk to the weak point to look through it")
-  result=reach(s,op,u,tick+7)
+  result=reach(s,op,u,tick+9)
   local card=op.field_notes.cards[1]
   assert(card and card.id==behind.unit_number and card.weak_point and near(card.weak_point.position,w.position),
     "The assembler behind the gap is not marked as seen through the weak point")
   assert(op.field_notes.stage=="back" and t.ended=="objective","The unguarded assembler did not turn the scout home")
   for _,p in ipairs(t.legs) do
     for _,turret in ipairs(t.turrets) do
-      assert(dist(p,turret.position)>=(turret.reach+8)^2 or near(p,point(65)),"A perimeter point lies within reach + 8")
+      assert(dist(p,turret.position)>=(turret.reach+8)^2,"A trail point lies within reach + 8")
     end
   end
-  local tries=0
-  repeat result=reach(s,op,u,tick+10+tries) tries=tries+1 until op.field_notes.stage=="home" or tries>20
-  result=reach(s,op,u,tick+40)
+  result=home(s,op,u,tick+10)
   assert(result.outcome=="success","The scout did not deliver its probe")
   local book=bases.book(s,n)
   assert(book.weak_points[1] and book.weak_points[1].span>=24,"The weak point did not reach the notebook")
@@ -253,11 +284,14 @@ do
     equal(t.turrets[1].reach,range,kind.." reach")
     local across=line_x-(range+8)
     assert(near(result.position,point(across)),"The scout did not back out to reach + 8 from the "..kind.." line")
-    -- Arriving at step k, the scout plans step k + 1; after step 8 it walks back.
-    for k=0,8 do
+    -- Arriving at step k, the scout plans step k + 1. From reach + 8 tiles of
+    -- a rocket line it sees no turret: 48 tiles past the last one it saw, the
+    -- line is out of view and the scout walks back.
+    for k=0,5 do
       result=reach(s,op,u,200+k)
-      local planned=k<8 and -16*(k+1) or -16*7
-      assert(result.position and near(result.position,point(across,planned)),"The scout left the "..kind.." perimeter at step "..k)
+      assert(near(u.position,point(across,-16*k)),"The scout left the "..kind.." perimeter at step "..k)
+      local planned=(k<5 or kind~="rocket") and -16*(k+1) or -16*4
+      assert(result.position and near(result.position,point(across,planned)),"The scout did not plan its "..kind.." walk after step "..k)
     end
     local found={}
     for _,card in ipairs(op.field_notes.cards) do found[card.id]=true end
@@ -271,11 +305,13 @@ print("PASS a defended line hides what lies behind it in proportion to its reach
 
 -- Eight steps without a weak point: the scout walks back past its entry to
 -- the other side, probes eight steps there and turns home; the way home
--- leaves out the first side.
+-- leaves out the first side. The two turrets 66 tiles apart leave 14 open
+-- tiles, too few for a weak point.
 do
   local s,u,op=fixture()
   local t=op.field_notes.trail
-  line("gun",-300,300,20)
+  line("gun",-80,300,20)
+  line("gun",-306,-146,20)
   local result=meet(s,op,u,20)
   local visited={result.position}
   local tick=200
@@ -295,3 +331,74 @@ do
   assert(near(visited[#visited],point(59,16*7)),"The scout did not turn home along the second side")
 end
 print("PASS eight steps without a weak point lead to the other side, then home")
+
+-- An L-shaped line: turrets every 20 tiles north to a corner, then every 10
+-- tiles east. The scout follows the turn around the corner at reach + 8 and
+-- reports no weak point; past the corner where it sees no turn, a line that
+-- only ends gives no weak point either.
+do
+  for _,spacing in ipairs{10,40} do
+    local s,u,op=fixture(function(p) return math.max(0,p.x)-0.01*p.y end)
+    local t=op.field_notes.trail
+    line("gun",-80,200,20)
+    for x=line_x+spacing,line_x+200,spacing do turret("gun",x,-80) end
+    local result=meet(s,op,u,20)
+    local visited={}
+    local tick=200
+    repeat
+      tick=tick+1
+      result=reach(s,op,u,tick)
+      visited[#visited+1]=point(u.position.x,u.position.y)
+      equal(#op.field_notes.weak_points,0,"weak points at the corner ("..spacing..")")
+      for _,turret in ipairs(t.turrets) do
+        assert(dist(u.position,turret.position)>=(turret.reach+8)^2-1e-6,"A station lies within reach + 8")
+      end
+    until op.field_notes.stage~="out" or tick>300
+    equal(t.ended,"perimeter","reason at the corner ("..spacing..")")
+    local east=false
+    for _,p in ipairs(visited) do
+      if p.x>line_x then
+        east=true
+        assert(math.abs(p.y-(-80-26))<1e-6,"East of the corner the scout is not at reach + 8 from the line")
+      end
+    end
+    if spacing==10 then
+      assert(east and near(visited[7],point(59,-106)) and near(visited[8],point(75,-106)),"The scout did not follow the turn")
+    else
+      assert(not east,"The scout followed a turn it could not see")
+      for _,p in ipairs(visited) do assert(p.y>=-80-48-1e-6,"The scout walked on past the end of the line") end
+    end
+    home(s,op,u,tick)
+  end
+end
+print("PASS an L-shaped line: the scout follows the turn or ends the side, never reporting the corner")
+
+-- A curved line: gun turrets every 12 degrees on a circle of radius 100. The
+-- scout follows the curve at reach + 8 from the nearest seen turret, within
+-- its 8-tile station tolerance where the next turret is still out of view,
+-- on both sides, and reports no weak point.
+do
+  local s,u,op=fixture()
+  local t=op.field_notes.trail
+  local centre=point(line_x+100,0)
+  for a=60,300,12 do
+    local r=math.rad(a)
+    turret("gun",centre.x+100*math.cos(r),centre.y+100*math.sin(r))
+  end
+  meet(s,op,u,20)
+  local tick=200
+  local steps=0
+  repeat
+    tick=tick+1
+    reach(s,op,u,tick)
+    equal(#op.field_notes.weak_points,0,"weak points on the curve")
+    local closest=math.huge
+    for _,turret in ipairs(t.turrets) do closest=math.min(closest,math.sqrt(dist(u.position,turret.position))-turret.reach) end
+    assert(closest>=8-1e-6 and closest<=8+8,"Station "..tick.." is not at reach + 8 from the curve: "..closest)
+    if t.walk and t.walk.kind=="step" then steps=steps+1 end
+  until op.field_notes.stage~="out" or tick>300
+  assert(steps>=16,"The scout did not follow the curve on both sides")
+  equal(t.ended,"perimeter","reason on the curve")
+  home(s,op,u,tick)
+end
+print("PASS a curved line: the scout follows it at reach + 8 without reporting a weak point")
