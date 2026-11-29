@@ -681,8 +681,6 @@ function perimeter_gap.setup(tick)
   local gap_to=gap_from+30
   local resume=gap_to+reach('gun-turret')+margin
   segment('gun-turret',resume,resume+120,8)
-  -- The gun stretch the probe steps on to past the gap.
-  tested[#tested+1]={name='gun-turret',reach=reach('gun-turret'),from=resume,to=resume+24}
   local middle=(gap_from+gap_to)/2
   local objective=build(s,'solar-panel',at(o,middle,line-28))
   -- Behind every tested stretch: a marker the scout may see (within
@@ -790,8 +788,8 @@ function perimeter_gap.update(q,tick)
     end
     local rocket=prototypes.entity['rocket-turret'] and 'tested'
       or 'not covered on the base game: rocket-turret needs Space Age'
-    pass{weak_point={x=gap.position.x-q.o.x,span=gap.span},objective=behind.id,depths=depths,rocket_depth=rocket,
-      ended=notes.trail.ended,ticks=tick-q.start}
+    pass{weak_point={x=gap.position.x-q.o.x,span=gap.span},objective=behind.id,depths=depths,
+      gun_depth='Lua spec only',rocket_depth=rocket,ended=notes.trail.ended,ticks=tick-q.start}
   end
 end
 
