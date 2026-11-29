@@ -143,6 +143,28 @@ do
 end
 print('PASS every heading lost: no heading avoided and the margin becomes reach + 16')
 
+-- A peninsula: water on the seven headings from 270 to 90 degrees, and recent
+-- losses at 150 and 210 degrees cover the five headings with ground. Every
+-- heading with ground is lost, so none is avoided and the trail still leaves,
+-- keeping reach + 16 tiles.
+do
+  local w=world()
+  local book=w.book()
+  book.lost_routes={{heading=210,sector='nauvis/0,0',seen=100},{heading=150,sector='nauvis/0,0',seen=90}}
+  local u=w.scout()
+  w.f.map.entity_prototype_collides=function(_,p)
+    local bearing=math.deg(math.atan2(p.y-u.position.y,p.x-u.position.x))%360
+    return bearing<105 or bearing>255
+  end
+  local offer=w.offer(200)
+  local id=missions.launch(w.s,assert(w.offered('trail',200,offer),'no trail on offer'),offer,200)
+  assert(id,'a trail whose ground headings are all lost did not launch')
+  local t=w.s.missions[id].field_notes.trail
+  equal(t.sent.heading,120,'the best heading with ground')
+  equal(t.margin,16,'the margin with every ground heading lost')
+end
+print('PASS a peninsula whose ground headings are all lost still sends its trail at reach + 16')
+
 -- Two recent losses within 45 degrees make the base offer an escort along
 -- the newer route instead of a lone trail. A loss is recent for 18,000 ticks.
 do

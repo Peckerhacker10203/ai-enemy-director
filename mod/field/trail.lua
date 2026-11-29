@@ -153,23 +153,26 @@ end
 
 -- The first leg leaves toward the most polluted of twelve probes around the
 -- scout, every 30 degrees from east (ties: the first), avoiding headings
--- within 45 degrees of a recent lost route of the base. When every heading
--- has a recent loss none is avoided, and the trip keeps reach + 16 tiles from
--- seen turrets. An escort leaves along its lost route; with no ground near
--- it, it chooses like a trail.
+-- within 45 degrees of a recent lost route of the base. Only headings with
+-- ground count: when every one of them has a recent loss none is avoided,
+-- and the trip keeps reach + 16 tiles from seen turrets. An escort leaves
+-- along its lost route; with no ground near it, it chooses like a trail.
 function trail.begin(op,routes,tick)
   local unit=op.scout
   local recent=trail.recent_losses(routes,tick)
-  local open=false
-  for i=0,11 do open=open or not lost(recent,i*30) end
+  local headings,open={},false
+  for i=0,11 do
+    local heading=i*30
+    local p,reading=probe(unit,heading)
+    if p then
+      headings[#headings+1]={heading=heading,reading=reading,position=p}
+      open=open or not lost(recent,heading)
+    end
+  end
   local best=op.spec.kind=='escort' and escort_heading(unit,op.spec.heading)
   if not best then
-    for i=0,11 do
-      local heading=i*30
-      if not (open and lost(recent,heading)) then
-        local p,reading=probe(unit,heading)
-        if p and (not best or reading>best.reading) then best={heading=heading,reading=reading,position=p} end
-      end
+    for _,row in ipairs(headings) do
+      if not (open and lost(recent,row.heading)) and (not best or row.reading>best.reading) then best=row end
     end
   end
   if not best then return {outcome='failure',reason='No ground around the nest to follow a trail'} end
