@@ -66,7 +66,7 @@ local function fixture(field)
   local u={type="unit",name="fed-scout-biter",surface=surface,force=enemy,unit_number=60,position=point(3),
     valid=true,active=true,prototype={vision_distance=40,speed=.3},health=15}
   local spec={source="intel",kind="trail",nest=n,position=point(0),id="trail:40:scent",pursuit="trail:40",limit=1}
-  local op={id=1,nest=n,spec=spec,origin=n.position,started=0,cost=1,scout=u,group={valid=true},
+  local op={id=1,nest=n,spec=spec,origin=n.position,started=0,cost=1,scout=u,group={valid=true,members={u}},
     deadline=deadlines.at(trail.route,.3,0)}
   observer=u
   local start=intel.begin(s,op,0)

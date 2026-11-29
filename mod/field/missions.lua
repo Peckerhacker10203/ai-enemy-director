@@ -120,6 +120,33 @@ local function schedule(op,from,departure,tick)
   op.deadline=missions.deadline(deadlines.length(path),deadlines.slowest(op.group.members),tick)
 end
 
+-- A trail takes the nest's stocked scout. An escort adds up to four ordinary
+-- units of the nest, no more than the bank and the recruit limit pay for, so
+-- the booking accepts every group that forms; it needs at least one. The
+-- scout carries the trip's notes.
+local function trail_party(spec,rules)
+  local stocked=brood.take_scout(spec.nest)
+  if not stocked then return end
+  local party={stocked}
+  if spec.kind=='escort' then
+    local account=storage.fed_director
+    local room=math.min(trail.escorts,rules.recruit_limit or 0,account and account.credits or 0)
+    local free=recruits.free_units(spec.nest)
+    local ordinary={}
+    for _,u in ipairs(free) do if not units.is_siege(u.name) then ordinary[#ordinary+1]=u end end
+    room=math.min(room,#ordinary,#free-(rules.garrison or (rules.reserve and 3 or 2)))
+    if room<1 then return end
+    for i=1,room do party[#party+1]=ordinary[i] end
+  end
+  local group,_,count=recruits.form(spec.nest,party,#party)
+  if not group then return end
+  if stocked.commandable.parent_group~=group then
+    group.destroy()
+    return
+  end
+  return group,stocked,count
+end
+
 -- Missions saved before deadlines were planned keep the old fixed limit.
 function missions.migrate(s)
   for _,op in pairs(s and s.missions or {}) do
@@ -143,10 +170,8 @@ function missions.launch(s,spec,rules,tick)
     local_rules.recruit_limit=limit
     if rules.defense_only or not colonies.raid_allowed(spec.nest,tick,rules) then return end
     group,scout,count,front,requested_ranged=fronts.recruit(s,spec.nest,spec.report,tick,local_rules,spec.capacity,spec)
-  elseif spec.kind=='trail' then
-    local stocked=brood.take_scout(spec.nest)
-    if not stocked then return end
-    group,scout,count=recruits.form(spec.nest,{stocked},1)
+  elseif kinds.follows_trail(spec.kind) then
+    group,scout,count=trail_party(spec,rules)
   else
     group,scout,count=recruits.recruit(spec.nest,limit,rules.garrison or (rules.reserve and 3 or 2))
   end
@@ -186,7 +211,7 @@ function missions.launch(s,spec,rules,tick)
   else walk(op,departure) end
   -- A muster keeps its own deadline; the march is scheduled when it ends. A
   -- trail plans its whole route: twelve legs out and the trail back.
-  if spec.kind=='trail' then op.deadline=missions.deadline(trail.route,deadlines.slowest(group.members),tick)
+  if kinds.follows_trail(spec.kind) then op.deadline=missions.deadline(trail.route,deadlines.slowest(group.members),tick)
   elseif not large then schedule(op,op.origin,departure,tick) end
   if lead then
     funnel.count("leads_mustered",1,"lead")
@@ -197,7 +222,20 @@ function missions.launch(s,spec,rules,tick)
   return op.id,count
 end
 
+-- The carrier stands at home at the end of its homeward walk.
+local function at_home(op)
+  return homeward(op) and arrival.reached(op,op.destination,true)
+end
+
+-- Reconnaissance that ends at home has returned. Its carrier lost, or its
+-- deadline passed with the carrier away, the base records a lost route.
 local function finish(s,op,tick,outcome,reason)
+  if kinds.is_recon(op.spec.kind) then
+    if outcome=='success' and at_home(op) then funnel.count("recon_returned",1,op.spec.kind)
+    elseif reason=='carrier lost' or (reason=='mission deadline' and not at_home(op)) then
+      intelligence.record_loss(s,op,tick)
+    end
+  end
   if op.large_lead then bridge.cancel('operation','muster:'..op.id) end
   local book=op.spec.kind=='probe' and bases.book(s,op.nest)
   local route=book and book.approved
@@ -298,8 +336,7 @@ function missions.update(s,tick,rules)
       end
     end
     if result and result.outcome then
-      if result.outcome=='success' and op.colony_report and op.nest.valid and homeward(op) and
-          arrival.reached(op,op.destination,true) then
+      if result.outcome=='success' and op.colony_report and op.nest.valid and at_home(op) then
         colonies.deliver(op.nest,op.colony_report,tick)
       end
       finish(s,op,tick,result.outcome,result.reason or op.spec.kind)

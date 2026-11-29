@@ -32,9 +32,7 @@ end
 package.loaded['field.recruitment']=setmetatable({recruit=party},{__index=real_groups})
 -- A lead recruits as a raid through the front recruits.
 package.loaded['campaign.front_recruits']=setmetatable({recruit=party},{__index=require('campaign.front_recruits')})
-local timeouts=0
-package.loaded['field.intelligence']=setmetatable({eligible=function() return true end,
-  scout_timeout=function() timeouts=timeouts+1 end},{__index=intel})
+package.loaded['field.intelligence']=setmetatable({eligible=function() return true end},{__index=intel})
 package.loaded['campaign.colonies']={observe=function() end,deliver=function() end,raid_allowed=function() return true end}
 local missions=require('field.missions')
 
@@ -58,7 +56,9 @@ do
   assert(missions.update(s,op.deadline-1,rules)[id])
   assert(not missions.update(s,op.deadline,rules)[id] and not s.missions[id],'the trip ends at its own deadline')
   assert(notes[#notes]:find('mission deadline',1,true),'the deadline keeps its reason')
-  assert(timeouts==0,'a living scout that ran out of time does not mark its frontier overdue')
+  local book=require('field.bases').book(s,nest)
+  assert(not book.overdue_scouts,'a living scout that ran out of time marked its frontier overdue')
+  assert(storage.fed_funnel.by_kind.recon_timeout.scout==1 and #book.lost_routes==1,'the timeout left no lost route')
   courier_speed=.3
   spec={source='intel',kind='lead',id='via',nest=nest,position={x=100,y=0},final_position={x=100,y=100},limit=1}
   id=missions.launch(s,spec,rules,2000)

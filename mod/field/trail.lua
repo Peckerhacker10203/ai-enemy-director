@@ -3,11 +3,21 @@
 -- its own leg endpoints. The scout reads pollution only at its own position and
 -- at probe points 32 tiles out, inside its vision, and knows turrets only from
 -- its own sightings. A defended line it cannot pass is probed for weak points.
+-- A base remembers the headings of its lost routes: a new trail avoids them,
+-- and two losses close together send the next scout with an escort.
 local deadlines=require('field.deadlines')
 local units=require('campaign.brood_units')
 local trail={}
 
-local leg,max_legs,margin,passed=32,12,8,4
+local leg,max_legs,passed=32,12,4
+-- A trip keeps its caution margin of reach + 8 tiles from every seen turret,
+-- reach + 16 when every heading has a recent loss; "reach + 8" below means
+-- the trip's margin. A weak point stays clear of reach + 8 tiles in any case.
+local margin,wide_margin,weak_margin=8,16,8
+-- A lost route is recent for 18,000 ticks; headings within 45 degrees of it
+-- are avoided. An escort takes up to four ordinary units.
+local lost_window,lost_gap=18000,45
+trail.escorts=4
 local probes={-60,-30,0,30,60}
 local turns={0,-30,30,-60,60,-90,90}
 local scout_speed=0.30 -- movement speed of fed-scout-biter (data.lua)
@@ -26,6 +36,8 @@ trail.route=2*max_legs*leg
 local budget_ticks=deadlines.at(trail.route,scout_speed,0)
 trail.label=string.format("Send a scout along rising pollution, up to %d tiles, about %d s; 1 recon credit",
   max_legs*leg,math.floor(budget_ticks/60))
+trail.escort_label=string.format("Send a scout with up to %d escorts along the lost route; 1 recon credit and escort units",
+  trail.escorts)
 
 local function point(p) return {x=p.x,y=p.y} end
 local function dist2(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
@@ -72,12 +84,12 @@ local function segment_gap2(a,b,q)
 end
 
 -- A walk is acceptable while its straight path and endpoint stay at least
--- reach + 8 tiles from every turret seen on this trip. On the perimeter a
--- walk that starts closer may only lead away: it never comes closer than
--- where it starts.
+-- reach + the trip's margin from every turret seen on this trip. On the
+-- perimeter a walk that starts closer may only lead away: it never comes
+-- closer than where it starts.
 local function clear(t,from,to,retreat)
   for _,turret in ipairs(t.turrets) do
-    local limit=(turret.reach+margin)^2
+    local limit=(turret.reach+t.margin)^2
     if retreat then limit=math.min(limit,dist2(from,turret.position)) end
     if segment_gap2(from,to,turret.position)<limit-slack then return false end
   end
@@ -93,19 +105,61 @@ local function covers(turrets,p,extra)
 end
 
 -- A weak point is covered once a seen turret's reach comes within 8 tiles.
-function trail.covered(defenses,p) return covers(defenses,p,margin) end
+function trail.covered(defenses,p) return covers(defenses,p,weak_margin) end
+
+-- The lost routes still recent at the tick, newest first as the notebook keeps them.
+function trail.recent_losses(routes,tick)
+  local list={}
+  for _,route in ipairs(routes or {}) do
+    if route.seen<=tick and tick-route.seen<=lost_window then list[#list+1]=route end
+  end
+  return list
+end
+
+local function lost(recent,heading)
+  for _,route in ipairs(recent) do
+    if gap(heading,route.heading)<=lost_gap then return true end
+  end
+  return false
+end
+
+-- The newest recent lost route with another recent loss within 45 degrees of
+-- it: the direction an escort takes.
+function trail.lost_pair(routes,tick)
+  local recent=trail.recent_losses(routes,tick)
+  for i,route in ipairs(recent) do
+    for j=i+1,#recent do
+      if gap(route.heading,recent[j].heading)<=lost_gap then return route end
+    end
+  end
+end
 
 -- The first leg leaves toward the most polluted of twelve probes around the
--- scout, every 30 degrees from east (ties: the first).
-function trail.begin(op)
+-- scout, every 30 degrees from east (ties: the first), avoiding headings
+-- within 45 degrees of a recent lost route of the base. When every heading
+-- has a recent loss none is avoided, and the trip keeps reach + 16 tiles from
+-- seen turrets. An escort leaves along its lost route.
+function trail.begin(op,routes,tick)
   local unit=op.scout
+  local recent=trail.recent_losses(routes,tick)
+  local open=false
+  for i=0,11 do open=open or not lost(recent,i*30) end
+  local headings={}
+  if op.spec.kind=='escort' then headings[1]=op.spec.heading
+  else
+    for i=0,11 do
+      if not (open and lost(recent,i*30)) then headings[#headings+1]=i*30 end
+    end
+  end
   local best
-  for i=0,11 do
-    local p,reading=probe(unit,i*30)
-    if p and (not best or reading>best.reading) then best={heading=i*30,reading=reading,position=p} end
+  for _,heading in ipairs(headings) do
+    local p,reading=probe(unit,heading)
+    if p and (not best or reading>best.reading) then best={heading=heading,reading=reading,position=p} end
   end
   if not best then return {outcome='failure',reason='No ground around the nest to follow a trail'} end
-  local t={heading=best.heading,legs={},turrets={},flat=0,out=1,walk={kind='leg',flat=0},mean={x=0,y=0},goal=best.position}
+  -- The trip remembers where it was sent: the heading and the first leg's end.
+  local t={heading=best.heading,legs={},turrets={},flat=0,out=1,walk={kind='leg',flat=0},mean={x=0,y=0},goal=best.position,
+    margin=open and margin or wide_margin,sent={heading=best.heading,position=point(best.position)}}
   steer(t,best.heading)
   op.field_notes.trail=t
   return {position=point(best.position)}
@@ -167,12 +221,12 @@ function trail.plan_leg(notes,unit)
   return nil,'blocked'
 end
 
--- The scout inside a seen turret's reach + 8 tiles first backs out.
+-- The scout inside a seen turret's reach + the trip's margin first backs out.
 local function inside(t,p)
-  return covers(t.turrets,p,margin)
+  return covers(t.turrets,p,t.margin)
 end
 
--- A trail point inside a seen turret's reach + 8 tiles is no way home.
+-- A trail point inside a seen turret's reach + the trip's margin is no way home.
 local function prune(t)
   while #t.legs>0 and inside(t,t.legs[#t.legs]) do t.legs[#t.legs]=nil end
   local probe=t.perimeter
@@ -214,7 +268,7 @@ local function local_frame(t,probe,p)
   local anchor=nearest(t,p)
   local axis=course_at(t,anchor,probe.dir)
   return {anchor=anchor,origin=anchor.position,axis=axis,
-    normal={x=probe.side*axis.y,y=-probe.side*axis.x},base=anchor.reach+margin}
+    normal={x=probe.side*axis.y,y=-probe.side*axis.x},base=anchor.reach+t.margin}
 end
 
 local function frame(f,p)
@@ -226,13 +280,13 @@ local function place(f,along,across)
   return {x=f.origin.x+along*f.axis.x+across*f.normal.x,y=f.origin.y+along*f.axis.y+across*f.normal.y}
 end
 
--- The perimeter point at one position along the frame: reach + 8 tiles out
--- from the anchor's line, farther out where a seen turret requires it.
+-- The perimeter point at one position along the frame: reach + the trip's
+-- margin out from the anchor's line, farther out where a seen turret needs it.
 local function station(t,f,along)
   local across=f.base
   for _,turret in ipairs(t.turrets) do
     local u,w=frame(f,turret.position)
-    local r=turret.reach+margin
+    local r=turret.reach+t.margin
     if math.abs(along-u)<r then across=math.max(across,w+math.sqrt(r*r-(along-u)^2)) end
   end
   return place(f,along,across)
@@ -338,7 +392,7 @@ local function sweep(notes,probe,anchor,unit,tick)
   for _,turret in ipairs(t.turrets) do
     local d={x=turret.position.x-a.x,y=turret.position.y-a.y}
     local u,w=dot(d,e),d.x*e.y-d.y*e.x
-    local r=turret.reach+margin
+    local r=turret.reach+weak_margin
     if w*w<r*r then
       local h=math.sqrt(r*r-w*w)
       cover[#cover+1]={lo=u-h,hi=u+h}
@@ -347,7 +401,7 @@ local function sweep(notes,probe,anchor,unit,tick)
   table.sort(cover,function(p,q) return p.lo<q.lo or p.lo==q.lo and p.hi<q.hi end)
   -- The stretch starts where the earlier anchor's cover ends; it may have
   -- left the trip's caution list since.
-  local from=last.reach+margin
+  local from=last.reach+weak_margin
   for _,c in ipairs(cover) do
     if c.lo>=length then break end
     if c.hi>from then
@@ -366,7 +420,7 @@ local function survey(notes,unit)
   local t=notes.trail
   local list={}
   for _,row in ipairs(notes.weak_points) do
-    if not covers(t.turrets,row.position,row.span>0 and margin or 0) then list[#list+1]=row end
+    if not covers(t.turrets,row.position,row.span>0 and weak_margin or 0) then list[#list+1]=row end
   end
   local sight=units.sight(unit)
   for _,card in ipairs(notes.cards) do
@@ -403,7 +457,7 @@ local function next_step(t,probe,unit)
   local here=unit.position
   local f=local_frame(t,probe,here)
   local p=station(t,f,(frame(f,here))+step)
-  if not (standing(unit,p) and covers(t.turrets,p,margin+stray)) then return end
+  if not (standing(unit,p) and covers(t.turrets,p,t.margin+stray)) then return end
   -- Where the line bends away, the straight walk cuts toward it; the station
   -- moves out a tile at a time until the walk keeps reach + 8.
   local out=0
@@ -565,12 +619,12 @@ function trail.return_home(op,unit,reason)
 end
 
 -- The walk home along the trail would end the mission budget: the deadline
--- less a 600-tick reserve.
+-- less a 600-tick reserve. The party walks at its slowest member's speed.
 local function spent(op,t,unit,tick)
   local path={unit.position}
   for i=#t.legs,1,-1 do path[#path+1]=t.legs[i] end
   path[#path+1]=op.origin
-  return tick+deadlines.length(path)/unit.prototype.speed*return_slack+return_margin>=op.deadline-reserve
+  return tick+deadlines.length(path)/deadlines.slowest(op.group.members)*return_slack+return_margin>=op.deadline-reserve
 end
 
 -- One step of a trail scout, after intelligence has filed what it sees. On

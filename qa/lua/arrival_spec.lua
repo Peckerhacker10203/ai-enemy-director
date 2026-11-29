@@ -160,6 +160,7 @@ package.loaded['field.recruitment']={recruit=function()
   function group.destroy() group.valid=false end
   return group,courier,1
 end}
+storage={}
 local missions=require('field.missions')
 local camp={nests={{id=4,nest=nest}},index={[4]=1}}
 require('field.bases').migrate(camp)
@@ -178,6 +179,7 @@ assert(missions.update(camp,130,rules)[id] and seen.arrived==false,'7.5 tiles fr
 courier.position=point(10)
 seen.plan=function() return {outcome='success',reason='returned'} end
 assert(not missions.update(camp,150,rules)[id] and seen.arrived==true,'the measured stall must finish the trip')
+assert(storage.fed_funnel.by_kind.recon_returned.scout==1,'the scout that came home was not counted as returned')
 assert(delivered==1,'a courier at home delivers its colony report')
 local relay={source='intel',kind='relay',id='relay',nest=nest,position=point(60),limit=1}
 id=missions.launch(camp,relay,rules,160)

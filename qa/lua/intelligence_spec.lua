@@ -170,9 +170,10 @@ assert(scout.id:match('^[%w_.:%-]+$'),'frontier ID cannot travel over the model 
 s.missions={[17]={spec=scout}}
 assert(not intel.eligible(s,scout,2,rules),'duplicate live scout was offered to Liquid')
 s.missions={}
-intel.scout_timeout(s,scout,3601)
-assert(proposal(s,a,3602,'scout').id~=scout.id,'timeout immediately offered the same waypoint')
-assert(proposal(s,a,7201,'scout').id==scout.id,'waypoint never reopened after a timeout')
+-- A lost scout marks the waypoint it went to as overdue.
+intel.record_loss(s,{spec=scout,scout={valid=false},group={valid=false},base=bases.of(s,a).id,origin=a.position},3601)
+assert(proposal(s,a,3602,'scout').id~=scout.id,'the waypoint of a lost scout was offered again at once')
+assert(proposal(s,a,7201,'scout').id==scout.id,'the waypoint never reopened after the loss')
 s=state()
 local op=start(s,a,scout,1)
 unit.position=point(scout.position.x,scout.position.y)

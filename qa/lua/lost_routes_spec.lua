@@ -1,0 +1,282 @@
+-- Lost routes and escorted reconnaissance: a base remembers where it sent
+-- scouts it lost, a new trail avoids those headings, and two losses close
+-- together send the next scout with up to four ordinary escorts.
+local fixture=dofile('qa/lua/front_fixture.lua')
+local intel=require('field.intelligence')
+local trail=require('field.trail')
+local combat=require('field.engagements')
+local budget=require('campaign.wave_budget')
+local missions=require('field.missions')
+local bases=require('field.bases')
+local bridge=require('inference.map_session')
+bridge.record=function() end
+local function point(x,y) return {x=x,y=y or 0} end
+local function equal(v,w,label) assert(v==w,(label or '')..' expected '..tostring(w)..' got '..tostring(v)) end
+local function gap(a,b) return math.abs((a-b+180)%360-180) end
+local function counted(key,kind)
+  local row=storage.fed_funnel and storage.fed_funnel.by_kind and storage.fed_funnel.by_kind[key]
+  return row and row[kind] or 0
+end
+
+-- Pollution rises toward +x, so a free trail leaves at heading 0. The nest
+-- has six ordinary units at its side and the bank holds 40 credits.
+local function world(guards)
+  local f=fixture()
+  defines.command.stop,defines.distraction.by_enemy=6,3
+  prototypes={item={},get_entity_filtered=function() return {} end,
+    entity={['small-biter']={collision_mask={layers={player=true}}}}}
+  storage.fed_compatibility=require('compat.rules').describe(script.active_mods,{})
+  f.map.is_chunk_generated=function() return true end
+  f.map.get_pollution=function(p) return math.max(0,p.x+50) end
+  local nest=f.entity('unit-spawner','biter-spawner',0,0,f.enemy)
+  combat.on_spawned{spawner=nest}
+  local rules=budget.rules{brain='off',difficulty='medium',experience=false,economy={start_credits=40,credit_cap=40,recruit_max=6}}
+  rules.model_missions=true
+  storage.fed_director=budget.new(0,rules)
+  budget.advance(storage.fed_director,rules,120,combat.state())
+  storage.fed_brood={research=4,research_tick=0,unlocked={},jobs={},scout_jobs={},stock={},stock_size=0,local_count={},
+    born=0,spent=0,research_spent=0,failed=0}
+  local escorts={}
+  for i=1,guards or 0 do
+    local u=f.guard(nest,'small-biter')
+    u.position=point(-2,i)
+    escorts[i]=u
+  end
+  local w={f=f,nest=nest,rules=rules,s=combat.state(),escorts=escorts}
+  function w.scout()
+    local u=f.entity('unit','fed-scout-biter',3,0,f.enemy)
+    u.prototype={vision_distance=40,speed=.3}
+    u.commandable={set_command=function(c) u.commandable.command=c end}
+    storage.fed_brood.stock[u.unit_number]={unit=u,origin=nest.unit_number,home=nest}
+    return u
+  end
+  function w.book() return bases.book(w.s,nest) end
+  -- The offer the planner would pass: recon open, the bank and its recruit limit.
+  function w.offer(tick)
+    local account=storage.fed_director
+    account.income_tick,account.recon_credits=tick,2
+    local offer=assert(budget.offer(account,w.rules,tick,0,false,0))
+    assert(offer.recon_open,'the scene has no recon slot')
+    offer.garrison=2
+    return offer
+  end
+  function w.offered(kind,tick,offer)
+    for _,v in ipairs(intel.propose(w.s,nest,tick,offer or w.offer(tick))) do if v.kind==kind then return v end end
+  end
+  return w
+end
+
+-- A trail whose scout dies leaves its base a lost route along the heading it
+-- was sent; the next trail from the base avoids headings within 45 degrees.
+do
+  local w=world()
+  w.scout()
+  local offer=w.offer(200)
+  local v=assert(w.offered('trail',200,offer),'no trail on offer')
+  local id=missions.launch(w.s,v,offer,200)
+  local op=w.s.missions[id]
+  equal(op.field_notes.trail.sent.heading,0,'the free trail heading')
+  equal(op.field_notes.trail.margin,8,'the margin without losses')
+  op.scout.valid=false
+  assert(not missions.update(w.s,210,offer)[id] and not w.s.missions[id],'the trip outlived its carrier')
+  local book=w.book()
+  equal(#book.lost_routes,1,'lost routes')
+  local route=book.lost_routes[1]
+  assert(route.heading==0 and route.seen==210 and route.sector=='nauvis/1,0','the lost route is not where the trail was sent')
+  equal(counted('recon_lost','trail'),1,'recon_lost')
+  equal(counted('lost_routes','trail'),1,'lost_routes')
+  equal(counted('recon_timeout','trail'),0,'recon_timeout')
+  assert(book.overdue_scouts and book.overdue_scouts[1].id=='1,0','the lost trail did not mark its cell overdue')
+  w.scout()
+  offer=w.offer(300)
+  v=assert(w.offered('trail',300,offer),'one loss withdrew the trail')
+  id=missions.launch(w.s,v,offer,300)
+  local t=w.s.missions[id].field_notes.trail
+  assert(gap(t.sent.heading,0)>45,'the next trail left within 45 degrees of the lost route')
+  equal(t.sent.heading,60,'the best heading outside the lost route')
+  equal(t.margin,8,'the margin with open headings')
+end
+print('PASS a lost trail is remembered and the next trail avoids its heading')
+
+-- A trail launch charges exactly one recon credit and nothing from the bank.
+do
+  local w=world(6)
+  w.scout()
+  local offer=w.offer(200)
+  local account=storage.fed_director
+  local credits,recon=account.credits,account.recon_credits
+  local id,count=missions.launch(w.s,assert(w.offered('trail',200,offer)),offer,200)
+  equal(count,1,'trail party')
+  assert(budget.book_recon(account,id,1,200,offer,count-1),'the trail was not booked')
+  equal(account.recon_credits,recon-1,'recon credits after a trail')
+  equal(account.credits,credits,'bank credits after a trail')
+  equal(account.recon_booked[id],1,'trail booking')
+end
+print('PASS a trail launch charges exactly one recon credit')
+
+-- With a recent loss at every heading no heading is avoided, and the trip
+-- keeps reach + 16 tiles from every seen turret instead of reach + 8.
+do
+  local function first_leg(losses)
+    local w=world()
+    local book=w.book()
+    book.lost_routes={}
+    for i,heading in ipairs(losses) do book.lost_routes[i]={heading=heading,sector='nauvis/0,0',seen=100} end
+    local u=w.scout()
+    local offer=w.offer(200)
+    local id=missions.launch(w.s,assert(w.offered('trail',200,offer)),offer,200)
+    local op=w.s.missions[id]
+    local t=op.field_notes.trail
+    -- A gun turret 31 tiles off the next leg's straight path: clear of reach
+    -- + 8, inside reach + 16.
+    u.position=point(35)
+    t.turrets={{id=900,position=point(51,31),reach=18}}
+    local p=trail.plan_leg(op.field_notes,u)
+    return t,math.deg(math.atan2(p.y-u.position.y,p.x-u.position.x))%360
+  end
+  local t,heading=first_leg({})
+  assert(t.margin==8 and math.abs(heading)<1e-6,'without losses the leg keeps heading 0 at reach + 8')
+  t,heading=first_leg({0,90,180,270})
+  equal(t.sent.heading,0,'with every heading lost no heading is avoided')
+  equal(t.margin,16,'the margin with every heading lost')
+  assert(math.abs(heading-330)<1e-6,'at reach + 16 the leg did not turn away from the turret')
+end
+print('PASS every heading lost: no heading avoided and the margin becomes reach + 16')
+
+-- Two recent losses within 45 degrees make the base offer an escort along
+-- the newer route instead of a lone trail. A loss is recent for 18,000 ticks.
+do
+  local w=world(6)
+  w.scout()
+  local book=w.book()
+  book.lost_routes={{heading=30,sector='nauvis/1,0',seen=500},{heading=0,sector='nauvis/1,0',seen=0}}
+  local escort=w.offered('escort',18000)
+  assert(escort and not w.offered('trail',18000),'the base did not offer an escort instead of a trail')
+  equal(escort.id,'escort:'..w.nest.unit_number..':lost:500','escort identity')
+  equal(escort.label,'Send a scout with up to 4 escorts along the lost route; 1 recon credit and escort units','escort label')
+  equal(escort.heading,30,'escort heading')
+  assert(not w.offered('escort',18001) and w.offered('trail',18001),'the loss at tick 0 had not decayed at 18,001')
+  book.lost_routes={{heading=60,sector='nauvis/1,0',seen=18050},{heading=0,sector='nauvis/1,0',seen=18040}}
+  assert(not w.offered('escort',18100) and w.offered('trail',18100),'two losses 60 degrees apart offered an escort')
+  local lone=world()
+  lone.scout()
+  lone.book().lost_routes={{heading=30,sector='nauvis/1,0',seen=500},{heading=0,sector='nauvis/1,0',seen=400}}
+  assert(not lone.offered('escort',600) and lone.offered('trail',600),'an escort was offered without a unit to spare')
+end
+print('PASS two close losses offer an escort; losses decay after 18,000 ticks')
+
+-- The escort takes the stocked scout and four ordinary units into one group,
+-- sized by the bank before it forms, so the booking accepts it. Only the
+-- scout carries notes: when it dies the escort delivers nothing.
+do
+  local w=world(6)
+  local scout=w.scout()
+  local book=w.book()
+  book.lost_routes={{heading=30,sector='nauvis/1,0',seen=500},{heading=0,sector='nauvis/1,0',seen=400}}
+  local offer=w.offer(600)
+  local v=assert(w.offered('escort',600,offer))
+  local id,count=missions.launch(w.s,v,offer,600)
+  equal(count,5,'escort party')
+  local op=w.s.missions[id]
+  assert(op.scout==scout and scout.commandable.parent_group==op.group,'the scout does not lead the escort')
+  for _,u in ipairs(op.group.members) do
+    assert(u==scout or u.name=='small-biter','a non-ordinary unit joined the escort')
+  end
+  assert(op.group.command.distraction==defines.distraction.none,'the escort may be distracted into a fight')
+  local t=op.field_notes.trail
+  assert(t.sent.heading==30 and t.margin==8,'the escort did not leave along the lost route')
+  equal(op.deadline,missions.deadline(trail.route,.2,600),'the escort walks at its slowest member')
+  local account=storage.fed_director
+  local credits,recon=account.credits,account.recon_credits
+  assert(budget.book_recon(account,id,1,600,offer,count-1),'the escort was not booked')
+  equal(account.recon_credits,recon-1,'recon credits after an escort')
+  equal(account.credits,credits-4,'bank credits after an escort')
+  -- A factory comes into view beyond the nest's own surroundings: the scout
+  -- carries it, no escort does.
+  local factory=w.f.entity('assembling-machine','assembling-machine-1',40,0,w.f.player)
+  factory.status,factory.prototype=defines.entity_status.working,{is_building=true}
+  assert(missions.update(w.s,660,offer)[id],'the escort ended on its first look')
+  local notes=op.field_notes
+  assert(notes.cards[1] and notes.cards[1].id==factory.unit_number and notes.bearer==scout.unit_number,
+    'the scout did not carry what it saw')
+  scout.valid=false
+  assert(not missions.update(w.s,670,offer)[id] and not w.s.missions[id],'an escort took over the report')
+  equal(#book.cards,0,'the escort delivered a card')
+  equal(counted('recon_lost','escort'),1,'recon_lost of the escort')
+  equal(book.lost_routes[1].heading,30,'the lost escort route')
+  assert(not book.overdue_scouts,'a lost escort marked a frontier cell')
+  -- The bank pays two escorts: the group forms with two and books in full.
+  local small=world(6)
+  small.scout()
+  small.book().lost_routes={{heading=30,sector='nauvis/1,0',seen=500},{heading=0,sector='nauvis/1,0',seen=400}}
+  offer=small.offer(600)
+  storage.fed_director.credits=2
+  offer.recruit_limit=math.min(offer.recruit_limit,2)
+  id,count=missions.launch(small.s,assert(small.offered('escort',600,offer)),offer,600)
+  equal(count,3,'escorts sized by the bank')
+  assert(budget.book_recon(storage.fed_director,id,1,600,offer,count-1) and storage.fed_director.credits==0,
+    'the booking refused a group that formed')
+  -- The escort's budget counts the walk home at its slowest member's speed:
+  -- 140 tiles out at tick 4,980 leave time at the scout's own speed, not at
+  -- the escorts'.
+  op=small.s.missions[id]
+  op.scout.position=point(140)
+  assert(missions.update(small.s,4980,offer)[id],'the escort ended on its budget check')
+  equal(op.field_notes.trail.ended,'budget','the escort did not turn home on its slowest member')
+end
+print('PASS the escort is one group of scout and ordinary units; only the scout carries notes')
+
+-- A living scout whose deadline passes away from home counts as timed out:
+-- the base records the route, but no frontier cell is marked overdue.
+do
+  local w=world()
+  local scout=w.scout()
+  local offer=w.offer(200)
+  local id=missions.launch(w.s,assert(w.offered('trail',200,offer)),offer,200)
+  local op=w.s.missions[id]
+  scout.position=point(20)
+  assert(not missions.update(w.s,op.deadline,offer)[id] and not w.s.missions[id],'the trip outlived its deadline')
+  equal(counted('recon_timeout','trail'),1,'recon_timeout')
+  equal(counted('recon_lost','trail'),0,'recon_lost')
+  local book=w.book()
+  assert(#book.lost_routes==1 and book.lost_routes[1].heading==0,'the timed-out route was not recorded')
+  assert(not book.overdue_scouts,'a living scout marked its cell overdue')
+end
+print('PASS a living scout timed out away from home counts as recon_timeout')
+
+-- The planner offers the escort on the recon place, which it shares in
+-- rotation with the frontier scout, and counts each draft that offers it.
+do
+  local planner=require('campaign.operation_planner')
+  local colonies=require('campaign.colonies')
+  colonies.propose=function() return {} end
+  local labels
+  bridge.request=function(role,_,_,_,_,_,choices)
+    if role=='operation' then
+      labels={}
+      for _,v in ipairs(choices) do labels[v.id]=v.label end
+    end
+    return true
+  end
+  bridge.take=function() end
+  local w=world(6)
+  w.scout()
+  w.book().lost_routes={{heading=30,sector='nauvis/1,0',seen=500},{heading=0,sector='nauvis/1,0',seen=400}}
+  local account=storage.fed_director
+  local escort,lone='escort:'..w.nest.unit_number..':lost:500','trail:'..w.nest.unit_number..':scent'
+  local drafts=0
+  for _,tick in ipairs{600,720} do
+    account.income_tick,account.recon_credits=tick,2
+    w.s.proposed,labels=nil,nil
+    planner.model_operation(assert(budget.offer(account,w.rules,tick,0,false,0)),tick,
+      {brain='off',difficulty='medium',experience=false})
+    assert(labels and not labels[lone],'the menu offered a lone trail beside the escort')
+    if labels[escort] then
+      drafts=drafts+1
+      assert(labels[escort]:find(trail.escort_label,1,true),'the escort label')
+    end
+  end
+  equal(drafts,1,'drafts with the escort')
+  equal(counted('escorts_offered','escort'),1,'escorts_offered')
+end
+print('PASS the planner offers the escort and counts it')

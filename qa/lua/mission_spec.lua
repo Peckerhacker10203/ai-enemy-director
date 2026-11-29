@@ -7,13 +7,13 @@ group.start_moving=function() end
 group.destroy=function() group.valid=false end
 local reports={}
 local arrivals={}
-local timed_out
+local losses={}
 local nest={valid=true,active=true,unit_number=4,surface={name='nauvis'},position={x=0,y=0}}
 defines={command={go_to_location=1,attack=2},distraction={none=0,by_enemy=1}}
 package.loaded['field.recruitment']={recruit=function() return group,first,1 end}
 package.loaded['field.intelligence']={
   eligible=function() return true end,begin=function() end,
-  scout_timeout=function(_,spec,tick) timed_out={spec.id,tick} end,
+  record_loss=function(_,op,tick) losses[#losses+1]={op.spec.id,tick} end,
   step=function(_,op,scout,tick,arrived)
     arrivals[#arrivals+1]=arrived
     if arrived and op.destination.x==10 then return {position={x=0,y=0}} end
@@ -50,6 +50,7 @@ trips.launch(s,spec,{recruit_limit=2},240)
 group.valid=false
 trips.update(s,255,{})
 assert(s.recruitment_flow[1].changed_orders==1,'carrier loss counted as a command change')
+assert(#losses==1 and losses[1][2]==255,'the lost carrier left no lost route')
 group.valid=true
 trips.launch(s,spec,{recruit_limit=2,difficulty='easy'},300)
 assert(group.command.destination.x==0,'easy scout departed before warning window')
@@ -59,5 +60,5 @@ trips.update(s,480,{})
 assert(group.command.destination.x==10,'assembled scout did not leave')
 assert(trips.update(s,1039,{})[id],'the 20-tile round trip ended before its deadline')
 assert(not trips.update(s,1040,{})[id] and reports[#reports][2]=='failure')
-assert(not timed_out,'a living scout that ran out of time marked its frontier overdue')
+assert(#losses==2 and losses[2][2]==1040,'the deadline with the scout away left no lost route')
 print('PASS physical courier return, once-only delivery and foreign command preservation')

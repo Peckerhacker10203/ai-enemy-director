@@ -12,13 +12,14 @@ local registry=require('field.nest_registry')
 local trail=require('field.trail')
 local brood=require('campaign.brood')
 local budget=require('campaign.wave_budget')
+local kinds=require('campaign.mission_kinds')
 local intel = {}
 local fresh_ticks, report_ticks, lead_ticks = 1800, bases.report_ticks, 3600
 -- Trip guards are technical bounds, never a reason to turn home.
 local trip_cards, trip_defenses, book_cards, book_defenses, leads_per_base = 24, 64, 12, 128, 2
 -- Dated notebook lists keep their newest records within these limits.
 local dated={{'defenses',book_defenses},{'visits',12},{'radars',8},{'alarms',4},{'overdue_scouts',4},{'returning_hits',8},
-  {'weak_points',8}}
+  {'weak_points',8},{'lost_routes',8}}
 local kept={}
 for _,list in ipairs(dated) do kept[list[1]]=list[2] end
 local directions = {{x=1,y=0},{x=0,y=1},{x=-1,y=0},{x=0,y=-1}}
@@ -354,12 +355,30 @@ local function frontier(n,book,own,tick,diagonal)
   return chosen
 end
 
-function intel.scout_timeout(s,v,tick)
-  if v.kind~="scout" then return end
-  local book=bases.book(s,v.nest)
+-- A reconnaissance trip whose carrier died, or whose deadline passed with the
+-- carrier away from home, leaves its base a lost route: the heading and
+-- sector the trip was sent toward and the tick. A trail was sent along its
+-- first leg; any other trip along the bearing from its origin to its
+-- waypoint. The base learns nothing of where or how the carrier was lost. A
+-- lost scout or trail carrier also marks the cell it went to as overdue.
+function intel.record_loss(s,op,tick)
+  local unit,v=op.scout,op.spec
+  local alive=unit.valid and op.group.valid and unit.commandable and unit.commandable.parent_group==op.group
+  funnel.count(alive and "recon_timeout" or "recon_lost",1,v.kind)
+  local base=bases.get(s,op.base)
+  local book=base and base.book
   if not book then return end
-  book.overdue_scouts=book.overdue_scouts or {}
-  record(book.overdue_scouts,{id=key(v.position),seen=tick},kept.overdue_scouts)
+  local sent=op.field_notes and op.field_notes.trail and op.field_notes.trail.sent
+  local goal=sent and sent.position or v.position
+  local heading=sent and sent.heading or math.deg(math.atan2(goal.y-op.origin.y,goal.x-op.origin.x))%360
+  book.lost_routes=book.lost_routes or {}
+  table.insert(book.lost_routes,1,{heading=heading,sector=contacts.sector(goal),seen=tick})
+  if #book.lost_routes>kept.lost_routes then table.remove(book.lost_routes) end
+  funnel.count("lost_routes",1,v.kind)
+  if not alive and (v.kind=='scout' or v.kind=='trail') then
+    book.overdue_scouts=book.overdue_scouts or {}
+    record(book.overdue_scouts,{id=key(goal),seen=tick},kept.overdue_scouts)
+  end
 end
 
 -- The pursuit names the goal apart from the nest that leaves for it.
@@ -584,9 +603,19 @@ function intel.propose(s,n,tick,rules)
     local v=spec(n,"scout",p,cell.x..":"..cell.y,own.rising and "Scout neighboring ground for the source of rising pollution" or "Send one scout to explore and return")
     result[#result+1]=v
   end
+  -- After two recent losses within 45 degrees of each other, the next scout
+  -- along that route goes with an escort, while the nest has a unit to spare
+  -- and the bank pays at least one; otherwise a lone trail avoids the route.
   if scented(s,n,tick,rules) then
-    local v=spec(n,'trail',n.position,'scent',trail.label)
-    v.pursuit='trail:'..n.unit_number
+    local route=trail.lost_pair(book.lost_routes,tick)
+    local v
+    if route and (rules.recruit_limit or 0)>=1 and has_spare(n,rules) then
+      v=spec(n,'escort',n.position,'lost:'..route.seen,trail.escort_label)
+      v.heading,v.pursuit=route.heading,'escort:'..n.unit_number
+    else
+      v=spec(n,'trail',n.position,'scent',trail.label)
+      v.pursuit='trail:'..n.unit_number
+    end
     result[#result+1]=v
   end
   return result
@@ -620,7 +649,7 @@ function intel.begin(s,op,tick)
   if book and op.spec and op.spec.shift_goal then survey.depart_shift(book,op.spec.shift_goal,tick) end
   local baseline=op.nest.surface.get_pollution and op.nest.surface.get_pollution(p)
   op.field_notes={stage="out",visits={},cards={},defenses={},pollution=baseline,rising=own and own.rising}
-  if op.spec.kind=='trail' then return trail.begin(op) end
+  if kinds.follows_trail(op.spec.kind) then return trail.begin(op,book and book.lost_routes,tick) end
 end
 
 local function deliver_relay(s,op,tick,learn)
@@ -791,7 +820,7 @@ function intel.step(s,op,unit,tick,arrived,rules)
     return {outcome="failure",reason="Scout or reporting nest lost"}
   end
   if notes.bearer and notes.bearer~=unit.unit_number then return {outcome="failure",reason="Field report carrier lost"} end
-  if v.kind=='trail' and notes.stage~='home' then return follow_trail(s,op,unit,tick,arrived,rules) end
+  if kinds.follows_trail(v.kind) and notes.stage~='home' then return follow_trail(s,op,unit,tick,arrived,rules) end
   -- A weak point is checked whenever the carrier sees it: a turret now
   -- covering it ends the lead and closes the weak point in the notebook.
   if v.approach and v.approach.weak_point and notes.stage=="out" and not notes.next_position then

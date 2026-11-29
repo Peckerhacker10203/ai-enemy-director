@@ -355,7 +355,11 @@ script.on_nth_tick(15, function(event)
   if class=="recon" then
     -- The scout pays from recon credits; the rest of the party are escorts paid from the bank.
     booked=budget.book_recon(state,id,1,event.tick,offer,count-1)
-    if booked then funnel.count("recon_launched",1,engagements.state().missions[id].spec.kind) end
+    if booked then
+      local kind=engagements.state().missions[id].spec.kind
+      funnel.count("recon_launched",1,kind)
+      if kind=='escort' then funnel.count("escorts_launched",1,kind) end
+    end
   else
     booked=budget.book(state,id,count,event.tick,offer)
   end

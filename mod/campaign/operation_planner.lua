@@ -417,6 +417,7 @@ local function submit_wave(s,draft,link,tick,rules)
       raid=raid or v.kind=="objective"
       lead=lead or v.kind=="lead"
       if v.kind=="lead" then funnel.count("leads_offered",1,"lead") end
+      if v.kind=="escort" then funnel.count("escorts_offered",1,"escort") end
       joint_offer=joint_offer or v.kind=="joint"
     end
     if raid then count_reason(review,"menus_with_raid") end
@@ -771,8 +772,8 @@ function planner.model_operation(offer,tick,options,gate)
                 end
               end
               if slot_class(spec)=='recon' then
-                -- A trail carries the stocked scout its proposal required.
-                if origin_scouts>0 or spec.kind=='trail' then recon[#recon+1]=spec end
+                -- A trail or an escort carries the stocked scout its proposal required.
+                if origin_scouts>0 or kinds.follows_trail(spec.kind) then recon[#recon+1]=spec end
               elseif spec.capacity then leads[#leads+1]=spec
               elseif spec.report and not nurseries[spec.nest.unit_number] then
                 local orders=actions.brood_candidates({spec},tick,offer)
