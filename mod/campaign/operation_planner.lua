@@ -110,8 +110,7 @@ local function eligible(s,v,rules,tick)
   if v.kind=="joint" then return joint.ready(s,v.legs,rules,tick) end
   if not rules or not contacts.is_nest(v.nest) or not v.nest.active or v.nest.surface.peaceful_mode
     or v.nest.surface.no_enemies_mode then return false end
-  if storage.fed_director and directives.hold(storage.fed_link,contacts.sector(v.nest.position),v.kind,
-    storage.fed_director.credits,tick,storage.fed_generation) then return false end
+  if directives.hold(storage.fed_link,v.kind,tick,storage.fed_generation) then return false end
   if v.source=='brood' then return actions.current(v,tick,rules) end
   if v.kind=='colony' then return colonies.valid(v,tick,rules) end
   if v.source=='intel' then

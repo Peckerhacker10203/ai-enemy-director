@@ -48,7 +48,7 @@ end
 
 function joint.ready(s,legs,offer,tick,id)
   if not funded(legs,offer) or combat.has_alarm(tick) or
-      directives.hold(storage.fed_link,nil,'objective',storage.fed_director.credits,tick,storage.fed_generation) then return false end
+      directives.hold(storage.fed_link,'objective',tick,storage.fed_generation) then return false end
   if legs[1].concentrated then return mobilization.confirm_concentration(legs,s,tick,offer,id) end
   return mobilization.confirm(legs,s,tick,offer)
 end

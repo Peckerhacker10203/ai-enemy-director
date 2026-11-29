@@ -95,7 +95,7 @@ end
 
 -- Savings hold main-bank credits. Defense is exempt, and reconnaissance is
 -- paid from recon credits, so it is never held.
-function directives.hold(link,area,kind,credits,tick,generation)
+function directives.hold(link,kind,tick,generation)
   local watch=link and link.savings
   return watch~=nil and watch.session==link.session and watch.generation==generation and tick<watch.expires
     and kind~='defend' and not kinds.is_recon(kind)
