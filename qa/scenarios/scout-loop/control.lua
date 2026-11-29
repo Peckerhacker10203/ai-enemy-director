@@ -673,9 +673,11 @@ function perimeter_gap.setup(tick)
   local gap_to=gap_from+30
   local resume=gap_to+reach('gun-turret')+margin
   segment('gun-turret',resume,resume+120,8)
+  -- The gun stretch the probe steps on to past the gap.
+  tested[#tested+1]={name='gun-turret',reach=reach('gun-turret'),from=resume,to=resume+24}
   local middle=(gap_from+gap_to)/2
   local objective=build(s,'solar-panel',at(o,middle,line-28))
-  -- Behind every walked segment: a marker the scout may see (within
+  -- Behind every tested stretch: a marker the scout may see (within
   -- 40 - (reach + 8) of the line) and one it must never see.
   for _,row in ipairs(tested) do
     local depth=vision-(row.reach+margin)
@@ -697,7 +699,12 @@ function perimeter_gap.setup(tick)
     end
   end
   return {nest=nest,cluster=cluster,o=o,line=line,segments=segments,tested=tested,objective=objective,gap={from=gap_from,to=gap_to},
-    stage='recon',cells=cells,seen={}}
+    stage='recon',cells=cells,seen={},nearest={},shallow_in_sight={}}
+end
+-- Distance from p to the line stretch of a tested row.
+local function stretch_gap(q,row,p)
+  local x=math.max(q.o.x+row.from,math.min(q.o.x+row.to,p.x))
+  return distance(p,{x=x,y=q.o.y+q.line})
 end
 function perimeter_gap.update(q,tick)
   local s=engagements.state()
@@ -715,6 +722,15 @@ function perimeter_gap.update(q,tick)
         local p=q.scout.position
         q.path=q.path or {}
         if tick%60==0 then q.path[#q.path+1]={math.floor(p.x-q.o.x),math.floor(p.y-q.o.y)} end
+        -- How close the scout came to each tested stretch, and whether an
+        -- outbound 60-tick inspection had a shallow marker in its sight (one
+        -- tile of slack for the tick's movement).
+        for i,row in ipairs(q.tested) do
+          q.nearest[i]=math.min(q.nearest[i] or math.huge,stretch_gap(q,row,p))
+          if row.shallow and tick%60==0 and op.field_notes.stage=='out' and distance(p,row.shallow.position)<=vision-1 then
+            q.shallow_in_sight[i]=true
+          end
+        end
         -- The scout keeps reach + 8 from every turret it has seen.
         for _,row in ipairs(q.segments) do
           for _,t in ipairs(row.turrets) do
@@ -750,16 +766,24 @@ function perimeter_gap.update(q,tick)
     local behind=card(book,q.objective.unit_number)
     check(behind and behind.delivered,'the objective behind the gap was not reported',book.cards)
     check(behind.weak_point,'the objective behind the gap was not tied to the weak point',behind)
+    -- The depth check counts only where the scout came within sight of the
+    -- stretch; a shallow marker an outbound inspection had in sight is seen.
     local depths={}
-    for _,row in ipairs(q.tested) do
+    for i,row in ipairs(q.tested) do
+      local nearest=q.nearest[i]
+      check(nearest and nearest<=vision,'the scout never came within sight of the '..row.name..' stretch',
+        {from=row.from,to=row.to,nearest=nearest})
       check(not q.seen[row.deep.unit_number] and not card(book,row.deep.unit_number),
         'the scout saw deeper than reach + 8 allows behind '..row.name,{depth=row.depth})
-      depths[#depths+1]={turret=row.name,reach=row.reach,visible_depth=row.depth,
-        shallow_seen=row.shallow and (q.seen[row.shallow.unit_number] or card(book,row.shallow.unit_number)~=nil) or nil}
+      local shallow_seen=row.shallow and (q.seen[row.shallow.unit_number] or card(book,row.shallow.unit_number)~=nil) or nil
+      check(shallow_seen or not q.shallow_in_sight[i],'the scout missed the marker in its sight behind '..row.name,{depth=row.depth})
+      depths[#depths+1]={turret=row.name,reach=row.reach,visible_depth=row.depth,nearest=nearest,
+        shallow_in_sight=q.shallow_in_sight[i],shallow_seen=shallow_seen}
     end
-    if not prototypes.entity['rocket-turret'] then note('rocket',{available=false}) end
-    pass{weak_point={x=gap.position.x-q.o.x,span=gap.span},objective=behind.id,depths=depths,ended=notes.trail.ended,
-      ticks=tick-q.start}
+    local rocket=prototypes.entity['rocket-turret'] and 'tested'
+      or 'not covered on the base game: rocket-turret needs Space Age'
+    pass{weak_point={x=gap.position.x-q.o.x,span=gap.span},objective=behind.id,depths=depths,rocket_depth=rocket,
+      ended=notes.trail.ended,ticks=tick-q.start}
   end
 end
 
