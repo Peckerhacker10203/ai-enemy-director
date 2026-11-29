@@ -236,6 +236,13 @@ function missions.launch(s,spec,rules,tick)
   return op.id,count
 end
 
+-- A reconnaissance party counts as launched once its booking holds.
+function missions.booked(s,id)
+  local kind=s.missions[id].spec.kind
+  funnel.count("recon_launched",1,kind)
+  if kind=='escort' then funnel.count("escorts_launched",1,kind) end
+end
+
 -- The carrier stands at home at the end of its homeward walk.
 local function at_home(op)
   return homeward(op) and arrival.reached(op,op.destination,true)

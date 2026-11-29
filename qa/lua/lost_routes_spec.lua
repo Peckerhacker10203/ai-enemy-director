@@ -211,8 +211,18 @@ do
   local account=storage.fed_director
   local credits,recon=account.credits,account.recon_credits
   assert(budget.book_recon(account,id,1,600,offer,count-1),'the escort was not booked')
+  missions.booked(w.s,id)
+  equal(counted('escorts_launched','escort'),1,'escorts_launched')
+  equal(counted('recon_launched','escort'),1,'recon_launched of the escort')
   equal(account.recon_credits,recon-1,'recon credits after an escort')
   equal(account.credits,credits-4,'bank credits after an escort')
+  -- An escort member dies while the scout lives: the trip goes on.
+  local fallen
+  for i,u in ipairs(op.group.members) do
+    if u~=scout then fallen=u table.remove(op.group.members,i) break end
+  end
+  fallen.valid=false
+  assert(missions.update(w.s,630,offer)[id] and w.s.missions[id]==op and op.scout==scout,'an escort death ended the trip')
   -- A factory comes into view beyond the nest's own surroundings: the scout
   -- carries it, no escort does.
   local factory=w.f.entity('assembling-machine','assembling-machine-1',40,0,w.f.player)

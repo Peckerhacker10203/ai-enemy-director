@@ -490,6 +490,25 @@ do
 end
 print("PASS a dissolved group re-forms around its living scout and keeps the trip")
 
+-- The base dissolves while its trail is out: the trip ends as origin
+-- unavailable, without a loss and without an error.
+do
+  local w=world('hard')
+  local u=w.scout(w.nest,3)
+  local id=missions.launch(w.s,trails(w,w.nest,200)[1],w.rules,200)
+  assert(id,'the trail did not launch')
+  local reasons={}
+  bridge.record=function(_,_,_,summary) reasons[#reasons+1]=summary end
+  w.nest.valid=false
+  require('field.bases').remove(w.s,w.nest.unit_number)
+  assert(not missions.update(w.s,230,w.rules)[id] and not w.s.missions[id],'the trip outlived its base')
+  assert(reasons[1]:find('origin unavailable',1,true),'the trip did not end as origin unavailable')
+  assert(storage.fed_funnel.by_kind.recon_failed.trail==1 and not storage.fed_funnel.recon_lost,'the ended trip counted as a loss')
+  assert(not u.commandable.parent_group,'the scout stayed in a dead party')
+  bridge.record=function() end
+end
+print("PASS a base dissolving mid-trip ends the trail as origin unavailable")
+
 -- The planner offers the trail on a recon slot although the nest has no ordinary
 -- unit to spare. The stocked scout can also carry the nest's frontier scouting:
 -- the recon place rotates between the two.
