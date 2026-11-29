@@ -123,6 +123,14 @@ local function lost(recent,heading)
   return false
 end
 
+-- A new loss within 45 degrees of a recent escorted route is that route's.
+function trail.escorted_near(routes,heading,tick)
+  for _,route in ipairs(trail.recent_losses(routes,tick)) do
+    if route.escorted and gap(heading,route.heading)<=lost_gap then return true end
+  end
+  return false
+end
+
 -- The newest recent lost route with another recent loss within 45 degrees of
 -- it, and that other loss: the pair an escort follows. A pair is escorted at
 -- most once: rows an escort already followed, and the escort's own loss, do

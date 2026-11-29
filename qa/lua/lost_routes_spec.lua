@@ -322,6 +322,27 @@ do
 end
 print('PASS a living scout timed out away from home counts as recon_timeout')
 
+-- Losses of other reconnaissance kinds within 45 degrees of an escorted route
+-- inherit its mark: two of them never call for a second escort on that route.
+do
+  local w=world()
+  local book=w.book()
+  book.lost_routes={{heading=30,sector='nauvis/0,0',seen=100,escorted=true}}
+  local base=bases.of(w.s,w.nest)
+  local function lose(kind,heading,tick)
+    local r=math.rad(heading)
+    intel.record_loss(w.s,{scout={valid=false},group={valid=false},origin=w.nest.position,base=base.id,
+      spec={kind=kind,position={x=60*math.cos(r),y=60*math.sin(r)}}},tick)
+  end
+  lose('search',50,200)
+  lose('probe',10,300)
+  lose('relay',120,400)
+  assert(book.lost_routes[3].escorted and book.lost_routes[2].escorted,'a loss near an escorted route lost the mark')
+  assert(not book.lost_routes[1].escorted,'a loss far from the escorted route inherited the mark')
+  assert(not trail.lost_pair(book.lost_routes,400),'losses near an escorted route called for another escort')
+end
+print('PASS losses near an escorted route inherit its mark')
+
 -- The planner offers the escort on the recon place, which it shares in
 -- rotation with the frontier scout, and counts each draft that offers it.
 do

@@ -378,7 +378,8 @@ end
 -- first leg; any other trip along the bearing from its origin to its
 -- waypoint. The base learns nothing of where or how the carrier was lost. A
 -- lost scout or trail carrier also marks the cell it went to as overdue. A
--- lost escort's route is marked escorted: it never calls for another escort.
+-- lost escort's route is marked escorted: it never calls for another escort,
+-- and neither does a later loss within 45 degrees of an escorted route.
 function intel.record_loss(s,op,tick)
   local unit,v=op.scout,op.spec
   local alive=unit.valid and op.group.valid and unit.commandable and unit.commandable.parent_group==op.group
@@ -390,7 +391,8 @@ function intel.record_loss(s,op,tick)
   local goal=sent and sent.position or v.position
   local heading=sent and sent.heading or math.deg(math.atan2(goal.y-op.origin.y,goal.x-op.origin.x))%360
   book.lost_routes=book.lost_routes or {}
-  table.insert(book.lost_routes,1,{heading=heading,sector=contacts.sector(goal),seen=tick,escorted=v.kind=='escort' or nil})
+  local escorted=v.kind=='escort' or trail.escorted_near(book.lost_routes,heading,tick)
+  table.insert(book.lost_routes,1,{heading=heading,sector=contacts.sector(goal),seen=tick,escorted=escorted or nil})
   if #book.lost_routes>kept.lost_routes then table.remove(book.lost_routes) end
   funnel.count("lost_routes",1,v.kind)
   if not alive and (v.kind=='scout' or v.kind=='trail') then
