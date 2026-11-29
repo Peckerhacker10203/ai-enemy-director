@@ -215,6 +215,15 @@ local function mission(id)
   end
 end
 
+-- The id a trip runs under now. A trip whose group the engine dissolved
+-- around its living scout moves to the group re-formed around the scout:
+-- the same table under the new group's id.
+local function trip_id(op)
+  for mid,trip in pairs(engagements.state().missions or {}) do
+    if trip==op then return mid end
+  end
+end
+
 local function card(book,id)
   for _,c in ipairs(book.cards) do if c.id==id then return c end end
 end
@@ -446,7 +455,7 @@ function blocked_path.setup(tick)
   end
   s.set_tiles(tiles)
   director(12,3)
-  return {nest=nest,cluster=cluster,stage='recon',failures={},reissues={}}
+  return {nest=nest,cluster=cluster,stage='recon',failures={},reissues={},answered={},regroups={}}
 end
 function blocked_path.update(q,tick)
   local s=engagements.state()
@@ -455,32 +464,57 @@ function blocked_path.update(q,tick)
     if id then q.scout_id,q.stage=id,'out' end
   elseif q.stage=='out' then
     local op,mid=mission(q.scout_id)
-    if op then q.op,q.mid,q.stage=op,mid,'trip' end
+    if op then q.op,q.mid,q.scout_unit,q.stage=op,mid,op.scout.unit_number,'trip' end
   elseif q.stage=='trip' then
-    local op=s.missions[q.mid]
-    if op then
+    local op=q.op
+    local mid=trip_id(op)
+    if mid then
+      -- A regroup keeps the trip's scout and runs the trip under the scout's new group.
+      if mid~=q.mid then
+        local u=op.scout
+        check(u.valid and u.unit_number==q.scout_unit and op.group.valid and op.group.unique_id==mid
+          and u.commandable.parent_group==op.group,'the regroup did not keep the scout',
+          {from=q.mid,to=mid,scout=q.scout_unit,unit=u.valid and u.unit_number or nil})
+        q.regroups[#q.regroups+1]={tick=tick,from=q.mid,to=mid}
+        q.mid=mid
+      end
       q.last={unit=op.scout.valid,group=op.group.valid,member=op.scout.valid and op.group.valid
         and op.scout.commandable.parent_group==op.group,health=op.scout.valid and op.scout.health or nil}
+      -- A re-issue answers the latest failure before it; a failure seen in the
+      -- same tick came after it. A regroup counts as one more failure. The
+      -- first failure after the second re-issue sends the scout home.
       local r=op.retry
-      if r and r.failed_at and r.failed_at~=q.failures[#q.failures] then q.failures[#q.failures+1]=r.failed_at end
-      if r and r.reissues and r.reissues>#q.reissues then q.reissues[#q.reissues+1]=tick end
+      if r and r.reissues and r.reissues>#q.reissues then
+        q.reissues[#q.reissues+1]=tick
+        q.answered[#q.answered+1]=q.failures[#q.failures]
+      end
+      if r and r.failed_at and r.failed_at~=q.failures[#q.failures] then
+        q.failures[#q.failures+1]=r.failed_at
+        if #q.reissues>=2 and not q.spent then q.spent=r.failed_at end
+      end
       if op.field_notes.stage=='home' and not q.home then q.home=tick end
       return
     end
     local status=counts()
-    note('retries',{failures=q.failures,reissues=q.reissues,home=q.home,last=q.last,status=status.by_kind})
+    note('retries',{failures=q.failures,reissues=q.reissues,answered=q.answered,spent=q.spent,home=q.home,
+      regroups=q.regroups,last=q.last,status=status.by_kind})
     check(kind_count(status,'recon_lost','scout')==0 and kind_count(status,'recon_timeout','scout')==0,
       'the blocked scout was lost instead of turning home',{failures=q.failures,reissues=q.reissues,status=status.by_kind})
     check(kind_count(status,'command_failures','scout')>=3,'the blocked walk did not fail three times',status)
     check(kind_count(status,'command_reissues','scout')==2,'the blocked walk was not re-issued exactly twice',status)
     for i,reissued in ipairs(q.reissues) do
-      check(q.failures[i] and reissued-q.failures[i]>=60,'a re-issue came sooner than 60 ticks after its failure',
-        {failures=q.failures,reissues=q.reissues})
+      check(q.answered[i] and reissued-q.answered[i]>=60,'a re-issue came sooner than 60 ticks after its failure',
+        {failures=q.failures,reissues=q.reissues,answered=q.answered})
     end
-    check(q.home and q.home>=q.failures[3],'the scout did not turn home after the second re-issue failed',
-      {failures=q.failures,home=q.home})
+    check(q.spent and q.home and q.home>=q.spent,'the scout did not turn home after the second re-issue failed',
+      {failures=q.failures,reissues=q.reissues,spent=q.spent,home=q.home})
+    if q.regroups[1] then
+      local book=bases.book(s,q.nest)
+      check(kind_count(status,'lost_routes','scout')==0 and not (book and book.lost_routes and book.lost_routes[1]),
+        'the regroup filed a lost route',{regroups=q.regroups,lost=book and book.lost_routes,status=status.by_kind})
+    end
     check(kind_count(status,'recon_returned','scout')==1,'the scout did not return home',status)
-    pass{failures=q.failures,reissues=q.reissues,turned_home=q.home,ticks=tick-q.start}
+    pass{failures=q.failures,reissues=q.reissues,turned_home=q.home,regroups=q.regroups,ticks=tick-q.start}
   end
 end
 
