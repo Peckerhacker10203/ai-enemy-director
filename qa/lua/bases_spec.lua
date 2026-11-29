@@ -162,6 +162,33 @@ do
     'a card the base already pursues was offered again')
 end
 
+-- A chosen card mission launches from its offered origin while that member
+-- can still send, even when a nearer member gained a spare recruit since.
+do
+  local f,s,nest,bases=world()
+  local intel=require('field.intelligence')
+  local trips=require('field.missions')
+  local rules={difficulty='medium',recruit_limit=1,reserve=false,alternate_route=false,experience=false}
+  local a,b,c=nest(0,0),nest(20,0),nest(0,20)
+  intel.impact(s,a,f.entity('radar','radar',120,0,f.player),100)
+  local guards={}
+  for i=1,3 do guards[i]=f.guard(c,'small-biter') end
+  local offered
+  for _,v in ipairs(intel.propose(s,a,200,rules)) do if v.kind=='lead' then offered=v end end
+  assert(offered and offered.nest==c)
+  for _=1,3 do f.guard(b,'small-biter') end
+  for _,v in ipairs(intel.propose(s,a,210,rules)) do
+    if v.kind=='lead' then assert(v.nest==b and v.id~=offered.id,'the nearer member did not become the origin') end
+  end
+  local spent={}
+  for k,v in pairs(offered) do spent[k]=v end
+  guards[1].valid=false
+  assert(not intel.eligible(s,spent,210,rules),'an offered origin without a spare recruit stayed eligible')
+  guards[1].valid=true
+  local id=assert(trips.launch(s,offered,rules,210),'the chosen mission did not launch from its offered origin')
+  assert(s.missions[id].nest==c and s.missions[id].spec.id==offered.id)
+end
+
 -- Relays carry reports only to other bases, once per base: every member
 -- offers the same relay between the closest pair of members.
 do

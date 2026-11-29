@@ -427,6 +427,10 @@ local function relay(s,base,book,tick,learn)
   end
 end
 
+local function has_spare(n,rules)
+  return groups.capacity(n,1,(rules.reserve and 3 or 2)+colonies.garrison(n))>0
+end
+
 -- A mission drawn from the base's knowledge leaves from the member nearest
 -- its goal that has a recruit to spare, or from the nearest living member when
 -- none has one, where the planner can offer breeding instead.
@@ -439,7 +443,7 @@ local function origin_for(s,base,position,rules,spare)
   for _,row in ipairs(order) do
     local id=row.nest.unit_number
     if spare[id]==nil then
-      spare[id]=groups.capacity(row.nest,1,(rules.reserve and 3 or 2)+colonies.garrison(row.nest))>0
+      spare[id]=has_spare(row.nest,rules)
     end
     if spare[id] then return row.nest end
   end
@@ -535,8 +539,17 @@ function intel.eligible(s,v,tick,rules)
   for _,trip in pairs(s.missions or {}) do
     if trip.spec.id==v.id then return false end
   end
+  local book=bases.book(s,v.nest)
   for _,candidate in ipairs(intel.propose(s,v.nest,tick,rules)) do
     if v.id==candidate.id then return true end
+    -- An offered origin stays valid while it can still send: the base still
+    -- offers the same goal under the same terms, only from another member.
+    local from=candidate.kind..":"..candidate.nest.unit_number..":"
+    if v.pursuit and candidate.pursuit==v.pursuit and candidate.nest~=v.nest and candidate.id:sub(1,#from)==from
+        and v.id==candidate.kind..":"..v.nest.unit_number..":"..candidate.id:sub(#from+1) and has_spare(v.nest,rules)
+        and (candidate.kind~="lead" or not learning(rules) or experience.open_front(book,readings(s,v.nest),tick,rules)) then
+      return true
+    end
   end
   return false
 end
