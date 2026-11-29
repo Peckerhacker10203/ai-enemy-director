@@ -159,7 +159,7 @@ do
 end
 print('PASS no counter supply for scouts')
 
--- The prototype: fast, fragile, far-sighted, harmless and never sent by pollution.
+-- The prototype: fast, fragile, far-sighted, harmless and never part of a native attack.
 do
   local function deepcopy(t)
     if type(t)~='table' then return t end
@@ -170,6 +170,7 @@ do
   table.deepcopy=deepcopy
   local function unit(name)
     return {type='unit',name=name,movement_speed=0.2,max_health=15,vision_distance=30,absorptions_to_join_attack={pollution=4},
+      ai_settings={destroy_when_commands_fail=true,allow_try_return_to_spawner=true},
       icon='icon.png',run_animation={layers={{tint={r=1}}}},
       attack_parameters={type='projectile',range=0.5,cooldown=35,ammo_category='melee',animation={layers={{tint={r=1}}}},
         ammo_type={target_type='entity',action={type='direct',action_delivery={type='instant',
@@ -192,11 +193,14 @@ do
   equal(scout.movement_speed,0.30);equal(scout.vision_distance,40);equal(scout.max_health,15)
   equal(scout.attack_parameters.ammo_type.action,nil,'the bite has no action and deals no damage')
   assert(scout.absorptions_to_join_attack.pollution>=1e9,'no spawner absorbs enough pollution to send a scout')
+  equal(scout.ai_settings.join_attacks,false,'no native attack group may take a scout from birth')
+  assert(scout.ai_settings.destroy_when_commands_fail and scout.ai_settings.allow_try_return_to_spawner,
+    'the small biter AI settings are kept')
   equal(scout.localised_name[1],'entity-name.fed-scout-biter')
   equal(scout.icons[1].tint.r,0.85)
   local base=data.raw.unit['small-biter']
-  assert(base.attack_parameters.ammo_type.action and base.movement_speed==0.2 and base.absorptions_to_join_attack.pollution==4,
-    'the native small biter is unchanged')
+  assert(base.attack_parameters.ammo_type.action and base.movement_speed==0.2 and base.absorptions_to_join_attack.pollution==4
+    and base.ai_settings.join_attacks==nil,'the native small biter is unchanged')
   data,table.deepcopy=nil,nil
   local locale={}
   for line in io.lines('mod/locale/en/brood.cfg') do

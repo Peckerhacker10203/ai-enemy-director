@@ -75,6 +75,9 @@ scout.attack_parameters.ammo_type={target_type="entity"}
 -- A Nauvis spawner sends a unit to a native attack once it has absorbed this
 -- much pollution for it. No spawner absorbs that amount, so no native attack takes a scout.
 scout.absorptions_to_join_attack={pollution=1e9}
+-- From birth no native attack group may take a scout, not even as an idle unit.
+scout.ai_settings=scout.ai_settings or {}
+scout.ai_settings.join_attacks=false
 data:extend{reserve,siege,runner,armored,scout}
 if mods and (mods.RampantArsenalFork or mods["combat-mechanics-overhaul"] or mods.bobwarfare or mods.bobvehicleequipment) then
   local extended=brood_unit("big-spitter","fed-siege-ii-spitter",{r=0.76,g=0.34,b=1})
