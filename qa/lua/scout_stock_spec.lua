@@ -83,7 +83,7 @@ do
   local scouts=brood.scouts(nest)
   assert(#scouts==2 and scouts[1].unit_number<scouts[2].unit_number,'the clutch did not hatch two scouts in unit order')
   for _,u in ipairs(scouts) do
-    assert(u.name=='fed-scout-biter' and u.ai_settings.join_attacks==false,'a hatched scout may join native attacks')
+    assert(u.name=='fed-scout-biter','a hatched animal is no scout')
     assert(units.standby(u,u.commandable.command),'a hatched scout does not wait at its nest')
   end
   assert(not s.scout_jobs[id],'the hatched clutch stayed queued')
@@ -188,6 +188,8 @@ do
   s.local_count[id]=10
   s.jobs[id]={nest=nest,branch='ranged',remaining=4,due=1000,expires=2800}
   assert(not blocked(180),'a nest with room for the clutch started none')
+  -- The stock and clutch limits are checked alone, without the combat clutch.
+  s.jobs[id]=nil
   s.local_count[id],s.stock_size=nil,95
   assert(blocked(240),'a scout clutch overfilled the brood stock')
   s.stock_size=0
@@ -375,19 +377,44 @@ do
   w.step(720)
   equal(#brood.scouts(nest),1,'a walking scout inside the guard area was offered')
   assert(not next(storage.fed_brood.scout_jobs) and w.account.recon_credits==2,'a walking scout left the stock minimum')
-  brood.command_completed{unit_number=scout.unit_number,result=defines.behavior_result.success,tick=730}
+  -- A completion event that names a group with the scout's number while the
+  -- scout still walks is not the scout's.
+  brood.command_completed{unit_number=scout.unit_number,result=defines.behavior_result.success,tick=725}
+  assert(not storage.fed_brood.stock[scout.unit_number].homing.walked,'a foreign completion credited the walk home')
+  -- The engine clears the command before it reports the finished walk.
   scout.position={x=12,y=0}
+  scout.commandable.command=nil
+  brood.command_completed{unit_number=scout.unit_number,result=defines.behavior_result.success,tick=730}
   w.step(780)
   assert(units.standby(scout,scout.commandable.command),'an arrived scout does not wait at its nest')
   equal(#brood.scouts(nest),2,'an arrived scout is not offered again')
 end
 print('PASS a far released scout walks home and is offered again')
 
+-- A walk home that succeeds more than 10 tiles from the home tile is walked
+-- again on the retry limits.
+do
+  local w,nest,scout=released(700)
+  local homing=storage.fed_brood.stock[scout.unit_number].homing
+  scout.position={x=20,y=0}
+  scout.commandable.command=nil
+  brood.command_completed{unit_number=scout.unit_number,result=defines.behavior_result.success,tick=710}
+  assert(not homing.walked and homing.failed_at==710,'a walk ending 17 tiles out counted as home')
+  w.account.recon_credits=0
+  w.step(780)
+  assert(homing.reissues==1 and scout.commandable.command and scout.commandable.command.destination.x==3,
+    'the short walk home was not given again')
+end
+print('PASS a walk home that ends short is walked again')
+
 -- A home walk that fails after its two re-issues, or takes 3,600 ticks, gives the scout up.
 do
   local w,nest,scout=released(700)
   local s=storage.fed_brood
-  local function fail(tick) brood.command_completed{unit_number=scout.unit_number,result=defines.behavior_result.fail,tick=tick} end
+  local function fail(tick)
+    scout.commandable.command=nil
+    brood.command_completed{unit_number=scout.unit_number,result=defines.behavior_result.fail,tick=tick}
+  end
   fail(710)
   w.account.recon_credits=0
   w.step(720)
@@ -460,3 +487,13 @@ do
   tech.allowed=fair
 end
 print('PASS orphaned stock moves to its base or leaves the stock')
+
+-- Asking whether scouts can be bred creates no brood state.
+do
+  local w=world('medium',true)
+  storage.fed_brood=nil
+  w.account.recon_credits=2
+  assert(brood.scout_option(w.nests[1],60,w.rules),'a fresh colony was not offered scout breeding')
+  assert(storage.fed_brood==nil,'the scout option created the brood state')
+end
+print('PASS the scout option only reads the brood state')

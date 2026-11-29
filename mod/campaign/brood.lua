@@ -181,11 +181,11 @@ local function scout_room(s,nest,rules)
     and storage.fed_director.recon_credits>=node.batch*node.price
 end
 
-local function start_scouts(s,nest,tick,rules,count)
+local function start_scouts(s,nest,tick,rules,funnel_key)
   local node=nodes.scout
   if not budget.spend_recon(storage.fed_director,node.batch*node.price,tick,rules) then return false end
   s.scout_jobs[nest.unit_number]={nest=nest,branch="scout",remaining=node.batch,due=tick+node.delay,
-    expires=tick+node.delay+1800,funnel=count}
+    expires=tick+node.delay+1800,funnel=funnel_key}
   return true
 end
 
@@ -235,14 +235,19 @@ function brood.release(u,tick)
   walk_home(u,record.homing)
 end
 
--- The home walk of a released scout reports its own command result.
+-- The home walk of a released scout reports its own command result. The
+-- event names a unit or a group; a stocked unit that still holds a command
+-- did not report. A walk that succeeds more than 10 tiles from the home tile
+-- is walked again, like a failed one.
 function brood.command_completed(event)
   local s=storage.fed_brood
   local record=s and event.unit_number and s.stock[event.unit_number]
   local homing=record and record.homing
-  if not homing or event.was_distracted then return end
+  local u=record and record.unit
+  if not homing or event.was_distracted or not u.valid or u.commandable.command then return end
   local result=event.result
-  if result==defines.behavior_result.success then homing.walked=true
+  if result==defines.behavior_result.success then
+    if distance2(u.position,homing.tile)<=10^2 then homing.walked=true else homing.walked,homing.failed_at=nil,event.tick end
   elseif result==defines.behavior_result.fail or result==defines.behavior_result.deleted then
     homing.walked,homing.failed_at=nil,event.tick
   end
@@ -254,8 +259,10 @@ function brood.ensure_scouts(tick,rules,nest)
     and start_scouts(s,nest,tick,rules,"scouts_hatched_auto") or false
 end
 
+-- Read-only: a menu question never creates the brood state.
+local unborn={jobs={},scout_jobs={},stock={},stock_size=0,local_count={}}
 function brood.scout_option(nest,tick,rules)
-  local s=state(tick)
+  local s=storage.fed_brood or unborn
   if scout_room(s,nest,rules) and scout_stock(s)<scout_ceiling then
     return {id="incubate-scout",label=labels["incubate-scout"]}
   end

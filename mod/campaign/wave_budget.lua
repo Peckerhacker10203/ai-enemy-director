@@ -268,22 +268,24 @@ function director.nest_lost(state,registry,n,tick,rules)
   return true
 end
 
-function director.spend_brood(state,amount,tick,rules)
+-- Charge a whole amount to one account of the ledger after its income is due.
+local function spend(state,account,amount,tick,rules)
   if not state or type(amount)~='number' or amount<1 or amount%1~=0 then return false end
   director.advance(state,rules,tick,storage and storage.fed_combat)
-  if amount>state.credits then return false end
-  state.credits=state.credits-amount
+  if amount>state[account] then return false end
+  state[account]=state[account]-amount
+  return true
+end
+
+function director.spend_brood(state,amount,tick,rules)
+  if not spend(state,'credits',amount,tick,rules) then return false end
   state.brood_spent=(state.brood_spent or 0)+amount
   return true
 end
 
 -- Scout clutches are paid from recon credits, like the missions that use them.
 function director.spend_recon(state,amount,tick,rules)
-  if not state or type(amount)~='number' or amount<1 or amount%1~=0 then return false end
-  director.advance(state,rules,tick,storage and storage.fed_combat)
-  if amount>state.recon_credits then return false end
-  state.recon_credits=state.recon_credits-amount
-  return true
+  return spend(state,'recon_credits',amount,tick,rules)
 end
 
 function director.phase(state, rules, tick)
