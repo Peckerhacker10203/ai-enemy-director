@@ -79,14 +79,14 @@ local function production(map,s,tick)
   for i,v in ipairs(contacts.model_targets(nest,tick)) do rows[v.id]=v;positions[v.id]=i end
   local function row(e) return assert(rows[e.unit_number],e.name) end
   assert(not rows[s.hidden.unit_number])
-  assert(row(s.source).purpose_rank==5 and row(s.sub).purpose_rank==5)
+  assert(row(s.source).purpose_rank==5 and row(s.sub).purpose_rank==2)
   for _,pair in ipairs{{s.ammo,'ammunition'},{s.gun,'weapon'},{s.turret,'turret'},{s.pump,'fuel extraction'},
       {s.refinery,'turret fuel'}} do
     local e,label=pair[1],pair[2]
     assert(row(e).purpose_rank==4 and row(e).purpose:find(label,1,true),e.name..' '..tostring(e.status)..' '..row(e).purpose)
-    assert(positions[s.sub.unit_number]<positions[e.unit_number] and positions[e.unit_number]<positions[s.civil.unit_number])
+    assert(positions[s.source.unit_number]<positions[e.unit_number] and positions[e.unit_number]<positions[s.civil.unit_number])
   end
-  assert(row(s.idle).purpose_rank<4 and row(s.civil).purpose_rank<4)
+  assert(row(s.idle).purpose_rank<4 and row(s.civil).purpose_rank<4 and positions[s.civil.unit_number]<positions[s.sub.unit_number])
   storage.fed_combat=nil
   combat.on_spawned{spawner=nest}
   for i=1,12 do place(map,'small-biter',i%4-2,5+math.floor(i/4),'enemy') end

@@ -6,6 +6,7 @@ local function dist(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 local enemy={get_friend=function() return false end,get_cease_fire=function() return false end}
 local player={index=1}
 game={forces={enemy=enemy,neutral={}}}
+storage={}
 defines={entity_status={working=1},command={attack=1,go_to_location=2}}
 local surface={name="nauvis",is_chunk_generated=function() return true end,get_pollution=function() return 10 end}
 surface.find_entities_filtered=function(q)
@@ -51,12 +52,12 @@ end
 
 for _,survives in ipairs{false,true} do
   local s,u,op,machine=fixture()
-  assert(not step(s,op,u,60,false) and not op.field_notes.card,"An unseen machine became a report")
+  assert(not step(s,op,u,60,false) and #op.field_notes.cards==0,"An unseen machine became a report")
   u.position=point(19) -- The path ends here. The distant waypoint remains unreachable.
   local home,queries=step(s,op,u,120,false)
   assert(home and home.position and dist(home.position,n.position)==0,
     "A living scout that sees the machine en route should turn home with the contact")
-  assert(queries>0 and op.field_notes.card.id==machine.unit_number and not lead(s,121),
+  assert(queries>0 and op.field_notes.cards[1].id==machine.unit_number and not lead(s,121),
     "A field observation must stay with its scout")
   if survives then
     u.position=point(0)
@@ -73,5 +74,5 @@ for tick=61,119 do
   local result,queries=step(s,op,u,tick,false)
   assert(not result and queries==0,"An ordinary scout scanned between bounded sampling ticks")
 end
-assert(not step(s,op,u,120,false) and not op.field_notes.card and not lead(s,121),"Outside-sight contact leaked")
+assert(not step(s,op,u,120,false) and #op.field_notes.cards==0 and not lead(s,121),"Outside-sight contact leaked")
 print("PASS personal sight, bounded outbound sampling, dead carrier and physical return")

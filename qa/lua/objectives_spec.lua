@@ -51,7 +51,7 @@ for i=1,6 do
   distant=entity(10+i,'electric-pole',130+i)
   report(200+i)
 end
-assert(#cards==4 and cards[1].id==16 and cards[4].id==13, 'unbounded scout memory')
+assert(#cards==6 and cards[1].id==16 and cards[6].id==11, 'unbounded scout memory')
 scout.position={x=0,y=0}
 distant=entity(22,'electric-pole',130)
 report(400)

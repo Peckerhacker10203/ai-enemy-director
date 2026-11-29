@@ -337,6 +337,15 @@ function observations.confirmed(nest,target,tick,contact)
     and contact.x==target.position.x and contact.y==target.position.y
 end
 
+-- Every sighting is ordered the same way: observed risk, then purpose, then
+-- squared distance from the viewpoint, then id.
+function observations.rank_sighting(a,b)
+  if a.risk~=b.risk then return a.risk<b.risk end
+  if a.purpose_rank~=b.purpose_rank then return a.purpose_rank>b.purpose_rank end
+  if a.distance~=b.distance then return a.distance<b.distance end
+  return a.id<b.id
+end
+
 -- Separate bounded queries keep dense infrastructure from hiding industry.
 function observations.model_targets(nest,tick,contacts)
   local sections={observations.structures(nest,tick)}
@@ -359,21 +368,16 @@ function observations.model_targets(nest,tick,contacts)
     end
   end
   sections[#sections+1]=infrastructure
-  local function cheaper(a,b)
-    if a.risk~=b.risk then return a.risk<b.risk end
-    if a.purpose_rank~=b.purpose_rank then return a.purpose_rank>b.purpose_rank end
-    local da,db=distance2(nest.position,a.entity.position),distance2(nest.position,b.entity.position)
-    return da<db or (da==db and a.id<b.id)
-  end
   local ranked={}
   for _,section in ipairs(sections) do
     for _,v in ipairs(section) do
       v.front,v.risk,v.guns,v.approach_guns=observations.front_key(nest,v.entity,visible_defenses)
       v.purpose_rank,v.purpose=purpose.observe(v.entity,nest)
+      v.distance=distance2(nest.position,v.entity.position)
       ranked[#ranked+1]=v
     end
   end
-  table.sort(ranked,cheaper)
+  table.sort(ranked,observations.rank_sighting)
   local result,seen={},{}
   for _,c in ipairs(contacts or {}) do
     if observations.confirmed(nest,c.entity,tick,c) then

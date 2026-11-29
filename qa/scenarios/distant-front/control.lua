@@ -87,8 +87,9 @@ script.on_nth_tick(1,function(e)
   if tick%15~=1 then return end
   for id,trip in pairs(s.missions or {}) do
     if trip.spec.kind=="scout" then
-      if trip.field_notes.card and not qa.carried then
-        assert(trip.field_notes.card.id==qa.target.unit_number and dist(qa.nest.position,trip.scout.position)>36)
+      local carried=trip.field_notes.cards[1]
+      if carried and not qa.carried then
+        assert(carried.id==qa.target.unit_number and dist(qa.nest.position,trip.scout.position)>36)
         qa.carried=tick
       end
     elseif trip.large_lead then

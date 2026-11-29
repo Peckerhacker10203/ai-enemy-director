@@ -4,8 +4,10 @@ local contacts = require("field.contact_map")
 local groups = require("field.recruitment")
 local experience = require("field.local_experience")
 local survey=require('field.industry_survey')
+local funnel=require('field.funnel')
 local intel = {}
 local fresh_ticks, report_ticks = 1800, 9600
+local carried_cards, book_cards, leads_per_nest = 3, 6, 2
 local directions = {{x=1,y=0},{x=0,y=1},{x=-1,y=0},{x=0,y=-1}}
 local weapons=require('compat.weapons')
 local industry=weapons.facility_roles
@@ -100,31 +102,71 @@ local function generated(surface,p)
   return not surface.is_chunk_generated or surface.is_chunk_generated(chunk(p))
 end
 
+-- Order dated cards as seen from one point. The card a trip was sent for leads.
+local function ranked(cards,from,wanted)
+  local rows={}
+  for _,card in ipairs(cards) do
+    rows[#rows+1]={card=card,id=card.id,risk=card.risk or 0,purpose_rank=card.purpose_rank or 0,
+      distance=dist(from,card.position)}
+  end
+  table.sort(rows,function(a,b)
+    if wanted and (a.id==wanted)~=(b.id==wanted) then return a.id==wanted end
+    return contacts.rank_sighting(a,b)
+  end)
+  local result={}
+  for i,row in ipairs(rows) do result[i]=row.card end
+  return result
+end
+
+-- One scan from the scout's own position. Each card keeps the defenses seen
+-- covering its objective in the same scan. Entities stay out of the cards.
 local function inspect(unit,tick,origin,wanted,observe_shift,outside_home)
   local sight=math.min(36,unit.prototype.vision_distance or 30)
   local seen=contacts.scout_contacts(unit,sight)
-  local best,best_score,productive=nil,math.huge,false
-  local best_rank,best_purpose
+  local found,entities,productive={},{},false
   for _,e in ipairs(seen) do
     if contacts.is_objective(e) and contacts.hostile(unit,e) and dist(unit.position,e.position)<=sight^2
         and (not outside_home or dist(outside_home,e.position)>36^2) then
-      local working=industry[e.type] and e.status==defines.entity_status.working
-      if working then productive=true end
-      local rank,evidence=purpose.observe(e,unit)
-      local score=(wanted==e.unit_number and -6 or -rank)*10000+dist(unit.position,e.position)
-      if score<best_score or (score==best_score and e.unit_number<best.unit_number) then
-        best,best_score,best_rank,best_purpose=e,score,rank,evidence
-      end
+      if industry[e.type] and e.status==defines.entity_status.working then productive=true end
+      found[#found+1]=e
     end
   end
-  if not best then return nil,nil end
-  local card={id=best.unit_number,kind=best.type,name=best.name,position=point(best.position),origin=origin,
-    seen=tick,hops=0,trail={origin},productive=productive,health=best.health,max_health=best.max_health,
-    force_index=best.force.index,purpose_rank=best_rank,purpose=best_purpose}
-  card.front=contacts.front_key(unit,best,seen)
-  -- A full scan has room for the complete eight-tile patch around this radar.
-  card.isolated=best.type=="radar" and not seen.saturated and #seen<48 and not productive and dist(unit.position,best.position)<=(sight-8)^2
-  return card,best,observe_shift and survey.shift_note(unit,seen,tick,wanted) or nil
+  local cards={}
+  for _,e in ipairs(found) do
+    local rank,evidence=purpose.observe(e,unit)
+    local card={id=e.unit_number,kind=e.type,name=e.name,position=point(e.position),origin=origin,
+      seen=tick,hops=0,trail={origin},productive=productive,health=e.health,max_health=e.max_health,
+      force_index=e.force.index,purpose_rank=rank,purpose=evidence}
+    card.front,card.risk,card.guns,card.approach_guns=contacts.front_key(unit,e,seen)
+    -- A full scan has room for the complete eight-tile patch around this radar.
+    card.isolated=e.type=="radar" and not seen.saturated and #seen<48 and not productive and dist(unit.position,e.position)<=(sight-8)^2
+    cards[#cards+1]=card
+    entities[card.id]=e
+  end
+  return ranked(cards,unit.position),entities,observe_shift and survey.shift_note(unit,seen,tick,wanted) or nil
+end
+
+-- A scout carries a few cards home, the goal of its trip first, then the best.
+local function carry(notes,cards,home,wanted)
+  local merged={}
+  for _,card in ipairs(cards) do merged[#merged+1]=card end
+  for _,card in ipairs(notes.cards) do
+    if not get(cards,card.id) then merged[#merged+1]=card end
+  end
+  notes.cards={}
+  for i,card in ipairs(ranked(merged,home,wanted)) do
+    if i>carried_cards then break end
+    notes.cards[i]=card
+  end
+end
+
+-- Enough to turn home: a full set of cards or one unguarded worthwhile objective.
+local function enough(cards)
+  if #cards>=carried_cards then return true end
+  for _,card in ipairs(cards) do
+    if card.guns==0 and card.purpose_rank>=3 then return true end
+  end
+  return false
 end
 
 local function mark_radar(book,card)
@@ -137,12 +179,14 @@ local function mark_radar(book,card)
 end
 
 local function accept(book,card,learn)
-  if record(book.cards,card,4) and learn then mark_radar(book,card) end
+  local stored=record(book.cards,card,book_cards)
+  if stored and learn then mark_radar(book,card) end
+  return stored
 end
 
 local function field_hit(book,n,id,name,kind,position,health,seen)
   record(book.cards,{id=id,name=name,kind=kind,impact=true,position=point(position),health=health,
-    seen=seen,origin=n.unit_number,hops=0,trail={n.unit_number}},4)
+    seen=seen,origin=n.unit_number,hops=0,trail={n.unit_number}},book_cards)
 end
 
 function intel.impact(s,n,target,tick,bearer)
@@ -315,7 +359,8 @@ function intel.propose(s,n,tick,rules)
     v.contact_id,v.seen,v.route_side=route.target,route.seen,route.side
     result[#result+1]=v
   end
-  for _,card in ipairs(book.cards) do
+  local offered=0
+  for _,card in ipairs(ranked(book.cards,n.position)) do
     local age=tick-card.seen
     local recent=age<=(card.impact and 900 or fresh_ticks)
     local bias=learn and get(book.radars,key(card.position))
@@ -332,7 +377,8 @@ function intel.propose(s,n,tick,rules)
         v.id=v.id..":via:"..approach.seen
       end
       result[#result+1]=v
-      break
+      offered=offered+1
+      if offered==leads_per_nest then break end
     end
   end
   local runner=rules.reserve and relay(s,n,book,tick,learn)
@@ -370,7 +416,7 @@ function intel.begin(s,op,tick)
   if book and op.spec and op.spec.prediction then survey.depart(book,op.spec.prediction,tick) end
   if book and op.spec and op.spec.shift_goal then survey.depart_shift(book,op.spec.shift_goal,tick) end
   local baseline=op.nest.surface.get_pollution and op.nest.surface.get_pollution(p)
-  op.field_notes={stage="out",visits={},pollution=baseline,rising=book and book.rising}
+  op.field_notes={stage="out",visits={},cards={},pollution=baseline,rising=book and book.rising}
 end
 
 local function deliver_relay(s,op,tick,learn)
@@ -402,10 +448,11 @@ local function deliver_home(book,notes,op,tick,learn)
   end
   if op.spec.kind=='survey' then
     local verdict=notes.verdict or 'unknown'
+    local card=get(notes.cards,op.spec.contact_id)
     if learn and not op.legacy_profile and survey.returned(book,op.spec.subject,verdict,tick) and verdict=='interrupted'
-       and notes.card and notes.card.id==op.spec.contact_id and tick-notes.card.seen<=fresh_ticks then
-      op.confirmed_supply_goal=notes.card.id
-      accept(book,notes.card,true)
+       and card and tick-card.seen<=fresh_ticks then
+      op.confirmed_supply_goal=card.id
+      if accept(book,card,true) then funnel.count("cards_delivered") end
     end
     return {outcome='success',reason='Returned industry survey: '..verdict}
   end
@@ -414,14 +461,18 @@ local function deliver_home(book,notes,op,tick,learn)
       if card.id==notes.missing and card.seen<=op.spec.seen then table.remove(book.cards,i) break end
     end
   end
-  if notes.card and tick-notes.card.seen<=report_ticks then accept(book,notes.card,learn) end
+  -- The best card goes in last and leads the notebook.
+  for i=#notes.cards,1,-1 do
+    local card=notes.cards[i]
+    if tick-card.seen<=report_ticks and accept(book,card,learn) then funnel.count("cards_delivered") end
+  end
   if learn and notes.invalidated and book.approved and book.approved.seen==notes.invalidated.seen
       and book.approved.target==notes.invalidated.target then book.approved=nil end
   if learn and notes.approach and tick-notes.approach.seen<=1800
       and (not book.approved or notes.approach.seen>=book.approved.seen) then
     book.approved=notes.approach
   end
-  return {outcome="success",reason=notes.card and "Observed contact delivered by returning scout" or "Searched ground and delivered field survey"}
+  return {outcome="success",reason=#notes.cards>0 and "Observed contacts delivered by returning scout" or "Searched ground and delivered field survey"}
 end
 
 function intel.step(s,op,unit,tick,arrived,rules)
@@ -430,6 +481,8 @@ function intel.step(s,op,unit,tick,arrived,rules)
     return {outcome="failure",reason="Scout or reporting nest lost"}
   end
   if notes.bearer and notes.bearer~=unit.unit_number then return {outcome="failure",reason="Field report carrier lost"} end
+  -- Notes from 0.11 carried a single card.
+  if not notes.cards then notes.cards,notes.card={notes.card},nil end
   if v.approach and notes.stage=="out" and not notes.next_position then
     local expired=tick-v.approach.seen>1800
     local open,reason=experience.check_approach(unit,v.approach)
@@ -448,16 +501,18 @@ function intel.step(s,op,unit,tick,arrived,rules)
     end
     if (not v.approach or notes.next_position) and (arrived or tick%30==0)
         and dist(unit.position,report.position)<=math.min(36,unit.prototype.vision_distance or 30)^2 then
-      local card,entity=inspect(unit,tick,op.nest.unit_number,v.contact_id)
+      local cards,entities=inspect(unit,tick,op.nest.unit_number,v.contact_id)
+      local card=get(cards,v.contact_id)
       -- Water samples describe the observer's approach. The weapons and walls
       -- covering the goal can be compared from the two actual sightings.
-      if card and card.id==v.contact_id and card.name==report.name and card.kind==report.type and
+      if card and card.name==report.name and card.kind==report.type and
           (not report.force_index or card.force_index==report.force_index) and dist(card.position,report.position)<=1 and
           contacts.same_destination(card.front,v.front) then
-        return {attack=entity,reason="Paid scout confirmed the reported objective on site"}
+        return {attack=entities[card.id],reason="Paid scout confirmed the reported objective on site"}
       end
       if arrived or dist(unit.position,report.position)<=16^2 then
-        notes.stage,notes.missing,notes.card,notes.bearer="home",v.contact_id,card,unit.unit_number
+        carry(notes,cards,op.nest.position,v.contact_id)
+        notes.stage,notes.missing,notes.bearer="home",v.contact_id,unit.unit_number
         return {position=point(op.nest.position)}
       end
       return
@@ -467,12 +522,17 @@ function intel.step(s,op,unit,tick,arrived,rules)
   -- Keep a real witness and require the same return trip as a waypoint sighting.
   if not arrived and tick%60==0 and rules and rules.alternate_route and
       v.kind=="scout" and notes.stage=="out" and not v.shift_goal and not v.prediction then
-    local card=inspect(unit,tick,op.nest.unit_number,nil,false,op.nest.position)
-    if card then
-      local previous=get(notebook(s,op.nest).cards,card.id)
+    local book,news=notebook(s,op.nest),{}
+    for _,card in ipairs(inspect(unit,tick,op.nest.unit_number,nil,false,op.nest.position)) do
+      local previous=get(book.cards,card.id)
       if not previous or tick-previous.seen>fresh_ticks or previous.front~=card.front or
-          previous.purpose~=card.purpose or previous.health~=card.health then
-        notes.card,notes.bearer,notes.stage=card,unit.unit_number,"home"
+          previous.purpose~=card.purpose or previous.health~=card.health then news[#news+1]=card end
+    end
+    if #news>0 then
+      carry(notes,news,op.nest.position)
+      notes.bearer=unit.unit_number
+      if enough(notes.cards) then
+        notes.stage="home"
         return {position=point(op.nest.position)}
       end
     end
@@ -487,11 +547,13 @@ function intel.step(s,op,unit,tick,arrived,rules)
     if deliver_relay(s,op,tick,learn) then return {outcome="success",reason="Dated report delivered to neighboring nest"} end
     return {outcome="failure",reason="Receiver or dated report expired"}
   end
-  local card,entity,shift=inspect(unit,tick,op.nest.unit_number,v.contact_id or v.shift_goal,
+  local goal=v.contact_id or v.shift_goal
+  local cards,entities,shift=inspect(unit,tick,op.nest.unit_number,goal,
     learn and v.kind=='scout' and not op.legacy_profile)
+  local card=v.contact_id and get(cards,v.contact_id)
   if shift then notes.shift=shift end
   notes.bearer=unit.unit_number
-  if learn and v.kind=="probe" and card and card.id==v.contact_id then
+  if learn and v.kind=="probe" and card then
     notes.approach=experience.witness_approach(unit,card,v.route_side)
   end
   if learn then
@@ -499,22 +561,23 @@ function intel.step(s,op,unit,tick,arrived,rules)
     if v.kind=='scout' then notes.landmark,notes.landmark_tick=survey.landmark(unit),tick end
   end
   if v.kind=='survey' then
-    notes.verdict=survey.verdict(v.subject,entity)
-    notes.card,notes.stage=card,'home'
+    notes.verdict=survey.verdict(v.subject,entities[v.contact_id])
+    carry(notes,cards,op.nest.position,goal)
+    notes.stage='home'
     return {position=point(op.nest.position)}
   end
-  if not op.large_lead and card and card.id==v.contact_id and v.kind=="lead" and tick<=(v.fresh_until or v.seen+fresh_ticks) then
-    return {attack=entity,reason="Reported objective reacquired by the group on site"}
+  if not op.large_lead and card and v.kind=="lead" and tick<=(v.fresh_until or v.seen+fresh_ticks) then
+    return {attack=entities[card.id],reason="Reported objective reacquired by the group on site"}
   end
   if v.final_position and not notes.next_position then
     notes.next_position=point(v.final_position)
     return {position=notes.next_position}
   end
-  if v.kind~="probe" and v.contact_id and (not card or card.id~=v.contact_id) then notes.missing=v.contact_id end
-  notes.card=card
+  if v.kind~="probe" and v.contact_id and not card then notes.missing=v.contact_id end
+  carry(notes,cards,op.nest.position,goal)
   local pollution=unit.surface.get_pollution and unit.surface.get_pollution(here)
   notes.visits[#notes.visits+1]={id=key(here),position=point(here),seen=tick,pollution=pollution}
-  if v.kind=="scout" and notes.rising and not card and #notes.visits==1 and pollution and notes.pollution
+  if v.kind=="scout" and notes.rising and #notes.cards==0 and #notes.visits==1 and pollution and notes.pollution
     and pollution>notes.pollution+1 then
     local dx,dy=v.position.x-op.origin.x,v.position.y-op.origin.y
     local length=math.sqrt(dx*dx+dy*dy)

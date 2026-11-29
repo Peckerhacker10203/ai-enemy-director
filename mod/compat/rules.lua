@@ -42,7 +42,7 @@ end
 local function retained_card(card)
   if not card or card.alarm then return card end
   if card.name and card.kind~='unknown' and prototypes and prototypes.entity and not prototypes.entity[card.name] then return end
-  card.front=nil
+  card.front,card.risk,card.guns,card.approach_guns=nil,nil,nil,nil
   return card
 end
 
@@ -79,7 +79,9 @@ function rules.install(next_profile,existing)
         op.terrain_note=nil
         local notes,spec=op.field_notes,op.spec
         if notes then
-          notes.card=retained_card(notes.card)
+          local kept={}
+          for _,card in ipairs(notes.cards or {notes.card}) do kept[#kept+1]=retained_card(card) end
+          notes.cards,notes.card=kept,nil
           notes.approach,notes.invalidated,notes.changes=nil,nil,nil
         end
         if spec then

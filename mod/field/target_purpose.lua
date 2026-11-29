@@ -35,8 +35,10 @@ end
 function purpose.observe(e,observer)
   local kind,role=e.type,weapons.facility_roles[e.type]
   local working=e.status~=nil and e.status==defines.entity_status.working
+  -- A pole distributes power but produces none. It ranks with idle production.
+  if kind=='electric-pole' then return 2,'power distribution' end
   if role=='power' or kind=='electric-energy-interface' and e.power_production>0 then
-    return 5,kind=='electric-pole' and 'power distribution' or kind=='accumulator' and 'power storage' or 'power supply'
+    return 5,kind=='accumulator' and 'power storage' or 'power supply'
   end
   if working and crafting[kind] and e.get_recipe then
     local recipe=e.get_recipe()
