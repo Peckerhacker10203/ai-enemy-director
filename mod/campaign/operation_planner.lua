@@ -14,6 +14,7 @@ local mobilization = require("campaign.mobilization")
 local joint=require("campaign.coordinated_operation")
 local kinds=require("campaign.mission_kinds")
 local budget=require("campaign.wave_budget")
+local brood=require("campaign.brood")
 local planner = {}
 
 local industry_survey=require('field.industry_survey')
@@ -44,14 +45,17 @@ local function operations_model(link)
 end
 
 -- Reconnaissance has its own slots. Raids, leads, joint operations, defense,
--- colony jobs, brood purchases and savings are fronts.
+-- colony jobs, brood purchases and savings are fronts. Scout breeding is paid
+-- from recon credits and takes no slot.
 local function slot_class(v)
+  if v.source=='scouts' then return 'none' end
   return kinds.is_recon(v.kind) and 'recon' or 'front'
 end
 
 local function slot_open(v,offer)
-  if slot_class(v)=='recon' then return offer.recon_open==true end
-  return not offer.front_gate
+  local class=slot_class(v)
+  if class=='recon' then return offer.recon_open==true end
+  return class=='none' or not offer.front_gate
 end
 
 -- A front option that savings hold: not reconnaissance, wait or defense.
@@ -112,6 +116,8 @@ local function eligible(s,v,rules,tick)
   if v.kind=="joint" then return joint.ready(s,v.legs,rules,tick) end
   if not rules or not contacts.is_nest(v.nest) or not v.nest.active or v.nest.surface.peaceful_mode
     or v.nest.surface.no_enemies_mode then return false end
+  -- Savings hold the main bank, which scout breeding does not touch.
+  if v.source=='scouts' then return brood.scout_option(v.nest,tick,rules)~=nil end
   if directives.hold(storage.fed_link,v.kind,tick,storage.fed_generation) then return false end
   if v.source=='brood' then return actions.current(v,tick,rules) end
   if v.kind=='colony' then return colonies.valid(v,tick,rules) end
@@ -210,9 +216,9 @@ local function focused(link,v,tick)
   return source~=nil and v.nest==source.nest and v.target==source.target
 end
 
--- The reserve protects main-bank credits; reconnaissance is paid from recon credits.
+-- The reserve protects main-bank credits; reconnaissance and scout breeding are paid from recon credits.
 local function reserve_option(v,available,plan)
-  if not available or v.kind=='defend' or v.id=='wait' or slot_class(v)=='recon' then return v end
+  if not available or v.kind=='defend' or v.id=='wait' or slot_class(v)~='front' then return v end
   -- Research consumes separate study points. Paid eggs can wait ten seconds.
   if v.source=='brood' then return not v.id:match('^incubate%-') and v or nil end
   -- Keep the final credit usable by precisely the outstanding investigation.
@@ -273,6 +279,17 @@ local function origins(s,priority,tick)
     if e~=priority and e~=sighting and e~=scent then entries[#entries+1]=e end
   end
   return entries,sighting~=nil
+end
+
+-- Scouts hatch where long scouting starts: at the most polluted nest, otherwise
+-- at the first nest of the origin window.
+local function scout_nursery(s,tick)
+  local e=budget.scent_origins(storage.fed_director,s,tick)[1] or s.nests[s.offer]
+  return e and e.nest
+end
+
+function planner.scout_nursery(tick)
+  return scout_nursery(engagements.state(),tick)
 end
 
 local function submit_wave(s,draft,link,tick,rules)
@@ -532,6 +549,10 @@ function planner.model_operation(offer,tick,options,gate)
         end
         return launched(id,count,'front')
       end
+      if v.id==chosen and v.source=='scouts' then
+        if brood.choose_scouts(v.nest,tick,offer) then session.applied("operation") end
+        return
+      end
       if v.id==chosen and v.source=='brood' and eligible(s,v,offer,tick) then
         if actions.purchase(v,tick,offer) then session.applied("operation") end
         return
@@ -644,6 +665,7 @@ function planner.model_operation(offer,tick,options,gate)
     forecast.recruit_limit=offer.saving_limit
   end
   local window=s.nests[s.offer]
+  local hatchery=scout_nursery(s,tick)
   -- What a nest can send now: recruits for fronts, and scouts.
   local spares={}
   local function spare(nest)
@@ -761,6 +783,9 @@ function planner.model_operation(offer,tick,options,gate)
       end
     end
   end
+  -- Breeding scouts needs neither a free front nor a recon slot.
+  local scouts=brood.scout_option(hatchery,tick,offer)
+  if scouts then nursery[#nursery+1]={id=scouts.id,label=scouts.label,source='scouts',kind='brood',nest=hatchery} end
   local joint_legs
   if pool_enabled then
     offer.mobilizable,offer.mobilized_fronts,joint_legs=mobilization.capacity(link,offer,tick,storage.fed_generation)

@@ -50,6 +50,7 @@ local function initialize()
   if existing then corridor.reconfigure(storage.fed_combat) end
   if not storage.fed_director then storage.fed_director = budget.new(game.tick,budget.rules(options)) end
   budget.migrate(storage.fed_director)
+  brood.migrate()
   if not storage.fed_generation then storage.fed_generation = 1 end
   if technology.invalidate then technology.invalidate() end
   intelligence.migrate(storage.fed_combat)
@@ -284,7 +285,9 @@ script.on_nth_tick(15, function(event)
   elseif options.reference and event.tick%60==0 then watch.tick(event.tick,{},false) end
   local rules = budget.rules(options)
   rules.model_missions=not options.reference
-  if event.tick%60==0 and (rules.model_missions or storage.fed_brood) then brood.update(event.tick,rules) end
+  if event.tick%60==0 and (rules.model_missions or storage.fed_brood) then
+    brood.update(event.tick,rules,planner.scout_nursery(event.tick))
+  end
   if not options.reference and not storage.fed_link.roles and next(state.booked)==nil and next(state.recon_booked)==nil then
     return
   end
