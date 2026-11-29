@@ -6,15 +6,17 @@ local arrival={}
 local function distance(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 
 -- A successful native group walk can park its centre eight tiles from a
--- spawner and leave its rear fighters thirteen tiles from the centre. A point
--- next to a spawner is reached within 7 tiles, or within 14 after a successful
--- walk that parked the group centre within 10 tiles. A waypoint away from
--- nests is reached within 4 tiles, or within 8 after a successful walk.
+-- spawner and leave its rear fighters thirteen tiles from the centre; away
+-- from nests the engine finishes a radius-2 walk with the centre about 7.6
+-- tiles out and a lone scout two tiles behind it, and a re-walk does not move
+-- a group the engine considers arrived. A point is reached within 4 tiles (7
+-- next to a spawner), or within 14 after a successful walk that parked the
+-- group centre within 10 tiles.
 function arrival.radius(party,point,near_nest)
   local g=party.group
   local walked=party.walk_completed and g.valid and not g.command and g.state==defines.group_state.finished
-  if near_nest then return walked and distance(g.position,point)<=10^2 and 14 or 7 end
-  return walked and 8 or 4
+  if walked and distance(g.position,point)<=10^2 then return 14 end
+  return near_nest and 7 or 4
 end
 
 -- The scout carries the party's report; its own position decides arrival.

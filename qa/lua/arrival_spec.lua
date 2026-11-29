@@ -28,11 +28,15 @@ p.group.command,p.group.state=nil,defines.group_state.moving
 assert(not arrival.reached(p,home,true),'an unfinished group has not completed its walk')
 assert(arrival.reached(party(104),waypoint,false),'a waypoint is reached within 4 tiles')
 assert(not arrival.reached(party(104.5),waypoint,false),'4.5 tiles from a waypoint is not arrival')
-local w=party(107.5)
+-- The engine finishes a radius-2 walk with the centre 7.6 tiles short of a
+-- waypoint and the lone scout 9.5 tiles short: that is arrival.
+local w=party(109.5,107.6)
 w.walk_completed=true
-assert(arrival.reached(w,waypoint,false),'a successful walk reaches a waypoint within 8 tiles')
-w.scout.position=point(108.5)
-assert(not arrival.reached(w,waypoint,false),'8.5 tiles from a waypoint is not arrival')
+assert(arrival.reached(w,waypoint,false),'the measured walk end 9.5 tiles from a waypoint is arrival')
+w.scout.position=point(114.5)
+assert(not arrival.reached(w,waypoint,false),'14.5 tiles from a waypoint is not arrival')
+w.scout.position,w.group.position=point(109.5),point(111)
+assert(not arrival.reached(w,waypoint,false),'a group centre 11 tiles out does not widen the waypoint radius')
 local dead=party(0)
 dead.scout.valid=false
 assert(not arrival.reached(dead,home,true),'a dead scout never arrives')
@@ -223,8 +227,8 @@ local squad={group={valid=true,position=point(1),state=defines.group_state.finis
 assert(battle.arrived(squad,home,true),'a squad within 7 tiles of a nest point is home')
 assert(not battle.arrived(squad,home,false),'a squad 5 tiles from a waypoint has not arrived')
 squad.walk_completed=true
-assert(battle.arrived(squad,home,false),'after a successful walk every animal within 8 tiles has arrived')
-squad.group.members[1].position=point(9)
+assert(battle.arrived(squad,home,false),'after a successful walk every animal within 14 tiles has arrived')
+squad.group.members[1].position=point(15)
 assert(not battle.arrived(squad,home,false),'every animal must arrive, not only the scout')
 
 -- A corridor that loses its crossing recalls the group to the home tile.
