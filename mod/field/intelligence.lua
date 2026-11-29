@@ -9,7 +9,7 @@ local units=require('campaign.brood_units')
 local bases=require('field.bases')
 local colonies=require('campaign.colonies')
 local intel = {}
-local fresh_ticks, report_ticks = 1800, 9600
+local fresh_ticks, report_ticks, lead_ticks = 1800, 9600, 3600
 -- Trip guards are technical bounds, never a reason to turn home.
 local trip_cards, trip_defenses, book_cards, book_defenses, leads_per_base = 24, 64, 12, 128, 2
 -- Dated notebook lists keep their newest records within these limits.
@@ -221,7 +221,11 @@ local function file_card(book,card,from,tick)
   return get(book.cards,card.id)==card
 end
 
+-- Delivery at the base opens a card's lead window. The same sighting
+-- delivered again keeps its first delivery.
 local function accept(book,card,learn,from,tick)
+  local old=get(book.cards,card.id)
+  if not (old and old.seen>=card.seen) then card.delivered=tick end
   local stored=file_card(book,card,from,tick)
   if stored and learn then mark_radar(book,card) end
   return stored
@@ -346,12 +350,20 @@ local function spec(n,kind,position,suffix,label,limit)
     pursuit=kind..":"..suffix,label=label,limit=limit or 1}
 end
 
+-- A delivered card supports a lead for a window after its delivery. Field
+-- hits filed at the nest and cards from older saves were never delivered:
+-- their sighting counts as their delivery.
+local function lead_until(card)
+  return (card.delivered or card.seen)+(card.impact and 900 or lead_ticks)
+end
+
+-- A lead is sized by the planner from the normal raid capacity.
 local function contact_mission(n,card,tick)
-  local until_tick=card.seen+(card.impact and 900 or fresh_ticks)
+  local until_tick=lead_until(card)
   local recent=tick<=until_tick
   local kind=recent and "lead" or "search"
   local v=spec(n,kind,card.position,card.id..":"..card.seen,
-    (recent and "Advance to last reported " or "Search old position of ")..card.name,recent and 3 or 1)
+    (recent and "Advance to last reported " or "Search old position of ")..card.name)
   v.contact_id,v.seen,v.fresh_until=card.id,card.seen,until_tick
   v.pursuit="card:"..card.id
   v.front=card.front or "unknown"
@@ -372,7 +384,7 @@ function intel.current_report(s,v,tick)
   if not (s and v and v.report and live(v.nest)) then return end
   local book=bases.book(s,v.nest)
   local card=book and get(book.cards,v.contact_id)
-  if not card or card.impact or tick<card.seen or tick>card.seen+fresh_ticks
+  if not card or card.impact or tick<card.seen or tick>lead_until(card)
       or card.seen~=v.seen or card.front~=v.front then return end
   local current=contact_mission(v.nest,card,tick).report
   local old=v.report
@@ -492,7 +504,7 @@ function intel.propose(s,n,tick,rules)
   local offered=0
   for _,card in ipairs(ranked(book.cards,base.anchor)) do
     local age=tick-card.seen
-    local recent=age<=(card.impact and 900 or fresh_ticks)
+    local recent=tick<=lead_until(card)
     local bias=learn and get(book.radars,key(card.position))
     local origin
     if age>=0 and age<=report_ticks and (recent or rules.alternate_route)

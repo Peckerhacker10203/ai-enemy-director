@@ -14,6 +14,7 @@ local arrival=require('field.arrival')
 local retry=require('field.command_retry')
 local deadlines=require('field.deadlines')
 local bases=require('field.bases')
+local funnel=require('field.funnel')
 local missions={}
 
 local function near(a,b,radius)
@@ -125,9 +126,11 @@ function missions.launch(s,spec,rules,tick)
   if spec.kind=='lead' and spec.contact_id and not combat.goal_available(s,spec.contact_id) then return end
   -- Reconnaissance recruits its own size; the main bank and its recruit limit pay fronts only.
   local limit=kinds.is_recon(spec.kind) and (spec.limit or 1) or math.min(spec.limit or 1,rules.recruit_limit)
-  local large=spec.kind=='lead' and spec.report and (spec.capacity or 0)>6
+  -- A lead recruits as a raid of its offered capacity; more than six muster first.
+  local lead=spec.kind=='lead'
+  local large=lead and spec.report and (spec.capacity or 0)>6
   local group,scout,count,front,requested_ranged
-  if large then
+  if lead then
     local local_rules={}
     for key,value in pairs(rules) do local_rules[key]=value end
     local_rules.recruit_limit=limit
@@ -168,6 +171,10 @@ function missions.launch(s,spec,rules,tick)
   else walk(op,departure) end
   -- A muster keeps its own deadline; the march is scheduled when it ends.
   if not large then schedule(op,op.origin,departure,tick) end
+  if lead then
+    funnel.count("leads_mustered",1,"lead")
+    if not large then funnel.count("leads_departed",1,"lead") end
+  end
   s.missions[op.id]=op
   return op.id,count
 end
@@ -211,6 +218,7 @@ function missions.update(s,tick,rules)
       if decision=='advance' then
         walk(op,op.first_leg)
         schedule(op,point,op.first_leg,tick)
+        funnel.count("leads_departed",1,"lead")
       elseif decision=='recall' then
         op.field_notes.stage='home'
         walk_home(s,op,unit)
@@ -256,6 +264,7 @@ function missions.update(s,tick,rules)
       if result and result.attack and result.attack.valid and contacts.hostile(unit,result.attack) and
         near(unit.position,result.attack.position,math.min(36,unit.prototype.vision_distance or 30)) then
         if combat.adopt(s,rules,tick,op,result.attack) then
+          if op.spec.kind=='lead' then funnel.count("leads_confirmed",1,"lead") end
           s.missions[id]=nil
         elseif op.large_lead then
           op.field_notes.stage='home'

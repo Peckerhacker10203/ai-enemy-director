@@ -97,6 +97,9 @@ local function scenario(change,preferred)
   if change=='joined' then trip.group.add_member(f.guard(n,'small-biter')) end
   for _,u in ipairs(trip.group.members) do u.position={x=old_position.x,y=old_position.y-12} end
   if change=='expired' then
+    -- The window the card's delivery opened ends during the march, before
+    -- the march deadline does.
+    spec.fresh_until=1100
     trips.update(s,spec.fresh_until+15,rules)
   else trips.update(s,1140,rules) end
   if change=='present' then

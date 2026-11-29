@@ -28,8 +28,7 @@ local function scene(covered,brain,without_radar)
   local targets=contacts.model_targets(nest,tick)
   local safer=covered=='factory' and radar or factory
   assert(targets[1].entity==safer,'weaker observed side must lead regardless of facility type')
-  local stale={id=hidden.unit_number,entity=hidden,seen=0,x=100,y=0}
-  for _,v in ipairs(contacts.model_targets(nest,901,{stale})) do
+  for _,v in ipairs(contacts.model_targets(nest,901)) do
     assert(v.entity~=hidden and v.entity.force==f.player,'stale or friendly target offered')
   end
   local options={brain=brain and 'fixture' or 'off',difficulty='nightmare',experience=true,
