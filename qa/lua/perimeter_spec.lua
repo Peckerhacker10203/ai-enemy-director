@@ -330,12 +330,13 @@ do
     local across=line_x-(range+8)
     assert(near(result.position,point(across)),"The scout did not back out to reach + 8 from the "..kind.." line")
     -- Arriving at step k, the scout plans step k + 1. From reach + 8 tiles of
-    -- a rocket line it sees no turret: 48 tiles past the last one it saw, the
-    -- line is out of view and the scout walks back.
-    for k=0,5 do
+    -- a rocket line it sees no turret: once its own views have covered reach
+    -- + 8 + 48 = 92 tiles past the one it saw, at step 6, the line is out of
+    -- view and the scout walks back.
+    for k=0,6 do
       result=reach(s,op,u,200+k)
       assert(near(u.position,point(across,-16*k)),"The scout left the "..kind.." perimeter at step "..k)
-      local planned=(k<5 or kind~="rocket") and -16*(k+1) or -16*4
+      local planned=(k<6 or kind~="rocket") and -16*(k+1) or -16*5
       assert(result.position and near(result.position,point(across,planned)),"The scout did not plan its "..kind.." walk after step "..k)
     end
     local found={}
@@ -854,3 +855,103 @@ do
   end
 end
 print("PASS a station the scout did not reach is no start for the next walk")
+
+-- A side ends from what the scout saw, not from where its next station lies.
+-- The scout walks as a group walks, ending each walk 9 to 14 tiles short and
+-- reading turrets every 4.5 tiles on the way. Past the end of a laser or
+-- flamethrower segment a 30-tile gap opens before guns resume, as in the
+-- engine scene 6b: the scout steps on until it sees the gun past the gap and
+-- files the gap. A line that really ends ends
+-- the side once the scout's views cover reach + 8 + 48 tiles past its last
+-- turret. No station and no walk comes within reach + 8 of a seen turret.
+local lags={9,12,14,11,10,13}
+local function lagging(s,op,u,last_tick)
+  local t=op.field_notes.trail
+  local k,tick,result,views,filed=0,200
+  local covered=-math.huge
+  repeat
+    k=k+1
+    local d=op.destination
+    local dx,dy=d.x-u.position.x,d.y-u.position.y
+    local length=math.sqrt(dx*dx+dy*dy)
+    local lag=math.min(lags[(k-1)%#lags+1],length)
+    local stop=point(d.x-lag*dx/length,d.y-lag*dy/length)
+    local planned_from=point(d.x,d.y)
+    while true do
+      local ex,ey=stop.x-u.position.x,stop.y-u.position.y
+      local l=math.sqrt(ex*ex+ey*ey)
+      if l<=4.5 then u.position=stop break end
+      u.position=point(u.position.x+4.5*ex/l,u.position.y+4.5*ey/l)
+      for _,e in ipairs(units) do
+        local p=e.prototype.attack_parameters
+        assert(not p or dist(u.position,e.position)>=p.range^2,"The lagging scout stood inside a turret's reach")
+      end
+      tick=tick+15
+      step(s,op,u,tick,false)
+    end
+    tick=tick+15
+    local probe=t.perimeter
+    local side=probe and {switched=probe.switched,steps=probe.steps}
+    result=step(s,op,u,tick,true)
+    if not filed and side and #(op.field_notes.weak_points or {})>0 then filed=side end
+    if result.position and op.field_notes.stage=="out" then
+      for _,turret in ipairs(t.turrets) do
+        local r=(turret.reach+8)^2
+        assert(dist(result.position,turret.position)>=r-1e-6,"A station lies within reach + 8")
+        assert(segment(planned_from,result.position,turret.position)>=math.min(r,dist(planned_from,turret.position))-1e-6,
+          "A walk planned from the last station comes within reach + 8")
+        assert(segment(u.position,result.position,turret.position)>=math.min(r,dist(u.position,turret.position))-1e-6,
+          "A walk planned from where the scout stands comes within reach + 8")
+      end
+    end
+  until op.field_notes.stage~="out" or tick>=last_tick
+  return filed
+end
+for _,case in ipairs{{"laser",24},{"flame",30}} do
+  local kind,range=case[1],case[2]
+  local s,u,op=fixture(function(p) return math.max(0,p.x)+0.01*p.y end)
+  local t=op.field_notes.trail
+  line(kind,-200,0,8)
+  local gap_from=range+8
+  local resume=gap_from+30+18+8
+  line("gun",resume,300,8)
+  meet(s,op,u,range+4)
+  local filed=lagging(s,op,u,6000)
+  local w
+  for _,row in ipairs(bases.book(s,n).weak_points or op.field_notes.weak_points) do
+    if row.span>=24 and row.position.y>=gap_from-4 and row.position.y<=gap_from+34 then w=row end
+  end
+  assert(w,"The lagging scout did not file the gap past the "..kind.." segment")
+  -- Past lasers the scout files the gap within the side's eight steps. Past
+  -- flamethrowers it stands 38 tiles out and sees the gap's middle only on
+  -- its walk back, where it files it.
+  if kind=="laser" then
+    assert(filed and not filed.switched and filed.steps<=8,"The laser gap was not filed within the side's eight steps")
+  end
+end
+do
+  local s,u,op=fixture(function(p) return math.max(0,p.x)+0.01*p.y end)
+  local t=op.field_notes.trail
+  line("laser",-200,0,8)
+  meet(s,op,u,28)
+  -- The laser line ends at y=0; the scout's first-side views must cover it
+  -- to y=80 (24 + 8 + 48) before the side ends, short of the step cap.
+  local probe=t.perimeter
+  local ended
+  local plan=trail.perimeter_step
+  trail.perimeter_step=function(notes,unit,tick)
+    local before=probe.switched
+    local p,reason=plan(notes,unit,tick)
+    if not before and probe.switched and not ended then
+      ended={steps=#probe.path-1,at=point(unit.position.x,unit.position.y)}
+    end
+    return p,reason
+  end
+  lagging(s,op,u,6000)
+  trail.perimeter_step=plan
+  assert(ended,"The side of a line that ends never ended")
+  assert(ended.steps<8,"The side of a line that ends ran to its step cap")
+  assert(ended.at.y+math.sqrt(40^2-(85-ended.at.x)^2)>=80-1e-6,"The side ended before the scout saw 48 tiles past the line's end")
+  equal(#op.field_notes.weak_points,0,"weak points of a line that ends")
+end
+print("PASS a side ends from what the lagging scout saw: past a gap it steps on to the far turret, a line that ends ends it")

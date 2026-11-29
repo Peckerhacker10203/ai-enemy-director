@@ -887,6 +887,7 @@ local function follow_trail(s,op,unit,tick,arrived,rules)
       notes.bearer=unit.unit_number
     end
     trail.sight(notes,defenses)
+    trail.viewed(notes,unit)
     -- A full turret scan leaves the caution list incomplete: no leg, step or
     -- weak point can be judged from it.
     if defenses.blind then return trail.return_home(op,unit,'blind') end
@@ -902,6 +903,7 @@ local function follow_trail(s,op,unit,tick,arrived,rules)
       notes.bearer=unit.unit_number
     end
     sighted=trail.sight(notes,defenses)
+    trail.viewed(notes,unit)
     -- On the way out a full read judges nothing either; on the way home the
     -- scout only chooses among its own trail points.
     if defenses.blind and notes.stage=='out' then return trail.return_home(op,unit,'blind') end

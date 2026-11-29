@@ -24,9 +24,9 @@ local scout_speed=0.30 -- movement speed of fed-scout-biter (data.lua)
 local reserve,return_slack,return_margin=600,1.25,300
 local turret_guard=64
 local step,steps_per_side,span_min,weak_guard=16,8,24,8
--- A side ends 48 tiles past the last seen cover; a scout off its station by
--- more than 8 tiles first settles at reach + 8 from the line; a station moves
--- out by at most 16 tiles where the line bends away.
+-- A side ends once the scout has seen 48 tiles past the last seen cover; a
+-- scout off its station by more than 8 tiles first settles at reach + 8 from
+-- the line; a station moves out by at most 16 tiles where the line bends away.
 local stray,aligned,bends,cluster=48,8,16,6
 -- Rounding room for a walk that runs exactly at reach + 8 tiles.
 local slack=1e-6
@@ -504,16 +504,49 @@ local function walkable(t,from,unit,p)
   return clear(t,from,p,true) and clear(t,unit.position,p,true)
 end
 
--- The next station 16 tiles along the line. A side ends where no seen turret
--- lies within reach + 8 + 48 tiles of it: the line has ended or turned out
--- of view. Three steps past the last cover let the scout see the far side of
--- a 24-tile gap in a gun or laser line.
+-- The scout's views of the current side: where it stood at each full
+-- inspection and turret read since the side began.
+local function view(probe,p)
+  probe.views=probe.views or {}
+  probe.views[#probe.views+1]=point(p)
+end
+
+function trail.viewed(notes,unit)
+  local t=notes.trail
+  local probe=t and t.perimeter
+  if probe and notes.stage=='out' then view(probe,unit.position) end
+end
+
+-- The line ahead is seen out once the scout's own views have covered reach +
+-- 8 + 48 tiles past the last seen turret along the side's direction, with no
+-- further turret in them: the line has ended or turned out of view. A view
+-- covers the line as far ahead as the scout's sight reaches it across.
+local function seen_out(t,probe,unit)
+  local d,last=probe.dir
+  for _,turret in ipairs(t.turrets) do
+    local u=dot(turret.position,d)
+    if not last or u>last.u or u==last.u and turret.id<last.turret.id then last={u=u,turret=turret} end
+  end
+  if not last then return true end
+  local sight,covered=units.sight(unit),-math.huge
+  local a=last.turret.position
+  for _,v in ipairs(probe.views or {}) do
+    local x,y=v.x-a.x,v.y-a.y
+    local across=x*d.y-y*d.x
+    covered=math.max(covered,x*d.x+y*d.y+math.sqrt(math.max(0,sight*sight-across*across)))
+  end
+  return covered>=last.turret.reach+t.margin+stray
+end
+
+-- The next station 16 tiles along the line, until the scout has seen the
+-- line out. Three steps past the last cover let the scout see the far side
+-- of a 24-tile gap in a gun or laser line.
 local function next_step(t,probe,unit)
-  if probe.steps>=steps_per_side then return end
+  if probe.steps>=steps_per_side or seen_out(t,probe,unit) then return end
   local from=origin(probe,unit)
   local f=local_frame(t,probe,from)
   local p=station(t,f,(frame(f,from))+step)
-  if not (standing(unit,p) and covers(t.turrets,p,t.margin+stray)) then return end
+  if not standing(unit,p) then return end
   -- Where the line bends away, the straight walk cuts toward it; the station
   -- moves out a tile at a time until the walk keeps reach + 8.
   local out=0
@@ -567,6 +600,8 @@ local function advance(t,probe,unit)
   if p then return p end
   if probe.switched then return end
   probe.switched,probe.side,probe.steps,probe.dir=true,-probe.side,0,{x=-probe.dir.x,y=-probe.dir.y}
+  probe.views={}
+  view(probe,unit.position)
   if #probe.path>1 then
     probe.back=#probe.path
     return walk_back(t,probe,unit)
@@ -589,6 +624,7 @@ function trail.perimeter_step(notes,unit,tick)
   if not probe then
     probe=enter(t,unit)
     if not probe then return nil,'blocked' end
+    view(probe,unit.position)
     t.perimeter=probe
   end
   notes.weak_points=notes.weak_points or {}
