@@ -416,3 +416,47 @@ do
   assert(not s.stock[scout.unit_number] and s.scout_jobs[nest.unit_number],'a scout late by 3,600 ticks stayed in the stock')
 end
 print('PASS a scout that cannot get home leaves the stock and is replaced')
+
+-- A stocked animal whose home dies moves to the nearest living member of its
+-- base. With no member left the stock forgets it, which frees its place in
+-- the 96-animal stock, and the minimum stock hatches again elsewhere.
+do
+  local tech=require('campaign.brood_technology')
+  local fair=tech.allowed
+  tech.allowed=function() return {scout=true,ranged=true} end
+  local w=world('medium',true,2)
+  local home,far=w.nests[1],w.nests[2]
+  local sister=w.f.entity('unit-spawner','biter-spawner',20,0,w.f.enemy)
+  combat.on_spawned{spawner=sister}
+  w.account.recon_credits=2
+  w.step(60)
+  w.step(660)
+  local s=storage.fed_brood
+  local scouts=brood.scouts(home)
+  equal(#scouts,2,'hatched scouts')
+  local spitter=w.f.entity('unit',units.nodes.ranged.name,2,1,w.f.enemy)
+  spitter.commandable={set_command=function(c) spitter.commandable.command=c end}
+  s.stock[spitter.unit_number]={unit=spitter,origin=home.unit_number,home=home}
+  s.stock_size,s.local_count[home.unit_number]=s.stock_size+1,s.local_count[home.unit_number]+1
+  w.step(720)
+  home.valid=false
+  require('field.bases').remove(w.s,home.unit_number)
+  w.step(780)
+  for _,u in ipairs{scouts[1],scouts[2],spitter} do
+    local record=s.stock[u.unit_number]
+    assert(record and record.origin==sister.unit_number and record.home==sister,'an orphan was not rehomed to its base')
+  end
+  equal(#brood.scouts(sister),2,'rehomed scouts offered by the living member')
+  assert(s.local_count[sister.unit_number]==3 and not s.local_count[home.unit_number] and s.stock_size==3,
+    'the per-nest count did not move with the rehomed animals')
+  sister.valid=false
+  require('field.bases').remove(w.s,sister.unit_number)
+  s.stock_size=s.stock_size+92
+  w.account.recon_credits=2
+  w.step(840,far)
+  assert(not next(s.stock) and s.stock_size==92 and not s.local_count[sister.unit_number],
+    'orphans of a dissolved base stayed in the stock')
+  assert(s.scout_jobs[far.unit_number],'the freed stock did not hatch again')
+  tech.allowed=fair
+end
+print('PASS orphaned stock moves to its base or leaves the stock')

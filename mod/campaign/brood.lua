@@ -10,6 +10,7 @@ local groups=require("field.recruitment")
 local funnel=require("field.funnel")
 local arrival=require("field.arrival")
 local limits=require("field.command_limits")
+local bases=require("field.bases")
 local nodes=units.nodes
 local brood={record=trials.record,roster=trials.roster,role=units.role,is_siege=units.is_siege,siege_limit=units.siege_limit,
   birth_cost=units.birth_cost,origin=units.origin}
@@ -340,7 +341,34 @@ local function bring_home(s,tick)
   end
 end
 
-local function prune(s,allowed)
+-- A stocked animal belongs to its home's base. When the home dies it moves
+-- to the living member of that base nearest to it and, outside a party,
+-- walks there; with no member left it leaves the stock as a plain unit once
+-- it is in no party. A record from before 0.7.3 names no home.
+local function rehome(s,id,record,tick)
+  local combat=storage.fed_combat
+  local u,home=record.unit,record.home
+  if not home then return end
+  if home.valid then
+    local base=bases.of(combat,home)
+    record.base=base and base.id or record.base
+    return
+  end
+  local free=not u.commandable.parent_group
+  local nest=bases.home(combat,bases.get(combat,record.base),u)
+  if not nest then
+    if free then forget(s,id,record) end
+    return
+  end
+  local old,new=record.origin,nest.unit_number
+  local left=s.local_count[old]-1
+  s.local_count[old]=left>0 and left or nil
+  s.local_count[new]=(s.local_count[new] or 0)+1
+  record.origin,record.home=new,nest
+  if free then brood.release(u,tick) end
+end
+
+local function prune(s,allowed,tick)
   for id,record in pairs(s.stock) do
     local u=record.unit
     if u.valid and u.force==game.forces.enemy and not allowed[units.branch(u.name)] then
@@ -356,7 +384,8 @@ local function prune(s,allowed)
       record.quarantined=nil
       units.wait_at_nest(u)
     end
-    if not record.unit.valid then forget(s,id,record) end
+    if not record.unit.valid then forget(s,id,record)
+    elseif record.unit.force==game.forces.enemy then rehome(s,id,record,tick) end
   end
 end
 
@@ -394,7 +423,8 @@ local function hatch(s,jobs,id,tick,rules,allowed)
     if not pos then break end
     local u=surface.create_entity{name=node.name,position=pos,force=j.nest.force}
     if not u or not u.valid then break end
-    s.stock[u.unit_number]={unit=u,origin=id,home=j.nest}
+    local base=bases.of(storage.fed_combat,j.nest)
+    s.stock[u.unit_number]={unit=u,origin=id,home=j.nest,base=base and base.id}
     units.wait_at_nest(u)
     s.stock_size=s.stock_size+1;s.local_count[id]=(s.local_count[id] or 0)+1
     s.born=s.born+1;j.remaining=j.remaining-1
@@ -429,7 +459,7 @@ function brood.update(tick,rules,nursery)
   local allowed
   if s and (s.active or s.maneuver or s.project or next(s.stock) or next(s.jobs) or next(s.scout_jobs)) then
     allowed=tech.allowed(game.forces.enemy,true)
-    prune(s,allowed)
+    prune(s,allowed,tick)
     bring_home(s,tick)
     if s.active and not allowed[s.active] then s.active=nil end
     if s.maneuver and not allowed[s.maneuver] then s.maneuver=nil end

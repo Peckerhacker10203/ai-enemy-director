@@ -93,7 +93,7 @@ print('PASS a scout scans 40 tiles, others stay capped at 36')
 local groups=require('field.recruitment')
 local enemy={index=2,get_evolution_factor=function() return 0 end,
   get_friend=function() return false end,get_cease_fire=function() return false end}
-local nest={force=enemy,unit_number=7}
+local nest={force=enemy,unit_number=7,valid=true}
 defines={command={stop=1,wander=2,compound=3},distraction={none=0,by_enemy=1}}
 storage={fed_brood={stock={},stock_size=0,local_count={},jobs={},scout_jobs={}}}
 local function stocked(name,number)
