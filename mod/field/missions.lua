@@ -240,15 +240,18 @@ local function at_home(op)
   return homeward(op) and arrival.reached(op,op.destination,true)
 end
 
--- Reconnaissance that ends at home has returned. Its carrier lost, or its
--- deadline passed with the carrier away, the base records a lost route.
+-- Reconnaissance that ends at home has returned, and so has a relay that
+-- delivered its report to the receiving base. Its carrier lost, or its
+-- deadline passed with the carrier away, the base records a lost route. Any
+-- other end failed. A lead that ends here was never handed over.
 local function finish(s,op,tick,outcome,reason)
-  if kinds.is_recon(op.spec.kind) then
-    if outcome=='success' and at_home(op) then funnel.count("recon_returned",1,op.spec.kind)
+  local kind=op.spec.kind
+  if kinds.is_recon(kind) then
+    if outcome=='success' and (at_home(op) or kind=='relay') then funnel.count("recon_returned",1,kind)
     elseif reason=='carrier lost' or (reason=='mission deadline' and not at_home(op)) then
       intelligence.record_loss(s,op,tick)
-    end
-  end
+    else funnel.count("recon_failed",1,kind) end
+  elseif kind=='lead' then funnel.count("leads_failed",1,kind) end
   if op.large_lead then bridge.cancel('operation','muster:'..op.id) end
   local book=op.spec.kind=='probe' and bases.book(s,op.nest)
   local route=book and book.approved

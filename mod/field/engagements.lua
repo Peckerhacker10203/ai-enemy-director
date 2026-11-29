@@ -158,6 +158,7 @@ local function start(s,rules,tick,nest,target,kind,model,group,first,count,trip,
   if not first_order or not orders.apply_order(op,1,options,first_order.id,tick) then return end
   intelligence.observe_industry(op,tick)
   s.operations[op.id] = op
+  funnel.count("raids_launched",1,op.kind)
   engagements.touch(s,nest.unit_number)
   return op.id, count
 end
@@ -449,6 +450,7 @@ local function model_order(op, options, tick)
 end
 
 local function finish(s,op,tick,reason)
+  funnel.count("raids_ended",1,op.kind)
   if not op.model then return end
   if reason=='ownership changed' and op.battle and op.battle.corridor and s.corridors then
     local counters=s.corridors.counts

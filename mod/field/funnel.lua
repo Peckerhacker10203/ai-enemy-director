@@ -1,8 +1,12 @@
 local funnel={}
 
 -- Support counts of the scouting and raid funnel. They never steer a decision.
-local KEYS={"recon_launched","recon_returned","recon_lost","recon_timeout","cards_delivered",
-  "leads_offered","leads_chosen","leads_mustered","leads_departed","leads_confirmed","paid_objective_hits",
+-- Every launched party ends in one outcome: reconnaissance returned, lost,
+-- timed out or failed; a lead (counted as mustered) confirmed or failed; an
+-- operation ended. A chosen lead that never launches is unlaunched.
+local KEYS={"recon_launched","recon_returned","recon_lost","recon_timeout","recon_failed","cards_delivered",
+  "leads_offered","leads_chosen","leads_unlaunched","leads_mustered","leads_departed","leads_confirmed","leads_failed",
+  "raids_launched","raids_ended","paid_objective_hits",
   "command_failures","command_reissues","lost_routes","escorts_offered","escorts_launched",
   "scouts_hatched_auto","scouts_hatched_model"}
 local KINDS={"scout","trail","escort","relay","search","probe","survey","lead","objective","defend","colony","joint"}

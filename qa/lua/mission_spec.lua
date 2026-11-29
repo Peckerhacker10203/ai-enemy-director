@@ -1,4 +1,5 @@
 package.path='mod/?.lua;'..package.path
+storage={}
 local first={valid=true,health=100,unit_number=11,position={x=0,y=0},commandable={},prototype={speed=.2}}
 local group={valid=true,unique_id=9,is_script_driven=true,members={first}}
 first.commandable.parent_group=group

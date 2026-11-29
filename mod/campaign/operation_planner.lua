@@ -518,101 +518,110 @@ function planner.model_operation(offer,tick,options,gate)
       return
     end
     local focus,available=limits(s,link,offer,tick)
-    for _,original in ipairs(snapshot) do
-      local v=original
-      if v.id==chosen then
-        if v.kind=='lead' then funnel.count("leads_chosen",1,"lead") end
-        if not slot_open(v,offer) then return end
-        if contradicts(focus,v) then
-          link.last_constraint={tick=tick,plan=link.plan.reference,action=v.id,reason='competing-focus',stale=true}
-          return
-        end
-        v=reserve_option(v,available,link.plan)
-        if not v then return end
-        if available and v.kind~='defend' then offer.recruit_limit=math.min(offer.recruit_limit,available) end
-        if order and (available and v.kind~='defend' or focus and v.id==focus.id) then
-          order.plan,order.source,order.intent=link.plan.reference,link.plan.author,link.plan.id
-          order.followed=not link.plan.stage or order.followed
-        end
-      end
-      if v.id==chosen and v.kind=='save' then
-        local account=storage.fed_director
-        if link.plan and link.plan.author=='mother-brain' and link.plan.expires>=tick then return end
-        local current=not v.source or (contacts.is_nest(v.source.nest) and v.source.nest.active and contacts.is_objective(v.source.target)
-          and contacts.at_nest(v.source.nest,v.source.target))
-        if current and account.credits<v.points and (offer.bank_room or offer.saving_limit or 0)>=v.points then
-          directives.accept(link,v.id,storage.fed_generation,tick,v.area,v.source,operations_model(link),order and order.order)
-          session.applied('operation')
-        end
-        return
-      end
-      if v.id==chosen and v.kind=="joint" then
-        if order then order.selected=chosen end
-        local id,count=joint.accept(s,v,offer,tick,order)
-        if id then
-          session.cancel("plan","front")
-          link.plan_purchases,s.awaiting_plan=nil,nil
-        end
-        return launched(id,count,'front')
-      end
-      if v.id==chosen and v.source=='scouts' then
-        if brood.choose_scouts(v.nest,tick,offer) then session.applied("operation") end
-        return
-      end
-      if v.id==chosen and v.source=='brood' and eligible(s,v,offer,tick) then
-        if actions.purchase(v,tick,offer) then session.applied("operation") end
-        return
-      end
-      if v.id==chosen and v.id~='wait' and eligible(s,v,offer,tick) then
-        if v.kind=='objective' and v.cover_band~=nil and contacts.at_nest(v.nest,v.target) then
-          local front,risk,guns,approach=contacts.front_key(v.nest,v.target)
-          local rank,purpose=target_purpose.observe(v.target,v.nest)
-          local changed_purpose=v.purpose~=nil and v.purpose~=purpose
-          if changed_purpose or front~=v.front or cover_band(guns,approach,front)~=v.cover_band or
-              math.min(6,approach or 0)~=math.min(6,v.approach_guns or 0) then
-            link.last_constraint={tick=tick,action=v.id,reason=changed_purpose and 'changed-purpose' or 'changed-cover',stale=true}
-            if not original.reconsidered then
-              original.purpose_rank,original.purpose=rank,purpose
-              describe_raid(original,front,risk,guns,approach)
-              original.reconsidered=true
-              submit_wave(s,{brief='Observed conditions changed. Reconsider the raid, another mission, or hold.',
-                sector=contacts.sector(v.nest.position),candidates=snapshot},link,tick,offer)
-            end
+    local lead_chosen=false
+    local function apply()
+      for _,original in ipairs(snapshot) do
+        local v=original
+        if v.id==chosen then
+          if v.kind=='lead' then
+            funnel.count("leads_chosen",1,"lead")
+            lead_chosen=true
+          end
+          if not slot_open(v,offer) then return end
+          if contradicts(focus,v) then
+            link.last_constraint={tick=tick,plan=link.plan.reference,action=v.id,reason='competing-focus',stale=true}
             return
           end
-        end
-        local function dispatch(id,count)
-          if id and order then
-            order.selected=chosen
-            local target=v.target and v.target.valid and v.target or v.report
-            local can_plan=not alarm and (not link.plan or link.plan.expires<tick or (link.plan.author~='mother-brain' and not link.plan.stage))
-            if can_plan and (v.kind=='probe' or v.kind=='survey') and v.contact_id then
-              local intent=v.kind=='survey' and 'verify-supply' or 'test-route'
-              directives.accept(link,intent,storage.fed_generation,tick,contacts.sector(v.nest.position),
-                {goal=v.contact_id,origin=v.nest.unit_number},operations_model(link),order.order)
-              order.plan,order.intent,order.stage,order.followed=order.order,intent,'recon',true
-            elseif can_plan and target and v.kind~='defend' then
-              directives.accept(link,'focus:'..target.unit_number,storage.fed_generation,tick,contacts.sector(v.nest.position),nil,operations_model(link),order.order)
-            end
-            session.assign(id,order,tick,v.front)
+          v=reserve_option(v,available,link.plan)
+          if not v then return end
+          if available and v.kind~='defend' then offer.recruit_limit=math.min(offer.recruit_limit,available) end
+          if order and (available and v.kind~='defend' or focus and v.id==focus.id) then
+            order.plan,order.source,order.intent=link.plan.reference,link.plan.author,link.plan.id
+            order.followed=not link.plan.stage or order.followed
           end
-          return launched(id,count,slot_class(v))
         end
-        if v.kind=='colony' then return dispatch(colonies.launch(v,offer,tick)) end
-        offer.garrison=(offer.reserve and 3 or 2)+colonies.garrison(v.nest)
-        if v.source=='intel' then return dispatch(missions.launch(s,v,offer,tick)) end
-        local defense=v.kind=="defend"
-        if v.capacity then
-          offer.recruit_limit=math.min(offer.recruit_limit,v.capacity)
-          if not defense and v.capacity>6 and offer.recruit_limit<math.ceil(v.capacity*.75) then return end
+        if v.id==chosen and v.kind=='save' then
+          local account=storage.fed_director
+          if link.plan and link.plan.author=='mother-brain' and link.plan.expires>=tick then return end
+          local current=not v.source or (contacts.is_nest(v.source.nest) and v.source.nest.active and contacts.is_objective(v.source.target)
+            and contacts.at_nest(v.source.nest,v.source.target))
+          if current and account.credits<v.points and (offer.bank_room or offer.saving_limit or 0)>=v.points then
+            directives.accept(link,v.id,storage.fed_generation,tick,v.area,v.source,operations_model(link),order and order.order)
+            session.applied('operation')
+          end
+          return
         end
-        local protected=v.defended_nest and (3+colonies.garrison(v.nest))
-        local id,count=engagements.launch(s,offer,tick,v.nest,v.target,v.kind,true,v.capacity,protected)
-        if id and defense then s.alarm=nil end
-        return dispatch(id,count)
+        if v.id==chosen and v.kind=="joint" then
+          if order then order.selected=chosen end
+          local id,count=joint.accept(s,v,offer,tick,order)
+          if id then
+            session.cancel("plan","front")
+            link.plan_purchases,s.awaiting_plan=nil,nil
+          end
+          return launched(id,count,'front')
+        end
+        if v.id==chosen and v.source=='scouts' then
+          if brood.choose_scouts(v.nest,tick,offer) then session.applied("operation") end
+          return
+        end
+        if v.id==chosen and v.source=='brood' and eligible(s,v,offer,tick) then
+          if actions.purchase(v,tick,offer) then session.applied("operation") end
+          return
+        end
+        if v.id==chosen and v.id~='wait' and eligible(s,v,offer,tick) then
+          if v.kind=='objective' and v.cover_band~=nil and contacts.at_nest(v.nest,v.target) then
+            local front,risk,guns,approach=contacts.front_key(v.nest,v.target)
+            local rank,purpose=target_purpose.observe(v.target,v.nest)
+            local changed_purpose=v.purpose~=nil and v.purpose~=purpose
+            if changed_purpose or front~=v.front or cover_band(guns,approach,front)~=v.cover_band or
+                math.min(6,approach or 0)~=math.min(6,v.approach_guns or 0) then
+              link.last_constraint={tick=tick,action=v.id,reason=changed_purpose and 'changed-purpose' or 'changed-cover',stale=true}
+              if not original.reconsidered then
+                original.purpose_rank,original.purpose=rank,purpose
+                describe_raid(original,front,risk,guns,approach)
+                original.reconsidered=true
+                submit_wave(s,{brief='Observed conditions changed. Reconsider the raid, another mission, or hold.',
+                  sector=contacts.sector(v.nest.position),candidates=snapshot},link,tick,offer)
+              end
+              return
+            end
+          end
+          local function dispatch(id,count)
+            if id and order then
+              order.selected=chosen
+              local target=v.target and v.target.valid and v.target or v.report
+              local can_plan=not alarm and (not link.plan or link.plan.expires<tick or (link.plan.author~='mother-brain' and not link.plan.stage))
+              if can_plan and (v.kind=='probe' or v.kind=='survey') and v.contact_id then
+                local intent=v.kind=='survey' and 'verify-supply' or 'test-route'
+                directives.accept(link,intent,storage.fed_generation,tick,contacts.sector(v.nest.position),
+                  {goal=v.contact_id,origin=v.nest.unit_number},operations_model(link),order.order)
+                order.plan,order.intent,order.stage,order.followed=order.order,intent,'recon',true
+              elseif can_plan and target and v.kind~='defend' then
+                directives.accept(link,'focus:'..target.unit_number,storage.fed_generation,tick,contacts.sector(v.nest.position),nil,operations_model(link),order.order)
+              end
+              session.assign(id,order,tick,v.front)
+            end
+            return launched(id,count,slot_class(v))
+          end
+          if v.kind=='colony' then return dispatch(colonies.launch(v,offer,tick)) end
+          offer.garrison=(offer.reserve and 3 or 2)+colonies.garrison(v.nest)
+          if v.source=='intel' then return dispatch(missions.launch(s,v,offer,tick)) end
+          local defense=v.kind=="defend"
+          if v.capacity then
+            offer.recruit_limit=math.min(offer.recruit_limit,v.capacity)
+            if not defense and v.capacity>6 and offer.recruit_limit<math.ceil(v.capacity*.75) then return end
+          end
+          local protected=v.defended_nest and (3+colonies.garrison(v.nest))
+          local id,count=engagements.launch(s,offer,tick,v.nest,v.target,v.kind,true,v.capacity,protected)
+          if id and defense then s.alarm=nil end
+          return dispatch(id,count)
+        end
       end
     end
-    return
+    local id,count,class=apply()
+    -- A chosen lead that does not launch is counted, whatever stopped it.
+    if lead_chosen and not id then funnel.count("leads_unlaunched",1,"lead") end
+    return id,count,class
   end
   local draft=s.awaiting_plan
   if draft then
@@ -766,7 +775,8 @@ function planner.model_operation(offer,tick,options,gate)
               -- more than six gather at a muster point first.
               if spec.kind=='lead' and engagements.goal_available(s,spec.contact_id) then
                 local count=front_recruits.lead_capacity(s,spec,tick,offer,stock)
-                if count>0 then spec.capacity,spec.limit=count,count end
+                if count>0 then spec.capacity,spec.limit=count,count
+                else count_reason(review,'lead_no_capacity') end
                 if spec.report and count>6 then
                   spec.label=string.format("Muster %d for reported %s (%s) at %d,%d; confirm on arrival",count,
                     spec.report.name,spec.purpose or spec.report.type,math.floor(spec.report.position.x),math.floor(spec.report.position.y))

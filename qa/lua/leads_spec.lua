@@ -125,13 +125,16 @@ end
 -- 0.2 take 750 ticks, which fit after a delivery at 720 long after the
 -- sighting's own 1,800 ticks have passed, and no longer fit near its end.
 do
-  local _,s,n,target,rules=world(12)
+  local _,s,n,target,rules,opts=world(12)
   local spec
   for _,v in ipairs(intel.propose(s,n,2700,rules)) do if v.kind=='lead' and v.contact_id==target.unit_number then spec=v end end
   assert(spec and spec.report and spec.fresh_until==720+3600,'A delivered card did not yield a lead with a report')
   local offer=budget.offer(storage.fed_director,rules,2700,0,false)
   assert(fronts.lead_capacity(s,spec,2700,offer,{})>0,'A 150-tile lead at speed 0.2 did not fit its window')
   assert(fronts.lead_capacity(s,spec,4320-839,offer,{})==0,'A lead that cannot arrive within its window was sized')
+  planner.model_operation(budget.offer(storage.fed_director,rules,3540,0,false),3540,opts)
+  local row=s.raid_reviews[#s.raid_reviews]
+  assert(row.lead_no_capacity==1,'A drafted lead without capacity was not counted as a review reason')
 end
 print('PASS lead capacity checks a 150-tile march at speed 0.2 against the delivery-based window')
 
@@ -174,6 +177,9 @@ local function lead_raid(moved)
   for _,u in ipairs(trip.group.members) do u.position=point(trip.destination.x,trip.destination.y) end
   trips.update(s,1200,rules)
   assert(not s.missions[gid],'The lead did not end at home')
+  counts=funnel.status()
+  assert(counts.leads_failed==1 and counts.leads_mustered==counts.leads_confirmed+counts.leads_failed,
+    'A lead that ended at home was not counted as failed')
   for _,card in ipairs(bases.book(s,n).cards) do
     assert(card.id~=target.unit_number,'The notebook kept a card its lead did not confirm')
   end
@@ -181,6 +187,63 @@ end
 lead_raid(false)
 lead_raid(true)
 print('PASS a lead takes the normal raid capacity, launches 5 without a muster and confirms its goal on arrival')
+
+-- Every launched party ends in exactly one counted outcome: a scout that
+-- returns, a lead handed over to an operation, a second scout and the
+-- operation both ended when the mode changes. Control counts a launched
+-- reconnaissance party when it books it; the scene books as control does.
+do
+  local f,s,n,target,rules,opts,state=world(8)
+  funnel.count('recon_launched',1,'scout')
+  local offer=assert(budget.offer(state,rules,900,0,false))
+  local garrison=(offer.reserve and 3 or 2)+require('campaign.colonies').garrison(n)
+  for _=1,5+garrison-8 do f.guard(n,'small-biter') end
+  planner.model_operation(offer,900,opts)
+  local spec
+  for _,v in ipairs(s.proposed or {}) do if v.kind=='lead' then spec=v end end
+  local pending=storage.fed_link.pending['operation:front']
+  session.receive{source_port=10,player_index=1,tick=906,payload=helpers.table_to_json{v=1,kind='choice',world='w',
+    session='s',role='operation',group='front',request=pending.request,generation=pending.generation,option=spec.id}}
+  local gid=assert(planner.model_operation(offer,915,opts),'The lead did not launch')
+  for _,u in ipairs(s.missions[gid].group.members) do u.position=point(150) end
+  trips.update(s,1140,rules)
+  assert(s.operations[gid],'The lead was not handed over')
+  f.guard(n,'small-biter')
+  local second
+  for _,v in ipairs(intel.propose(s,n,1200,rules)) do if v.kind=='scout' then second=v end end
+  assert(second and trips.launch(s,second,budget.offer(state,rules,1200,0,false),1200),'The second scout did not launch')
+  funnel.count('recon_launched',1,'scout')
+  trips.suspend(s,1260)
+  combat.suspend()
+  local c=funnel.status()
+  assert(c.recon_returned==1 and c.recon_failed==1 and c.leads_confirmed==1 and c.raids_launched==1,'The scene missed a stage')
+  assert(c.recon_launched==c.recon_returned+c.recon_lost+c.recon_timeout+c.recon_failed,'A reconnaissance party ended uncounted')
+  assert(c.leads_mustered==c.leads_confirmed+c.leads_failed,'A lead ended uncounted')
+  assert(c.raids_launched==c.raids_ended,'An operation ended uncounted')
+  assert(c.by_kind.recon_failed.scout==1 and c.by_kind.raids_ended.objective==1,'An outcome lost its kind')
+end
+print('PASS every launched party ends in one counted outcome')
+
+-- A chosen lead that cannot launch, here because every front is taken when
+-- the reply arrives, is counted as unlaunched.
+do
+  local f,s,n,target,rules,opts,state=world(8)
+  local offer=assert(budget.offer(state,rules,900,0,false))
+  local garrison=(offer.reserve and 3 or 2)+require('campaign.colonies').garrison(n)
+  for _=1,5+garrison-8 do f.guard(n,'small-biter') end
+  planner.model_operation(offer,900,opts)
+  local spec
+  for _,v in ipairs(s.proposed or {}) do if v.kind=='lead' then spec=v end end
+  local pending=storage.fed_link.pending['operation:front']
+  session.receive{source_port=10,player_index=1,tick=906,payload=helpers.table_to_json{v=1,kind='choice',world='w',
+    session='s',role='operation',group='front',request=pending.request,generation=pending.generation,option=spec.id}}
+  offer.front_gate='fronts_full'
+  assert(not planner.model_operation(offer,915,opts),'A lead launched without a free front')
+  local c=funnel.status()
+  assert(c.leads_chosen==1 and c.leads_unlaunched==1 and c.by_kind.leads_unlaunched.lead==1,
+    'A chosen lead that did not launch was not counted')
+end
+print('PASS a chosen lead that does not launch is counted as unlaunched')
 
 -- A field hit gets the same window from its filing at the base. A hit that
 -- names its target beyond the nest's sight gets a dated report, and with
