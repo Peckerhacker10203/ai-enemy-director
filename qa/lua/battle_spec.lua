@@ -254,6 +254,23 @@ rally.update(registry,2550,rules)
 assert(not registry.rally and not x.battle.recall and y.battle.recall,
   'a lost operation role did not send the ready group on and recall the other')
 storage.fed_link.roles.operation='ready'
+-- A rally records its paid costs when it begins: a role lost on the first
+-- update after that, or a rally saved without its costs and loaded while the
+-- role is not ready, resolves unanswered. Not yet gathered, nothing is recalled.
+for _,saved in ipairs{false,true} do
+  local p,q=operation(radar),operation(turret,8)
+  for _,v in ipairs{p,q} do take(v,'objective',2700) end
+  registry={operations={[p.id]=p,[q.id]=q}}
+  rally.update(registry,2760,rules)
+  assert(registry.rally and registry.rally.costs[p.id]==p.cost and registry.rally.costs[q.id]==q.cost,
+    'a new rally did not record its paid costs')
+  if saved then registry.rally.costs=nil end
+  storage.fed_link.roles.operation='lost'
+  rally.update(registry,2775,rules)
+  assert(not registry.rally and not p.battle.recall and not q.battle.recall,
+    'a rally that lost its role before gathering did not resolve unanswered')
+  storage.fed_link.roles.operation='ready'
+end
 local combat=require('field.engagements')
 local trip=operation(radar)
 trip.destination=trip.scout.position

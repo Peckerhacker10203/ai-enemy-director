@@ -76,7 +76,9 @@ local function begin(s,tick,rules,link)
       if #ids_in_rally>=2 and bridge.request("operation","rally",storage.fed_generation,tick,150,
           #ids_in_rally.." paid groups from distinct nests approach the same outpost. Coordinate their arrival?",
           {{id="gather",label="Gather before a joint advance"},{id="separate",label="Continue independently"}},lead.sector) then
-        s.rally={ids=ids_in_rally,points=points,expires=tick+150,session=link.session,generation=storage.fed_generation}
+        local costs={}
+        for _,id in ipairs(ids_in_rally) do costs[id]=s.operations[id].cost end
+        s.rally={ids=ids_in_rally,points=points,costs=costs,expires=tick+150,session=link.session,generation=storage.fed_generation}
         return
       end
     end
@@ -131,15 +133,16 @@ function rally.update(s,tick,rules)
     r.points={[r.a]=r.pa,[r.b]=r.pb}
     if r.release then r.offered={[r.a]=true,[r.b]=true} end
   end
+  if r and not r.costs then
+    -- Preserve a rendezvous saved before it recorded its paid costs.
+    r.costs={}
+    for _,id in ipairs(r.ids) do r.costs[id]=s.operations[id] and s.operations[id].cost or 0 end
+  end
   if not link or not link.roles or link.roles.operation~="ready" then
     if r then stop(s,tick,unanswered(s,r,tick)) end
     return
   end
   if not r then return begin(s,tick,rules,link) end
-  if not r.costs then
-    r.costs={}
-    for _,id in ipairs(r.ids) do r.costs[id]=s.operations[id] and s.operations[id].cost or 0 end
-  end
   if link.session~=r.session then stop(s,tick,unanswered(s,r,tick)) return end
   if storage.fed_generation~=r.generation then
     if not r.gather then stop(s,tick,false) return end
