@@ -150,11 +150,13 @@ end
 
 -- A trail takes the nest's stocked scout. An escort adds up to four ordinary
 -- units of the nest, no more than the bank and the recruit limit pay for, so
--- the booking accepts every group that forms; it needs at least one.
+-- the booking accepts every group that forms; it needs at least one. A
+-- stocked scout that cannot join leaves the trip to the next one by unit
+-- number; when none can, nothing launches.
 local function trail_party(spec,rules)
-  local stocked=brood.take_scout(spec.nest)
-  if not stocked then return end
-  local party={stocked}
+  local scouts=brood.scouts(spec.nest)
+  if #scouts==0 then return end
+  local escorts={}
   if spec.kind=='escort' then
     local account=storage.fed_director
     local room=math.min(trail.escorts,rules.recruit_limit or 0,account and account.credits or 0)
@@ -163,9 +165,14 @@ local function trail_party(spec,rules)
     for _,u in ipairs(free) do if not units.is_siege(u.name) then ordinary[#ordinary+1]=u end end
     room=math.min(room,#ordinary,#free-(rules.garrison or (rules.reserve and 3 or 2)))
     if room<1 then return end
-    for i=1,room do party[#party+1]=ordinary[i] end
+    for i=1,room do escorts[i]=ordinary[i] end
   end
-  return stocked_party(spec.nest,stocked,party)
+  for _,stocked in ipairs(scouts) do
+    local party={stocked}
+    for _,u in ipairs(escorts) do party[#party+1]=u end
+    local group,scout,count=stocked_party(spec.nest,stocked,party)
+    if group then return group,scout,count end
+  end
 end
 
 -- Other reconnaissance prefers a stocked scout of the nest and sends an

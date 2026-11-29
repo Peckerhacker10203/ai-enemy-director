@@ -467,3 +467,41 @@ do
   assert(w.s.missions[id].scout==scout and not scout.commandable.command,'other reconnaissance changed its members\' commands')
 end
 print('PASS trail and escort members follow their group undistracted, from launch and after re-forming')
+
+-- A stocked scout the engine will not admit to a trail's group leaves the
+-- trip to the next stocked scout by unit number, for a trail and an escort.
+-- When none can join, nothing launches and nothing is counted.
+do
+  local function stubborn(u)
+    local commandable=u.commandable
+    u.commandable=setmetatable({},{__index=commandable,
+      __newindex=function(t,k,v) if k~='parent_group' then rawset(t,k,v) end end})
+  end
+  local w=world(6)
+  local first,second=w.scout(),w.scout()
+  assert(first.unit_number<second.unit_number,'the scene needs the refused scout first')
+  stubborn(first)
+  local offer=w.offer(200)
+  local id=missions.launch(w.s,assert(w.offered('trail',200,offer)),offer,200)
+  local op=assert(id and w.s.missions[id],'a scout that could not join kept the trail from launching')
+  assert(op.scout==second and second.commandable.parent_group==op.group and not first.commandable.parent_group,
+    'the trail did not go with the next stocked scout')
+  w=world(6)
+  first,second=w.scout(),w.scout()
+  stubborn(first)
+  w.book().lost_routes={{heading=30,sector='nauvis/1,0',seen=500},{heading=0,sector='nauvis/1,0',seen=400}}
+  offer=w.offer(600)
+  local count
+  id,count=missions.launch(w.s,assert(w.offered('escort',600,offer)),offer,600)
+  op=assert(id and w.s.missions[id],'a scout that could not join kept the escort from launching')
+  assert(op.scout==second and count==5,'the escort did not go with the next stocked scout and its escorts')
+  w=world(6)
+  first,second=w.scout(),w.scout()
+  stubborn(first)
+  stubborn(second)
+  offer=w.offer(200)
+  assert(not missions.launch(w.s,assert(w.offered('trail',200,offer)),offer,200),'a trail launched with no scout in it')
+  assert(next(w.s.missions)==nil and counted('recon_launched','trail')==0,'a trail that never formed left a trace')
+  for _,u in ipairs(w.escorts) do assert(not u.commandable.parent_group,'an escort was left in a party') end
+end
+print('PASS a stocked scout that cannot join leaves the trail or escort to the next one')
