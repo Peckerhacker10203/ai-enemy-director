@@ -11,6 +11,24 @@ A scout makes it home from your outpost. The next wave can head for the power po
 - **The next wave can have a different mix.** With **Use past experience** enabled, the colony weighs damage and losses from comparable attacks at the same front. Across water, spitters may reach a target the biters cannot surround. Watch for incoming groups on radar or wire a powered **Swarm sensor** to your circuit network.
 - **Nests can breed new variants.** A nest short of ranged attackers can hatch four green **reserve spitters**. They have a medium spitter’s reach, so a basic gun turret can fire first. Amber **runner biters** are faster and more fragile than big biters. Blue **armored biters** are slower and tougher. Violet **siege spitters** come later and attack from farther away. Before the colony can research them, every hostile player force must be able to field a stationary turret that outranges them by at least two tiles. The siege warning gives you their range and time to cover the approach.
 
+<details>
+<summary>How does a sighting become a group order?</summary>
+
+[![Factorio offers affordable missions, Liquid chooses one, and Laya can react when a group finds a way through the wall.](docs/publication/diagrams/decision-path.svg)](docs/publication/diagrams/decision-path.svg)
+
+[Follow a raid from the first sighting to the order in the field](docs/How-the-director-works.md#from-sightings-to-orders)
+
+</details>
+
+<details>
+<summary>Why did two identical radars draw different raid groups?</summary>
+
+[![In eight-animal trials, six spitters dealt 72 damage across a water channel. On open ground, six biters dealt 192 damage to the same radar design.](docs/publication/diagrams/front-memory.svg)](docs/publication/diagrams/front-memory.svg)
+
+[See how the colony uses each front’s results to choose its next group](docs/How-the-director-works.md#what-the-colony-remembers)
+
+</details>
+
 ## Install and play
 
 | Your Factorio version | Matching release |
