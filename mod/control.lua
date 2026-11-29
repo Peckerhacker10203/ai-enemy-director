@@ -44,6 +44,7 @@ local function initialize()
   native_economy.sync(options)
   session.init()
   battle.reindex_escorts(storage.fed_combat)
+  missions.migrate(storage.fed_combat)
   if existing then corridor.reconfigure(storage.fed_combat) end
   if not storage.fed_director then storage.fed_director = budget.new(game.tick,budget.rules(options)) end
   if not storage.fed_generation then storage.fed_generation = 1 end

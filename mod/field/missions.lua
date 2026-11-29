@@ -83,6 +83,25 @@ end
 missions.owned=owned
 missions.deadline=deadlines.at
 
+-- The deadline covers the planned walk in straight legs: from the given
+-- point out through the departure and any final position, then home.
+local function schedule(op,from,departure,tick)
+  local path={from}
+  if departure then
+    path[#path+1]=departure
+    if op.spec.final_position then path[#path+1]=op.spec.final_position end
+  end
+  path[#path+1]=op.origin
+  op.deadline=missions.deadline(deadlines.length(path),deadlines.slowest(op.group.members),tick)
+end
+
+-- Missions saved before deadlines were planned keep the old fixed limit.
+function missions.migrate(s)
+  for _,op in pairs(s and s.missions or {}) do
+    if not op.deadline then op.deadline=op.started+3600 end
+  end
+end
+
 function missions.launch(s,spec,rules,tick)
   if not intelligence.eligible(s,spec,tick,rules) then return end
   s.missions=s.missions or {}
@@ -129,13 +148,8 @@ function missions.launch(s,spec,rules,tick)
     op.leave_after,op.first_leg=tick+180,departure
     walk(op,op.origin)
   else walk(op,departure) end
-  -- The deadline covers the planned round trip in straight legs.
-  local path={op.origin}
-  if large then path[#path+1]=op.battle.muster.point end
-  path[#path+1]=departure
-  if spec.final_position then path[#path+1]=spec.final_position end
-  path[#path+1]=op.origin
-  op.deadline=missions.deadline(deadlines.length(path),deadlines.slowest(group.members),tick)
+  -- A muster keeps its own deadline; the march is scheduled when it ends.
+  if not large then schedule(op,op.origin,departure,tick) end
   s.missions[op.id]=op
   return op.id,count
 end
@@ -173,15 +187,19 @@ function missions.update(s,tick,rules)
       result={outcome='aborted',reason='group ownership changed'}
     elseif not op.nest.valid or not op.nest.active or op.nest.surface.peaceful_mode or op.nest.surface.no_enemies_mode then
       result={outcome='aborted',reason='origin unavailable'}
-    elseif tick>=op.deadline then
-      result={outcome='failure',reason='mission deadline'}
     elseif op.large_lead and op.battle.muster then
+      local point=op.battle.muster.point
       local decision=battle.muster_decision(op,tick,tick<=op.spec.fresh_until)
-      if decision=='advance' then walk(op,op.first_leg)
+      if decision=='advance' then
+        walk(op,op.first_leg)
+        schedule(op,point,op.first_leg,tick)
       elseif decision=='recall' then
         op.field_notes.stage='home'
         walk_home(op,unit)
+        schedule(op,point,nil,tick)
       end
+    elseif tick>=op.deadline then
+      result={outcome='failure',reason='mission deadline'}
     elseif op.leave_after then
       if tick>=op.leave_after then
         walk(op,op.first_leg)

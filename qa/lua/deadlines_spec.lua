@@ -62,6 +62,56 @@ do
   assert(s.missions[id].deadline==2000+math.ceil((200+math.sqrt(20000))/.3*1.4)+600,
     'an approach leg to the final position counts toward the planned path')
   missions.suspend(s,2100)
+  -- A mission saved before deadlines were planned has none. The migration
+  -- gives it the old fixed limit, and the trip then ends cleanly there.
+  courier_speed=.2
+  spec={source='intel',kind='scout',id='saved',nest=nest,position={x=300,y=0},limit=1}
+  id=missions.launch(s,spec,rules,2200)
+  local saved=s.missions[id]
+  saved.deadline=nil
+  missions.migrate(s)
+  missions.migrate(nil)
+  assert(saved.deadline==2200+3600,'a saved mission keeps the old 3,600-tick limit')
+  courier.position={x=150,y=0}
+  assert(missions.update(s,5799,rules)[id])
+  assert(not missions.update(s,5800,rules)[id] and not s.missions[id] and notes[#notes]:find('mission deadline',1,true),
+    'a migrated mission ends at its migrated deadline')
+end
+
+-- A large lead's muster keeps its own window: the march is scheduled when the
+-- muster ends, from the muster point out and home.
+do
+  local member=f.guard(nest,'small-biter')
+  member.position={x=-60,y=40}
+  local g=f.map.create_unit_group{position={x=1,y=40},force=f.enemy}
+  g.add_member(member)
+  -- The reported radar is gone by the time the lead arrives.
+  local report={id=4040,unit_number=4040,name='radar',type='radar',position={x=81,y=40},seen=0}
+  local v={source='intel',kind='lead',id='muster',nest=nest,position={x=81,y=40},contact_id=report.id,report=report,
+    seen=0,fresh_until=20000,limit=1}
+  local op={id=g.unique_id,group=g,scout=member,spec=v,nest=nest,cost=1,origin=nest.position,started=0,
+    recruits={[member.unit_number]='melee'},deaths=0,large_lead=true}
+  intel.begin(s,op,0)
+  require('field.battle').begin_muster(op,0)
+  op.destination,op.first_leg=op.battle.muster.point,v.position
+  s.missions={[op.id]=op}
+  local rules={recruit_limit=1,difficulty='medium'}
+  for _,tick in ipairs{60,600,1100} do
+    assert(missions.update(s,tick,rules)[op.id] and op.battle.muster and not op.deadline,
+      'a mustering lead waits under its muster window')
+  end
+  member.position={x=1,y=40}
+  assert(missions.update(s,1150,rules)[op.id] and not op.battle.muster and g.command.destination.x==81)
+  assert(op.deadline==1150+math.ceil((80+math.sqrt(81^2+40^2))/.2*1.4)+600,
+    'the march is scheduled from the muster point when the muster ends')
+  member.position={x=40,y=40}
+  assert(missions.update(s,2000,rules)[op.id],'the lead still marches past a deadline that counted the muster')
+  member.position={x=81,y=40}
+  assert(missions.update(s,2400,rules)[op.id] and op.field_notes.stage=='home','the lead reaches its objective and turns home')
+  member.position={x=op.destination.x,y=op.destination.y}
+  assert(not missions.update(s,2500,rules)[op.id] and notes[#notes]:find('delivered field survey',1,true),
+    'the lead completes its march home with a success')
+  s.missions={}
 end
 
 local rules={reserve=false,alternate_route=false,chase_ticks=180,difficulty='medium',front_limit=1}
