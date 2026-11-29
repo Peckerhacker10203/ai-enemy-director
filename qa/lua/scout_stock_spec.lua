@@ -496,3 +496,103 @@ do
   assert(storage.fed_brood==nil,'the scout option created the brood state')
 end
 print('PASS the scout option only reads the brood state')
+
+-- Ruling R64: below the minimum the clutch price is reserved, so continuous
+-- reconnaissance at one recon credit per period cannot starve the stock. The
+-- game update runs in control.lua order: the brood every 60 ticks, then the
+-- reconciled offer with the scout reserve, then a one-scout booking whenever a
+-- recon place is offered. Recon credits accrue through the ledger itself.
+local function play(w,from,to,trip)
+  w.live,w.launches=w.live or {},w.launches or 0
+  for tick=from,to,15 do
+    game.tick=tick
+    if tick%60==0 then brood.update(tick,w.rules,w.nests[1]) end
+    for id,back in pairs(w.live) do if tick>=back then w.live[id]=nil end end
+    local live={}
+    for id in pairs(w.live) do live[id]=1 end
+    budget.release_missing(w.account,{},live)
+    local offer=budget.offer(w.account,w.rules,tick,0,false,size(w.live),brood.scout_reserve(w.rules))
+    if offer and offer.recon_open then
+      assert(budget.book_recon(w.account,tick,1,offer),'an offered recon place was not booked')
+      w.live[tick]=tick+(trip or 600)
+      w.launches=w.launches+1
+    end
+  end
+end
+local function scout_count(w)
+  local n=0
+  for _,record in pairs(storage.fed_brood.stock) do if units.is_scout(record.unit.name) and record.unit.valid then n=n+1 end end
+  return n
+end
+
+-- Medium: the first clutch starts within two periods and the stock reaches two.
+-- Afterwards every recon credit is launched again.
+do
+  local w=world('medium',true)
+  local id=w.nests[1].unit_number
+  play(w,15,3600)
+  equal(w.launches,0,'reconnaissance spent the reserved clutch price')
+  play(w,3615,3660)
+  local job=storage.fed_brood.scout_jobs[id]
+  assert(job and job.funnel=='scouts_hatched_auto','the minimum clutch did not start within two periods')
+  equal(w.account.recon_credits,0,'the clutch did not take the reserved credits')
+  equal(brood.scout_reserve(w.rules),0,'queued eggs did not lift the reserve')
+  play(w,3675,4260)
+  equal(scout_count(w),2,'the stock did not reach the Medium minimum')
+  play(w,4275,4*1800)
+  equal(w.launches,2,'a stocked colony did not launch the credits of both later periods')
+  equal(w.account.recon_credits,0,'a stocked colony held recon credits back')
+end
+print('PASS continuous reconnaissance at one credit per period still hatches the minimum stock')
+
+-- Easy keeps one scout, Nightmare three; Nightmare re-reserves after its first clutch.
+do
+  for _,row in ipairs{{'easy',1,3660+600},{'nightmare',3,2*3600+60+600}} do
+    local w=world(row[1],true)
+    play(w,15,row[3])
+    assert(scout_count(w)>=row[2],row[1]..' did not reach its scout minimum')
+    equal(brood.scout_reserve(w.rules),0,row[1]..' kept a reserve at its minimum')
+  end
+end
+print('PASS Easy and Nightmare reach their scout minimum under continuous reconnaissance')
+
+-- Below the minimum, credits up to the reserve open no recon place: the menu
+-- offers no reconnaissance, only Liquid's top-up, and a booking may spend only
+-- the credits above the reserve.
+do
+  local w=planning()
+  local reserve=brood.scout_reserve(w.rules)
+  equal(reserve,2,'an empty Medium stock reserved no clutch price')
+  w.account.income_tick=600
+  w.account.recon_credits=2
+  local held=assert(budget.offer(w.account,w.rules,600,0,false,0,reserve))
+  assert(not held.recon_open and held.recon_reserve==2,'credits within the reserve opened a recon place')
+  local ids=w.draft(held,600)
+  assert(recon(ids)==0,'the menu offered reconnaissance from reserved credits')
+  assert(find(ids,'incubate-scout'),'the reserve hid Liquid scout breeding')
+  w.account.recon_credits=3
+  local open=assert(budget.offer(w.account,w.rules,615,0,false,0,reserve))
+  assert(open.recon_open,'a credit above the reserve opened no recon place')
+  assert(budget.book_recon(w.account,'first',1,open),'the credit above the reserve was not booked')
+  assert(not budget.book_recon(w.account,'second',1,open) and w.account.recon_credits==2,
+    'a second booking spent the reserved clutch price')
+  assert(not budget.book_recon(w.account,'escorted',1,open,4) and w.account.credits==40,
+    'an escorted booking spent the reserved clutch price')
+end
+print('PASS reserved credits open no recon place and no booking spends them')
+
+-- A lost scout drops the stock below the minimum and reserves the price again.
+do
+  local w=world('medium',true)
+  play(w,15,4260)
+  equal(scout_count(w),2,'the stock did not reach the Medium minimum')
+  brood.scouts(w.nests[1])[1].valid=false
+  equal(brood.scout_reserve(w.rules),2,'a lost scout did not re-reserve the clutch price')
+  local launched=w.launches
+  play(w,4275,4*1800+60)
+  equal(w.launches,launched,'reconnaissance spent the re-reserved clutch price')
+  assert(storage.fed_brood.scout_jobs[w.nests[1].unit_number],'the replacement clutch did not start within two periods')
+  play(w,4*1800+75,4*1800+660)
+  equal(scout_count(w),3,'the survivor and a clutch of two did not restock the colony')
+end
+print('PASS a lost scout re-reserves the clutch price until its replacement starts')
