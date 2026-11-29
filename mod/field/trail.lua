@@ -124,13 +124,30 @@ local function lost(recent,heading)
 end
 
 -- The newest recent lost route with another recent loss within 45 degrees of
--- it: the direction an escort takes.
+-- it, and that other loss: the pair an escort follows. A pair is escorted at
+-- most once: rows an escort already followed, and the escort's own loss, do
+-- not form another pair while they are recent.
 function trail.lost_pair(routes,tick)
-  local recent=trail.recent_losses(routes,tick)
+  local recent={}
+  for _,route in ipairs(trail.recent_losses(routes,tick)) do
+    if not route.escorted then recent[#recent+1]=route end
+  end
   for i,route in ipairs(recent) do
     for j=i+1,#recent do
-      if gap(route.heading,recent[j].heading)<=lost_gap then return route end
+      if gap(route.heading,recent[j].heading)<=lost_gap then return route,recent[j] end
     end
+  end
+end
+
+-- An escort leaves along its lost route or, where the first leg there is no
+-- ground, the nearest heading within 60 degrees that has ground (ties: the
+-- left one).
+local veers={0,-30,30,-60,60}
+local function escort_heading(unit,heading)
+  for _,veer in ipairs(veers) do
+    local h=(heading+veer)%360
+    local p,reading=probe(unit,h)
+    if p then return {heading=h,reading=reading,position=p} end
   end
 end
 
@@ -138,23 +155,22 @@ end
 -- scout, every 30 degrees from east (ties: the first), avoiding headings
 -- within 45 degrees of a recent lost route of the base. When every heading
 -- has a recent loss none is avoided, and the trip keeps reach + 16 tiles from
--- seen turrets. An escort leaves along its lost route.
+-- seen turrets. An escort leaves along its lost route; with no ground near
+-- it, it chooses like a trail.
 function trail.begin(op,routes,tick)
   local unit=op.scout
   local recent=trail.recent_losses(routes,tick)
   local open=false
   for i=0,11 do open=open or not lost(recent,i*30) end
-  local headings={}
-  if op.spec.kind=='escort' then headings[1]=op.spec.heading
-  else
+  local best=op.spec.kind=='escort' and escort_heading(unit,op.spec.heading)
+  if not best then
     for i=0,11 do
-      if not (open and lost(recent,i*30)) then headings[#headings+1]=i*30 end
+      local heading=i*30
+      if not (open and lost(recent,heading)) then
+        local p,reading=probe(unit,heading)
+        if p and (not best or reading>best.reading) then best={heading=heading,reading=reading,position=p} end
+      end
     end
-  end
-  local best
-  for _,heading in ipairs(headings) do
-    local p,reading=probe(unit,heading)
-    if p and (not best or reading>best.reading) then best={heading=heading,reading=reading,position=p} end
   end
   if not best then return {outcome='failure',reason='No ground around the nest to follow a trail'} end
   -- The trip remembers where it was sent: the heading and the first leg's end.

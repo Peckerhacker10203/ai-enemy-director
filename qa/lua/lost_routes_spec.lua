@@ -226,6 +226,62 @@ do
 end
 print('PASS the escort is one group of scout and ordinary units; only the scout carries notes')
 
+-- No ground one leg out along the lost route: the escort leaves on the
+-- nearest heading within 60 degrees that has ground. With none of those
+-- open it chooses like a trail, avoiding the lost headings, and still leaves.
+do
+  local function escort_with_blocked(blocked)
+    local w=world(6)
+    local scout=w.scout()
+    local book=w.book()
+    book.lost_routes={{heading=30,sector='nauvis/1,0',seen=500},{heading=0,sector='nauvis/1,0',seen=400}}
+    local walls={}
+    for i,heading in ipairs(blocked) do
+      local r=math.rad(heading)
+      walls[i]=point(scout.position.x+32*math.cos(r),scout.position.y+32*math.sin(r))
+    end
+    w.f.map.entity_prototype_collides=function(_,p)
+      for _,wall in ipairs(walls) do if (p.x-wall.x)^2+(p.y-wall.y)^2<1 then return true end end
+      return false
+    end
+    local offer=w.offer(600)
+    local id,count=missions.launch(w.s,assert(w.offered('escort',600,offer)),offer,600)
+    assert(id and count==5,'the escort did not launch')
+    assert(book.lost_routes[1].escorted and book.lost_routes[2].escorted,'the escorted pair was not marked')
+    return w.s.missions[id].field_notes.trail
+  end
+  local t=escort_with_blocked({30})
+  equal(t.sent.heading,0,'the escort beside a blocked lost route')
+  t=escort_with_blocked({330,0,30,60,90})
+  equal(t.sent.heading,300,'the escort with every nearby heading blocked')
+  equal(t.margin,8,'the margin of the fallback escort')
+end
+print('PASS a blocked lost route still lets the escort leave')
+
+-- A pair of losses is escorted once. When the escort is lost too, the base
+-- sends a lone trail that avoids the route until its losses decay.
+do
+  local w=world(6)
+  local scout=w.scout()
+  local book=w.book()
+  book.lost_routes={{heading=30,sector='nauvis/1,0',seen=500},{heading=0,sector='nauvis/1,0',seen=400}}
+  local offer=w.offer(600)
+  local id=missions.launch(w.s,assert(w.offered('escort',600,offer)),offer,600)
+  scout.valid=false
+  assert(not missions.update(w.s,610,offer)[id],'the escort outlived its scout')
+  equal(#book.lost_routes,3,'lost routes after the escort')
+  assert(book.lost_routes[1].heading==30 and book.lost_routes[1].escorted,'the lost escort route is not marked')
+  w.scout()
+  offer=w.offer(700)
+  assert(not w.offered('escort',700,offer),'a second escort was sent down the same route')
+  local v=assert(w.offered('trail',700,offer),'no lone trail after the lost escort')
+  id=missions.launch(w.s,v,offer,700)
+  local t=w.s.missions[id].field_notes.trail
+  assert(gap(t.sent.heading,30)>45 and gap(t.sent.heading,0)>45,'the lone trail did not avoid the lost route')
+  equal(t.margin,8,'the margin of the lone trail')
+end
+print('PASS a lost escort is not followed by another escort on the same route')
+
 -- A living scout whose deadline passes away from home counts as timed out:
 -- the base records the route, but no frontier cell is marked overdue.
 do
