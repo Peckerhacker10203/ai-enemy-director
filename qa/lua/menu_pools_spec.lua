@@ -304,3 +304,20 @@ do
     'the scout was not booked from recon credits')
 end
 print('PASS scouts launch and book with an empty bank')
+
+-- A strategic reserve with nothing to spare protects the bank, not reconnaissance.
+do
+  local w=scene()
+  local credits=w.state.credits
+  storage.fed_link.plan={id='reserve',reference='test-reserve',author='mother-brain',sector='nauvis/0,0',
+    reserve_floor=credits,expires=1800,enforced_until=1800,generation=1}
+  local reserved=w.offer(600,0,2)
+  local ids=w.draft(reserved,600)
+  local scout=find(ids,'scout:')
+  assert(scout and tally(ids).recon==1,'a reserve with no spare credits hid reconnaissance')
+  local id,count,kind=w.choose(reserved,615,scout)
+  assert(id and count==1 and kind=='recon','a reserve with no spare credits stopped a scout')
+  assert(budget.book_recon(w.state,id,1,615,reserved,count-1) and w.state.credits==credits and w.state.recon_credits==1,
+    'a scout under the reserve touched the bank')
+end
+print('PASS scouts ignore a strategic reserve with nothing to spare')

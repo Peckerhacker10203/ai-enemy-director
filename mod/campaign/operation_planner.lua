@@ -204,8 +204,9 @@ local function focused(link,v,tick)
   return source~=nil and v.nest==source.nest and v.target==source.target
 end
 
+-- The reserve protects main-bank credits; reconnaissance is paid from recon credits.
 local function reserve_option(v,available,plan)
-  if not available or v.kind=='defend' or v.id=='wait' then return v end
+  if not available or v.kind=='defend' or v.id=='wait' or slot_class(v)=='recon' then return v end
   -- Research consumes separate study points. Paid eggs can wait ten seconds.
   if v.source=='brood' then return not v.id:match('^incubate%-') and v or nil end
   -- Keep the final credit usable by precisely the outstanding investigation.
