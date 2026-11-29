@@ -97,7 +97,7 @@ do
       local state=remote.call("factorio-enemy-director","status")
       r.director={status=state.status,credits=state.credits,roles=state.host and state.host.roles,
         operations=state.operation_count,committed=state.units_committed,active_fronts=state.active_fronts,
-        paid_hits=state.combat and state.combat.paid_objective_hits,decisions=state.decision_counts}
+        paid_hits=state.combat and state.combat.paid_objective_hits,decisions=state.decision_counts,funnel=state.funnel}
       for _,entry in ipairs(state.recent_decisions or {}) do
         local key=table.concat({entry.tick,entry.event,tostring(entry.order),tostring(entry.group),tostring(entry.chosen)},"/")
         if not d.seen_trace[key] then
@@ -129,7 +129,10 @@ do
     if d.complete or (e.tick~=d.end_tick and (e.tick-d.start_tick)%600~=0) then return end
     scan(d,e)
     d.complete=e.tick==d.end_tick
-    if d.complete then d.seen_trace=nil end
+    if d.complete then
+      local last=d.samples[#d.samples]
+      d.seen_trace=nil;d.end_funnel=last.director and last.director.funnel
+    end
     helpers.write_file("paired-standard.json",helpers.table_to_json(d),false,0)
   end)
 end

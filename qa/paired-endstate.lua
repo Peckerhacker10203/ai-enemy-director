@@ -10,7 +10,8 @@ do
       flow = state.recruitment_flow, counts = state.decision_counts, combat = state.combat,
       credits = state.credits, credit_cap = state.credit_cap, last_income = state.last_income,
       local_pollution = state.local_pollution, active_units = state.active_units,
-      operations = state.operation_count, committed = state.units_committed, pacing = state.pacing
+      operations = state.operation_count, committed = state.units_committed, pacing = state.pacing,
+      funnel = state.funnel
     }
     local json = helpers.table_to_json(result)
     helpers.write_file("paired-endstate.json", json, false)
