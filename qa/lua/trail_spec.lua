@@ -433,6 +433,49 @@ do
 end
 print("PASS other reconnaissance prefers a stocked scout and falls back to an ordinary unit")
 
+-- After repeated failures the engine dissolves a scout's group while the scout
+-- lives. The trip re-forms around the scout and its living escort under the
+-- new group, keeps its booking, counts one failed command and, past its two
+-- re-issues, observes where it stands. It records no lost route.
+do
+  local eligible=intel.eligible
+  intel.eligible=function() return true end
+  local w=world('medium')
+  for _=1,4 do w.f.guard(w.nest,'small-biter') end
+  local u=w.scout(w.nest,3)
+  local v={source='intel',nest=w.nest,kind='scout',position=point(60),id='scout:'..w.nest.unit_number..':t',
+    pursuit='scout:t',label='scout',limit=1}
+  local id=missions.launch(w.s,v,w.rules,200)
+  local op=w.s.missions[id]
+  local escort=w.f.guard(w.nest,'small-biter')
+  op.group.add_member(escort)
+  op.recruits[escort.unit_number]=true
+  storage.fed_director.recon_booked[id]=2
+  op.retry={point={x=op.command_point.x,y=op.command_point.y},reissues=2,kind='scout'}
+  op.group.destroy()
+  local live=missions.update(w.s,260,w.rules)
+  local new=op.id
+  assert(new~=id and w.s.missions[new]==op and not w.s.missions[id] and live[new],'the trip was not re-keyed to its new group')
+  assert(op.group.valid and u.commandable.parent_group==op.group and escort.commandable.parent_group==op.group,
+    'the new group lost the scout or its escort')
+  assert(storage.fed_director.recon_booked[new]==2 and not storage.fed_director.recon_booked[id],'the booking did not follow the party')
+  equal(storage.fed_funnel.by_kind.command_failures.scout,1,'the dissolution as a failed command')
+  missions.update(w.s,330,w.rules)
+  assert(w.s.missions[new] and op.field_notes.stage=='home' and op.destination.x<10,
+    'the third failure did not make the scout observe where it stands and turn home')
+  local book=require('field.bases').book(w.s,w.nest)
+  assert(not book.lost_routes or #book.lost_routes==0,'a living scout filed a lost route')
+  assert(not (storage.fed_funnel.recon_lost or storage.fed_funnel.recon_timeout),'a living scout counted as lost')
+  -- A scout that cannot form a group ends the trip as group lost, without a loss.
+  w.f.map.create_unit_group=function() end
+  op.group.destroy()
+  missions.update(w.s,400,w.rules)
+  assert(not w.s.missions[new] and storage.fed_funnel.by_kind.recon_failed.scout==1 and not storage.fed_funnel.recon_lost,
+    'a living scout without a group was not ended as group lost')
+  intel.eligible=eligible
+end
+print("PASS a dissolved group re-forms around its living scout and keeps the trip")
+
 -- The planner offers the trail on a recon slot although the nest has no ordinary
 -- unit to spare. The stocked scout can also carry the nest's frontier scouting:
 -- the recon place rotates between the two.

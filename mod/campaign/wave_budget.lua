@@ -380,6 +380,13 @@ function director.book_recon(state, id, scouts, tick, offer, escorts)
   return true
 end
 
+-- A party that the engine re-forms under a new group keeps its booking.
+function director.rebook(state, old, new)
+  for _,bookings in ipairs{state.booked,state.recon_booked} do
+    if bookings[old] then bookings[new],bookings[old]=bookings[old],nil end
+  end
+end
+
 -- A booking follows its party: it stays in the ledger of the class in which
 -- the party is live and is released once the party is gone. Front bookings
 -- of reconnaissance launched before the ledger split move to the recon ledger.

@@ -45,16 +45,22 @@ function retry.on_completed(event)
     party.retry=nil
     if party.command_point and not party.home_interrupted then party.walk_completed=true end
   elseif result==defines.behavior_result.fail or result==defines.behavior_result.deleted then
-    party.walk_completed=nil
-    local state=party.retry
-    if not (state and same_order(state,party)) then
-      local p=party.command_point
-      state={point=p and {x=p.x,y=p.y},target_id=not p and party.target_id or nil,reissues=0,kind=kind}
-      party.retry=state
-    end
-    state.failed_at=event.tick
-    funnel.count('command_failures',1,kind)
+    retry.failed(party,kind,event.tick)
   end
+end
+
+-- The party's current order failed at the tick: a failed or deleted command,
+-- or a group the engine dissolved around a living scout.
+function retry.failed(party,kind,tick)
+  party.walk_completed=nil
+  local state=party.retry
+  if not (state and same_order(state,party)) then
+    local p=party.command_point
+    state={point=p and {x=p.x,y=p.y},target_id=not p and party.target_id or nil,reissues=0,kind=kind}
+    party.retry=state
+  end
+  state.failed_at=tick
+  funnel.count('command_failures',1,kind)
 end
 
 -- A new order, given by any path but the re-issue, starts with no failures.

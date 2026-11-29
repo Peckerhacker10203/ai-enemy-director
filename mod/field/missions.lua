@@ -16,6 +16,7 @@ local deadlines=require('field.deadlines')
 local bases=require('field.bases')
 local funnel=require('field.funnel')
 local trail=require('field.trail')
+local budget=require('campaign.wave_budget')
 local missions={}
 
 local function near(a,b,radius)
@@ -264,8 +265,38 @@ local function finish(s,op,tick,outcome,reason)
   s.missions[op.id]=nil
 end
 
+-- After repeated command failures the engine can dissolve a party's group
+-- while its scout lives. The party forms a new group around the scout and its
+-- living escorts in the scout's sight, the dissolution counts as one failed
+-- command of the current order, and the trip continues under the new group:
+-- a third failure makes it observe where it stands or turn home. A large
+-- lead keeps its own carrier rule.
+local function regroup(op,unit,tick)
+  if op.large_lead or op.group.valid or not (unit.valid and (unit.health or 0)>0 and unit.commandable)
+      or unit.commandable.parent_group then return false end
+  local party={unit}
+  for _,u in ipairs(unit.surface.find_entities_filtered{position=unit.position,radius=units.sight(unit),type='unit',force=unit.force}) do
+    if u~=unit and u.valid and op.recruits[u.unit_number] and (u.health or 0)>0 and u.commandable
+        and not u.commandable.parent_group then party[#party+1]=u end
+  end
+  table.sort(party,function(a,b)
+    if (a==unit)~=(b==unit) then return a==unit end
+    return a.unit_number<b.unit_number
+  end)
+  local group=unit.surface.create_unit_group{position=unit.position,force=unit.force}
+  if not group then return false end
+  for _,u in ipairs(party) do group.add_member(u) end
+  if unit.commandable.parent_group~=group then
+    group.destroy()
+    return false
+  end
+  op.group,op.id=group,group.unique_id
+  retry.failed(op,op.spec.kind,tick)
+  return true
+end
+
 function missions.update(s,tick,rules)
-  local active={}
+  local active,regrouped={},{}
   for id,op in pairs(s.missions or {}) do
     local result
     local unit=op.scout
@@ -278,7 +309,11 @@ function missions.update(s,tick,rules)
         end
       end
     end
-    if not op.group.valid or not unit.valid or not unit.commandable or unit.commandable.parent_group~=op.group then
+    if not op.group.valid and regroup(op,unit,tick) then
+      regrouped[#regrouped+1]={old=id,op=op}
+    elseif not op.group.valid and unit.valid and (unit.health or 0)>0 then
+      result={outcome='failure',reason='group lost'}
+    elseif not op.group.valid or not unit.valid or not unit.commandable or unit.commandable.parent_group~=op.group then
       result={outcome='failure',reason='carrier lost'}
     elseif not owned(op) then
       flow.command_lost(s,tick,op.group,op.recruits)
@@ -357,8 +392,15 @@ function missions.update(s,tick,rules)
       end
       finish(s,op,tick,result.outcome,result.reason or op.spec.kind)
     else
-      active[id]=true
+      active[op.id]=true
     end
+  end
+  -- Re-key after the walk over the missions: the booking and the campaign
+  -- order follow the party to its new group.
+  for _,row in ipairs(regrouped) do
+    s.missions[row.old],s.missions[row.op.id]=nil,row.op
+    if storage.fed_director then budget.rebook(storage.fed_director,row.old,row.op.id) end
+    bridge.regroup(row.old,row.op.id)
   end
   return active
 end

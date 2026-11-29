@@ -48,11 +48,11 @@ assert(s.recruitment_flow[1].changed_orders==1)
 trips.update(s,230,{})
 assert(s.recruitment_flow[1].changed_orders==1,'retired mission counted twice')
 trips.launch(s,spec,{recruit_limit=2},240)
-group.valid=false
+group.valid,first.health=false,0
 trips.update(s,255,{})
 assert(s.recruitment_flow[1].changed_orders==1,'carrier loss counted as a command change')
 assert(#losses==1 and losses[1][2]==255,'the lost carrier left no lost route')
-group.valid=true
+group.valid,first.health=true,100
 trips.launch(s,spec,{recruit_limit=2,difficulty='easy'},300)
 assert(group.command.destination.x==0,'easy scout departed before warning window')
 trips.update(s,450,{})

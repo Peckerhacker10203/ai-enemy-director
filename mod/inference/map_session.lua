@@ -38,6 +38,12 @@ local function assigned(group)
   end
 end
 
+-- A party re-formed under a new group keeps its campaign order.
+function bridge.regroup(old,new)
+  local row=assigned(old)
+  if row then row.group=tostring(new) end
+end
+
 function bridge.booked(group,count,tick)
   local row=assigned(group)
   if row then row.departure,row.recruits=tick,count end
