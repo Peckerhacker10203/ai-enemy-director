@@ -728,13 +728,14 @@ function perimeter_gap.update(q,tick)
         local p=q.scout.position
         q.path=q.path or {}
         if tick%60==0 then q.path[#q.path+1]={math.floor(p.x-q.o.x),math.floor(p.y-q.o.y)} end
-        -- How close the scout came to each tested stretch, and whether an
-        -- outbound 60-tick inspection had a shallow marker in its sight (one
-        -- tile of slack for the tick's movement).
-        for i,row in ipairs(q.tested) do
-          q.nearest[i]=math.min(q.nearest[i] or math.huge,stretch_gap(q,row,p))
-          if row.shallow and tick%60==0 and op.field_notes.stage=='out' and distance(p,row.shallow.position)<=vision-1 then
-            q.shallow_in_sight[i]=true
+        -- Cards come from outbound inspections (every 60 ticks on stage
+        -- 'out'): how close such an inspection came to each tested stretch,
+        -- and whether it had a shallow marker in its sight (one tile of slack
+        -- for the tick's movement).
+        if tick%60==0 and op.field_notes.stage=='out' then
+          for i,row in ipairs(q.tested) do
+            q.nearest[i]=math.min(q.nearest[i] or math.huge,stretch_gap(q,row,p))
+            if row.shallow and distance(p,row.shallow.position)<=vision-1 then q.shallow_in_sight[i]=true end
           end
         end
         -- The scout keeps reach + 8 from every turret it has seen.
@@ -772,12 +773,12 @@ function perimeter_gap.update(q,tick)
     local behind=card(book,q.objective.unit_number)
     check(behind and behind.delivered,'the objective behind the gap was not reported',book.cards)
     check(behind.weak_point,'the objective behind the gap was not tied to the weak point',behind)
-    -- The depth check counts only where the scout came within sight of the
-    -- stretch; a shallow marker an outbound inspection had in sight is seen.
+    -- The depth check counts only where an outbound inspection had the
+    -- stretch in sight; a shallow marker such an inspection had in sight is seen.
     local depths={}
     for i,row in ipairs(q.tested) do
       local nearest=q.nearest[i]
-      check(nearest and nearest<=vision,'the scout never came within sight of the '..row.name..' stretch',
+      check(nearest and nearest<=vision,'no outbound inspection had the '..row.name..' stretch in sight',
         {from=row.from,to=row.to,nearest=nearest})
       check(not q.seen[row.deep.unit_number] and not card(book,row.deep.unit_number),
         'the scout saw deeper than reach + 8 allows behind '..row.name,{depth=row.depth})
