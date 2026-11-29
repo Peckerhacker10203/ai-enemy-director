@@ -222,6 +222,7 @@ script.on_event(defines.events.on_entity_damaged, function(event)
     observed = engagements.on_damage(event)
     if observed and not o.reference then intelligence.alarm(engagements.state(),event.entity,event.tick,o) end
   else
+    if event.entity.type=='unit' then missions.wounded(s,event.entity) end
     local trip=missions.attacker(s,event.cause)
     if not trip then
       if not o.reference then engagements.report_contact(event) end

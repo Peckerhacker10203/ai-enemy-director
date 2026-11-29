@@ -9,12 +9,16 @@ local units=require('campaign.brood_units')
 local bases=require('field.bases')
 local colonies=require('campaign.colonies')
 local registry=require('field.nest_registry')
+local trail=require('field.trail')
+local brood=require('campaign.brood')
+local budget=require('campaign.wave_budget')
 local intel = {}
 local fresh_ticks, report_ticks, lead_ticks = 1800, bases.report_ticks, 3600
 -- Trip guards are technical bounds, never a reason to turn home.
 local trip_cards, trip_defenses, book_cards, book_defenses, leads_per_base = 24, 64, 12, 128, 2
 -- Dated notebook lists keep their newest records within these limits.
-local dated={{'defenses',book_defenses},{'visits',12},{'radars',8},{'alarms',4},{'overdue_scouts',4},{'returning_hits',8}}
+local dated={{'defenses',book_defenses},{'visits',12},{'radars',8},{'alarms',4},{'overdue_scouts',4},{'returning_hits',8},
+  {'weak_points',8}}
 local kept={}
 for _,list in ipairs(dated) do kept[list[1]]=list[2] end
 local directions = {{x=1,y=0},{x=0,y=1},{x=-1,y=0},{x=0,y=-1}}
@@ -200,6 +204,17 @@ local function enough(cards)
     if card.guns==0 and card.purpose_rank>=3 then return true end
   end
   return false
+end
+
+-- The cards of a scan the notebook lacks, holds stale, or holds changed.
+local function news(book,cards,tick)
+  local list={}
+  for _,card in ipairs(cards) do
+    local previous=get(book.cards,card.id)
+    if not previous or tick-previous.seen>fresh_ticks or previous.front~=card.front or
+        previous.purpose~=card.purpose or previous.health~=card.health then list[#list+1]=card end
+  end
+  return list
 end
 
 local function mark_radar(book,card)
@@ -470,6 +485,17 @@ local function origin_for(s,base,position,rules,spare)
   return order[1] and order[1].nest
 end
 
+-- A trail leaves on Medium and above from a nest in the scent list that has
+-- a stocked scout. The trail is the nest's own, whatever its base knows.
+local function scented(s,n,tick,rules)
+  local director=storage and storage.fed_director
+  if rules.difficulty=='easy' or not director or not brood.take_scout(n) then return false end
+  for _,e in ipairs(budget.scent_origins(director,s,tick)) do
+    if e.nest==n then return true end
+  end
+  return false
+end
+
 -- Every member offers what its base knows from the same origin and under the
 -- same identity, so a draft holds each base mission once. A goal the base
 -- already pursues is not offered again.
@@ -551,6 +577,11 @@ function intel.propose(s,n,tick,rules)
     local v=spec(n,"scout",p,cell.x..":"..cell.y,own.rising and "Scout neighboring ground for the source of rising pollution" or "Send one scout to explore and return")
     result[#result+1]=v
   end
+  if scented(s,n,tick,rules) then
+    local v=spec(n,'trail',n.position,'scent',trail.label)
+    v.pursuit='trail:'..n.unit_number
+    result[#result+1]=v
+  end
   return result
 end
 
@@ -582,6 +613,7 @@ function intel.begin(s,op,tick)
   if book and op.spec and op.spec.shift_goal then survey.depart_shift(book,op.spec.shift_goal,tick) end
   local baseline=op.nest.surface.get_pollution and op.nest.surface.get_pollution(p)
   op.field_notes={stage="out",visits={},cards={},defenses={},pollution=baseline,rising=own and own.rising}
+  if op.spec.kind=='trail' then return trail.begin(op) end
 end
 
 local function deliver_relay(s,op,tick,learn)
@@ -652,13 +684,20 @@ local function deliver_home(s,book,anchor,notes,op,tick,learn)
     end
   end
   deliver_sightings(s,op.nest,book,notes.cards,notes.defenses,anchor,tick,learn)
+  if notes.weak_points then
+    book.weak_points=book.weak_points or {}
+    for i=#notes.weak_points,1,-1 do record(book.weak_points,notes.weak_points[i],kept.weak_points) end
+  end
   if learn and notes.invalidated and book.approved and book.approved.seen==notes.invalidated.seen
       and book.approved.target==notes.invalidated.target then book.approved=nil end
   if learn and notes.approach and tick-notes.approach.seen<=1800
       and (not book.approved or notes.approach.seen>=book.approved.seen) then
     book.approved=notes.approach
   end
-  return {outcome="success",reason=#notes.cards>0 and "Observed contacts delivered by returning scout" or "Searched ground and delivered field survey"}
+  local reason=#notes.cards>0 and "Observed contacts delivered by returning scout" or "Searched ground and delivered field survey"
+  local route=notes.trail
+  if route then reason=string.format("Trail of %d legs ended (%s). %s",#route.legs,route.ended,reason) end
+  return {outcome="success",reason=reason}
 end
 
 -- Readings a 0.11 notebook took at its own nest.
@@ -716,12 +755,30 @@ function intel.migrate(s)
   end
 end
 
+-- A trail scout scans from where it stands at each leg end and every 60 ticks
+-- on the way out. News of an unguarded worthwhile objective turns it back
+-- along its trail; the trail decides its legs from what it has seen.
+local function follow_trail(s,op,unit,tick,arrived,rules)
+  local notes=op.field_notes
+  if notes.stage=='out' and (arrived or tick%60==0) then
+    local cards,_,defenses=inspect(unit,tick,op.nest.unit_number,nil,false,op.nest.position)
+    if #cards>0 or #defenses>0 then
+      carry(notes,cards,defenses,op.nest.position)
+      notes.bearer=unit.unit_number
+    end
+    trail.sight(notes,defenses)
+    if enough(news(bases.book(s,op.nest),cards,tick)) then return trail.return_home(op,unit,'objective') end
+  end
+  return trail.step(s,op,unit,tick,arrived,rules)
+end
+
 function intel.step(s,op,unit,tick,arrived,rules)
   local v,notes=op.spec,op.field_notes
   if not notes or not live(op.nest) or not unit or not unit.valid or not bases.book(s,op.nest) then
     return {outcome="failure",reason="Scout or reporting nest lost"}
   end
   if notes.bearer and notes.bearer~=unit.unit_number then return {outcome="failure",reason="Field report carrier lost"} end
+  if v.kind=='trail' and notes.stage~='home' then return follow_trail(s,op,unit,tick,arrived,rules) end
   if v.approach and notes.stage=="out" and not notes.next_position then
     local expired=tick-v.approach.seen>1800
     local open,reason=experience.check_approach(unit,v.approach)
@@ -761,19 +818,13 @@ function intel.step(s,op,unit,tick,arrived,rules)
   -- Keep a real witness and require the same return trip as a waypoint sighting.
   if not arrived and tick%60==0 and rules and rules.alternate_route and
       v.kind=="scout" and notes.stage=="out" and not v.shift_goal and not v.prediction then
-    local book,news=bases.book(s,op.nest),{}
     local cards,_,defenses=inspect(unit,tick,op.nest.unit_number,nil,false,op.nest.position)
-    for _,card in ipairs(cards) do
-      local previous=get(book.cards,card.id)
-      if not previous or tick-previous.seen>fresh_ticks or previous.front~=card.front or
-          previous.purpose~=card.purpose or previous.health~=card.health then news[#news+1]=card end
-    end
     if #cards>0 or #defenses>0 then
       carry(notes,cards,defenses,op.nest.position)
       notes.bearer=unit.unit_number
     end
     -- Only news can end the walk. A known, unchanged target was reported already.
-    if enough(news) then
+    if enough(news(bases.book(s,op.nest),cards,tick)) then
       notes.stage="home"
       return {position=point(op.nest.position)}
     end

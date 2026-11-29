@@ -248,14 +248,16 @@ local function wait_key(wire,brief,session_id,alarms)
   return table.concat({session_id or '',storage.fed_generation or 0,alarms or 0,brief,table.concat(choices,'\n')},'\n')
 end
 
--- Long scouting starts at the polluted nests. Rotate through them so no single
--- nest holds the place; a nest already in the window passes it to the next.
-local function scent_origin(account,s,tick,priority,sighting)
+-- Long scouting starts at the polluted nests on Medium and above. Rotate
+-- through them so no single nest holds the place; a nest already in the window
+-- or without a stocked scout passes it to the next.
+local function scent_origin(account,s,tick,priority,sighting,rules)
+  if rules.difficulty=='easy' then return end
   local scented=budget.scent_origins(account,s,tick)
   for step=1,#scented do
     local slot=(account.scent_cursor+step-2)%#scented+1
     local e=scented[slot]
-    if e~=priority and e~=sighting then
+    if e~=priority and e~=sighting and brood.take_scout(e.nest) then
       account.scent_cursor=slot%#scented+1
       return e
     end
@@ -266,11 +268,11 @@ end
 -- nest one place each in the normal four-nest window. The other places continue
 -- rotating, and an unvisited origin gives no negative evidence about an
 -- otherwise live promise.
-local function origins(s,priority,tick)
+local function origins(s,priority,tick,rules)
   local entries=priority and {priority} or {}
   local sighting=origin_reports.take(s,tick)
   if sighting and sighting~=priority then entries[#entries+1]=sighting end
-  local scent=scent_origin(storage.fed_director,s,tick,priority,sighting)
+  local scent=scent_origin(storage.fed_director,s,tick,priority,sighting,rules)
   if scent then entries[#entries+1]=scent end
   for _=1,math.min(4,#s.nests) do
     if #entries==4 then break end
@@ -694,7 +696,7 @@ function planner.model_operation(offer,tick,options,gate)
     end
   end
   if not offer.defense_only or offer.model_missions then
-    local entries,reported=origins(s,priority,tick)
+    local entries,reported=origins(s,priority,tick,offer)
     if reported then count_reason(review,"recent_industry_sighting") end
     for _,e in ipairs(entries) do
       if contacts.is_nest(e.nest) and e.nest.active and not e.nest.surface.peaceful_mode and not e.nest.surface.no_enemies_mode then
@@ -750,7 +752,8 @@ function planner.model_operation(offer,tick,options,gate)
               end
             end
         elseif raiding then count_reason(review,"origin_unavailable") end
-        if capacity>0 or scouts>0 or front_recruits.enabled(offer) or (offer.experience and offer.model_missions and not nurseries[e.nest.unit_number]) then
+        if capacity>0 or scouts>0 or front_recruits.enabled(offer) or (offer.experience and offer.model_missions and not nurseries[e.nest.unit_number])
+            or (offer.recon_open and brood.take_scout(e.nest)) then
           for _,spec in ipairs(intelligence.propose(s,e.nest,tick,offer)) do
             local first=not offered_intel[spec.id]
             offered_intel[spec.id]=true
@@ -768,7 +771,8 @@ function planner.model_operation(offer,tick,options,gate)
                 end
               end
               if slot_class(spec)=='recon' then
-                if origin_scouts>0 then recon[#recon+1]=spec end
+                -- A trail carries the stocked scout its proposal required.
+                if origin_scouts>0 or spec.kind=='trail' then recon[#recon+1]=spec end
               elseif spec.capacity then leads[#leads+1]=spec
               elseif spec.report and not nurseries[spec.nest.unit_number] then
                 local orders=actions.brood_candidates({spec},tick,offer)

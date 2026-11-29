@@ -141,8 +141,10 @@ local function observe_nests(state,registry,rules,tick,payday)
     if usable(n) then
       sampled[n.unit_number]=true
       if n.surface.get_pollution then
-        entry.air={tick=tick,value=math.min(100,n.surface.get_pollution(n.position))}
-        if entry.air.value>0 then scent[#scent+1]={id=n.unit_number,value=entry.air.value,tick=tick} end
+        -- Income reads the capped value; the scent list ranks the raw reading.
+        local raw=n.surface.get_pollution(n.position)
+        entry.air={tick=tick,value=math.min(100,raw)}
+        if raw>0 then scent[#scent+1]={id=n.unit_number,value=raw,tick=tick} end
       end
       if colonies.raid_allowed(n,tick,rules) then
         local units=recruitment.free_units(n,nil,48)

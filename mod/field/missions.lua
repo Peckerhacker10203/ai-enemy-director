@@ -15,6 +15,7 @@ local retry=require('field.command_retry')
 local deadlines=require('field.deadlines')
 local bases=require('field.bases')
 local funnel=require('field.funnel')
+local trail=require('field.trail')
 local missions={}
 
 local function near(a,b,radius)
@@ -101,6 +102,12 @@ end
 missions.owned=owned
 missions.deadline=deadlines.at
 
+-- A scout that leaves its party alive waits at its nest again, as when it hatched.
+local function release(op)
+  local u=op.scout
+  if u and u.valid and units.is_scout(u.name) and not u.commandable.parent_group then units.wait_at_nest(u) end
+end
+
 -- The deadline covers the planned walk in straight legs: from the given
 -- point out through the departure and any final position, then home.
 local function schedule(op,from,departure,tick)
@@ -136,6 +143,10 @@ function missions.launch(s,spec,rules,tick)
     local_rules.recruit_limit=limit
     if rules.defense_only or not colonies.raid_allowed(spec.nest,tick,rules) then return end
     group,scout,count,front,requested_ranged=fronts.recruit(s,spec.nest,spec.report,tick,local_rules,spec.capacity,spec)
+  elseif spec.kind=='trail' then
+    local stocked=brood.take_scout(spec.nest)
+    if not stocked then return end
+    group,scout,count=recruits.form(spec.nest,{stocked},1)
   else
     group,scout,count=recruits.recruit(spec.nest,limit,rules.garrison or (rules.reserve and 3 or 2))
   end
@@ -160,7 +171,11 @@ function missions.launch(s,spec,rules,tick)
     end
   end
   local start=intelligence.begin(s,op,tick)
-  if start and start.outcome then group.destroy() return end
+  if start and start.outcome then
+    group.destroy()
+    release(op)
+    return
+  end
   local departure=start and start.position or spec.position
   if large then
     battle.begin_muster(op,tick)
@@ -169,8 +184,10 @@ function missions.launch(s,spec,rules,tick)
     op.leave_after,op.first_leg=tick+180,departure
     walk(op,op.origin)
   else walk(op,departure) end
-  -- A muster keeps its own deadline; the march is scheduled when it ends.
-  if not large then schedule(op,op.origin,departure,tick) end
+  -- A muster keeps its own deadline; the march is scheduled when it ends. A
+  -- trail plans its whole route: twelve legs out and the trail back.
+  if spec.kind=='trail' then op.deadline=missions.deadline(trail.route,deadlines.slowest(group.members),tick)
+  elseif not large then schedule(op,op.origin,departure,tick) end
   if lead then
     funnel.count("leads_mustered",1,"lead")
     if not large then funnel.count("leads_departed",1,"lead") end
@@ -189,6 +206,7 @@ local function finish(s,op,tick,outcome,reason)
   bridge.record(op.sector,outcome,tick,string.format('%s. %d committed. %s',op.spec.kind,op.cost,reason):sub(1,384),
     nil,op.legacy_profile,op.id,op.spec.kind,confirmed or op.confirmed_supply_goal)
   if owned(op) then op.group.destroy() end
+  release(op)
   s.missions[op.id]=nil
 end
 
@@ -298,6 +316,14 @@ function missions.attacker(s,cause)
   local group=ai and ai.parent_group
   local op=group and s.missions[group.unique_id]
   return op and owned(op) and op.recruits[cause.unit_number] and op
+end
+
+-- The first damage a mission's carrier takes is written into its field notes.
+function missions.wounded(s,unit)
+  local ai=unit.commandable
+  local group=ai and ai.parent_group
+  local op=group and s and s.missions and s.missions[group.unique_id]
+  if op and op.group==group and op.scout==unit and op.field_notes then op.field_notes.hit=true end
 end
 
 function missions.suspend(s,tick)

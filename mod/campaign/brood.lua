@@ -186,14 +186,17 @@ local function start_scouts(s,nest,tick,rules,count)
   return true
 end
 
--- Stocked scouts of a nest that are in no party, by unit number.
+-- Stocked scouts of a nest that are in no party and stand in its guard area,
+-- by unit number. A scout released far from its nest is not offered there.
 function brood.scouts(nest)
   local list={}
   local s=storage.fed_brood
   if not (s and nest and nest.valid) then return list end
+  local p=nest.position
   for _,record in pairs(s.stock) do
     local u=record.unit
-    if record.origin==nest.unit_number and u.valid and units.is_scout(u.name) and not u.commandable.parent_group then
+    if record.origin==nest.unit_number and u.valid and units.is_scout(u.name) and not u.commandable.parent_group
+        and (u.position.x-p.x)^2+(u.position.y-p.y)^2<=20^2 then
       list[#list+1]=u
     end
   end

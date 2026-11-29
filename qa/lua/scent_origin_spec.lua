@@ -30,6 +30,16 @@ local function world(levels)
   return {f=f,nests=nests,air=air,rules=rules,state=budget.new(0,rules),s=combat.state()}
 end
 
+-- A stocked scout waits in its nest's guard area, in no party.
+local function stock_scout(w,nest)
+  storage.fed_brood=storage.fed_brood or {research=4,research_tick=0,unlocked={},jobs={},scout_jobs={},stock={},
+    stock_size=0,local_count={},born=0,spent=0,research_spent=0,failed=0}
+  local u=w.f.entity('unit','fed-scout-biter',nest.position.x+3,nest.position.y,w.f.enemy)
+  u.commandable={}
+  storage.fed_brood.stock[u.unit_number]={unit=u,origin=nest.unit_number,home=nest}
+  return u
+end
+
 local function ids(list)
   local out={}
   for i,v in ipairs(list) do out[i]=v.id end
@@ -88,6 +98,16 @@ do
 end
 print('PASS the census keeps the eight most polluted live nests in order')
 
+-- The scent list ranks raw readings; income reads them capped at 100.
+do
+  local w=world{250,120,60}
+  budget.advance(w.state,w.rules,120,w.s)
+  assert(ids(w.state.scent)=='1,2,3' and w.state.scent[1].value==250 and w.state.scent[2].value==120,
+    'the scent list capped its readings')
+  assert(w.s.nests[w.s.index[1]].air.value==100,'the income reading was not capped at 100')
+end
+print('PASS scent rows keep the raw reading')
+
 -- The planner visits nests through colony proposals, one call per origin place.
 local visits
 colonies.propose=function(_,n) visits[#visits+1]=n.unit_number return {} end
@@ -95,14 +115,21 @@ intel.propose=function() return {} end
 bridge.request=function() return true end
 bridge.take=function() end
 
-local function planning(levels)
+-- Every polluted nest has a stocked scout unless the scene names the stocked ones.
+local function planning(levels,difficulty,stocked)
   local w=world(levels)
+  local play={brain='off',difficulty=difficulty or 'medium',experience=false,economy=options.economy}
+  w.rules=budget.rules(play)
+  w.rules.model_missions=true
+  for i,level in ipairs(levels) do
+    if (stocked and stocked[i]) or (not stocked and level>0) then stock_scout(w,w.nests[i]) end
+  end
   storage.fed_director=w.state
   budget.advance(w.state,w.rules,120,w.s)
   budget.advance(w.state,w.rules,240,w.s)
   function w.draft(tick)
     visits={}
-    planner.model_operation(assert(budget.offer(w.state,w.rules,tick,0,false)),tick,options)
+    planner.model_operation(assert(budget.offer(w.state,w.rules,tick,0,false)),tick,play)
     return table.concat(visits,',')
   end
   return w
@@ -139,3 +166,24 @@ do
   assert(w.state.scent_cursor==1,'the scent cursor moved without polluted nests')
 end
 print('PASS clean colonies keep the plain origin rotation')
+
+-- Only a nest with a stocked scout in its guard area takes the scent place.
+do
+  local w=planning({0,0,0,0,0,0,0,0,0,30,20,10},'medium',{[11]=true})
+  assert(w.draft(600)=='11,1,2,3','an unstocked polluted nest took the scent place')
+  local scout=storage.fed_brood.stock[13].unit
+  scout.position={x=1100+21,y=0}
+  assert(w.draft(660)=='4,5,6,7','a scout outside the guard area stocked its nest')
+  scout.position={x=1103,y=0}
+  scout.commandable.parent_group={}
+  assert(w.draft(720)=='8,9,10,11','a scout out with a party stocked its nest')
+end
+print('PASS the scent place needs a stocked scout')
+
+-- Easy keeps the plain origin rotation, polluted nests and scouts notwithstanding.
+do
+  local w=planning({0,0,0,0,0,0,0,0,0,30,20,10},'easy')
+  assert(w.draft(600)=='1,2,3,4' and w.draft(660)=='5,6,7,8','Easy gave a place to a polluted nest')
+  assert(w.state.scent_cursor==1,'the scent cursor moved on Easy')
+end
+print('PASS Easy has no scent place')
