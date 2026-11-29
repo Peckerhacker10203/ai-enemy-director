@@ -146,6 +146,9 @@ function orders.apply_order(op, generation, options, id, tick)
       if choice.phase~="muster" then
         retry.forget(op)
         command(op,choice.phase,choice.point,choice.entity)
+        -- The attack window opens when the group turns to attacking. A switch
+        -- from one attack target to another keeps the open window.
+        if not choice.point and (op.command_point or not op.attack_started) then op.attack_started=tick end
       end
       if op.model and (choice.phase=="intercept" or choice.phase=="detour" or choice.phase=="feint") then
         op.tactical_counts=op.tactical_counts or {}

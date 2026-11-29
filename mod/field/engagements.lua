@@ -12,6 +12,7 @@ local origin_reports=require('field.origin_reports')
 local flow=require("field.recruitment_flow")
 local funnel=require("field.funnel")
 local retry=require("field.command_retry")
+local deadlines=require("field.deadlines")
 local engagements = {}
 
 local MAX_NESTS = 512
@@ -548,6 +549,17 @@ local function recover(op,tick)
   return retry.update(op,tick,orders.reissue)
 end
 
+-- OPERATION_TICKS count from the attack command. Before it, the walk to the
+-- objective has a travel window like a mission's outbound leg; it opens once
+-- the group leaves its muster, which keeps its own deadline.
+local function within_window(op,tick)
+  if op.attack_started then return tick-op.attack_started<=OPERATION_TICKS end
+  if op.battle and op.battle.muster then return true end
+  op.travel_deadline=op.travel_deadline or deadlines.at(deadlines.length{op.group.position,op.destination},
+    deadlines.slowest(op.group.members),tick)
+  return tick<=op.travel_deadline
+end
+
 function engagements.update(tick, rules)
   local s = engagements.state()
   observe_nest(s,tick,rules.model_missions)
@@ -561,8 +573,9 @@ function engagements.update(tick, rules)
     local owned = not op.primary_end and groups.owned(op)
     local scout = owned and groups.scout(op)
     local path_failed = scout and recover(op,tick)=="exhausted"
+    local expired = scout and not path_failed and not within_window(op,tick)
     local options
-    if scout and not path_failed and not scout.surface.peaceful_mode and not scout.surface.no_enemies_mode and tick-op.started <= OPERATION_TICKS then
+    if scout and not path_failed and not expired and not scout.surface.peaceful_mode and not scout.surface.no_enemies_mode then
       if op.trial and not op.trial.uncertain and op.objective.valid and tick>=(op.next_front_check or op.started+120) then
         op.trial.uncertain=changed_front(op,op.field_observer and op.scout or op.nest,op.objective)
         op.next_front_check=tick+120
@@ -592,7 +605,7 @@ function engagements.update(tick, rules)
       if op.model and not op.primary_end and not owned then flow.command_lost(s,tick,op.group,op.recruits) end
       local reason=not op.group.valid and "group lost" or (not owned and "ownership changed" or
         (not scout and "no surviving scout" or (path_failed and "path_failed" or
-        (tick-op.started>OPERATION_TICKS and "deadline reached" or "objective no longer eligible"))))
+        (expired and "deadline reached" or "objective no longer eligible"))))
       reason=op.primary_end or (op.battle and op.battle.finished) or reason
       if escort_pending then
         if not op.primary_end then

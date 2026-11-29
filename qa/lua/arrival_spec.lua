@@ -148,7 +148,7 @@ local orders,serial={},20
 package.loaded['field.recruitment']={recruit=function()
   serial=serial+1
   courier={valid=true,unit_number=serial,name='small-biter',surface=map,position=point(0),
-    prototype={vision_distance=30},commandable={}}
+    prototype={vision_distance=30,speed=.2},commandable={}}
   group={valid=true,unique_id=serial,is_script_driven=true,members={courier},position=point(0)}
   courier.commandable.parent_group=group
   function group.set_command(cmd) group.command=cmd orders[#orders+1]=cmd end

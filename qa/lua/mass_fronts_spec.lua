@@ -121,8 +121,12 @@ local sector=contacts.sector(target.position)
 game.tick=deadline+30
 target.health=95
 assert(combat.hit(op.scout,target,5,target.health),'paid attack on the original radar did not register')
-game.tick=s.operations[ids[3]].started+3615
-budget.release_missing(state,combat.update(game.tick,rules))
+-- Each attack window counts from its own attack command, so the fronts end
+-- at different ticks.
+repeat
+  game.tick=game.tick+15
+  budget.release_missing(state,combat.update(game.tick,rules))
+until not next(s.operations)
 local report
 for _,event in ipairs(storage.fed_recent_decisions or {}) do
   if event.event=='outcome' and event.summary:find('Mix 30 melee/30 ranged',1,true) then report=event.summary end

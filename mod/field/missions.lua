@@ -10,6 +10,7 @@ local battle=require('field.battle')
 local brood=require('campaign.brood')
 local arrival=require('field.arrival')
 local retry=require('field.command_retry')
+local deadlines=require('field.deadlines')
 local missions={}
 
 local function near(a,b,radius)
@@ -80,6 +81,7 @@ local function owned(op)
 end
 
 missions.owned=owned
+missions.deadline=deadlines.at
 
 function missions.launch(s,spec,rules,tick)
   if not intelligence.eligible(s,spec,tick,rules) then return end
@@ -127,6 +129,13 @@ function missions.launch(s,spec,rules,tick)
     op.leave_after,op.first_leg=tick+180,departure
     walk(op,op.origin)
   else walk(op,departure) end
+  -- The deadline covers the planned round trip in straight legs.
+  local path={op.origin}
+  if large then path[#path+1]=op.battle.muster.point end
+  path[#path+1]=departure
+  if spec.final_position then path[#path+1]=spec.final_position end
+  path[#path+1]=op.origin
+  op.deadline=missions.deadline(deadlines.length(path),deadlines.slowest(group.members),tick)
   s.missions[op.id]=op
   return op.id,count
 end
@@ -164,8 +173,7 @@ function missions.update(s,tick,rules)
       result={outcome='aborted',reason='group ownership changed'}
     elseif not op.nest.valid or not op.nest.active or op.nest.surface.peaceful_mode or op.nest.surface.no_enemies_mode then
       result={outcome='aborted',reason='origin unavailable'}
-    elseif tick-op.started>=3600 then
-      intelligence.scout_timeout(s,op.spec,tick)
+    elseif tick>=op.deadline then
       result={outcome='failure',reason='mission deadline'}
     elseif op.large_lead and op.battle.muster then
       local decision=battle.muster_decision(op,tick,tick<=op.spec.fresh_until)
