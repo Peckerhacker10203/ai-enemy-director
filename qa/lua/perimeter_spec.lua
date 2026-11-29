@@ -381,6 +381,51 @@ do
 end
 print("PASS paired turrets and a second row: the scout follows the line and ends each side within its cap")
 
+-- A second row straight behind the line, 6, 10 or 14 tiles back: the row
+-- runs along the line, so the probe follows the line on the scout's side with
+-- eight steps to each side.
+do
+  for _,depth in ipairs{6,10,14} do
+    local s,u,op=fixture()
+    local t=op.field_notes.trail
+    line("gun",-200,200,20)
+    for y=-200,200,20 do turret("gun",line_x+depth,y) end
+    meet(s,op,u,20)
+    local tick,steps=200,0
+    repeat
+      tick=tick+1
+      reach(s,op,u,tick)
+      if t.walk and t.walk.kind=="step" then steps=steps+1 end
+      assert(math.abs(u.position.x-(line_x-26))<1e-6,"The scout left the near side of the line ("..depth..")")
+    until op.field_notes.stage~="out" or tick>300
+    equal(t.ended,"perimeter","reason with a row "..depth.." behind")
+    equal(steps,16,"steps with a row "..depth.." behind")
+    home(s,op,u,tick)
+  end
+end
+print("PASS a second row behind the line: the probe follows the line on the near side")
+
+-- The first side is blocked at once by water: the other side still probes
+-- its full eight steps.
+do
+  local s,u,op=fixture(function(p) return math.max(0,p.x)+0.01*p.y end)
+  local t=op.field_notes.trail
+  line("gun",-200,200,20)
+  meet(s,op,u,20)
+  equal(t.perimeter.side,-1,"first side")
+  water=function(p) return p.y>8 end
+  local tick,steps=200,0
+  repeat
+    tick=tick+1
+    reach(s,op,u,tick)
+    if t.walk and t.walk.kind=="step" then steps=steps+1 end
+  until op.field_notes.stage~="out" or tick>300
+  equal(t.ended,"perimeter","reason with the first side blocked")
+  equal(steps,8,"steps on the second side")
+  assert(near(u.position,point(59,-128)),"The second side did not probe to its cap")
+end
+print("PASS a side blocked at once leaves the other side its full step budget")
+
 -- A scout that keeps arriving 10 tiles off its station settles again after
 -- every walk; each settling counts as a step, so the probe still ends.
 do

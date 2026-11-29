@@ -238,30 +238,34 @@ local function station(t,f,along)
   return place(f,along,across)
 end
 
--- The line is met at the seen turret the scout is least clear of; it runs
--- toward that turret's nearest seen neighbor outside its cluster, or across
--- the bearing to the scout when the turret stands alone. The scout first
--- follows the side whose next perimeter point reads the higher pollution
--- (tie: clockwise around the defended side).
+-- The line is met at the seen turret the scout is least clear of. It runs
+-- toward that turret's nearest seen neighbor along the line: outside its
+-- cluster and at least 60 degrees off the bearing to the scout, so a row
+-- behind or in front of the line is not taken for it (ties: the lower unit
+-- number). Without such a neighbor the line runs across the bearing. The
+-- scout first follows the side whose next perimeter point reads the higher
+-- pollution (tie: clockwise around the defended side).
 local function enter(t,unit)
   local here=unit.position
   local first=nearest(t,here)
   if not first then return end
+  local out={x=here.x-first.position.x,y=here.y-first.position.y}
+  local away=math.sqrt(dot(out,out))
+  if away==0 then return end
   local second,apart
   for _,turret in ipairs(t.turrets) do
-    local d=dist2(first.position,turret.position)
-    if d>=cluster^2 and (not second or d<apart or d==apart and turret.id<second.id) then second,apart=turret,d end
+    local d={x=turret.position.x-first.position.x,y=turret.position.y-first.position.y}
+    local d2=dot(d,d)
+    if d2>=cluster^2 and math.abs(dot(d,out))<=0.5*math.sqrt(d2)*away
+        and (not second or d2<apart or d2==apart and turret.id<second.id) then second,apart=turret,d2 end
   end
-  local out={x=here.x-first.position.x,y=here.y-first.position.y}
   local normal
   if second then
     local length=math.sqrt(apart)
     normal={x=(first.position.y-second.position.y)/length,y=(second.position.x-first.position.x)/length}
     if dot(normal,out)<0 then normal={x=-normal.x,y=-normal.y} end
   else
-    local length=math.sqrt(dot(out,out))
-    if length==0 then return end
-    normal={x=out.x/length,y=out.y/length}
+    normal={x=out.x/away,y=out.y/away}
   end
   local axis={x=-normal.y,y=normal.x}
   local probe={steps=0,path={},mark=#t.legs}
@@ -275,7 +279,6 @@ local function enter(t,unit)
   end
   local clockwise,counter=reading(1),reading(-1)
   turn(counter>clockwise and -1 or 1)
-  probe.first=probe.side
   return probe
 end
 
@@ -374,10 +377,12 @@ local function survey(notes,unit)
   notes.weak_points=list
 end
 
--- The line has turned 90 degrees or more from where the side began.
+-- The line has turned 90 degrees or more from where the probe began: from
+-- the line's direction at the first step, reversed for the other side than
+-- the one that took it.
 local function turned(probe,axis)
   if not probe.start_dir then return false end
-  local sense=probe.side==probe.first and 1 or -1
+  local sense=probe.side==probe.start_side and 1 or -1
   return dot(axis,probe.start_dir)*sense<=slack
 end
 
@@ -409,7 +414,7 @@ local function next_step(t,probe,unit)
     if not standing(unit,p) then return end
   end
   if not near_side(t,probe,p) then return end
-  if #probe.path==0 then probe.path[1],probe.start_dir=point(here),f.axis end
+  if #probe.path==0 then probe.path[1],probe.start_dir,probe.start_side=point(here),f.axis,probe.side end
   probe.started=true
   t.walk={kind='step',dir=probe.dir}
   probe.steps,probe.dir=probe.steps+1,f.axis
