@@ -98,6 +98,21 @@ do
 end
 print('PASS the census keeps the eight most polluted live nests in order')
 
+-- A row whose nest left the registry yields no origin, even while another
+-- nest holds its old registry slot.
+do
+  local w=world{0,0,40,0,0,0,0,90}
+  local state,s=w.state,w.s
+  budget.advance(state,w.rules,120,s)
+  assert(ids(state.scent)=='8,3','the scene did not rank its polluted nests')
+  local slot=s.index[8]
+  s.index[8]=nil
+  s.nests[slot]={id=99,nest=w.nests[1]}
+  s.index[99]=slot
+  assert(ids(budget.scent_origins(state,s,130))=='3','an evicted nest stayed a scent origin')
+end
+print('PASS an evicted registry row is no scent origin')
+
 -- The scent list ranks raw readings; income reads them capped at 100.
 do
   local w=world{250,120,60}

@@ -151,6 +151,7 @@ do
   local ids=w.draft(open,600)
   local groups=w.f.count()
   local gated=w.offer(615,2,2)
+  assert(find(ids,'raid:') and find(ids,'lead:'),'the open draft offered no raid or lead to refuse')
   assert(w.choose(gated,615,find(ids,'raid:'))==nil and w.f.count()==groups,'a gated raid was launched')
   w.draft(open,660)
   assert(w.choose(gated,675,find(ids,'lead:'))==nil and w.f.count()==groups,'a gated lead was launched')
@@ -158,6 +159,7 @@ do
   assert(id and kind=='recon','gated fronts blocked reconnaissance')
   local closed=w.offer(780,0,0)
   ids=w.draft(open,780)
+  assert(find(ids,'scout:'),'the open draft offered no reconnaissance to refuse')
   assert(w.choose(closed,795,find(ids,'scout:'))==nil,'reconnaissance launched without a recon slot')
 end
 print('PASS gated fronts and closed reconnaissance refuse a chosen mission')
@@ -170,6 +172,7 @@ do
   storage.fed_link.plan={id='reserve',reference='test-reserve',author='mother-brain',sector='nauvis/0,0',
     reserve_floor=30,expires=1800,enforced_until=1800,generation=1}
   local groups=w.f.count()
+  assert(find(ids,'raid:'),'the open draft offered no raid to refuse')
   assert(w.choose(w.offer(615,2,2),615,find(ids,'raid:'))==nil and w.f.count()==groups,'a reserved raid ignored the gate')
 end
 print('PASS a reserved raid respects the front gate')

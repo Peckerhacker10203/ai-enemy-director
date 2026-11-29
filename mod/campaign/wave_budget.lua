@@ -102,12 +102,17 @@ local function usable(n)
   return contacts.is_nest(n) and n.active and not n.surface.peaceful_mode and not n.surface.no_enemies_mode
 end
 
+-- A census reading counts while it is no older than the census lifetime.
+local function current(stamp,tick)
+  return stamp.tick<=tick and tick-stamp.tick<census_lifetime
+end
+
 -- A scent row stands while its nest is live in the registry and its reading
 -- is as current as the income census requires.
 local function scent_entry(registry,row,tick)
   local slot=registry.index[row.id]
   local entry=slot and registry.nests[slot]
-  if entry and row.tick<=tick and tick-row.tick<census_lifetime and usable(entry.nest) then return entry end
+  if entry and current(row,tick) and usable(entry.nest) then return entry end
 end
 
 -- The most polluted nests, best first, ties by unit number. The rows of the
@@ -159,7 +164,7 @@ local function observe_nests(state,registry,rules,tick,payday)
   local pollution=0
   for _,entry in ipairs(nests) do
     local air=entry.air
-    if air and air.tick<=tick and tick-air.tick<census_lifetime and usable(entry.nest) then
+    if air and current(air,tick) and usable(entry.nest) then
       pollution=math.max(pollution,air.value)
     end
   end
@@ -172,7 +177,7 @@ local function observed_surplus(registry,rules,tick)
   local seen,strength={},0
   for _,entry in ipairs(registry and registry.nests or {}) do
     local sample,n=entry.census,entry.nest
-    if sample and (tick<sample.tick or tick-sample.tick>=census_lifetime or not usable(n)) then
+    if sample and (not current(sample,tick) or not usable(n)) then
       entry.census=nil
     elseif sample and colonies.raid_allowed(n,tick,rules) then
       local surplus=-(rules.reserve and 3 or 2)-colonies.garrison(n)

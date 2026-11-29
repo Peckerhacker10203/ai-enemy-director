@@ -185,9 +185,14 @@ local function limits(s,link,rules,tick)
   end
 end
 
+-- The goal an option pursues: its scouted card, or its live target.
+local function goal_of(v)
+  return v.contact_id or (v.target and v.target.valid and v.target.unit_number)
+end
+
 local function contradicts(focus,v)
   if not focus then return false end
-  local goal=focus.contact_id or focus.target.unit_number
+  local goal=goal_of(focus)
   local area=contacts.sector(focus.nest.position)
   if focus.legs and v.id~=focus.id and (v.kind=='objective' or v.kind=='lead' or v.kind=='joint') and
       contacts.is_nest(v.nest) and contacts.sector(v.nest.position)==area then return true end
@@ -197,7 +202,7 @@ local function contradicts(focus,v)
           (not leg.target.valid or leg.target.unit_number~=goal) then return true end
     end
   elseif (v.kind=='objective' or v.kind=='lead') and contacts.is_nest(v.nest) and contacts.sector(v.nest.position)==area then
-    return (v.contact_id or (v.target and v.target.valid and v.target.unit_number))~=goal
+    return goal_of(v)~=goal
   end
   return false
 end
@@ -208,9 +213,8 @@ local function focused(link,v,tick)
   local plan=link.plan
   if plan and plan.expires>=tick and contacts.is_nest(v.nest) and contacts.sector(v.nest.position)==plan.sector then
     local focus=plan.focus
-    local goal=focus and (focus.contact_id or (focus.target and focus.target.valid and focus.target.unit_number))
-      or tonumber(plan.id:match('^focus:(%d+)$'))
-    if goal and goal==(v.contact_id or (v.target and v.target.valid and v.target.unit_number)) then return true end
+    local goal=focus and goal_of(focus) or tonumber(plan.id:match('^focus:(%d+)$'))
+    if goal and goal==goal_of(v) then return true end
   end
   local source=link.savings and link.savings.source
   return source~=nil and v.nest==source.nest and v.target==source.target
