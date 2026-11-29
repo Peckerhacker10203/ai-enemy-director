@@ -553,8 +553,10 @@ end
 -- OPERATION_TICKS count from the attack command. Before it, the walk to the
 -- objective has a travel window like a mission's outbound leg; it opens once
 -- the group leaves its muster, which keeps its own deadline. A recall keeps
--- its own return window (battle.recall_window).
+-- its own return window (battle.recall_window). Walks and attacks can
+-- alternate, but no operation outlasts 18,000 ticks from its start.
 local function within_window(op,tick)
+  if tick>=op.started+deadlines.cap then return false end
   if battle.returning(op) then return true end
   if op.attack_started then return tick-op.attack_started<=OPERATION_TICKS end
   if op.battle and op.battle.muster then return true end

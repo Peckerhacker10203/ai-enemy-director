@@ -264,5 +264,31 @@ do
   assert(battle.muster_decision(op,1215,true)=='recall' and op.battle.recall,'an explicit recall did not recall')
   bridge.request,bridge.take=request,take
 end
+-- Walks reopen the attack window, but no operation outlasts 18,000 ticks
+-- from its start. A 0.11 raid already on an attack order keeps its window
+-- from its start; a mustering or walking one gets none.
+do
+  local factory=f.entity('assembling-machine','assembling-machine-2',20,12,f.player)
+  local member,g=walker(1,12)
+  local op={id=g.unique_id,group=g,scout=member,nest=nest,origin=nest.position,model=true,
+    recruits={[member.unit_number]='melee'},cost=1,started=0,hits=0,damage=0,deaths=0,kind='objective',
+    generation=0,objective=factory,objective_id=factory.unit_number,destination=factory.position,
+    samples={},retry_intercept=0}
+  local base={phase='objective',entity=factory,id='objective/'..factory.unit_number}
+  assert(orders.apply_order(op,1,{base},base.id,17000) and op.attack_started==17000)
+  s.operations[op.id]=op
+  combat.update(17999,rules)
+  assert(s.operations[op.id],'the operation ended before its total cap')
+  combat.update(18000,rules)
+  assert(not s.operations[op.id] and notes[#notes]:find('End: deadline reached.',1,true),
+    'an operation outlasted 18,000 ticks from its start')
+  local battle=require('field.battle')
+  local attacking={started=100,battle={}}
+  local walking={started=100,command_point={x=1,y=1}}
+  local mustering={started=100,battle={muster={point={x=0,y=0},deadline=1300}}}
+  battle.migrate{operations={attacking,walking,mustering}}
+  assert(attacking.attack_started==100 and not walking.attack_started and not mustering.attack_started,
+    'a 0.11 raid on an attack order lost its window from its start')
+end
 bridge.record=record
 print('PASS deadlines per phase: missions by planned path, operations by travel and attack window')

@@ -5,6 +5,7 @@ local deadlines={}
 
 local MARGIN=600
 local CAP=18000
+deadlines.cap=CAP
 
 function deadlines.at(length,speed,tick)
   return tick+math.min(math.ceil(length/speed*1.4)+MARGIN,CAP)

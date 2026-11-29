@@ -295,6 +295,8 @@ function battle.migrate(s)
     local recall=op.phase=="evacuate" or op.phase=="retreat" or op.phase=="probe_retreat" or
       (b and (b.recall or b.finished or b.rescue or b.rescue_all))
     if recall and not op.home_tile then op.home_tile=op.origin end
+    -- A 0.11 raid already on an attack order keeps its window from its start.
+    if not op.command_point and not (b and b.muster) then op.attack_started=op.attack_started or op.started end
     for _,party in ipairs{op,b and b.rescue} do
       if party.home_completed then party.walk_completed=true end
       party.home_completed=nil
