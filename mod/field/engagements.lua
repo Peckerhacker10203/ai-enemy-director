@@ -124,8 +124,8 @@ local function start(s,rules,tick,nest,target,kind,model,group,first,count,trip,
     model=model, cost=count, sector=observations.sector(nest.position), damage=0, hits=0,nest_hit=kind=="defend",
     legacy_profile=trip and trip.legacy_profile
   }
-  local nest_entry=s.index and s.nests[s.index[nest.unit_number]]
-  local note=nest_entry and nest_entry.danger
+  local book=bases.book(s,nest)
+  local note=book and book.danger
   if note and tick-note.seen<=1800 then op.known_danger=note end
   op.recruits,op.deaths=trip and trip.recruits or {},trip and trip.deaths or 0
   if not trip then
@@ -494,7 +494,7 @@ local function finish(s,op,tick,reason)
   end
   intelligence.outcome(s,op,tick,outcome)
   intelligence.deliver_opening(s,op,tick)
-  if op.nest.valid then battle.deliver_danger(s.nests[s.index[op.nest.unit_number]],op,tick) end
+  if op.nest.valid then battle.deliver_danger(bases.book(s,op.nest),op,tick) end
   local note=string.format("%s damage goal. %d units committed, %d observed recruit deaths. %d observed objective hits, %.1f damage, %s. End: %s.",
     op.kind,op.cost,op.deaths or 0,op.hits,op.damage,op.lethal_hit and "lethal hit" or "no confirmed kill",reason)
   local counts=op.tactical_counts or {}

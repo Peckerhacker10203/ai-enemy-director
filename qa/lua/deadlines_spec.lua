@@ -290,5 +290,20 @@ do
   assert(attacking.attack_started==100 and not walking.attack_started and not mustering.attack_started,
     'a 0.11 raid on an attack order lost its window from its start')
 end
+-- A survivor's danger note belongs to the base: a raid from another member
+-- of the same base starts with it.
+do
+  local sister=f.entity('unit-spawner','biter-spawner',12,0,f.enemy)
+  combat.on_spawned{entity=sister}
+  local bases=require('field.bases')
+  assert(bases.of(s,sister)==bases.of(s,nest),'the sister nest joined another base')
+  bases.book(s,nest).danger={position={x=40,y=0},seen=20000,turret_seen=true}
+  for _=1,6 do f.guard(sister,'small-biter') end
+  local factory=f.entity('assembling-machine','assembling-machine-2',45,0,f.player)
+  local id=combat.launch(s,{recruit_limit=4,garrison=2,front_limit=1},20100,sister,factory,'objective',false)
+  assert(id and s.operations[id].known_danger and s.operations[id].known_danger.turret_seen,
+    'a raid from another member of the base lacked the danger note')
+  s.operations[id]=nil
+end
 bridge.record=record
 print('PASS deadlines per phase: missions by planned path, operations by travel and attack window')

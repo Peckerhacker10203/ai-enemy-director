@@ -188,11 +188,12 @@ function battle.damage(op,event)
   end
 end
 
-function battle.deliver_danger(entry,op,tick)
+-- Survivors who reach home file where they were hurt in their base's notebook.
+function battle.deliver_danger(book,op,tick)
   local b=op.battle
-  if not entry or not b or b.finished~="survivors returned" or not b.danger_at or
+  if not book or not b or b.finished~="survivors returned" or not b.danger_at or
     tick-b.last_hurt>1800 or not op.group.valid or not battle.arrived(op,arrival.home(op),true) then return false end
-  entry.danger={position=b.danger_at,seen=b.last_hurt,turret_seen=b.turret_seen,source_class=b.source_class,
+  book.danger={position=b.danger_at,seen=b.last_hurt,turret_seen=b.turret_seen,source_class=b.source_class,
     damage_kind=b.damage_kind}
   return true
 end
