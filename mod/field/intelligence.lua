@@ -107,7 +107,7 @@ end
 local function ranked(cards,from,wanted)
   local rows={}
   for _,card in ipairs(cards) do
-    rows[#rows+1]={card=card,id=card.id,risk=card.risk or 0,purpose_rank=card.purpose_rank or 0,
+    rows[#rows+1]={card=card,id=card.id,risk=card.risk,purpose_rank=card.purpose_rank or 0,
       distance=dist(from,card.position)}
   end
   table.sort(rows,function(a,b)
@@ -199,22 +199,28 @@ local function mark_radar(book,card)
   record(book.radars,{id=sector,seen=card.seen,count=card.productive and 0 or previous+1},8)
 end
 
--- The notebook keeps the best cards as ranked from its nest.
-local function file_card(book,card,from)
+-- The notebook keeps the best current cards as ranked from its nest. Cards
+-- too old to report are dropped first, so a fresh card always finds room.
+local function file_card(book,card,from,tick)
+  for i=#book.cards,1,-1 do
+    if tick-book.cards[i].seen>report_ticks then table.remove(book.cards,i) end
+  end
   if not record(book.cards,card,math.huge) then return false end
   keep_best(book.cards,from,book_cards)
   return get(book.cards,card.id)==card
 end
 
-local function accept(book,card,learn,from)
-  local stored=file_card(book,card,from)
+local function accept(book,card,learn,from,tick)
+  local stored=file_card(book,card,from,tick)
   if stored and learn then mark_radar(book,card) end
   return stored
 end
 
-local function field_hit(book,n,id,name,kind,position,health,seen)
+-- A hit on a wall or turret is no card. Defenses only describe cover.
+local function field_hit(book,n,id,name,kind,position,health,seen,tick)
+  if contacts.role(kind)=='defense' then return end
   file_card(book,{id=id,name=name,kind=kind,impact=true,position=point(position),health=health,
-    seen=seen,origin=n.unit_number,hops=0,trail={n.unit_number}},n.position)
+    seen=seen,origin=n.unit_number,hops=0,trail={n.unit_number}},n.position,tick)
 end
 
 function intel.impact(s,n,target,tick,bearer)
@@ -227,7 +233,7 @@ function intel.impact(s,n,target,tick,bearer)
     record(book.returning_hits,{id=bearer.unit_number,bearer=bearer,seen=tick,profile=profile.signature,
       target=target.unit_number,name=target.name,kind=target.type,position=point(target.position),health=target.health},8)
   else
-    field_hit(book,n,target.unit_number,target.name,target.type,target.position,target.health,tick)
+    field_hit(book,n,target.unit_number,target.name,target.type,target.position,target.health,tick,tick)
   end
 end
 
@@ -240,7 +246,7 @@ local function migrate_hits(entry,book,n,tick)
     if c.seen<=tick and tick-c.seen<=report_ticks then
       -- In 0.2 the only trustworthy saved observations are id, health, x, y
       -- and tick. Even reading c.entity.valid would disclose a later change.
-      field_hit(book,n,c.id,"reported structure","unknown",{x=c.x,y=c.y},c.health,c.seen)
+      field_hit(book,n,c.id,"reported structure","unknown",{x=c.x,y=c.y},c.health,c.seen,tick)
     end
   end
 end
@@ -463,8 +469,23 @@ local function deliver_relay(s,op,tick,learn)
   if copy.alarm and learn then
     copy.foreign=true
     record(book.alarms,copy,4)
-  elseif not copy.alarm then accept(book,copy,learn,to.position) end
+  elseif not copy.alarm then accept(book,copy,learn,to.position,tick) end
   return true
+end
+
+-- The best card goes in last and leads the notebook. Count the cards that
+-- were stored and are still kept after the notebook dropped its worst.
+-- The newest defense sighting goes in last and leads its list.
+local function deliver_sightings(book,cards,defenses,from,tick,learn)
+  local filed={}
+  for i=#cards,1,-1 do
+    local card=cards[i]
+    if tick-card.seen<=report_ticks and accept(book,card,learn,from,tick) then filed[#filed+1]=card end
+  end
+  for _,card in ipairs(filed) do
+    if get(book.cards,card.id)==card then funnel.count("cards_delivered") end
+  end
+  for i=#defenses,1,-1 do record(book.defenses,defenses[i],book_defenses) end
 end
 
 local function deliver_home(book,notes,op,tick,learn)
@@ -477,10 +498,14 @@ local function deliver_home(book,notes,op,tick,learn)
   if op.spec.kind=='survey' then
     local verdict=notes.verdict or 'unknown'
     local card=get(notes.cards,op.spec.contact_id)
+    -- Everything else seen on the trip is delivered. The goal follows its own rule.
+    local others={}
+    for _,seen in ipairs(notes.cards) do if seen~=card then others[#others+1]=seen end end
+    deliver_sightings(book,others,notes.defenses,op.nest.position,tick,learn)
     if learn and not op.legacy_profile and survey.returned(book,op.spec.subject,verdict,tick) and verdict=='interrupted'
        and card and tick-card.seen<=fresh_ticks then
       op.confirmed_supply_goal=card.id
-      if accept(book,card,true,op.nest.position) then funnel.count("cards_delivered") end
+      if accept(book,card,true,op.nest.position,tick) then funnel.count("cards_delivered") end
     end
     return {outcome='success',reason='Returned industry survey: '..verdict}
   end
@@ -489,18 +514,7 @@ local function deliver_home(book,notes,op,tick,learn)
       if card.id==notes.missing and card.seen<=op.spec.seen then table.remove(book.cards,i) break end
     end
   end
-  -- The best card goes in last and leads the notebook. Count the cards that
-  -- were stored and are still kept after the notebook dropped its worst.
-  local filed={}
-  for i=#notes.cards,1,-1 do
-    local card=notes.cards[i]
-    if tick-card.seen<=report_ticks and accept(book,card,learn,op.nest.position) then filed[#filed+1]=card end
-  end
-  for _,card in ipairs(filed) do
-    if get(book.cards,card.id)==card then funnel.count("cards_delivered") end
-  end
-  -- The newest defense sighting goes in last and leads its list.
-  for i=#notes.defenses,1,-1 do record(book.defenses,notes.defenses[i],book_defenses) end
+  deliver_sightings(book,notes.cards,notes.defenses,op.nest.position,tick,learn)
   if learn and notes.invalidated and book.approved and book.approved.seen==notes.invalidated.seen
       and book.approved.target==notes.invalidated.target then book.approved=nil end
   if learn and notes.approach and tick-notes.approach.seen<=1800
@@ -510,8 +524,8 @@ local function deliver_home(book,notes,op,tick,learn)
   return {outcome="success",reason=#notes.cards>0 and "Observed contacts delivered by returning scout" or "Searched ground and delivered field survey"}
 end
 
--- Field notes from 0.11 carried a single card and no defense sightings.
--- Runs on every configuration change.
+-- Field notes from 0.11 carried a single card and no defense sightings, and
+-- notebooks could hold walls and turrets as cards. Runs on every configuration change.
 function intel.migrate(s)
   if not s then return end
   for _,group in ipairs{s.operations or {},s.missions or {}} do
@@ -522,7 +536,13 @@ function intel.migrate(s)
     end
   end
   for _,entry in ipairs(s.nests or {}) do
-    if entry.notebook and not entry.notebook.defenses then entry.notebook.defenses={} end
+    local book=entry.notebook
+    if book then
+      book.defenses=book.defenses or {}
+      for i=#book.cards,1,-1 do
+        if contacts.role(book.cards[i].kind)=='defense' then table.remove(book.cards,i) end
+      end
+    end
   end
 end
 
@@ -651,7 +671,7 @@ function intel.observe(s,n,tick,rules)
         or unit.force~=n.force or unit.surface~=n.surface or (unit.health or 0)<=0 then
       table.remove(book.returning_hits,i)
     elseif dist(unit.position,n.position)<=8^2 then
-      field_hit(book,n,row.target,row.name,row.kind,row.position,row.health,row.seen)
+      field_hit(book,n,row.target,row.name,row.kind,row.position,row.health,row.seen,tick)
       table.remove(book.returning_hits,i)
     end
   end

@@ -1,6 +1,7 @@
 -- Several ranked sightings per trip, each scanned from the scout's own position.
 local intel=require("field.intelligence")
 local purpose=require("field.target_purpose")
+local contacts=require("field.contact_map")
 local funnel=require("field.funnel")
 local observer,units
 local function point(x,y) return {x=x,y=y or 0} end
@@ -242,6 +243,95 @@ do
 end
 print("PASS technical guards and notebook bounds keep the best cards and merge defense sightings")
 
+local function home(s,op,u,tick)
+  u.position=point(0)
+  op.field_notes.stage="home"
+  assert(step(s,op,u,tick,true).outcome=="success")
+  return s.nests[1].notebook
+end
+local function card_missions(s,tick)
+  local list={}
+  for _,v in ipairs(intel.propose(s,n,tick,rules)) do
+    if v.contact_id and (v.kind=="lead" or v.kind=="search") then list[#list+1]=v end
+  end
+  return list
+end
+
+-- The menu offers at most two card-based missions, however many cards are current.
+do
+  local s,u,op=fixture()
+  field(3)
+  u.position=point(48)
+  step(s,op,u,60,true)
+  assert(#home(s,op,u,120).cards==3)
+  assert(#card_missions(s,121)==2,"Expected exactly two card-based missions")
+end
+-- Cards too old to report leave the notebook, so a fresh card always gets in.
+do
+  local s,u,op=fixture()
+  local old=field(12)
+  u.position=point(48)
+  step(s,op,u,60,true)
+  assert(#home(s,op,u,120).cards==12)
+  for _,e in ipairs(old) do e.valid=false end
+  local fresh=building("assembling-machine",66,0,2)
+  intel.begin(s,op,20000)
+  u.position=point(48)
+  step(s,op,u,20060,true)
+  local book=home(s,op,u,20120)
+  assert(#book.cards==1 and book.cards[1].id==fresh.unit_number,"Stale cards kept a fresh card out")
+  local offered=card_missions(s,20121)
+  assert(#offered==1 and offered[1].kind=="lead" and offered[1].contact_id==fresh.unit_number)
+end
+-- Hits on walls and turrets are no cards and cannot push a target out.
+do
+  local s,u,op=fixture()
+  local solar=building("solar-panel",48,10)
+  gun(48,17)
+  u.position=point(48)
+  step(s,op,u,60,true)
+  local book=home(s,op,u,120)
+  assert(#book.cards==1 and book.cards[1].id==solar.unit_number)
+  intel.impact(s,n,gun(20,4),130)
+  for i=1,12 do intel.impact(s,n,building("wall",20+i,-4),130+i) end
+  assert(#book.cards==1 and book.cards[1].id==solar.unit_number,"A defense hit became a card")
+end
+-- A reported hit has no observed risk and follows every observed card.
+do
+  local s,u,op=fixture()
+  local solar=building("solar-panel",48,10)
+  gun(48,17);gun(54,14)
+  u.position=point(48)
+  step(s,op,u,60,true)
+  home(s,op,u,120)
+  local machine=building("assembling-machine",20,0,1)
+  intel.impact(s,n,machine,130)
+  local offered=leads(s,131)
+  assert(#offered==2 and offered[1].contact_id==solar.unit_number and offered[2].contact_id==machine.unit_number,
+    "An unobserved risk ranked as the safest")
+  assert(contacts.rank_sighting({id=2,risk=3,purpose_rank=0,distance=900},{id=1,purpose_rank=5,distance=1}))
+end
+-- A survey delivers everything else it saw. The goal follows its own rule.
+do
+  local s,u,op=fixture()
+  local goal=building("assembling-machine",48,10,1)
+  local other=building("assembling-machine",48,-10,1)
+  local guard=gun(40,-20)
+  op.spec={source="intel",nest=n,kind="survey",position=point(48),id="survey:40:test",label="test",limit=1,
+    contact_id=goal.unit_number,seen=0,subject={id=goal.unit_number,name=goal.name,force_index=1,
+    position=point(48,10),pole=1,struck=0}}
+  intel.begin(s,op,0)
+  u.position=point(48)
+  step(s,op,u,60,true)
+  assert(op.field_notes.stage=="home" and #op.field_notes.cards==2)
+  u.position=point(0)
+  assert(step(s,op,u,120,true).outcome=="success")
+  local book=s.nests[1].notebook
+  assert(#book.cards==1 and book.cards[1].id==other.unit_number,"A survey lost its other sightings")
+  assert(#book.defenses==1 and book.defenses[1].id==guard.unit_number,"A survey lost its defense sightings")
+end
+print("PASS fresh cards, observed risk first, no defense cards from hits, full survey delivery, two missions")
+
 -- Field notes from 0.11 carried one card. The migration converts them once.
 do
   local card={id=7,seen=5,name="radar",kind="radar",position=point(60)}
@@ -249,14 +339,16 @@ do
   local empty={field_notes={stage="out"}}
   local current={field_notes={stage="out",cards={card},defenses={}}}
   local plain={}
-  local old_book={cards={card}}
+  local wall={id=8,seen=5,name="stone-wall",kind="wall",position=point(61)}
+  local old_book={cards={wall,card}}
   local s={missions={[1]=scout,[2]=empty,[3]=current,[4]=plain},operations={[5]={field_notes={card=card}}},
     nests={{notebook=old_book},{}}}
   intel.migrate(s)
   assert(#scout.field_notes.cards==1 and scout.field_notes.cards[1]==card and scout.field_notes.card==nil)
   assert(#scout.field_notes.defenses==0 and #empty.field_notes.cards==0 and #current.field_notes.cards==1)
   assert(not plain.field_notes and s.operations[5].field_notes.cards[1]==card)
-  assert(old_book.defenses and #old_book.defenses==0 and old_book.cards[1]==card,"Old notebooks need defense sightings")
+  assert(old_book.defenses and #old_book.defenses==0,"Old notebooks need defense sightings")
+  assert(#old_book.cards==1 and old_book.cards[1]==card,"Old defense cards must leave the notebook")
   local converted,defenses,book_defenses=scout.field_notes.cards,scout.field_notes.defenses,old_book.defenses
   intel.migrate(s)
   assert(scout.field_notes.cards==converted and scout.field_notes.defenses==defenses and old_book.defenses==book_defenses

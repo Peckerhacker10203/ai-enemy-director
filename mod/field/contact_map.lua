@@ -338,8 +338,10 @@ function observations.confirmed(nest,target,tick,contact)
 end
 
 -- Every sighting is ordered the same way: observed risk, then purpose, then
--- squared distance from the viewpoint, then id.
+-- squared distance from the viewpoint, then id. A card without observed risk
+-- (a reported hit, an old save, a changed ruleset) follows the observed ones.
 function observations.rank_sighting(a,b)
+  if (a.risk==nil)~=(b.risk==nil) then return b.risk==nil end
   if a.risk~=b.risk then return a.risk<b.risk end
   if a.purpose_rank~=b.purpose_rank then return a.purpose_rank>b.purpose_rank end
   if a.distance~=b.distance then return a.distance<b.distance end
