@@ -52,6 +52,11 @@ local function slot_open(v,offer)
   return not offer.front_gate
 end
 
+-- A front option that savings hold: not reconnaissance, wait or defense.
+local function held_front(v)
+  return v.id~='wait' and v.kind~='defend' and slot_class(v)=='front'
+end
+
 -- Front-only paths see no offer while fronts are gated, as before reconnaissance had slots.
 local function front_offer(offer)
   if offer and not offer.front_gate then return offer end
@@ -105,8 +110,7 @@ local function eligible(s,v,rules,tick)
   if v.kind=="joint" then return joint.ready(s,v.legs,rules,tick) end
   if not rules or not contacts.is_nest(v.nest) or not v.nest.active or v.nest.surface.peaceful_mode
     or v.nest.surface.no_enemies_mode then return false end
-  -- Savings hold main-bank credits; reconnaissance is paid from recon credits.
-  if storage.fed_director and slot_class(v)~='recon' and directives.hold(storage.fed_link,contacts.sector(v.nest.position),v.kind,
+  if storage.fed_director and directives.hold(storage.fed_link,contacts.sector(v.nest.position),v.kind,
     storage.fed_director.credits,tick,storage.fed_generation) then return false end
   if v.source=='brood' then return actions.current(v,tick,rules) end
   if v.kind=='colony' then return colonies.valid(v,tick,rules) end
@@ -840,9 +844,11 @@ function planner.model_operation(offer,tick,options,gate)
     end
   end
   draft.local_saves=local_saves
-  -- A gated draft holds reconnaissance only and needs no front plan.
-  if fronts and options.brain~="off" and directives.due(link,storage.fed_director,list,offer,area,tick,storage.fed_generation) then
-    local fronts,front_labels,descriptions,reps=strategy.fronts(list)
+  -- Only a draft that offers a front needs a front plan or may release funded savings.
+  local offers_front=false
+  for _,v in ipairs(list) do offers_front=offers_front or held_front(v) end
+  if offers_front and options.brain~="off" and directives.due(link,storage.fed_director,list,offer,area,tick,storage.fed_generation) then
+    local front_list,front_labels,descriptions,reps=strategy.fronts(list)
     local description=string.format("Budget %d. Ready %d.",bank,offer.recruit_limit)
     local evidence,grid,panels=strategy.compare(reps,s,tick,options.experience,options.images)
     local intents={{id="pressure",label="Favor a visible objective"},{id="reserve",label="Hold at least half the bank for 600 ticks; keep six discretionary credits at most. Emergency defense is exempt."}}
@@ -894,14 +900,14 @@ function planner.model_operation(offer,tick,options,gate)
         purchases[v.id]=v
       end
     end
-    if session.request("plan","front",storage.fed_generation,tick,1800,description,intents,area,grid,evidence,first.front,fronts,panels,descriptions) then
+    if session.request("plan","front",storage.fed_generation,tick,1800,description,intents,area,grid,evidence,first.front,front_list,panels,descriptions) then
       directives.sent(link,list,area,tick,storage.fed_generation,offer)
       link.plan_sector,link.plan_purchases=area,purchases
       s.awaiting_plan=draft
       return
     end
   end
-  if fronts and link.savings and bank>=link.savings.points and options.brain=='off' then
+  if offers_front and link.savings and bank>=link.savings.points and options.brain=='off' then
     link.savings=nil
   end
   submit_wave(s,draft,link,tick,offer)

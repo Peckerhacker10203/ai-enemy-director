@@ -349,6 +349,16 @@ do
   ids=w.draft(w.offer(600,0,2),600)
   n=tally(ids)
   assert(n.recon==1 and n.front==0,'spent credits during savings hid reconnaissance')
+
+  -- A rest phase drafts no raid, so funded savings stay for the raid they wait for.
+  w=scene()
+  save(w,4,0)
+  local resting=w.offer(600,0,2)
+  resting.defense_only=true
+  ids=w.draft(resting,600)
+  n=tally(ids)
+  assert(not resting.front_gate and n.recon==1 and n.front==0,'a rest phase did not draft reconnaissance only')
+  assert(storage.fed_link.savings and storage.fed_link.savings.points==4,'a draft without a raid cleared funded savings')
 end
 print('PASS savings hold fronts only')
 
@@ -362,6 +372,17 @@ do
   local ids={}
   for i,v in ipairs(menu or {}) do ids[i]=v.id end
   assert(tally(ids).recon==1,'a gated draft did not go straight to submission')
+  -- A colony job is a front a rest phase may still offer; without one the draft is reconnaissance only.
+  local propose=colonies.propose
+  colonies.propose=function() return {} end
+  w=scene()
+  local resting=w.offer(600,0,2)
+  resting.defense_only=true
+  plans,menu=0,nil
+  planner.model_operation(resting,600,brain)
+  assert(plans==0 and storage.fed_link.last_plan==nil and not w.s.awaiting_plan and menu,
+    'a rest-phase recon draft asked for a front plan')
+  colonies.propose=propose
   w=scene()
   plans=0
   planner.model_operation(w.offer(600,0,2),600,brain)

@@ -43,9 +43,11 @@ assert(not guard.savings,'reduced map capacity left an impossible target')
 storage={fed_director={spent=10}}
 d.accept(guard,'save:15',1,300,'nauvis/1,0')
 assert(d.hold(guard,'nauvis/2,0','brood',6,305,1),'paid eggs consumed reserved credits')
-assert(not d.hold(guard,'nauvis/2,0','scout',6,305,1),'one reconnaissance patrol must remain possible')
+assert(not d.hold(guard,'nauvis/2,0','scout',6,305,1),'savings held a scout paid from recon credits')
 storage.fed_director.spent=12
-assert(d.hold(guard,'nauvis/2,0','scout',6,320,1),'repeated reconnaissance exhausted the reserve')
+for _,kind in ipairs{'scout','trail','escort','relay','search','probe','survey'} do
+  assert(not d.hold(guard,'nauvis/2,0',kind,6,320,1),'savings held reconnaissance: '..kind)
+end
 assert(not d.hold(guard,'nauvis/2,0','defend',6,320,1),'emergency defense blocked')
 assert(d.hold(guard,'nauvis/2,0','objective',15,330,1),'a different front spent the just-funded reservation')
 local multi={session='m'}
