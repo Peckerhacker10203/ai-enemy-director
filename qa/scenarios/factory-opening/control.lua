@@ -3,6 +3,7 @@ local budget=require('campaign.wave_budget')
 local map_rules=require('campaign.map_rules')
 local bridge=require("inference.map_session")
 local intelligence=require('field.intelligence')
+local bases=require('field.bases')
 local paired={['two-split']='split',['two-concentrate']='reinforce',['one-concentrate']='reinforce',
   ['split-rebuilt']='split'}
 local function two_gaps(mode) return paired[mode] and mode~='one-concentrate' end
@@ -148,7 +149,7 @@ end
 
 local function check_homecoming(op,tick)
   local campaign=combat.state()
-  local book=campaign.nests[campaign.index[op.nest.unit_number]].notebook
+  local book=assert(bases.book(campaign,op.nest),'paid nest has no base notebook')
   local hit=assert(op.battle.opening_hit,'distant interior hit had no paid bearer')
   local witness=hit.witness
   local home={x=op.nest.position.x+6,y=op.nest.position.y}
@@ -249,7 +250,9 @@ script.on_nth_tick(1,function(event)
       assert(q.spent==8 and lead.goal==q.plant and rear.goal==q.plant)
       assert((lead.key~=rear.key)==(q.operational=='split'),'formation used the wrong physical opening')
       local st=combat.state()
-      local book=st.nests[st.index[q.rear.nest.unit_number]].notebook
+      -- Both nests stand eight tiles apart and share one base notebook.
+      local book=assert(bases.book(st,q.rear.nest),'rear nest has no base notebook')
+      assert(bases.book(st,q.op.nest)==book,'lead and rear nests keep separate notebooks')
       if not book.opening then check_homecoming(q.rear,tick) end
       local history=intelligence.opening_history(book,q.plant.position,tick)
       assert(book.opening.approach==q.operational and history and
