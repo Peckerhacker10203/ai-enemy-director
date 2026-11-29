@@ -8,8 +8,9 @@ local funnel=require('field.funnel')
 local units=require('campaign.brood_units')
 local bases=require('field.bases')
 local colonies=require('campaign.colonies')
+local registry=require('field.nest_registry')
 local intel = {}
-local fresh_ticks, report_ticks, lead_ticks = 1800, 9600, 3600
+local fresh_ticks, report_ticks, lead_ticks = 1800, bases.report_ticks, 3600
 -- Trip guards are technical bounds, never a reason to turn home.
 local trip_cards, trip_defenses, book_cards, book_defenses, leads_per_base = 24, 64, 12, 128, 2
 -- Dated notebook lists keep their newest records within these limits.
@@ -599,26 +600,32 @@ local function deliver_relay(s,op,tick,learn)
   if copy.alarm and learn then
     copy.foreign=true
     record(book.alarms,copy,kept.alarms)
-  elseif not copy.alarm then accept(book,copy,learn,base.anchor,tick) end
+  elseif not copy.alarm and accept(book,copy,learn,base.anchor,tick) then registry.touch(s,to.unit_number) end
   return true
+end
+
+-- A delivered card is use of the member nest that received it.
+local function delivered(s,member)
+  funnel.count("cards_delivered")
+  registry.touch(s,member.unit_number)
 end
 
 -- The best card goes in last and leads the notebook. Count the cards that
 -- were stored and are still kept after the notebook dropped its worst.
 -- The newest defense sighting goes in last and leads its list.
-local function deliver_sightings(book,cards,defenses,from,tick,learn)
+local function deliver_sightings(s,member,book,cards,defenses,from,tick,learn)
   local filed={}
   for i=#cards,1,-1 do
     local card=cards[i]
     if tick-card.seen<=report_ticks and accept(book,card,learn,from,tick) then filed[#filed+1]=card end
   end
   for _,card in ipairs(filed) do
-    if get(book.cards,card.id)==card then funnel.count("cards_delivered") end
+    if get(book.cards,card.id)==card then delivered(s,member) end
   end
   for i=#defenses,1,-1 do record(book.defenses,defenses[i],kept.defenses) end
 end
 
-local function deliver_home(book,anchor,notes,op,tick,learn)
+local function deliver_home(s,book,anchor,notes,op,tick,learn)
   for _,visit in ipairs(notes.visits) do record(book.visits,visit,kept.visits) end
   if learn then
     experience.accept_changes(book,notes.changes)
@@ -631,11 +638,11 @@ local function deliver_home(book,anchor,notes,op,tick,learn)
     -- Everything else seen on the trip is delivered. The goal follows its own rule.
     local others={}
     for _,seen in ipairs(notes.cards) do if seen~=card then others[#others+1]=seen end end
-    deliver_sightings(book,others,notes.defenses,anchor,tick,learn)
+    deliver_sightings(s,op.nest,book,others,notes.defenses,anchor,tick,learn)
     if learn and not op.legacy_profile and survey.returned(book,op.spec.subject,verdict,tick) and verdict=='interrupted'
        and card and tick-card.seen<=fresh_ticks then
       op.confirmed_supply_goal=card.id
-      if accept(book,card,true,anchor,tick) then funnel.count("cards_delivered") end
+      if accept(book,card,true,anchor,tick) then delivered(s,op.nest) end
     end
     return {outcome='success',reason='Returned industry survey: '..verdict}
   end
@@ -644,7 +651,7 @@ local function deliver_home(book,anchor,notes,op,tick,learn)
       if card.id==notes.missing and card.seen<=op.spec.seen then table.remove(book.cards,i) break end
     end
   end
-  deliver_sightings(book,notes.cards,notes.defenses,anchor,tick,learn)
+  deliver_sightings(s,op.nest,book,notes.cards,notes.defenses,anchor,tick,learn)
   if learn and notes.invalidated and book.approved and book.approved.seen==notes.invalidated.seen
       and book.approved.target==notes.invalidated.target then book.approved=nil end
   if learn and notes.approach and tick-notes.approach.seen<=1800
@@ -781,7 +788,7 @@ function intel.step(s,op,unit,tick,arrived,rules)
   local learn=learning(rules)
   if notes.stage=="home" then
     local book,base=bases.book(s,op.nest)
-    return deliver_home(book,base.anchor,notes,op,tick,learn)
+    return deliver_home(s,book,base.anchor,notes,op,tick,learn)
   end
   if v.kind=="relay" then
     if deliver_relay(s,op,tick,learn) then return {outcome="success",reason="Dated report delivered to neighboring nest"} end

@@ -26,7 +26,7 @@ package.loaded['field.bases']={of=function() return {id=1} end,get=function() re
   home=function() return nest end,book=function() end}
 package.loaded['inference.map_session']={record=function(...) reports[#reports+1]={...} end}
 local trips=require('field.missions')
-local s={}
+local s={nests={},index={}}
 local spec={source='intel',kind='scout',id='test',nest=nest,position={x=10,y=0},limit=1}
 local id,count=trips.launch(s,spec,{recruit_limit=2},100)
 assert(id==9 and count==1 and group.command.destination.x==10)
