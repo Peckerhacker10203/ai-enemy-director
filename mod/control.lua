@@ -351,7 +351,7 @@ script.on_nth_tick(15, function(event)
   local id,count,class
   if options.reference then
     -- Reference play has no reconnaissance. It plans fronts only.
-    if offer and not offer.front_gate then id,count=planner.try_operation(offer,event.tick) end
+    if offer and not offer.front_gate then id,count=planner.try_operation(offer,event.tick) class="front" end
   else
     id,count,class=planner.model_operation(offer,event.tick,options,gate)
   end
@@ -362,7 +362,9 @@ script.on_nth_tick(15, function(event)
     booked=budget.book_recon(state,id,1,offer,count-1)
     if booked then missions.booked(engagements.state(),id) else missions.refused(engagements.state(),id,event.tick) end
   else
+    -- A front the ledger refuses after launch keeps running; the refusal is counted.
     booked=budget.book(state,id,count,event.tick,offer)
+    if not booked then funnel.count("bookings_refused",1,class) end
   end
   if booked and not options.reference then session.booked(id,count,event.tick) end
 end)

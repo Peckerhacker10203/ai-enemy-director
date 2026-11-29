@@ -8,10 +8,11 @@ local KEYS={"recon_launched","recon_returned","recon_lost","recon_timeout","reco
   "leads_offered","leads_chosen","leads_unlaunched","leads_mustered","leads_departed","leads_confirmed","leads_failed",
   "raids_launched","raids_ended","paid_objective_hits",
   "command_failures","command_reissues","lost_routes","escorts_offered","escorts_launched",
-  "scouts_hatched_auto","scouts_hatched_model"}
+  "scouts_hatched_auto","scouts_hatched_model","bookings_refused"}
 -- Operations count by their kind; their paid hits by the kind that found the
 -- goal: an adopted lead or search keeps its own, a joint leg counts as joint.
-local KINDS={"scout","trail","escort","relay","search","probe","survey","lead","objective","defend","joint"}
+-- A front the ledger refuses to book after its launch counts by its class.
+local KINDS={"scout","trail","escort","relay","search","probe","survey","lead","objective","defend","joint","front"}
 local allowed,known={},{}
 for _,key in ipairs(KEYS) do allowed[key]=true end
 for _,kind in ipairs(KINDS) do known[kind]=true end

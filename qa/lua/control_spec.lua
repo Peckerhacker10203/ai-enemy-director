@@ -413,3 +413,22 @@ assert(status.recon_credits==0 and status.recon_cap>0 and status.recon_limit>0 a
 assert(latest('episode').outcome=='success')
 assert(iface.status().recent_decisions and #iface.status().recent_decisions>0,'no action history for support')
 print('PASS paid scout through the normal planner, physical homecoming and support history')
+
+-- A front the ledger refuses to book after its launch keeps running: the
+-- refusal is counted by the front's class, and a booked front is not.
+do
+  local planner,budget,session=require('campaign.operation_planner'),require('campaign.wave_budget'),require('inference.map_session')
+  local plan,book,booked=planner.model_operation,budget.book,session.booked
+  local accept=false
+  planner.model_operation=function() return 'front:refused',3,'front' end
+  budget.book=function() return accept end
+  session.booked=function() end
+  step(game.tick+15-game.tick%15)
+  local funnel=iface.status().funnel
+  assert(funnel.bookings_refused==1 and funnel.by_kind.bookings_refused.front==1,'a refused front booking was not counted')
+  accept=true
+  step(game.tick+15)
+  assert(iface.status().funnel.bookings_refused==1,'a booked front was counted as refused')
+  planner.model_operation,budget.book,session.booked=plan,book,booked
+end
+print('PASS a front booking refused after launch is counted by its class')
