@@ -121,7 +121,8 @@ budget.release_missing(state,{[101]=60,[102]=60,[103]=59})
 assert(budget.active_units(state)==179,'lost animal still consumes a slot')
 budget.release_missing(state,{[101]=60,[102]=60})
 assert(budget.active_units(state)==120 and state.spent==180,'closing a front refunded or retained its animals')
-assert(not budget.offer(state,poor,74000,2,true),'lowered map limits admitted an additional front')
+local lowered=assert(budget.offer(state,poor,74000,2,true),'an open recon slot no longer kept the offer')
+assert(lowered.front_gate=='all_fronts_committed' and lowered.free_fronts==0,'lowered map limits admitted an additional front')
 assert(state.credits<=20)
 
 local constrained=budget.new(0,poor)
@@ -141,11 +142,11 @@ assert(constrained.spent==2 and budget.active_units(constrained)==2,'unhatched b
 -- One hot registered nest must contribute whichever census slot it occupies.
 do
   local function peak(hot)
-    local indexed={nests={}}
+    local indexed={nests={},index={}}
     local map={name='nauvis',find_entities_filtered=function() return {} end,
       get_pollution=function(p) return p.x==hot and 100 or 0 end}
-    for id=1,120 do indexed.nests[id]={nest={valid=true,active=true,name='biter-spawner',unit_number=id,
-      force=enemy,surface=map,position={x=id,y=0}}} end
+    for id=1,120 do indexed.nests[id],indexed.index[id]={nest={valid=true,active=true,name='biter-spawner',unit_number=id,
+      force=enemy,surface=map,position={x=id,y=0}}},id end
     local s=budget.new(0,rules)
     for t=15,18000,15 do budget.advance(s,rules,t,indexed) end
     return s.last_income

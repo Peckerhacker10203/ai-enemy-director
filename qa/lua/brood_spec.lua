@@ -1,6 +1,6 @@
 local brood=require("campaign.brood")
 local function reset()
-  storage={fed_director={credits=80,income_tick=0,booked={}}}
+  storage={fed_director={credits=80,income_tick=0,booked={},recon_credits=0,recon_booked={}}}
   settings={global={["fed-experience"]={value=true}}}
 end
 reset()

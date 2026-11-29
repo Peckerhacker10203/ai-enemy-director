@@ -13,6 +13,7 @@ local engagements = require("field.engagements")
 local session = require("inference.map_session")
 local intelligence = require("field.intelligence")
 local missions = require("field.missions")
+local kinds = require("campaign.mission_kinds")
 local funnel = require("field.funnel")
 local colonies = require("campaign.colonies")
 local recovery = require("campaign.local_recovery")
@@ -45,6 +46,7 @@ local function initialize()
   battle.reindex_escorts(storage.fed_combat)
   if existing then corridor.reconfigure(storage.fed_combat) end
   if not storage.fed_director then storage.fed_director = budget.new(game.tick,budget.rules(options)) end
+  budget.migrate(storage.fed_director)
   if not storage.fed_generation then storage.fed_generation = 1 end
   if technology.invalidate then technology.invalidate() end
   local profile=compatibility.describe(script.active_mods,settings.startup)
@@ -278,14 +280,18 @@ script.on_nth_tick(15, function(event)
   local rules = budget.rules(options)
   rules.model_missions=not options.reference
   if event.tick%60==0 and (rules.model_missions or storage.fed_brood) then brood.update(event.tick,rules) end
-  if not options.reference and not storage.fed_link.roles and next(state.booked)==nil then return end
-  local live = engagements.update(event.tick, rules)
+  if not options.reference and not storage.fed_link.roles and next(state.booked)==nil and next(state.recon_booked)==nil then
+    return
+  end
+  local live,live_recon = engagements.update(event.tick, rules),{}
   if rules.model_missions then
     local s=engagements.state()
     for id in pairs(missions.update(s,event.tick,rules)) do
       -- A returning lead can be adopted under the same paid group ID this tick.
-      local job=s.missions[id] or s.operations[id]
-      live[id]=paid_party_size(job,job.recruits)
+      local trip=s.missions[id]
+      local job=trip or s.operations[id]
+      local parties=trip and kinds.is_recon(trip.spec.kind) and live_recon or live
+      parties[id]=paid_party_size(job,job.recruits)
     end
     for id in pairs(colonies.update(event.tick,rules)) do
       local job=storage.fed_colonies.missions[id]
@@ -320,16 +326,27 @@ script.on_nth_tick(15, function(event)
       end
     end
   end
-  budget.release_missing(state, live)
+  budget.release_missing(state, live, live_recon)
   if options.reference and event.tick % 60 ~= 0 then return end
-  local offer, gate = budget.offer(state, rules, event.tick, table_size(live), engagements.has_alarm(event.tick))
-  local id,count
+  local offer, gate = budget.offer(state, rules, event.tick, table_size(live), engagements.has_alarm(event.tick),
+    table_size(live_recon))
+  local id,count,class
   if options.reference then
-    if offer then id,count=planner.try_operation(offer,event.tick) end
+    -- Reference play has no reconnaissance. It plans fronts only.
+    if offer and not offer.front_gate then id,count=planner.try_operation(offer,event.tick) end
   else
-    id,count=planner.model_operation(offer,event.tick,options,gate)
+    id,count,class=planner.model_operation(offer,event.tick,options,gate)
   end
-  if id and budget.book(state,id,count,event.tick,offer) and not options.reference then session.booked(id,count,event.tick) end
+  if not id then return end
+  local booked
+  if class=="recon" then
+    -- The scout pays from recon credits; the rest of the party are escorts paid from the bank.
+    booked=budget.book_recon(state,id,1,event.tick,offer,count-1)
+    if booked then funnel.count("recon_launched",1,engagements.state().missions[id].spec.kind) end
+  else
+    booked=budget.book(state,id,count,event.tick,offer)
+  end
+  if booked and not options.reference then session.booked(id,count,event.tick) end
 end)
 
 remote.add_interface("factorio-enemy-director", {

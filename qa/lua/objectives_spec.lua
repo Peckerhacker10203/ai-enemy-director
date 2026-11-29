@@ -70,10 +70,11 @@ assert(distant_grid[3]:sub(4,4)=='!' and distant_grid[1]=='?????')
 -- now-invalid remote LuaEntity: migrating must not even access that handle.
 local planner=require('campaign.operation_planner')
 local bridge=require('inference.map_session')
+local budget=require('campaign.wave_budget')
 require('field.recruitment').capacity=function() return 2 end
 surface.find_entities_filtered=function() return {} end
 local function branch(demolish,legacy,tick,repair_window)
-  storage={fed_generation=1,fed_link={roles={operation='ready'},pending={},outbox={},session='test'}}
+  storage={fed_generation=1,fed_link={roles={operation='ready'},pending={},outbox={},session='test'},fed_director=budget.new(0)}
   local e=entity(30,'mining-drill',120)
   scout.position={x=118,y=0}
   combat.on_spawned{spawner=nest}
@@ -99,7 +100,7 @@ local function branch(demolish,legacy,tick,repair_window)
     end
     return true
   end
-  planner.model_operation({difficulty='medium',model_missions=true,recruit_limit=2,alternate_route=true},
+  planner.model_operation({difficulty='medium',model_missions=true,recruit_limit=2,alternate_route=true,recon_open=true},
     tick,{brain='off',difficulty='medium'})
   return table.concat(actual,';')
 end

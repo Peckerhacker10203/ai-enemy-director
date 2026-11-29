@@ -376,6 +376,7 @@ setup()
 step(1)
 deliver(ready(prove(latest('hello'))))
 handlers.on_entity_spawned{tick=1,spawner=nest}
+storage.fed_director.recon_credits=1
 step(600)
 local survey=latest('observe','operation')
 deliver(choose(survey,find(survey,'scout:')))
@@ -400,7 +401,8 @@ assert(#book.cards==0 and not storage.fed_combat.nests[1].contacts,'scout report
 trip.scout.position={x=0,y=0}
 step(645)
 assert(#book.cards==1 and book.cards[1].id==401)
-assert(iface.status().active_fronts==0 and iface.status().units_committed==1)
+assert(iface.status().active_fronts==0 and iface.status().units_committed==0,'a scout was booked as a front')
+assert(storage.fed_director.recon_credits==0 and iface.status().funnel.recon_launched==1,'the scout did not pay a recon credit')
 assert(latest('episode').outcome=='success')
 assert(iface.status().recent_decisions and #iface.status().recent_decisions>0,'no action history for support')
 print('PASS paid scout through the normal planner, physical homecoming and support history')

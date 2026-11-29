@@ -1,10 +1,10 @@
 local director = {}
 
 local difficulty = {
-  easy =      {fronts=1, chase=120, recovery=120, route=false, reserve=false, feint=false},
-  medium =    {fronts=1, chase=180, recovery=90,  route=true,  reserve=false, feint=false},
-  hard =      {fronts=2, chase=240, recovery=60,  route=true,  reserve=true,  feint=false},
-  nightmare = {fronts=3, chase=300, recovery=30,  route=true,  reserve=true,  feint=true}
+  easy =      {fronts=1, recon=1, recon_cap=4,  chase=120, recovery=120, route=false, reserve=false, feint=false},
+  medium =    {fronts=1, recon=2, recon_cap=6,  chase=180, recovery=90,  route=true,  reserve=false, feint=false},
+  hard =      {fronts=2, recon=2, recon_cap=8,  chase=240, recovery=60,  route=true,  reserve=true,  feint=false},
+  nightmare = {fronts=3, recon=3, recon_cap=10, chase=300, recovery=30,  route=true,  reserve=true,  feint=true}
 }
 
 local contacts = require("field.contact_map")
@@ -13,6 +13,7 @@ local income_period = 1800
 local census_interval = 120
 local census_batch = 8
 local census_lifetime = 6 * income_period
+local scent_rows = 8
 local min_wave_spacing = 300
 local opening_size = 6
 local recruitment=require('field.recruitment')
@@ -25,6 +26,8 @@ function director.rules(options)
     experience = options.experience,
     siege_trial = options.siege_trial == true,
     front_limit = tier.fronts,
+    recon_limit = tier.recon,
+    recon_cap = tier.recon_cap,
     chase_ticks = tier.chase,
     recovery_ticks = tier.recovery * 60,
     alternate_route = tier.route,
@@ -48,8 +51,19 @@ function director.new(tick,rules)
   return {
     credits = rules and math.min(rules.start_credits,rules.credit_cap) or 12,
     income_tick = tick, grace_until = tick + 600,
-    next_wave = tick, booked = {}, pressure_count = 0, operations = 0, spent = 0
+    next_wave = tick, booked = {}, pressure_count = 0, operations = 0, spent = 0,
+    recon_credits = 0, recon_booked = {}, scent = {}, scent_cursor = 1
   }
+end
+
+-- Saves from before the reconnaissance ledger start it empty. Their in-flight
+-- reconnaissance moves over at the next reconciliation (release_missing).
+-- The census fills an empty scent list within one pass over the registry.
+function director.migrate(state)
+  state.recon_credits=state.recon_credits or 0
+  state.recon_booked=state.recon_booked or {}
+  state.scent=state.scent or {}
+  state.scent_cursor=state.scent_cursor or 1
 end
 
 local function ramp(first,last,progress)
@@ -77,8 +91,37 @@ function director.active_units(state)
   return units
 end
 
+local function recon_parties(state)
+  local parties=0
+  for _ in pairs(state.recon_booked) do parties=parties+1 end
+  return parties
+end
+
 local function usable(n)
   return contacts.is_nest(n) and n.active and not n.surface.peaceful_mode and not n.surface.no_enemies_mode
+end
+
+-- A scent row stands while its nest is live in the registry and its reading
+-- is as current as the income census requires.
+local function scent_entry(registry,row,tick)
+  local slot=registry.index[row.id]
+  local entry=slot and registry.nests[slot]
+  if entry and row.tick<=tick and tick-row.tick<census_lifetime and usable(entry.nest) then return entry end
+end
+
+-- The most polluted nests, best first, ties by unit number. The rows of the
+-- nests a batch sampled are replaced by its readings; other rows stay while
+-- they stand.
+local function rank_scent(state,registry,sampled,rows,tick)
+  for _,row in ipairs(state.scent) do
+    if not sampled[row.id] and scent_entry(registry,row,tick) then rows[#rows+1]=row end
+  end
+  table.sort(rows,function(a,b)
+    if a.value~=b.value then return a.value>b.value end
+    return a.id<b.id
+  end)
+  for i=#rows,scent_rows+1,-1 do rows[i]=nil end
+  state.scent=rows
 end
 
 -- Remember local sightings across batches. With 512 registered nests the
@@ -89,13 +132,16 @@ local function observe_nests(state,registry,rules,tick,payday)
   if not nests or #nests==0 then return 0 end
   if not payday and tick-(state.census_tick or state.income_tick)<census_interval then return 0 end
   local slot=math.min(state.census_next or 1,#nests)
+  local sampled,scent={},{}
   for _=1,math.min(census_batch,#nests) do
     local entry=nests[slot]
     local n=entry.nest
     entry.census,entry.air=nil,nil
     if usable(n) then
+      sampled[n.unit_number]=true
       if n.surface.get_pollution then
         entry.air={tick=tick,value=math.min(100,n.surface.get_pollution(n.position))}
+        if entry.air.value>0 then scent[#scent+1]={id=n.unit_number,value=entry.air.value,tick=tick} end
       end
       if colonies.raid_allowed(n,tick,rules) then
         local units=recruitment.free_units(n,nil,48)
@@ -105,6 +151,7 @@ local function observe_nests(state,registry,rules,tick,payday)
     slot=slot%#nests+1
   end
   state.census_next,state.census_tick=slot,tick
+  rank_scent(state,registry,sampled,scent,tick)
   if not payday then return 0 end
   local pollution=0
   for _,entry in ipairs(nests) do
@@ -175,8 +222,22 @@ function director.advance(state,rules,tick,registry)
     state.last_income=income
     state.credits=state.credits+income
     state.recent_losses=math.max(0,losses-1)
+    -- Reconnaissance has its own trickle. It is not a share of raid income.
+    state.recon_credits=state.recon_credits+periods
   end
   state.credits=math.min(director.cap(state,rules),state.credits)
+  state.recon_credits=math.min(rules.recon_cap,state.recon_credits)
+end
+
+-- Long scouting starts where the factory's pollution reaches the colony: the
+-- registry entries of the standing scent rows, best first.
+function director.scent_origins(state,registry,tick)
+  local origins={}
+  for _,row in ipairs(state.scent) do
+    local entry=scent_entry(registry,row,tick)
+    if entry then origins[#origins+1]=entry end
+  end
+  return origins
 end
 
 -- The dying nest must be registered. A second living observer in sight, or
@@ -241,16 +302,24 @@ function director.pressure(state, tick, rules, impact)
   end
 end
 
-function director.offer(state, rules, tick, active_count, alarm)
+-- Fronts and reconnaissance are offered separately. A gated front keeps the
+-- offer alive while a recon slot and a recon credit are free; the gate is
+-- returned with it. Raid pacing, the unit limit and the main bank never gate
+-- reconnaissance.
+function director.offer(state, rules, tick, active_count, alarm, recon_active)
   director.advance(state,rules,tick,storage and storage.fed_combat)
   local booked,units=ledger(state)
-  if math.max(active_count,booked)>=rules.front_limit then return nil,"all_fronts_committed" end
-  if units>=rules.active_limit then return nil,"animal_limit" end
-  if state.credits==0 then return nil,"no_credits" end
-  if tick<state.next_wave then return nil,"wave_cooldown" end
   local defense_only = tick < state.grace_until or director.phase(state, rules, tick) ~= "build"
   local logistics = tick>=state.grace_until and rules.model_missions
-  if defense_only and not logistics and not (rules.reserve and alarm) then return nil,"recovery_or_grace" end
+  local front_gate
+  if math.max(active_count,booked)>=rules.front_limit then front_gate="all_fronts_committed"
+  elseif units>=rules.active_limit then front_gate="animal_limit"
+  elseif state.credits==0 then front_gate="no_credits"
+  elseif tick<state.next_wave then front_gate="wave_cooldown"
+  elseif defense_only and not logistics and not (rules.reserve and alarm) then front_gate="recovery_or_grace" end
+  local free_recon=math.max(0,rules.recon_limit-math.max(recon_active or 0,recon_parties(state)))
+  local recon_open=free_recon>0 and state.recon_credits>=1
+  if front_gate and not recon_open then return nil,front_gate end
   local offer = {}
   for key, value in pairs(rules) do offer[key] = value end
   offer.defense_only = defense_only
@@ -258,20 +327,23 @@ function director.offer(state, rules, tick, active_count, alarm)
   local size=ramp(opening_size,rules.recruit_max,state.maturity or 0)
   -- Planning may look ahead to an achievable group while spending only the
   -- existing balance. Recruitment must still verify the physical surplus.
-  offer.bank_room=math.min(director.cap(state,rules),rules.active_limit-units)
+  offer.bank_room=math.max(0,math.min(director.cap(state,rules),rules.active_limit-units))
   if rules.income+rules.pollution_income+rules.loss_income==0 then
     offer.bank_room=math.min(offer.bank_room,state.credits)
   end
-  offer.free_fronts=rules.front_limit-math.max(active_count,booked)
+  offer.front_gate=front_gate
+  offer.free_fronts=front_gate and 0 or rules.front_limit-math.max(active_count,booked)
+  offer.free_recon=free_recon
+  offer.recon_open=recon_open
   offer.saving_limit=math.min(size,offer.bank_room)
   offer.recruit_limit = math.min(offer.saving_limit,state.credits)
-  return offer
+  return offer,front_gate
 end
 
 -- The game thread creates the group and books its actual members in the same update.
 function director.book(state, id, count, tick, offer)
-  if not offer or not id or state.booked[id] or type(count)~='number' or count<1 or count%1~=0
-     or tick<state.next_wave or count>offer.recruit_limit or count>state.credits then return false end
+  if not offer or offer.front_gate or not id or state.booked[id] or state.recon_booked[id] or type(count)~='number'
+     or count<1 or count%1~=0 or tick<state.next_wave or count>offer.recruit_limit or count>state.credits then return false end
   local fronts,units=ledger(state)
   if fronts>=offer.front_limit or units+count>offer.active_limit then return false end
   state.credits = state.credits - count
@@ -282,11 +354,32 @@ function director.book(state, id, count, tick, offer)
   return true
 end
 
-function director.release_missing(state, live)
-  for id in pairs(state.booked) do
-    local count=live[id]
-    if not count then state.booked[id]=nil
-    elseif type(count)=='number' then state.booked[id]=count end
+-- Scouts are paid from recon credits, escorts from the main bank. A recon
+-- booking does not pace raids and is not an operation. The offer's recon_open
+-- counts live reconnaissance; the ledger count covers bookings since the offer.
+function director.book_recon(state, id, scouts, tick, offer, escorts)
+  escorts=escorts or 0
+  if not offer or not offer.recon_open or not id or state.booked[id] or state.recon_booked[id] or type(scouts)~='number'
+     or scouts<1 or scouts%1~=0 or type(escorts)~='number' or escorts<0 or escorts%1~=0 then return false end
+  if recon_parties(state)>=offer.recon_limit or scouts>state.recon_credits or escorts>state.credits then return false end
+  state.recon_credits = state.recon_credits - scouts
+  state.credits = state.credits - escorts
+  state.recon_booked[id] = scouts + escorts
+  return true
+end
+
+-- A booking follows its party: it stays in the ledger of the class in which
+-- the party is live and is released once the party is gone. Front bookings
+-- of reconnaissance launched before the ledger split move to the recon ledger.
+function director.release_missing(state, live, live_recon)
+  for _,bookings in ipairs{state.booked,state.recon_booked} do
+    for id,paid in pairs(bookings) do
+      local home,count=state.booked,live[id]
+      if not count and live_recon then home,count=state.recon_booked,live_recon[id] end
+      if not count or home~=bookings then bookings[id]=nil end
+      -- Pre-upgrade booleans are kept until the group reports its paid size.
+      if count then home[id]=type(count)=='number' and count or paid end
+    end
   end
 end
 

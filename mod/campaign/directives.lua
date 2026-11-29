@@ -1,3 +1,4 @@
+local kinds=require("campaign.mission_kinds")
 local directives={}
 
 local function ready_capacity(candidates,area,source)
@@ -92,16 +93,12 @@ local function signature(candidates,rules,link,area)
   return table.concat(marks,';')
 end
 
-function directives.hold(link,area,kind,credits,tick,generation)
+-- Savings hold main-bank credits. Defense is exempt, and reconnaissance is
+-- paid from recon credits, so it is never held.
+function directives.hold(link,kind,tick,generation)
   local watch=link and link.savings
-  if not watch or watch.session~=link.session or watch.generation~=generation or tick>=watch.expires
-    or kind=='defend' then return false end
-  if credits>=watch.points then return true end
-  if kind=='scout' or kind=='probe' or kind=='relay' or kind=='search' then
-    local account=storage and storage.fed_director
-    return account and (account.spent or 0)>(watch.spent or 0)
-  end
-  return true
+  return watch~=nil and watch.session==link.session and watch.generation==generation and tick<watch.expires
+    and kind~='defend' and not kinds.is_recon(kind)
 end
 
 function directives.due(link,state,candidates,rules,area,tick,generation)

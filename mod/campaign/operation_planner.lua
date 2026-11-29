@@ -12,6 +12,8 @@ local actions=require("campaign.strategy_actions")
 local front_recruits = require("campaign.front_recruits")
 local mobilization = require("campaign.mobilization")
 local joint=require("campaign.coordinated_operation")
+local kinds=require("campaign.mission_kinds")
+local budget=require("campaign.wave_budget")
 local planner = {}
 
 local industry_survey=require('field.industry_survey')
@@ -38,6 +40,27 @@ end
 
 local function operations_model(link)
   return link.model_mode=='compact' and 'laya' or 'liquid'
+end
+
+-- Reconnaissance has its own slots. Raids, leads, joint operations, defense,
+-- colony jobs, brood purchases and savings are fronts.
+local function slot_class(v)
+  return kinds.is_recon(v.kind) and 'recon' or 'front'
+end
+
+local function slot_open(v,offer)
+  if slot_class(v)=='recon' then return offer.recon_open==true end
+  return not offer.front_gate
+end
+
+-- A front option that savings hold: not reconnaissance, wait or defense.
+local function held_front(v)
+  return v.id~='wait' and v.kind~='defend' and slot_class(v)=='front'
+end
+
+-- Front-only paths see no offer while fronts are gated, as before reconnaissance had slots.
+local function front_offer(offer)
+  if offer and not offer.front_gate then return offer end
 end
 
 local function relief_capacity(s,nest,alarm,rules)
@@ -88,8 +111,7 @@ local function eligible(s,v,rules,tick)
   if v.kind=="joint" then return joint.ready(s,v.legs,rules,tick) end
   if not rules or not contacts.is_nest(v.nest) or not v.nest.active or v.nest.surface.peaceful_mode
     or v.nest.surface.no_enemies_mode then return false end
-  if storage.fed_director and directives.hold(storage.fed_link,contacts.sector(v.nest.position),v.kind,
-    storage.fed_director.credits,tick,storage.fed_generation) then return false end
+  if directives.hold(storage.fed_link,v.kind,tick,storage.fed_generation) then return false end
   if v.source=='brood' then return actions.current(v,tick,rules) end
   if v.kind=='colony' then return colonies.valid(v,tick,rules) end
   if v.source=='intel' then
@@ -173,8 +195,23 @@ local function contradicts(focus,v)
   return false
 end
 
+-- An unexpired plan focus or the source of current savings keeps the first front place.
+local function focused(link,v,tick)
+  if v.kind~='objective' and v.kind~='lead' then return false end
+  local plan=link.plan
+  if plan and plan.expires>=tick and contacts.is_nest(v.nest) and contacts.sector(v.nest.position)==plan.sector then
+    local focus=plan.focus
+    local goal=focus and (focus.contact_id or (focus.target and focus.target.valid and focus.target.unit_number))
+      or tonumber(plan.id:match('^focus:(%d+)$'))
+    if goal and goal==(v.contact_id or (v.target and v.target.valid and v.target.unit_number)) then return true end
+  end
+  local source=link.savings and link.savings.source
+  return source~=nil and v.nest==source.nest and v.target==source.target
+end
+
+-- The reserve protects main-bank credits; reconnaissance is paid from recon credits.
 local function reserve_option(v,available,plan)
-  if not available or v.kind=='defend' or v.id=='wait' then return v end
+  if not available or v.kind=='defend' or v.id=='wait' or slot_class(v)=='recon' then return v end
   -- Research consumes separate study points. Paid eggs can wait ten seconds.
   if v.source=='brood' then return not v.id:match('^incubate%-') and v or nil end
   -- Keep the final credit usable by precisely the outstanding investigation.
@@ -204,18 +241,35 @@ local function wait_key(wire,brief,session_id,alarms)
   return table.concat({session_id or '',storage.fed_generation or 0,alarms or 0,brief,table.concat(choices,'\n')},'\n')
 end
 
--- Give a just-funded origin one place in the normal four-nest window. The
--- other places continue rotating, and an unvisited origin gives no negative
--- evidence about an otherwise live promise.
+-- Long scouting starts at the polluted nests. Rotate through them so no single
+-- nest holds the place; a nest already in the window passes it to the next.
+local function scent_origin(account,s,tick,priority,sighting)
+  local scented=budget.scent_origins(account,s,tick)
+  for step=1,#scented do
+    local slot=(account.scent_cursor+step-2)%#scented+1
+    local e=scented[slot]
+    if e~=priority and e~=sighting then
+      account.scent_cursor=slot%#scented+1
+      return e
+    end
+  end
+end
+
+-- Give a just-funded origin, a recent industry sighting and the next polluted
+-- nest one place each in the normal four-nest window. The other places continue
+-- rotating, and an unvisited origin gives no negative evidence about an
+-- otherwise live promise.
 local function origins(s,priority,tick)
   local entries=priority and {priority} or {}
   local sighting=origin_reports.take(s,tick)
   if sighting and sighting~=priority then entries[#entries+1]=sighting end
+  local scent=scent_origin(storage.fed_director,s,tick,priority,sighting)
+  if scent then entries[#entries+1]=scent end
   for _=1,math.min(4,#s.nests) do
     if #entries==4 then break end
     local e=s.nests[s.offer]
     s.offer=s.offer%#s.nests+1
-    if e~=priority and e~=sighting then entries[#entries+1]=e end
+    if e~=priority and e~=sighting and e~=scent then entries[#entries+1]=e end
   end
   return entries,sighting~=nil
 end
@@ -226,7 +280,7 @@ local function submit_wave(s,draft,link,tick,rules)
   local focus,available=limits(s,link,rules,tick)
   local found_focus,touches_focus=false,false
   for _,v in ipairs(draft.candidates) do
-    if v.id=="wait" or eligible(s,v,rules,tick) then
+    if v.id=="wait" or (slot_open(v,rules) and eligible(s,v,rules,tick)) then
       if contradicts(focus,v) then
         touches_focus=true
         link.last_constraint={tick=tick,plan=link.plan.reference,action=v.id,reason='competing-focus'}
@@ -245,14 +299,14 @@ local function submit_wave(s,draft,link,tick,rules)
   if #candidates<2 then return end
   if not link.savings and not (link.plan and link.plan.author=='mother-brain' and link.plan.expires>=tick) then
     for _,v in ipairs(draft.local_saves or {}) do
-      if #candidates<8 and storage.fed_director.credits<v.points then candidates[#candidates+1]=v end
+      if #candidates<8 and slot_open(v,rules) and storage.fed_director.credits<v.points then candidates[#candidates+1]=v end
     end
   end
   local developments=not draft.alarm and actions.brood_candidates(candidates,tick,rules) or {}
   local seen={}
   for _,v in ipairs(candidates) do seen[v.id]=true end
   for _,v in ipairs(developments) do
-    if #candidates<8 and not seen[v.id] and reserve_option(v,available,link.plan) and eligible(s,v,rules,tick) then candidates[#candidates+1]=v;seen[v.id]=true end
+    if #candidates<8 and not seen[v.id] and slot_open(v,rules) and reserve_option(v,available,link.plan) and eligible(s,v,rules,tick) then candidates[#candidates+1]=v;seen[v.id]=true end
   end
   local using_plan
   local recommended={}
@@ -383,9 +437,11 @@ local function defend_now(s,list,link,alarm,tick,rules)
 end
 
 -- No entities, commands, or credits are committed while d1 is considering a wave.
-local function launched(id,count)
-  if id then session.applied("operation") end
-  return id,count
+-- The class tells the game thread which ledger books the party.
+local function launched(id,count,class)
+  if not id then return end
+  session.applied("operation")
+  return id,count,class
 end
 
 function planner.model_operation(offer,tick,options,gate)
@@ -399,7 +455,7 @@ function planner.model_operation(offer,tick,options,gate)
   if plan and link.plan_sector and not (link.plan and link.plan.stage) then
     local subject=link.plan_purchases and link.plan_purchases[plan]
     if subject and subject.source=='brood' then
-      if actions.purchase(subject,tick,offer) then
+      if actions.purchase(subject,tick,front_offer(offer)) then
         session.applied("plan")
         directives.accept(link,plan,storage.fed_generation,tick,link.plan_sector,nil,'mother-brain',plan_request)
         offer.recruit_limit=math.min(offer.recruit_limit,storage.fed_director.credits)
@@ -412,7 +468,11 @@ function planner.model_operation(offer,tick,options,gate)
     end
     link.plan_purchases=nil
   end
-  if s.joint then return joint.advance(s,offer,tick) end
+  if s.joint then
+    local id,count=joint.advance(s,front_offer(offer),tick)
+    if id then return id,count,'front' end
+    return
+  end
   local chosen=session.take("operation","front",tick)
   if chosen then
     local snapshot=s.proposed
@@ -438,6 +498,7 @@ function planner.model_operation(offer,tick,options,gate)
     for _,original in ipairs(snapshot) do
       local v=original
       if v.id==chosen then
+        if not slot_open(v,offer) then return end
         if contradicts(focus,v) then
           link.last_constraint={tick=tick,plan=link.plan.reference,action=v.id,reason='competing-focus',stale=true}
           return
@@ -468,7 +529,7 @@ function planner.model_operation(offer,tick,options,gate)
           session.cancel("plan","front")
           link.plan_purchases,s.awaiting_plan=nil,nil
         end
-        return launched(id,count)
+        return launched(id,count,'front')
       end
       if v.id==chosen and v.source=='brood' and eligible(s,v,offer,tick) then
         if actions.purchase(v,tick,offer) then session.applied("operation") end
@@ -507,7 +568,7 @@ function planner.model_operation(offer,tick,options,gate)
             end
             session.assign(id,order,tick,v.front)
           end
-          return launched(id,count)
+          return launched(id,count,slot_class(v))
         end
         if v.kind=='colony' then return dispatch(colonies.launch(v,offer,tick)) end
         offer.garrison=(offer.reserve and 3 or 2)+colonies.garrison(v.nest)
@@ -539,7 +600,8 @@ function planner.model_operation(offer,tick,options,gate)
   local pending=link.pending["operation:front"]
   if pending and pending.expires>=tick then return end
   local list={}
-  if offer.reserve and engagements.has_alarm(tick) then
+  local fronts=not offer.front_gate
+  if fronts and offer.reserve and engagements.has_alarm(tick) then
     local alarm=s.alarm
     local capacity=recruitment.capacity(alarm.nest,offer.recruit_limit,1,alarm.attacker)
     opportunity(list,s,alarm.nest,alarm.attacker,"defend",capacity,tick)
@@ -551,7 +613,8 @@ function planner.model_operation(offer,tick,options,gate)
       return
     end
   end
-  local raids,intel,building,nursery={},{},{},{}
+  local raids,leads,recon,building,nursery={},{},{},{},{}
+  local raiding=fronts and not offer.defense_only
   local review=review_window(s,tick)
   review.scans=review.scans+1
   if offer.defense_only then count_reason(review,"defense_only") end
@@ -595,11 +658,14 @@ function planner.model_operation(offer,tick,options,gate)
     for _,e in ipairs(entries) do
       if contacts.is_nest(e.nest) and e.nest.active and not e.nest.surface.peaceful_mode and not e.nest.surface.no_enemies_mode then
         local area=contacts.sector(e.nest.position)
-        if not offer.defense_only and watching and watching.source and watching.source.nest==e.nest then
+        if raiding and watching and watching.source and watching.source.nest==e.nest then
           observed_origin=e.nest
         end
-        local capacity=recruitment.capacity(e.nest,offer.recruit_limit,(offer.reserve and 3 or 2)+colonies.garrison(e.nest))
-        if not offer.defense_only and colonies.raid_allowed(e.nest,tick,offer) then
+        local garrison=(offer.reserve and 3 or 2)+colonies.garrison(e.nest)
+        local capacity=recruitment.capacity(e.nest,offer.recruit_limit,garrison)
+        -- A scout is paid from recon credits, so it needs one spare unit whatever the bank holds.
+        local scouts=offer.recon_open and (capacity>0 and capacity or recruitment.capacity(e.nest,1,garrison)) or 0
+        if raiding and colonies.raid_allowed(e.nest,tick,offer) then
             local local_targets=contacts.model_targets(e.nest,tick)
             review.origins=review.origins+1
             review.seen=review.seen+#local_targets
@@ -644,10 +710,10 @@ function planner.model_operation(offer,tick,options,gate)
                 end
               end
             end
-        elseif not offer.defense_only then count_reason(review,"origin_unavailable") end
-        if capacity>0 or front_recruits.enabled(offer) or (offer.experience and offer.model_missions and not nurseries[e.nest.unit_number]) then
+        elseif raiding then count_reason(review,"origin_unavailable") end
+        if capacity>0 or scouts>0 or front_recruits.enabled(offer) or (offer.experience and offer.model_missions and not nurseries[e.nest.unit_number]) then
           for _,spec in ipairs(intelligence.propose(s,e.nest,tick,offer)) do
-            if eligible(s,spec,offer,tick) then
+            if slot_open(spec,offer) and eligible(s,spec,offer,tick) then
               if spec.report and engagements.goal_available(s,spec.contact_id) then
                 local count=front_recruits.lead_capacity(s,spec,tick,offer,stock)
                 if count>6 then
@@ -656,7 +722,9 @@ function planner.model_operation(offer,tick,options,gate)
                     spec.report.name,spec.purpose or spec.report.type,math.floor(spec.report.position.x),math.floor(spec.report.position.y))
                 end
               end
-              if capacity>0 or spec.capacity then intel[#intel+1]=spec
+              if slot_class(spec)=='recon' then
+                if scouts>0 then recon[#recon+1]=spec end
+              elseif capacity>0 or spec.capacity then leads[#leads+1]=spec
               elseif spec.report and not nurseries[e.nest.unit_number] then
                 local orders=actions.brood_candidates({spec},tick,offer)
                 for _,order in ipairs(orders) do nursery[#nursery+1]=order end
@@ -665,10 +733,10 @@ function planner.model_operation(offer,tick,options,gate)
             end
           end
         end
-        colony_offers(e.nest)
+        if fronts then colony_offers(e.nest) end
       else count_reason(review,"inactive_origin") end
     end
-    if offer.model_missions and (offer.difficulty=="hard" or offer.difficulty=="nightmare") then
+    if fronts and offer.model_missions and (offer.difficulty=="hard" or offer.difficulty=="nightmare") then
       for _=1,2 do
         local nest=colonies.next_origin(tick)
         if nest then colony_offers(nest) end
@@ -694,8 +762,9 @@ function planner.model_operation(offer,tick,options,gate)
       end
     end
   end
-  -- Keep a choice from each domain. Rotate competing missions on subsequent
-  -- drafts so a permanent easy target cannot hide every other opportunity.
+  -- Fronts come first, then one place for reconnaissance, then building and
+  -- nursery while room remains. Rotate competing missions inside each pool on
+  -- subsequent drafts so a permanent easy target cannot hide every other opportunity.
   table.sort(raids,function(a,b)
     if a.rank~=b.rank then return a.rank<b.rank end
     if a.risk~=b.risk then return (a.risk or 999)<(b.risk or 999) end
@@ -707,20 +776,31 @@ function planner.model_operation(offer,tick,options,gate)
     round=(window.draft_round or 0)+1
     window.draft_round=round
   end
-  for pass=1,3 do
-    local pools={raids,intel,building,nursery}
-    local offset=(#raids>0 and #intel>0 and #building>0 and #nursery>0) and (round-1)%4 or 0
-    for p=1,4 do
-      local pool=pools[(p-1+offset)%4+1]
-      if pass<=#pool and #list<3 then
-        local index=(round+pass-2)%#pool+1
-        local pick=pool[index]
-        local duplicate=false
-        for _,existing in ipairs(list) do if existing.id==pick.id then duplicate=true break end end
-        if not duplicate then list[#list+1]=pick end
+  local function draw(pools,size)
+    for pass=1,3 do
+      for _,pool in ipairs(pools) do
+        if pass<=#pool and #list<size then
+          local pick=pool[(round+pass-2)%#pool+1]
+          local duplicate=false
+          for _,existing in ipairs(list) do if existing.id==pick.id then duplicate=true break end end
+          if not duplicate then list[#list+1]=pick end
+        end
       end
     end
   end
+  -- A focus takes its pool's place, so the second front place still comes from the other pool first.
+  local fronts_order={raids,leads}
+  for _,pool in ipairs{raids,leads} do
+    for _,v in ipairs(pool) do
+      if #list==0 and focused(link,v,tick) then
+        list[1]=v
+        if pool==raids then fronts_order={leads,raids} end
+      end
+    end
+  end
+  draw(fronts_order,2)
+  draw({recon},#list+1)
+  draw({building,nursery},3)
   if joint_legs and not engagements.has_alarm(tick) then
     local single=false
     for _,v in ipairs(list) do if v.kind=="objective" then single=true break end end
@@ -781,8 +861,11 @@ function planner.model_operation(offer,tick,options,gate)
     end
   end
   draft.local_saves=local_saves
-  if options.brain~="off" and directives.due(link,storage.fed_director,list,offer,area,tick,storage.fed_generation) then
-    local fronts,front_labels,descriptions,reps=strategy.fronts(list)
+  -- Only a draft that offers a front needs a front plan or may release funded savings.
+  local offers_front=false
+  for _,v in ipairs(list) do offers_front=offers_front or held_front(v) end
+  if offers_front and options.brain~="off" and directives.due(link,storage.fed_director,list,offer,area,tick,storage.fed_generation) then
+    local front_list,front_labels,descriptions,reps=strategy.fronts(list)
     local description=string.format("Budget %d. Ready %d.",bank,offer.recruit_limit)
     local evidence,grid,panels=strategy.compare(reps,s,tick,options.experience,options.images)
     local intents={{id="pressure",label="Favor a visible objective"},{id="reserve",label="Hold at least half the bank for 600 ticks; keep six discretionary credits at most. Emergency defense is exempt."}}
@@ -834,14 +917,14 @@ function planner.model_operation(offer,tick,options,gate)
         purchases[v.id]=v
       end
     end
-    if session.request("plan","front",storage.fed_generation,tick,1800,description,intents,area,grid,evidence,first.front,fronts,panels,descriptions) then
+    if session.request("plan","front",storage.fed_generation,tick,1800,description,intents,area,grid,evidence,first.front,front_list,panels,descriptions) then
       directives.sent(link,list,area,tick,storage.fed_generation,offer)
       link.plan_sector,link.plan_purchases=area,purchases
       s.awaiting_plan=draft
       return
     end
   end
-  if link.savings and bank>=link.savings.points and options.brain=='off' then
+  if offers_front and link.savings and bank>=link.savings.points and options.brain=='off' then
     link.savings=nil
   end
   submit_wave(s,draft,link,tick,offer)
