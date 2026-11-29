@@ -15,6 +15,7 @@ local retry=require("field.command_retry")
 local deadlines=require("field.deadlines")
 local bases=require("field.bases")
 local registry=require("field.nest_registry")
+local units=require("campaign.brood_units")
 local engagements = {}
 
 local ALARM_TICKS = 360
@@ -188,7 +189,7 @@ function engagements.adopt(s,rules,tick,trip,target)
     not trip.recruits[scout.unit_number] or not observations.is_objective(target) or
     not observations.hostile(scout,target) or not engagements.goal_available(s,target.unit_number,trip) then return end
   local dx,dy=scout.position.x-target.position.x,scout.position.y-target.position.y
-  if dx*dx+dy*dy>math.min(36,scout.prototype.vision_distance or 30)^2 then return end
+  if dx*dx+dy*dy>units.sight(scout)^2 then return end
   for _,member in ipairs(trip.group.members) do
     if not trip.recruits[member.unit_number] then return end
   end

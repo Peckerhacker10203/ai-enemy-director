@@ -120,10 +120,21 @@ local function schedule(op,from,departure,tick)
   op.deadline=missions.deadline(deadlines.length(path),deadlines.slowest(op.group.members),tick)
 end
 
+-- A party led by a stocked scout forms only with the scout in it; the scout
+-- carries the trip's notes.
+local function stocked_party(nest,stocked,party)
+  local group,_,count=recruits.form(nest,party,#party)
+  if not group then return end
+  if stocked.commandable.parent_group~=group then
+    group.destroy()
+    return
+  end
+  return group,stocked,count
+end
+
 -- A trail takes the nest's stocked scout. An escort adds up to four ordinary
 -- units of the nest, no more than the bank and the recruit limit pay for, so
--- the booking accepts every group that forms; it needs at least one. The
--- scout carries the trip's notes.
+-- the booking accepts every group that forms; it needs at least one.
 local function trail_party(spec,rules)
   local stocked=brood.take_scout(spec.nest)
   if not stocked then return end
@@ -138,13 +149,15 @@ local function trail_party(spec,rules)
     if room<1 then return end
     for i=1,room do party[#party+1]=ordinary[i] end
   end
-  local group,_,count=recruits.form(spec.nest,party,#party)
-  if not group then return end
-  if stocked.commandable.parent_group~=group then
-    group.destroy()
-    return
-  end
-  return group,stocked,count
+  return stocked_party(spec.nest,stocked,party)
+end
+
+-- Other reconnaissance prefers a stocked scout of the nest and sends an
+-- ordinary unit when none is stocked.
+local function recon_party(spec,limit,rules)
+  local stocked=brood.take_scout(spec.nest)
+  if stocked then return stocked_party(spec.nest,stocked,{stocked}) end
+  return recruits.recruit(spec.nest,limit,rules.garrison or (rules.reserve and 3 or 2))
 end
 
 -- Missions saved before deadlines were planned keep the old fixed limit.
@@ -173,7 +186,7 @@ function missions.launch(s,spec,rules,tick)
   elseif kinds.follows_trail(spec.kind) then
     group,scout,count=trail_party(spec,rules)
   else
-    group,scout,count=recruits.recruit(spec.nest,limit,rules.garrison or (rules.reserve and 3 or 2))
+    group,scout,count=recon_party(spec,limit,rules)
   end
   if not group then return end
   local op={id=group.unique_id,group=group,scout=scout,spec=spec,nest=spec.nest,base=bases.of(s,spec.nest).id,cost=count,
@@ -319,7 +332,7 @@ function missions.update(s,tick,rules)
         result=intelligence.step(s,op,unit,tick,arrived,rules)
       end
       if result and result.attack and result.attack.valid and contacts.hostile(unit,result.attack) and
-        near(unit.position,result.attack.position,math.min(36,unit.prototype.vision_distance or 30)) then
+        near(unit.position,result.attack.position,units.sight(unit)) then
         if combat.adopt(s,rules,tick,op,result.attack) then
           if op.spec.kind=='lead' then funnel.count("leads_confirmed",1,"lead") end
           s.missions[id]=nil

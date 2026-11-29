@@ -195,7 +195,7 @@ local function distance2(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 -- are not walking home, by unit number.
 function brood.scouts(nest)
   local list={}
-  local s=storage.fed_brood
+  local s=storage and storage.fed_brood
   if not (s and nest and nest.valid) then return list end
   for _,record in pairs(s.stock) do
     local u=record.unit

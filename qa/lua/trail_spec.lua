@@ -401,7 +401,41 @@ do
 end
 print("PASS a trail takes a stocked scout, plans its budget and releases the scout")
 
--- The planner offers the trail on a recon slot although the nest has no ordinary unit to spare.
+-- Every other reconnaissance kind takes a stocked scout of its nest first and
+-- an ordinary unit when none is stocked; the scout goes back to stock after.
+do
+  local eligible=intel.eligible
+  intel.eligible=function() return true end
+  local played={scout={'easy','medium'},relay={'hard'},search={'medium'},probe={'medium'},survey={'medium'}}
+  for _,kind in ipairs{'scout','relay','search','probe','survey'} do
+    for _,difficulty in ipairs(played[kind]) do
+      for _,stocked in ipairs{true,false} do
+        local w=world(difficulty)
+        for _=1,4 do w.f.guard(w.nest,'small-biter') end
+        local u=stocked and w.scout(w.nest,3)
+        local v={source='intel',nest=w.nest,kind=kind,position=point(60),id=kind..':'..w.nest.unit_number..':t',
+          pursuit=kind..':t',label=kind,limit=1}
+        local label=kind..' on '..difficulty..(stocked and ' with' or ' without')..' a stocked scout'
+        local id,count=missions.launch(w.s,v,w.rules,200)
+        assert(id and count==1,label..' did not launch')
+        local op=w.s.missions[id]
+        if stocked then
+          assert(op.scout==u and #op.group.members==1,label..' did not take the stocked scout alone')
+          missions.suspend(w.s,260)
+          equal(brood.take_scout(w.nest),u,label..': the scout was not stocked again')
+        else
+          equal(op.scout.name,'small-biter',label..': carrier')
+        end
+      end
+    end
+  end
+  intel.eligible=eligible
+end
+print("PASS other reconnaissance prefers a stocked scout and falls back to an ordinary unit")
+
+-- The planner offers the trail on a recon slot although the nest has no ordinary
+-- unit to spare. The stocked scout can also carry the nest's frontier scouting:
+-- the recon place rotates between the two.
 do
   local planner=require('campaign.operation_planner')
   local colonies=require('campaign.colonies')
@@ -422,6 +456,9 @@ do
   local offer=assert(budget.offer(account,w.rules,600,0,false,0))
   assert(offer.recon_open,'the scene has no recon slot')
   planner.model_operation(offer,600,{brain='off',difficulty='medium',experience=false})
+  assert(menu and #menu==2 and menu[1]:find('^scout:'..w.nest.unit_number..':') and menu[2]=='wait',
+    'the first draft did not offer the scout-carried frontier scouting')
+  planner.model_operation(offer,660,{brain='off',difficulty='medium',experience=false})
   local id='trail:'..w.nest.unit_number..':scent'
   assert(labels and labels[id] and labels[id]:find(trail.label,1,true),'the menu did not offer the trail')
   equal(menu[#menu],'wait','last option')

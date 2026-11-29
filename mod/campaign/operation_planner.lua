@@ -705,7 +705,7 @@ function planner.model_operation(offer,tick,options,gate)
         if raiding and watching and watching.source and watching.source.nest==e.nest then
           observed_origin=e.nest
         end
-        local capacity,scouts=spare(e.nest)
+        local capacity=spare(e.nest)
         if raiding and colonies.raid_allowed(e.nest,tick,offer) then
             local local_targets=contacts.model_targets(e.nest,tick)
             review.origins=review.origins+1
@@ -753,8 +753,9 @@ function planner.model_operation(offer,tick,options,gate)
               end
             end
         elseif raiding then count_reason(review,"origin_unavailable") end
-        if capacity>0 or scouts>0 or front_recruits.enabled(offer) or (offer.experience and offer.model_missions and not nurseries[e.nest.unit_number])
-            or (offer.recon_open and brood.take_scout(e.nest)) then
+        -- A base mission leaves from whichever member can send it, so every
+        -- origin asks its base.
+        do
           for _,spec in ipairs(intelligence.propose(s,e.nest,tick,offer)) do
             local first=not offered_intel[spec.id]
             offered_intel[spec.id]=true
@@ -772,8 +773,9 @@ function planner.model_operation(offer,tick,options,gate)
                 end
               end
               if slot_class(spec)=='recon' then
-                -- A trail or an escort carries the stocked scout its proposal required.
-                if origin_scouts>0 or kinds.follows_trail(spec.kind) then recon[#recon+1]=spec end
+                -- A trail or an escort carries the stocked scout its proposal
+                -- required; other reconnaissance a stocked scout or a spare unit.
+                if origin_scouts>0 or kinds.follows_trail(spec.kind) or brood.take_scout(spec.nest) then recon[#recon+1]=spec end
               elseif spec.capacity then leads[#leads+1]=spec
               elseif spec.report and not nurseries[spec.nest.unit_number] then
                 local orders=actions.brood_candidates({spec},tick,offer)

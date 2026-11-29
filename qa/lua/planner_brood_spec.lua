@@ -8,8 +8,9 @@ local contacts=require('field.contact_map')
 local enemy={get_friend=function() return false end,get_cease_fire=function() return false end,
   get_evolution_factor=function() return .7 end}
 local human={index=1,recipes={["gun-turret"]={enabled=true}}}
-prototypes={entity={["gun-turret"]={attack_parameters={range=18}},["fed-reserve-spitter"]={attack_parameters={range=14}}}}
-local map={name='nauvis',index=1}
+prototypes={entity={["gun-turret"]={attack_parameters={range=18}},["fed-reserve-spitter"]={attack_parameters={range=14}},
+  ["small-biter"]={collision_mask={layers={player=true}}}}}
+local map={name='nauvis',index=1,get_tile=function() return {collides_with=function() return false end} end}
 local nest={name='biter-spawner',type='unit-spawner',valid=true,active=true,force=enemy,
   unit_number=4,position={x=0,y=0},surface=map,health=100}
 local radar={name='radar',type='radar',valid=true,destructible=true,health=250,max_health=250,
