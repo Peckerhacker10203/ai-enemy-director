@@ -186,7 +186,7 @@ function missions.update(s,tick,rules)
           local tile=arrival.next_home_point(op.nest,unit,op.destination)
           if tile then walk(op,tile) end
         elseif op.spec.kind=='relay' then
-          op.field_notes.stage='home'
+          op.field_notes.stage,op.field_notes.route_failed='home',true
           walk_home(op,unit)
         else
           op.field_notes.stop={x=unit.position.x,y=unit.position.y}
@@ -201,7 +201,12 @@ function missions.update(s,tick,rules)
       if arrived or tick%60==0 then
         op.colony_report=colonies.observe(op.nest,unit,tick) or op.colony_report
       end
-      result=intelligence.step(s,op,unit,tick,arrived,rules)
+      -- A relay that could not reach its receiver files its payload nowhere.
+      if arrived and homeward(op) and op.field_notes.route_failed then
+        result={outcome='failure',reason='relay route failed'}
+      else
+        result=intelligence.step(s,op,unit,tick,arrived,rules)
+      end
       if result and result.attack and result.attack.valid and contacts.hostile(unit,result.attack) and
         near(unit.position,result.attack.position,math.min(36,unit.prototype.vision_distance or 30)) then
         if combat.adopt(s,rules,tick,op,result.attack) then

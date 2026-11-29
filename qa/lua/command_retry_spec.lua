@@ -165,6 +165,35 @@ do
     'a re-walk short of home forgets the last completion')
   f.map.entity_prototype_collides=function() return false end
   missions.suspend(s,1700)
+  -- A relay that cannot reach its receiver turns home and fails there; its
+  -- dated report is filed neither at the receiver nor at home.
+  local receiver=f.entity('unit-spawner','biter-spawner',60,0,f.enemy)
+  combat.on_spawned{entity=receiver}
+  local report={id=77,name='radar',type='radar',position={x=90,y=0},seen=1790,trail={nest.unit_number},hops=0}
+  local relay={source='intel',kind='relay',id='relay-blocked',nest=nest,receiver=receiver,payload=report,
+    position={x=60,y=0},limit=1}
+  id=missions.launch(s,relay,rules,1800)
+  op=s.missions[id]
+  courier.position={x=20,y=0}
+  for _,tick in ipairs{1810,1885} do
+    party_group.command=nil
+    complete(op,'fail',tick)
+    missions.update(s,tick+60,rules)
+  end
+  party_group.command=nil
+  complete(op,'fail',1960)
+  missions.update(s,1975,rules)
+  assert(op.field_notes.stage=='home' and party_group.command.destination.x==0,'an exhausted relay turns home')
+  local outcomes={}
+  local record=bridge.record
+  bridge.record=function(_,outcome,_,note) outcomes[#outcomes+1]={outcome,note} end
+  courier.position={x=2,y=0}
+  assert(not missions.update(s,1990,rules)[id] and not s.missions[id],'the relay ends at home')
+  bridge.record=record
+  assert(outcomes[1][1]=='failure' and outcomes[1][2]:find('relay route failed',1,true),
+    'a relay that never reached its receiver reports a failure')
+  local function cards(n) local e=s.nests[s.index[n.unit_number]] return e.notebook and #e.notebook.cards or 0 end
+  assert(cards(receiver)==0 and cards(nest)==0,'the relayed report is filed nowhere')
 end
 
 -- Operations: an attack that exhausts its re-issues ends with path_failed.
