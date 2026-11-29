@@ -105,7 +105,8 @@ local function eligible(s,v,rules,tick)
   if v.kind=="joint" then return joint.ready(s,v.legs,rules,tick) end
   if not rules or not contacts.is_nest(v.nest) or not v.nest.active or v.nest.surface.peaceful_mode
     or v.nest.surface.no_enemies_mode then return false end
-  if storage.fed_director and directives.hold(storage.fed_link,contacts.sector(v.nest.position),v.kind,
+  -- Savings hold main-bank credits; reconnaissance is paid from recon credits.
+  if storage.fed_director and slot_class(v)~='recon' and directives.hold(storage.fed_link,contacts.sector(v.nest.position),v.kind,
     storage.fed_director.credits,tick,storage.fed_generation) then return false end
   if v.source=='brood' then return actions.current(v,tick,rules) end
   if v.kind=='colony' then return colonies.valid(v,tick,rules) end
@@ -839,7 +840,8 @@ function planner.model_operation(offer,tick,options,gate)
     end
   end
   draft.local_saves=local_saves
-  if options.brain~="off" and directives.due(link,storage.fed_director,list,offer,area,tick,storage.fed_generation) then
+  -- A gated draft holds reconnaissance only and needs no front plan.
+  if fronts and options.brain~="off" and directives.due(link,storage.fed_director,list,offer,area,tick,storage.fed_generation) then
     local fronts,front_labels,descriptions,reps=strategy.fronts(list)
     local description=string.format("Budget %d. Ready %d.",bank,offer.recruit_limit)
     local evidence,grid,panels=strategy.compare(reps,s,tick,options.experience,options.images)
@@ -899,7 +901,7 @@ function planner.model_operation(offer,tick,options,gate)
       return
     end
   end
-  if link.savings and bank>=link.savings.points and options.brain=='off' then
+  if fronts and link.savings and bank>=link.savings.points and options.brain=='off' then
     link.savings=nil
   end
   submit_wave(s,draft,link,tick,offer)

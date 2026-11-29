@@ -30,8 +30,10 @@ end
 colonies.valid=function() return true end
 
 local menu,queued
+local plans=0
 bridge.request=function(role,_,_,_,_,_,choices)
   if role=='operation' then menu=choices end
+  if role=='plan' then plans=plans+1 end
   return true
 end
 bridge.take=function(role)
@@ -321,3 +323,48 @@ do
     'a scout under the reserve touched the bank')
 end
 print('PASS scouts ignore a strategic reserve with nothing to spare')
+
+-- Savings hold the main bank; scouts keep working while colonies save.
+do
+  local function save(w,points,spent)
+    storage.fed_link.savings={points=points,expires=5000,area='nauvis/0,0',generation=storage.fed_generation,
+      session=storage.fed_link.session,spent=spent,multiple=false}
+  end
+  local w=scene()
+  save(w,4,0)
+  local ids=w.draft(w.offer(600,0,2),600)
+  assert(find(ids,'scout:'),'funded savings hid reconnaissance while fronts were open')
+  assert(find(ids,'raid:') and storage.fed_link.savings==nil,'funded savings did not release their raid')
+
+  w=scene()
+  save(w,4,0)
+  ids=w.draft(w.offer(600,2,2),600)
+  local n=tally(ids)
+  assert(n.recon==1 and n.wait==1 and n.front==0,'funded savings hid reconnaissance while fronts were gated')
+  assert(storage.fed_link.savings and storage.fed_link.savings.points==4,'a recon-only draft cleared funded savings')
+
+  w=scene()
+  w.state.credits,w.state.spent=2,5
+  save(w,4,0)
+  ids=w.draft(w.offer(600,0,2),600)
+  n=tally(ids)
+  assert(n.recon==1 and n.front==0,'spent credits during savings hid reconnaissance')
+end
+print('PASS savings hold fronts only')
+
+-- A gated, recon-only draft asks no strategist for a front plan.
+do
+  local brain={brain='default',difficulty='hard',experience=false}
+  local w=scene()
+  plans,menu=0,nil
+  planner.model_operation(w.offer(600,2,2),600,brain)
+  assert(plans==0 and storage.fed_link.last_plan==nil and not w.s.awaiting_plan,'a gated draft asked for a front plan')
+  local ids={}
+  for i,v in ipairs(menu or {}) do ids[i]=v.id end
+  assert(tally(ids).recon==1,'a gated draft did not go straight to submission')
+  w=scene()
+  plans=0
+  planner.model_operation(w.offer(600,0,2),600,brain)
+  assert(plans==1 and w.s.awaiting_plan,'an open draft no longer asks the strategist')
+end
+print('PASS gated drafts skip the strategist')
