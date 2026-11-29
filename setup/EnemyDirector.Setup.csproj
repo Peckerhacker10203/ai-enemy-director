@@ -20,5 +20,6 @@
     <Compile Include="../host/Brain/Profiles.cs" Link="Brain/Profiles.cs" />
     <Compile Include="../host/Brain/Sqlite.cs" Link="Brain/Sqlite.cs" />
     <Compile Include="../host/Brain/WorldMemory.cs" Link="Brain/WorldMemory.cs" />
+    <Compile Include="../host/HostFault.cs" Link="HostFault.cs" />
   </ItemGroup>
 </Project>

@@ -10,5 +10,6 @@
   <ItemGroup>
     <Compile Include="../../setup/ProfileEditor.cs" />
     <Compile Include="../../host/Brain/*.cs" />
+    <Compile Include="../../host/HostFault.cs" />
   </ItemGroup>
 </Project>

@@ -30,7 +30,12 @@ try
     await failed.WatchAsync(alive.Task, NoResponse, _ => Task.FromResult(true), status.Add, testLimit.Token);
     throw new Exception("Live but unresponsive worker was retained");
 }
-catch (IOException) { }
+catch (IOException e)
+{
+    // host.log keeps the host's own fixed text, never a framework message.
+    if (LogReason.Of(e) != "HostFault: Worker stopped responding to bounded health checks.")
+        throw new Exception($"Watchdog fault lost its fixed log text: {LogReason.Of(e)}");
+}
 if (!status.Contains(false) || probes != 3 || clock.Elapsed > TimeSpan.FromSeconds(2))
     throw new Exception($"Worker outage was not bounded. Probes={probes}, elapsed={clock.Elapsed}.");
 
@@ -57,7 +62,7 @@ await transient.WatchAsync(alive.Task, _ => Task.FromResult(++checks > 2), _ => 
     if (healthy && checks > 2) alive.TrySetResult();
 }, testLimit.Token);
 if (!status.SequenceEqual([false, true])) throw new Exception("Expected fault and recovery");
-Console.WriteLine("Watchdog passed: hung loopback HTTP, hung inference, bounded retries, transient recovery.");
+Console.WriteLine("Watchdog passed: hung loopback HTTP, hung inference, bounded retries, fixed fault text, transient recovery.");
 
 var queue = new DecisionQueue();
 await queue.EnterAsync(false, default);
