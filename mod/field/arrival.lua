@@ -29,4 +29,11 @@ function arrival.home_point(nest,unit)
   return nest.surface.find_non_colliding_position(unit.name,nest.position,12,1) or nest.position
 end
 
+-- A party keeps one home tile, chosen for its scout the first time it is
+-- needed, so the order, the walk's completion and every arrival check agree.
+function arrival.home(party)
+  party.home_tile=party.home_tile or arrival.home_point(party.nest,party.scout)
+  return party.home_tile
+end
+
 return arrival
