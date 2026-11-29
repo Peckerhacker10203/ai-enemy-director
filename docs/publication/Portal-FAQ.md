@@ -40,7 +40,7 @@ The amber **runner biter** has 30% more speed and 20% less health than a big bit
 
 ## How do I stop enemy scouts?
 
-Deny them information. The pale **scout biter** deals no damage, has 15 health and sees 40 tiles. It keeps 8 tiles beyond the reach of every turret it has seen, and a trail scout turns home the first time it is hit. Your turret line mainly decides how much the scout gets to see. A scout looking past a complete line sees about 14 tiles behind gun turrets, 8 behind laser turrets, 2 behind flamethrowers and nothing behind rocket turrets. Gaps of 24 tiles or more and buildings no turret covers are exactly what it reports.
+Deny them information. The pale **scout biter** deals no damage, has 15 health and sees 40 tiles. It keeps at least 8 tiles (16 after losses on every heading) beyond the reach of every turret it has seen, and a trail scout turns home the first time it is hit. Your turret line mainly decides how much the scout gets to see. A scout looking past a complete line sees about 14 tiles behind gun turrets, 8 behind laser turrets, 2 behind flamethrowers and nothing behind rocket turrets. Stretches of at least 24 tiles between two seen turrets where no turret's reach comes within 8 tiles, and buildings no turret covers, are exactly what it reports.
 
 Combat robots, vehicles, spidertrons and you can still catch a scout. A killed scout reports nothing. Its base remembers the heading it lost the scout on and avoids it for five minutes. After two losses on similar headings, the next scout may come with up to four ordinary units that absorb fire but do not fight. [How the colony remembers](https://github.com/Peckerhacker10203/ai-enemy-director-WIP-/blob/main/docs/How-the-director-works.md#what-the-colony-remembers)
 
