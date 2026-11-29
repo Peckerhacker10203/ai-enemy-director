@@ -424,3 +424,46 @@ do
   assert(require('campaign.brood').take_scout(w.nest)==scout,'the refused scout did not return to the stock')
 end
 print('PASS a refused reconnaissance booking ends the party as launched and failed')
+
+-- Between two walks a unit group holds no command, and in the engine its
+-- members then attack what they see: a scout with 40 tiles of vision walks
+-- straight at a turret beyond reach + 8. Every member of a trail or escort
+-- party follows its group with its own distraction, none, from launch and
+-- again when the party re-forms; other reconnaissance is left as it was.
+do
+  local function holds(u,g)
+    local c=u.commandable.command
+    return c and c.type==defines.command.group and c.group==g and c.distraction==defines.distraction.none
+      and c.use_group_distraction==false
+  end
+  local w=world(6)
+  defines.command.group=4
+  w.scout()
+  local offer=w.offer(200)
+  local id=missions.launch(w.s,assert(w.offered('trail',200,offer)),offer,200)
+  local op=w.s.missions[id]
+  assert(holds(op.scout,op.group),'the trail scout may be drawn off by what it sees')
+  -- After the engine dissolves the group the scout leads a new one.
+  op.group.destroy()
+  missions.update(w.s,215,offer)
+  assert(op.id~=id and op.group.valid and op.scout.commandable.parent_group==op.group,'the trail did not re-form')
+  assert(holds(op.scout,op.group),'the re-formed trail scout may be drawn off by what it sees')
+  w=world(6)
+  defines.command.group=4
+  local scout=w.scout()
+  local book=w.book()
+  book.lost_routes={{heading=30,sector='nauvis/1,0',seen=500},{heading=0,sector='nauvis/1,0',seen=400}}
+  offer=w.offer(600)
+  id=missions.launch(w.s,assert(w.offered('escort',600,offer)),offer,600)
+  op=w.s.missions[id]
+  equal(#op.group.members,5,'escort party')
+  for _,u in ipairs(op.group.members) do
+    assert(holds(u,op.group),(u==scout and 'the escorted scout' or 'an escort')..' may be drawn off by what it sees')
+  end
+  w=world(3)
+  defines.command.group=4
+  scout=w.scout()
+  id=missions.launch(w.s,assert(w.offered('scout',200),'no scout on offer'),w.offer(200),200)
+  assert(w.s.missions[id].scout==scout and not scout.commandable.command,'other reconnaissance changed its members\' commands')
+end
+print('PASS trail and escort members follow their group undistracted, from launch and after re-forming')

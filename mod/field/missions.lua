@@ -38,6 +38,20 @@ local function reissue(op)
   return true
 end
 
+-- Between two walks a unit group holds no command, and its members fall back
+-- to attacking what they see. A scout sees 40 tiles, past every turret's
+-- reach + 8, and walks straight at the turret; on Factorio 2.1 the group then
+-- attacks the distraction and no new walk ends it. A trail party's members
+-- follow the group with a distraction of their own, none, from the moment
+-- the group forms.
+local function steady(op)
+  if not kinds.follows_trail(op.spec.kind) then return end
+  for _,unit in ipairs(op.group.members) do
+    unit.commandable.set_command{type=defines.command.group,group=op.group,distraction=defines.distraction.none,
+      use_group_distraction=false}
+  end
+end
+
 -- A new leg ends an observation stop left by an unreachable waypoint.
 local function walk(op,position)
   op.destination={x=position.x,y=position.y}
@@ -219,6 +233,7 @@ function missions.launch(s,spec,rules,tick)
     release(op,tick)
     return
   end
+  steady(op)
   local departure=start and start.position or spec.position
   if large then
     battle.begin_muster(op,tick)
@@ -310,6 +325,7 @@ local function regroup(op,unit,tick)
     return false
   end
   op.group,op.id=group,group.unique_id
+  steady(op)
   retry.failed(op,op.spec.kind,tick)
   return true
 end

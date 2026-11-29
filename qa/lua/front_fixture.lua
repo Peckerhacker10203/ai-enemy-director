@@ -63,7 +63,7 @@ return function()
   end
   local function guard(nest,name)
     local u=entity('unit',name,nest.position.x+1,nest.position.y,enemy)
-    u.commandable={spawner=nest}
+    u.commandable={spawner=nest,set_command=function(c) u.commandable.command=c end}
     u.ai_settings={join_attacks=true,allow_try_return_to_spawner=true}
     return u
   end
