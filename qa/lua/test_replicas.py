@@ -518,8 +518,9 @@ class ReplicaTest(unittest.TestCase):
             lua.execute(scene)
             combat = g.storage.fed_combat
             base = combat.bases[combat.nests[1].base]
-            self.assertEqual(len(base.book.lost_routes), 1)
+            self.assertEqual(len(base.book.lost_routes), 2)
             self.assertEqual(len(base.members), 2)
+            self.assertEqual(len(list(combat.bases.items())), 2)
             self.assertEqual(g.storage.fed_brood.stock_size, 3)
             states.append(g.snapshot())
         self.assertEqual(states[0], states[1])

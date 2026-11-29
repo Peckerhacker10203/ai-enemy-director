@@ -107,4 +107,56 @@ hatch(1020)
 assert(#brood.scouts(nest)==3,'the stock did not replace its lost scout')
 checkpoint()
 
+-- A second VM inserts integer keys in another order: tables keyed by mission
+-- or operation id then iterate differently.
+if #padding>0 then
+  for i=1,64 do s.missions[100000+7*i],s.operations[100000+7*i]=true,true end
+  for i=1,64 do s.missions[100000+7*i],s.operations[100000+7*i]=nil,nil end
+end
+
+-- A second base, a trail that returns and delivers its card, a relay that
+-- carries the card to the second base, and an escort after two losses.
+local far=f.entity('unit-spawner','biter-spawner',-100,0,f.enemy)
+combat.on_spawned{spawner=far}
+for _=1,6 do f.guard(nest,'small-biter') end
+local hard=budget.rules{brain='off',difficulty='hard',experience=true,
+  economy={start_credits=40,credit_cap=40,recruit_max=6}}
+hard.model_missions=true
+local function open(tick)
+  budget.release_missing(account,{},{})
+  account.income_tick,account.recon_credits=tick,2
+  local o=assert(budget.offer(account,hard,tick,0,false,0))
+  o.garrison=2
+  return o
+end
+local function launch(kind,tick)
+  local o=open(tick)
+  local v
+  for _,candidate in ipairs(intel.propose(s,nest,tick,o)) do if candidate.kind==kind then v=candidate end end
+  local trip_id,size=missions.launch(s,assert(v,'no '..kind..' on offer'),o,tick)
+  assert(trip_id and budget.book_recon(account,trip_id,1,o,size-1),'the '..kind..' was not booked')
+  return s.missions[trip_id],trip_id
+end
+-- Every member arrives where its group was sent.
+local function walk(trip,trip_id,tick)
+  local p=trip.group.command.destination
+  for _,u in ipairs(trip.group.members) do u.position={x=p.x,y=p.y} end
+  trip.group.command=nil
+  return missions.update(s,tick,open(tick))[trip_id]
+end
+local tick=1700
+op,id=launch('trail',tick)
+repeat tick=tick+15 until not walk(op,id,tick) or tick>2300
+assert(not s.missions[id] and #bases.book(s,nest).cards==1,'the second trail did not deliver its card')
+checkpoint()
+tick=tick+60
+op,id=launch('relay',tick)
+repeat tick=tick+15 until not walk(op,id,tick) or tick>2700
+assert(#bases.book(s,far).cards==1,'the relay did not deliver to the second base')
+bases.book(s,nest).lost_routes={{heading=200,sector='nauvis/-1,0',seen=tick},{heading=220,sector='nauvis/-1,0',seen=tick-10}}
+tick=tick+60
+op,id=launch('escort',tick)
+assert(#op.group.members>1 and walk(op,id,tick+15),'the escort did not leave')
+checkpoint()
+
 function snapshot() return table.concat(checkpoints,'\n') end
