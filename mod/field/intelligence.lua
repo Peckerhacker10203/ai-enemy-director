@@ -518,9 +518,10 @@ function intel.step(s,op,unit,tick,arrived,rules)
   end
   if not arrived then return end
   local here=unit.position
-  -- The mission walks home to a free tile next to the spawner.
+  -- The mission walks home to a free tile next to the spawner. An outbound
+  -- waypoint it could not reach is observed from the stop where it stands.
   local home=notes.stage=="home"
-  local expected=home and op.destination or (notes.next_position or v.position)
+  local expected=home and op.destination or notes.stop or notes.next_position or v.position
   if not arrival.reached(op,expected,home or v.kind=="relay") then return end
   local learn=learning(rules)
   if notes.stage=="home" then return deliver_home(notebook(s,op.nest),notes,op,tick,learn) end

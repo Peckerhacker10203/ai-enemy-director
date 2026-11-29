@@ -632,7 +632,7 @@ function battle.candidates(op,scout,tick,rules)
       reserve.group.set_command{type=defines.command.go_to_location,destination=stage.right,radius=2,
         distraction=defines.distraction.none}
       reserve.group.start_moving()
-      reserve.command_point,stage.sent=stage.right,true
+      reserve.command_point,stage.sent,reserve.walk_completed=stage.right,true,nil
     end
     if stage.sent and arrived(op,stage.left,false) and arrived(reserve,stage.right,false) then
       b.stagger=nil

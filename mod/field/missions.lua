@@ -9,6 +9,7 @@ local fronts=require('campaign.front_recruits')
 local battle=require('field.battle')
 local brood=require('campaign.brood')
 local arrival=require('field.arrival')
+local retry=require('field.command_retry')
 local missions={}
 
 local function near(a,b,radius)
@@ -18,14 +19,22 @@ end
 
 local function march(op,point)
   op.command_point={x=point.x,y=point.y}
+  op.walk_completed=nil
   op.group.set_command{type=defines.command.go_to_location,destination=op.command_point,radius=2,
     distraction=defines.distraction.none}
   op.group.start_moving()
 end
 
+local function reissue(op)
+  march(op,op.command_point)
+  return true
+end
+
+-- A new leg ends an observation stop left by an unreachable waypoint.
 local function walk(op,position)
   op.destination={x=position.x,y=position.y}
   op.approaches,op.last_approach=0,nil
+  if op.field_notes then op.field_notes.stop=nil end
   march(op,op.destination)
 end
 
@@ -169,7 +178,22 @@ function missions.update(s,tick,rules)
         op.leave_after,op.first_leg=nil,nil
       end
     else
-      local arrived=arrival.reached(op,op.destination,nest_leg(op))
+      -- After its second re-issue fails, a homeward walk tries the next home
+      -- tile, a relay turns home and any other outbound leg observes where
+      -- the scout stands, then continues or turns home.
+      if retry.update(op,tick,reissue)=='exhausted' then
+        if homeward(op) then
+          local tile=arrival.next_home_point(op.nest,unit,op.destination)
+          if tile then walk(op,tile) end
+        elseif op.spec.kind=='relay' then
+          op.field_notes.stage='home'
+          walk_home(op,unit)
+        else
+          op.field_notes.stop={x=unit.position.x,y=unit.position.y}
+        end
+      end
+      local stop=op.field_notes and op.field_notes.stop
+      local arrived=arrival.reached(op,stop or op.destination,not stop and nest_leg(op))
       if op.large_lead and op.field_notes.stage=='home' then
         local present,alive=battle.at_muster(op,op.destination)
         arrived=arrived and present>=math.ceil(.75*alive)
@@ -190,7 +214,7 @@ function missions.update(s,tick,rules)
         end
       elseif result and result.position then
         if homeward(op) then walk_home(op,unit) else walk(op,result.position) end
-      elseif not arrived and not result then
+      elseif not arrived and not result and not retry.pending(op) then
         close_distance(op,unit,tick)
       end
     end

@@ -19,6 +19,7 @@ local recovery = require("campaign.local_recovery")
 local watch = require("interface.front_watch")
 local recruitment = require("field.recruitment")
 local battle = require("field.battle")
+local retry = require("field.command_retry")
 local corridor=require('field.breach_corridor')
 local turret_reaction = require("field.turret_reaction")
 
@@ -238,7 +239,7 @@ script.on_event(defines.events.on_entity_died,function(event)
   else engagements.death(event.entity,event.cause) end
 end,{{filter="type",type="unit"},{filter="type",type="unit-spawner"}})
 
-script.on_event(defines.events.on_ai_command_completed,battle.command_completed)
+script.on_event(defines.events.on_ai_command_completed,retry.on_completed)
 script.on_event(defines.events.on_script_path_request_finished,corridor.path_finished)
 
 local function paid_party_size(job,roster)
