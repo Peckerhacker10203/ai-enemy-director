@@ -226,6 +226,34 @@ reply='advance'
 rally.update(registry,1605,rules)
 assert(not registry.rally and not a.battle.recall and not b.battle.recall and c.battle.recall and c.battle.return_by,
   'a recalled rally group has no return window of its own')
+-- Without an answer a rally resolves as an advance would: a release question
+-- that expires sends ready groups on, and a lost operation role while the
+-- groups gather sends the ready one on and recalls the other.
+local function gathered(tick)
+  local x,y=operation(radar),operation(turret,8)
+  for _,v in ipairs{x,y} do take(v,'objective',tick) end
+  registry={operations={[x.id]=x,[y.id]=y}}
+  rally.update(registry,tick+60,rules)
+  reply='gather'
+  rally.update(registry,tick+75,rules)
+  for _,v in ipairs{x,y} do take(v,'rally',tick+75) end
+  for _,u in ipairs(x.group.members) do u.position=x.battle.rally_point end
+  return x,y
+end
+local x,y=gathered(2100)
+for _,u in ipairs(y.group.members) do u.position=y.battle.rally_point end
+rally.update(registry,2190,rules)
+assert(registry.rally and registry.rally.release,'two ready groups were not asked to advance')
+rally.update(registry,2339,rules)
+assert(registry.rally,'the release question ended before it expired')
+rally.update(registry,2340,rules)
+assert(not registry.rally and not x.battle.recall and not y.battle.recall,'an unanswered release recalled ready groups')
+x,y=gathered(2460)
+storage.fed_link.roles.operation='lost'
+rally.update(registry,2550,rules)
+assert(not registry.rally and not x.battle.recall and y.battle.recall,
+  'a lost operation role did not send the ready group on and recall the other')
+storage.fed_link.roles.operation='ready'
 local combat=require('field.engagements')
 local trip=operation(radar)
 trip.destination=trip.scout.position

@@ -508,16 +508,22 @@ function battle.muster_decision(op,tick,goal_available)
   local recall=false
   if not observations.is_nest(op.nest) or not goal_available then recall=true
   elseif not advance and tick>=m.deadline then
+    -- An unanswered question, or one the host cannot take, resolves as an
+    -- advance would: on with a third of the paid animals present, else home.
+    -- Only an explicit recall brings a group home that could advance.
+    local quorum=count>=math.ceil(op.cost/3)
     if m.asked then
       local choice=bridge.take("operation",key,tick)
-      advance=choice=='advance' and count>=math.ceil(op.cost/3)
-      if advance or choice=='recall' then bridge.applied("operation") end
-      recall=choice=='recall' or (choice=='advance' and not advance) or tick>=m.asked+150
-    elseif count>=math.ceil(op.cost/3) and bridge.request("operation",key,storage.fed_generation,tick,150,
+      local go=choice=='advance' or (not choice and tick>=m.asked+150)
+      advance=go and quorum
+      if advance and choice=='advance' or choice=='recall' then bridge.applied("operation") end
+      recall=choice=='recall' or (go and not quorum)
+    elseif not quorum then recall=true
+    elseif not bridge.request("operation",key,storage.fed_generation,tick,150,
       string.format("Muster deadline. %d/%d paid animals physically present. Advance with this strength or recall?",count,op.cost),
       {{id="advance",label="Advance with the present group"},{id="recall",label="Return to the origin"}},op.sector) then
-      m.asked=tick
-    else recall=true end
+      advance=true
+    else m.asked=tick end
   end
   if not advance and not recall then return "gather" end
   bridge.cancel("operation",key)
