@@ -49,7 +49,7 @@ book.opening={seen=23,facility='old-machine'}
 storage.fed_combat.origin_reports={{id=1,seen=23}}
 storage.fed_combat.nests={{notebook=book}}
 local trip={id=52,spec={kind='scout',payload=gone,front=plasma},sector=colony.sector,cost=1,group={valid=false},
-  field_notes={stage='home',card={id=21,seen=30,name='radar',kind='radar',front=plasma,risk=0,guns=0,approach_guns=0},
+  field_notes={stage='home',cards={{id=21,seen=30,name='radar',kind='radar',front=plasma,risk=0,guns=0,approach_guns=0}},
     approach={shape='old'}}}
 prototypes={entity={radar={}}}
 storage.fed_colonies={sites={},claims={},protected={},missions={[51]=colony}}
@@ -64,7 +64,7 @@ assert(not book.routes and not book.approved and not trip.field_notes.approach)
 assert(not book.opening and not op.battle.opening_hit and not storage.fed_combat.origin_reports)
 local carried=trip.field_notes.cards
 assert(#carried==1 and carried[1].id==21 and not carried[1].front and not carried[1].risk and not carried[1].guns
-  and not trip.field_notes.card and not trip.spec.payload and trip.spec.front=='unknown',
+  and not trip.spec.payload and trip.spec.front=='unknown',
   'a returning scout or a relay cannot republish the old weapon layout')
 assert(colony.legacy_profile==changed.signature and trip.legacy_profile==changed.signature,'all active missions retain their own ruleset')
 assert(not op.battle.field_effects and not op.battle.last_effect and not op.battle.blocked_hit and not trial.effects)

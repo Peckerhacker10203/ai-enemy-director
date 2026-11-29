@@ -47,6 +47,7 @@ local function initialize()
   if not storage.fed_director then storage.fed_director = budget.new(game.tick,budget.rules(options)) end
   if not storage.fed_generation then storage.fed_generation = 1 end
   if technology.invalidate then technology.invalidate() end
+  intelligence.migrate(storage.fed_combat)
   local profile=compatibility.describe(script.active_mods,settings.startup)
   profile.profiles=weapons.summary()
   if compatibility.install(profile,existing) then session.reset(false) end

@@ -80,8 +80,8 @@ function rules.install(next_profile,existing)
         local notes,spec=op.field_notes,op.spec
         if notes then
           local kept={}
-          for _,card in ipairs(notes.cards or {notes.card}) do kept[#kept+1]=retained_card(card) end
-          notes.cards,notes.card=kept,nil
+          for _,card in ipairs(notes.cards) do kept[#kept+1]=retained_card(card) end
+          notes.cards=kept
           notes.approach,notes.invalidated,notes.changes=nil,nil,nil
         end
         if spec then

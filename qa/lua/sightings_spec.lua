@@ -67,34 +67,34 @@ local function leads(s,tick)
 end
 
 -- A guarded power plant and an open workshop at the same range: both are kept,
--- and the open workshop leads despite the plant's higher purpose rank.
+-- and the open workshop leads despite the plant's higher purpose rank. The
+-- turrets are no cards. They only describe the plant's observed cover.
 do
   local s,u,op=fixture()
   local machine=building("assembling-machine",48,-10,1)
   local solar=building("solar-panel",48,10)
-  local guards={gun(48,17),gun(54,14)}
+  gun(48,17);gun(54,14)
   u.position=point(48)
   local turn=step(s,op,u,60,true)
   assert(turn and turn.position and dist(turn.position,n.position)==0,"An arrival scan should send the scout home")
   local cards=op.field_notes.cards
-  assert(#cards==3,"A scout carries at most three cards")
+  assert(#cards==2,"Expected the workshop and the plant, turrets excluded, got "..table.concat(ids(cards),","))
   assert(cards[1].id==machine.unit_number and cards[2].id==solar.unit_number,
     "Expected the unguarded workshop before the guarded plant, got "..table.concat(ids(cards),","))
   assert(cards[1].risk==0 and cards[1].guns==0 and cards[1].purpose_rank==3,"Open workshop lost its observed cover")
   assert(cards[2].guns==2 and cards[2].risk>=2 and cards[2].purpose_rank==5,"Guarded plant lost its observed cover")
-  assert(cards[3].id==guards[1].unit_number or cards[3].id==guards[2].unit_number)
   -- Delivery stores every card and offers two leads for distinct targets, best first.
   u.position=point(0)
   assert(step(s,op,u,120,true).outcome=="success")
   local book=s.nests[1].notebook
-  assert(#book.cards==3 and book.cards[1].id==machine.unit_number,"Delivery lost a carried card")
-  assert(funnel.status().cards_delivered==3,"Each stored card counts once")
+  assert(#book.cards==2 and book.cards[1].id==machine.unit_number,"Delivery lost a carried card")
+  assert(funnel.status().cards_delivered==2,"Each stored card counts once")
   local offered=leads(s,121)
   assert(#offered==2 and offered[1].contact_id==machine.unit_number and offered[2].contact_id==solar.unit_number,
     "Expected two ranked leads")
   -- A repeated delivery of the same dated cards stores and counts nothing new.
   op.field_notes.stage="home"
-  assert(step(s,op,u,130,true).outcome=="success" and funnel.status().cards_delivered==3)
+  assert(step(s,op,u,130,true).outcome=="success" and funnel.status().cards_delivered==2)
 end
 print("PASS observed cover ranks a guarded plant below an open workshop; delivery stores all cards and two leads")
 
@@ -157,14 +157,35 @@ do
   assert(turn and dist(turn.position,n.position)==0 and op.field_notes.cards[1].id==machine.unit_number,
     "An unguarded working machine should turn the scout home")
 end
--- A guarded worthwhile objective alone does not end the walk.
+-- A plant guarded by two turrets is one card and does not end the walk alone.
 do
   local s,u,op=fixture()
   local solar=building("solar-panel",44,6)
-  gun(48,2)
+  gun(48,2);gun(40,10)
   u.position=point(30)
-  assert(not step(s,op,u,60,false) and op.field_notes.stage=="out" and #op.field_notes.cards==2,
-    "A guarded plant should not end the walk")
-  assert(op.field_notes.cards[1].id==solar.unit_number and op.field_notes.cards[1].guns==1)
+  assert(not step(s,op,u,60,false) and op.field_notes.stage=="out","A guarded plant should not end the walk")
+  local cards=op.field_notes.cards
+  assert(#cards==1 and cards[1].id==solar.unit_number and cards[1].guns==2,
+    "Expected one guarded plant card, got "..table.concat(ids(cards),","))
 end
 print("PASS mid-route sightings continue until three cards or one unguarded worthwhile objective")
+
+-- Field notes from 0.11 carried one card. The migration converts them once.
+do
+  local card={id=7,seen=5,name="radar",kind="radar",position=point(60)}
+  local scout={field_notes={stage="home",card=card}}
+  local empty={field_notes={stage="out"}}
+  local current={field_notes={stage="out",cards={card}}}
+  local plain={}
+  local s={missions={[1]=scout,[2]=empty,[3]=current,[4]=plain},operations={[5]={field_notes={card=card}}}}
+  intel.migrate(s)
+  assert(#scout.field_notes.cards==1 and scout.field_notes.cards[1]==card and scout.field_notes.card==nil)
+  assert(#empty.field_notes.cards==0 and #current.field_notes.cards==1 and not plain.field_notes)
+  assert(s.operations[5].field_notes.cards[1]==card)
+  local converted=scout.field_notes.cards
+  intel.migrate(s)
+  assert(scout.field_notes.cards==converted and #converted==1 and current.field_notes.cards[1]==card,
+    "A second migration changed converted notes")
+  intel.migrate(nil)
+end
+print("PASS 0.11 field notes migrate once to a card list")

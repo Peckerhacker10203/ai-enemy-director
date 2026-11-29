@@ -125,8 +125,9 @@ local function inspect(unit,tick,origin,wanted,observe_shift,outside_home)
   local seen=contacts.scout_contacts(unit,sight)
   local found,entities,productive={},{},false
   for _,e in ipairs(seen) do
-    if contacts.is_objective(e) and contacts.hostile(unit,e) and dist(unit.position,e.position)<=sight^2
-        and (not outside_home or dist(outside_home,e.position)>36^2) then
+    -- Defenses are not cards. They only describe the cover of the objectives.
+    if contacts.is_objective(e) and contacts.role(e.type)~='defense' and contacts.hostile(unit,e)
+        and dist(unit.position,e.position)<=sight^2 and (not outside_home or dist(outside_home,e.position)>36^2) then
       if industry[e.type] and e.status==defines.entity_status.working then productive=true end
       found[#found+1]=e
     end
@@ -475,14 +476,23 @@ local function deliver_home(book,notes,op,tick,learn)
   return {outcome="success",reason=#notes.cards>0 and "Observed contacts delivered by returning scout" or "Searched ground and delivered field survey"}
 end
 
+-- Field notes from 0.11 carried a single card. Runs on every configuration change.
+function intel.migrate(s)
+  if not s then return end
+  for _,group in ipairs{s.operations or {},s.missions or {}} do
+    for _,op in pairs(group) do
+      local notes=op.field_notes
+      if notes and not notes.cards then notes.cards,notes.card={notes.card},nil end
+    end
+  end
+end
+
 function intel.step(s,op,unit,tick,arrived,rules)
   local v,notes=op.spec,op.field_notes
   if not notes or not live(op.nest) or not unit or not unit.valid or not notebook(s,op.nest) then
     return {outcome="failure",reason="Scout or reporting nest lost"}
   end
   if notes.bearer and notes.bearer~=unit.unit_number then return {outcome="failure",reason="Field report carrier lost"} end
-  -- Notes from 0.11 carried a single card.
-  if not notes.cards then notes.cards,notes.card={notes.card},nil end
   if v.approach and notes.stage=="out" and not notes.next_position then
     local expired=tick-v.approach.seen>1800
     local open,reason=experience.check_approach(unit,v.approach)
