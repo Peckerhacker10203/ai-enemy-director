@@ -22,7 +22,6 @@ end
 -- has six ordinary units at its side and the bank holds 40 credits.
 local function world(guards)
   local f=fixture()
-  defines.command.stop,defines.distraction.by_enemy=6,3
   prototypes={item={},get_entity_filtered=function() return {} end,
     entity={['small-biter']={collision_mask={layers={player=true}}}}}
   storage.fed_compatibility=require('compat.rules').describe(script.active_mods,{})
@@ -437,7 +436,6 @@ do
       and c.use_group_distraction==false
   end
   local w=world(6)
-  defines.command.group=4
   w.scout()
   local offer=w.offer(200)
   local id=missions.launch(w.s,assert(w.offered('trail',200,offer)),offer,200)
@@ -449,7 +447,6 @@ do
   assert(op.id~=id and op.group.valid and op.scout.commandable.parent_group==op.group,'the trail did not re-form')
   assert(holds(op.scout,op.group),'the re-formed trail scout may be drawn off by what it sees')
   w=world(6)
-  defines.command.group=4
   local scout=w.scout()
   local book=w.book()
   book.lost_routes={{heading=30,sector='nauvis/1,0',seen=500},{heading=0,sector='nauvis/1,0',seen=400}}
@@ -463,7 +460,6 @@ do
   -- Every other reconnaissance party holds the same command. Handed over to
   -- an operation, its members follow the group's distraction again.
   w=world(3)
-  defines.command.group,defines.distraction.by_enemy=4,1
   scout=w.scout()
   id=missions.launch(w.s,assert(w.offered('scout',200),'no scout on offer'),w.offer(200),200)
   op=w.s.missions[id]

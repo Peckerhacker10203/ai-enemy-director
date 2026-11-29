@@ -22,7 +22,6 @@ local function world(difficulty,experience,nests,economy)
   local f=fixture()
   f.enemy.index=2
   f.enemy.get_evolution_factor=function() return 0 end
-  defines.command.stop,defines.distraction.by_enemy=6,3
   prototypes={item={},get_entity_filtered=function() return {} end}
   storage.fed_compatibility=require('compat.rules').describe(script.active_mods,{})
   settings={global={['fed-experience']={value=experience}}}

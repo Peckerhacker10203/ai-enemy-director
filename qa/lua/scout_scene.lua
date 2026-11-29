@@ -9,7 +9,6 @@ script={active_mods={base='2.1.25'}}
 local f=dofile(qa_dir..'/front_fixture.lua')()
 f.enemy.index=2
 f.enemy.get_evolution_factor=function() return 0 end
-defines.command.stop,defines.distraction.by_enemy=6,3
 prototypes={item={},get_entity_filtered=function() return {} end,
   entity={['small-biter']={collision_mask={layers={player=true}}}}}
 settings={global={['fed-experience']={value=true}}}

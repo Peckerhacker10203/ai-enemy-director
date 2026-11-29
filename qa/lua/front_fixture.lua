@@ -7,7 +7,9 @@ return function()
     find_non_colliding_position=function(_,p) return {x=p.x,y=p.y} end}
   game={forces={enemy=enemy,neutral={},player=player},tick=0,surfaces={nauvis=map},connected_players={player},is_multiplayer=function() return false end}
   prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
-  defines={command={attack=1,go_to_location=2,wander=3},distraction={none=0},entity_status={working=1}}
+  -- The values Factorio 2.0.77 and 2.1.25 report.
+  defines={command={attack=1,go_to_location=2,compound=3,group=4,attack_area=5,wander=6,build_base=7,flee=8,stop=9},
+    distraction={none=0,by_enemy=1,by_anything=3,by_damage=4},entity_status={working=1}}
   storage={fed_generation=1,fed_link={roles={operation='ready',tactic='ready',brain='off'},session='s',world='w',
     seq=0,pending={},outbox={},host_port=10}}
   local packets={}
@@ -54,11 +56,11 @@ return function()
       u.commandable.parent_group=g
       g.members[#g.members+1]=u
     end
+    -- As the engine does, a destroyed group leaves each member wandering.
     function g.destroy()
       for _,u in ipairs(g.members) do
         u.commandable.parent_group=nil
-        local c=u.commandable.command
-        if c and c.group==g then u.commandable.command=nil end
+        u.commandable.command={type=defines.command.wander,radius=10,distraction=defines.distraction.by_enemy}
       end
       g.members={}
       g.valid=false

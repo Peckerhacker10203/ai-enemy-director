@@ -343,7 +343,6 @@ bridge.record=function() end
 
 local function world(difficulty)
   local f=fixture2()
-  defines.command.stop,defines.distraction.by_enemy=6,3
   prototypes={item={},get_entity_filtered=function() return {} end,
     entity={['small-biter']={collision_mask={layers={player=true}}}}}
   storage.fed_compatibility=require('compat.rules').describe(script.active_mods,{})
