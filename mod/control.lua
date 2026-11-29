@@ -380,6 +380,13 @@ remote.add_interface("factorio-enemy-director", {
     result.recent_nest_losses = state.recent_losses
     result.brood_spent = state.brood_spent or 0
     result.credits = state.credits
+    -- Reconnaissance waits for its own credits and slots.
+    local rules = budget.rules(result)
+    result.recon_credits = state.recon_credits
+    result.recon_cap = rules.recon_cap
+    result.recon_limit = rules.recon_limit
+    result.active_recon = table_size(state.recon_booked)
+    result.scent_origins = #state.scent
     result.pacing = budget.phase(state, budget.rules(result), game.tick)
     result.combat = engagements.status()
     result.turret_reaction = turret_reaction.status()

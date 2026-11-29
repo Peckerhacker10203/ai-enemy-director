@@ -41,7 +41,9 @@ function diagnostics.export(player)
       paid_objective_hits=status.combat and status.combat.paid_objective_hits or 0}
     report.turret_reaction=status.turret_reaction
     report.economy={credits=status.credits,capacity=status.credit_cap,recent_income=status.last_income,
-      local_pollution=status.local_pollution,witnessed_losses=status.recent_nest_losses}
+      local_pollution=status.local_pollution,witnessed_losses=status.recent_nest_losses,
+      recon_credits=status.recon_credits,recon_cap=status.recon_cap,recon_limit=status.recon_limit,
+      active_recon=status.active_recon,scent_origins=status.scent_origins}
     report.brood=status.brood
     report.campaign_orders=storage.fed_campaign_orders
     report.compatibility=status.compatibility
