@@ -10,6 +10,7 @@ local brood = require("campaign.brood")
 local intelligence = require("field.intelligence")
 local origin_reports=require('field.origin_reports')
 local flow=require("field.recruitment_flow")
+local funnel=require("field.funnel")
 local engagements = {}
 
 local MAX_NESTS = 512
@@ -221,6 +222,7 @@ function engagements.hit(cause,target,damage,remaining)
     if damage>0 and op.recruits and op.recruits[cause.unit_number] then
       local s=storage.fed_combat
       s.paid_objective_hits=(s.paid_objective_hits or 0)+1
+      funnel.count("paid_objective_hits")
       if op.phase=='interior_attack' then intelligence.report_opening(s,op,cause,target,game.tick) end
     end
     op.hits=op.hits+1

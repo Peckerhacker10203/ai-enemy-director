@@ -13,6 +13,7 @@ local engagements = require("field.engagements")
 local session = require("inference.map_session")
 local intelligence = require("field.intelligence")
 local missions = require("field.missions")
+local funnel = require("field.funnel")
 local colonies = require("campaign.colonies")
 local recovery = require("campaign.local_recovery")
 local watch = require("interface.front_watch")
@@ -363,6 +364,7 @@ remote.add_interface("factorio-enemy-director", {
     local corridors=storage.fed_combat and storage.fed_combat.corridors
     result.corridor_counts=corridors and corridors.counts
     result.decision_counts=storage.fed_decision_counts
+    result.funnel=funnel.status()
     local link=storage.fed_link
     if link and link.roles then
       result.host={roles=link.roles,brain_status=link.brainStatus,brain_detail=link.brainDetail,last_reply=link.last_reply,

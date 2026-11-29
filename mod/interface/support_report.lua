@@ -49,6 +49,7 @@ function diagnostics.export(player)
     report.raid_reviews=status.raid_reviews
     report.recruitment_flow=status.recruitment_flow
     report.corridor_counts=status.corridor_counts
+    report.funnel=status.funnel
     report.colonies=status.colonies
   end
   helpers.write_file(filename, helpers.table_to_json(report), false, player.index)
