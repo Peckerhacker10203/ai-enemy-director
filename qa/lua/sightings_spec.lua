@@ -83,12 +83,16 @@ do
     "Expected the unguarded workshop before the guarded plant, got "..table.concat(ids(cards),","))
   assert(cards[1].risk==0 and cards[1].guns==0 and cards[1].purpose_rank==3,"Open workshop lost its observed cover")
   assert(cards[2].guns==2 and cards[2].risk>=2 and cards[2].purpose_rank==5,"Guarded plant lost its observed cover")
+  local seen=op.field_notes.defenses
+  assert(#seen==2 and seen[1].reach==9 and seen[1].type=="ammo-turret" and seen[1].seen==60 and seen[1].position,
+    "Turrets in view should become dated defense sightings")
   -- Delivery stores every card and offers two leads for distinct targets, best first.
   u.position=point(0)
   assert(step(s,op,u,120,true).outcome=="success")
   local book=s.nests[1].notebook
   assert(#book.cards==2 and book.cards[1].id==machine.unit_number,"Delivery lost a carried card")
   assert(funnel.status().cards_delivered==2,"Each stored card counts once")
+  assert(#book.defenses==2,"Delivery lost a defense sighting")
   local offered=leads(s,121)
   assert(#offered==2 and offered[1].contact_id==machine.unit_number and offered[2].contact_id==solar.unit_number,
     "Expected two ranked leads")
@@ -124,38 +128,28 @@ do
   u.position=point(48)
   step(s,op,u,60,true)
   local cards=op.field_notes.cards
-  assert(#cards==3 and cards[1].id==goal.unit_number and not op.field_notes.missing,
+  assert(#cards==4 and cards[1].id==goal.unit_number and not op.field_notes.missing,
     "The trip's own goal was dropped, got "..table.concat(ids(cards),","))
 end
 print("PASS the trip's goal card is carried first")
 
--- Mid-route: a first sighting continues the walk. A third card turns home.
+-- Mid-route: no number of minor sightings ends the walk. An unguarded
+-- worthwhile objective does.
 do
   local s,u,op=fixture()
-  local pole=building("electric-pole",40,8)
-  local radar=building("radar",62,-6)
-  u.position=point(30)
-  assert(not step(s,op,u,60,false) and op.field_notes.stage=="out","A first minor sighting turned the scout home")
-  assert(#op.field_notes.cards==1 and op.field_notes.cards[1].id==pole.unit_number)
-  u.position=point(40)
-  assert(not step(s,op,u,120,false) and op.field_notes.stage=="out","A second minor sighting turned the scout home")
-  assert(#op.field_notes.cards==2,"A repeated sighting was carried twice")
-  local idle=building("assembling-machine",60,5,2)
-  u.position=point(50)
-  local turn=step(s,op,u,180,false)
-  assert(turn and dist(turn.position,n.position)==0 and op.field_notes.stage=="home","A third card should turn home")
-  local cards=op.field_notes.cards
-  assert(#cards==3 and cards[1].id==pole.unit_number and cards[2].id==idle.unit_number and cards[3].id==radar.unit_number,
-    "Expected ranked carried cards, got "..table.concat(ids(cards),","))
-end
--- One unguarded objective of rank 3 or higher is enough to turn home.
-do
-  local s,u,op=fixture()
-  local machine=building("assembling-machine",44,6,1)
-  u.position=point(30)
-  local turn=step(s,op,u,60,false)
-  assert(turn and dist(turn.position,n.position)==0 and op.field_notes.cards[1].id==machine.unit_number,
+  local walk={{30,"electric-pole",40,8},{40,"radar",62,-6},{50,"assembling-machine",60,5,2},
+    {60,"radar",75,8},{70,"electric-pole",84,-4}}
+  for i,leg in ipairs(walk) do
+    building(leg[2],leg[3],leg[4],leg[5])
+    u.position=point(leg[1])
+    assert(not step(s,op,u,60*i,false) and op.field_notes.stage=="out","Sighting "..i.." ended the walk")
+    assert(#op.field_notes.cards==i,"Expected "..i.." distinct cards, got "..table.concat(ids(op.field_notes.cards),","))
+  end
+  local machine=building("assembling-machine",80,4,1)
+  local turn=step(s,op,u,360,false)
+  assert(turn and dist(turn.position,n.position)==0 and op.field_notes.stage=="home",
     "An unguarded working machine should turn the scout home")
+  assert(#op.field_notes.cards==6 and op.field_notes.cards[1].id==machine.unit_number)
 end
 -- A plant guarded by two turrets is one card and does not end the walk alone.
 do
@@ -168,24 +162,105 @@ do
   assert(#cards==1 and cards[1].id==solar.unit_number and cards[1].guns==2,
     "Expected one guarded plant card, got "..table.concat(ids(cards),","))
 end
-print("PASS mid-route sightings continue until three cards or one unguarded worthwhile objective")
+-- A gun cluster yields defense sightings with reach and no cards.
+do
+  local s,u,op=fixture()
+  gun(44,6);gun(46,6);gun(48,6)
+  u.position=point(30)
+  assert(not step(s,op,u,60,false) and op.field_notes.stage=="out" and #op.field_notes.cards==0)
+  local seen=op.field_notes.defenses
+  assert(#seen==3,"Expected one sighting per turret")
+  for _,row in ipairs(seen) do
+    assert(row.reach==9 and row.seen==60 and row.name=="ammo-turret" and row.type=="ammo-turret" and row.position)
+  end
+  u.position=point(32)
+  step(s,op,u,120,false)
+  assert(#op.field_notes.defenses==3 and op.field_notes.defenses[1].seen==120,"A turret was recorded twice")
+end
+print("PASS mid-route sightings continue until one unguarded worthwhile objective")
+
+local function farthest(list)
+  local best,worst=-1
+  for _,e in ipairs(list) do
+    local d=dist(e.position,n.position)
+    if d>best or (d==best and e.unit_number>worst.unit_number) then best,worst=d,e end
+  end
+  return worst
+end
+local function field(count)
+  local list={}
+  for i=0,count-1 do list[#list+1]=building("assembling-machine",40+(i%5)*4,-8+math.floor(i/5)*4,2) end
+  return list
+end
+-- Technical guard: a trip keeps the best 24 of 25 targets.
+do
+  local s,u,op=fixture()
+  local worst=farthest(field(25))
+  u.position=point(48)
+  step(s,op,u,60,true)
+  local cards=op.field_notes.cards
+  assert(#cards==24,"Expected 24 carried cards, got "..#cards)
+  for _,card in ipairs(cards) do assert(card.id~=worst.unit_number,"The lowest-ranked card was kept") end
+end
+-- The notebook keeps the best 12 of 13 delivered cards and counts what it stored.
+do
+  local s,u,op=fixture()
+  local worst=farthest(field(13))
+  u.position=point(48)
+  step(s,op,u,60,true)
+  assert(#op.field_notes.cards==13)
+  u.position=point(0)
+  assert(step(s,op,u,120,true).outcome=="success")
+  local book=s.nests[1].notebook
+  assert(#book.cards==12,"Expected the notebook to keep 12 cards, got "..#book.cards)
+  for _,card in ipairs(book.cards) do assert(card.id~=worst.unit_number,"The notebook kept its lowest-ranked card") end
+  assert(funnel.status().cards_delivered==12,"Only stored cards count, got "..funnel.status().cards_delivered)
+end
+-- Delivery merges dated defense sightings by entity, the newest first.
+do
+  local s,u,op=fixture()
+  local a,b=gun(44,6),gun(46,6)
+  u.position=point(30)
+  step(s,op,u,60,false)
+  u.position=point(0)
+  op.field_notes.stage="home"
+  assert(step(s,op,u,120,true).outcome=="success")
+  local book=s.nests[1].notebook
+  assert(#book.defenses==2)
+  b.valid=false
+  local c=gun(48,6)
+  intel.begin(s,op,180)
+  u.position=point(30)
+  step(s,op,u,240,false)
+  u.position=point(0)
+  op.field_notes.stage="home"
+  assert(step(s,op,u,300,true).outcome=="success")
+  local by={}
+  for _,row in ipairs(book.defenses) do assert(not by[row.id],"A turret was stored twice");by[row.id]=row end
+  assert(#book.defenses==3 and by[a.unit_number].seen==240 and by[b.unit_number].seen==60 and by[c.unit_number].seen==240)
+  assert(book.defenses[3].id==b.unit_number,"The oldest sighting should be last")
+end
+print("PASS technical guards and notebook bounds keep the best cards and merge defense sightings")
 
 -- Field notes from 0.11 carried one card. The migration converts them once.
 do
   local card={id=7,seen=5,name="radar",kind="radar",position=point(60)}
   local scout={field_notes={stage="home",card=card}}
   local empty={field_notes={stage="out"}}
-  local current={field_notes={stage="out",cards={card}}}
+  local current={field_notes={stage="out",cards={card},defenses={}}}
   local plain={}
-  local s={missions={[1]=scout,[2]=empty,[3]=current,[4]=plain},operations={[5]={field_notes={card=card}}}}
+  local old_book={cards={card}}
+  local s={missions={[1]=scout,[2]=empty,[3]=current,[4]=plain},operations={[5]={field_notes={card=card}}},
+    nests={{notebook=old_book},{}}}
   intel.migrate(s)
   assert(#scout.field_notes.cards==1 and scout.field_notes.cards[1]==card and scout.field_notes.card==nil)
-  assert(#empty.field_notes.cards==0 and #current.field_notes.cards==1 and not plain.field_notes)
-  assert(s.operations[5].field_notes.cards[1]==card)
-  local converted=scout.field_notes.cards
+  assert(#scout.field_notes.defenses==0 and #empty.field_notes.cards==0 and #current.field_notes.cards==1)
+  assert(not plain.field_notes and s.operations[5].field_notes.cards[1]==card)
+  assert(old_book.defenses and #old_book.defenses==0 and old_book.cards[1]==card,"Old notebooks need defense sightings")
+  local converted,defenses,book_defenses=scout.field_notes.cards,scout.field_notes.defenses,old_book.defenses
   intel.migrate(s)
-  assert(scout.field_notes.cards==converted and #converted==1 and current.field_notes.cards[1]==card,
-    "A second migration changed converted notes")
+  assert(scout.field_notes.cards==converted and scout.field_notes.defenses==defenses and old_book.defenses==book_defenses
+    and #converted==1 and current.field_notes.cards[1]==card,"A second migration changed converted notes")
   intel.migrate(nil)
 end
-print("PASS 0.11 field notes migrate once to a card list")
+print("PASS 0.11 field notes and notebooks migrate once")

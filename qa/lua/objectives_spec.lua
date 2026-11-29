@@ -47,15 +47,18 @@ assert(original.health==100, 'unobserved health leaked')
 report(200)
 assert(#cards==1 and cards[1].seen==200 and cards[1].health==60, 'repeated observation not replaced')
 assert(not obs.confirmed(nest,distant,2000,cards[1]), 'a field report authorized a remote entity attack')
-for i=1,6 do
+for i=1,12 do
   distant=entity(10+i,'electric-pole',130+i)
   report(200+i)
 end
-assert(#cards==6 and cards[1].id==16 and cards[6].id==11, 'unbounded scout memory')
+-- Thirteen equal reports: the notebook keeps the twelve nearest to its nest.
+local kept={}
+for _,card in ipairs(cards) do kept[card.id]=true end
+assert(#cards==12 and cards[1].id==21 and kept[5] and not kept[22], 'unbounded scout memory')
 scout.position={x=0,y=0}
-distant=entity(22,'electric-pole',130)
+distant=entity(40,'electric-pole',130)
 report(400)
-assert(cards[1].id==16,'out-of-sight event became intelligence')
+assert(cards[1].id==21,'out-of-sight event became intelligence')
 local barrier=entity(31,'wall',-18)
 local hostile_turret=entity(32,'ammo-turret',18)
 surface.find_entities_filtered=function(q)
