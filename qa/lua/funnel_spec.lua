@@ -6,7 +6,7 @@ local keys={"recon_launched","recon_returned","recon_lost","recon_timeout","reco
   "raids_launched","raids_ended","paid_objective_hits",
   "command_failures","command_reissues","lost_routes","escorts_offered","escorts_launched",
   "scouts_hatched_auto","scouts_hatched_model"}
-local kinds={"scout","trail","escort","relay","search","probe","survey","lead","objective","defend","colony","joint"}
+local kinds={"scout","trail","escort","relay","search","probe","survey","lead","objective","defend","joint"}
 
 local fresh=funnel.status()
 local listed=0

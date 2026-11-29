@@ -207,7 +207,11 @@ do
   local gid=assert(planner.model_operation(offer,915,opts),'The lead did not launch')
   for _,u in ipairs(s.missions[gid].group.members) do u.position=point(150) end
   trips.update(s,1140,rules)
-  assert(s.operations[gid],'The lead was not handed over')
+  local op=assert(s.operations[gid],'The lead was not handed over')
+  assert(combat.hit(op.group.members[1],target,10,290),'The adopted lead could not hit its goal')
+  local hits=funnel.status()
+  assert(hits.paid_objective_hits==1 and hits.by_kind.paid_objective_hits.lead==1,
+    'A paid hit of an adopted lead did not count under its source kind')
   f.guard(n,'small-biter')
   local second
   for _,v in ipairs(intel.propose(s,n,1200,rules)) do if v.kind=='scout' then second=v end end

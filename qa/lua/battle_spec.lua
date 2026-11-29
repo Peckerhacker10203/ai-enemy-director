@@ -232,6 +232,7 @@ trip.group.set_command{type=defines.command.go_to_location,destination=trip.dest
 trip.recruits={}
 for _,member in ipairs(trip.group.members) do trip.recruits[member.unit_number]=true end
 trip.cost,trip.deaths=5,1
+trip.spec={kind='lead'}
 storage.fed_combat={operations={},missions={[trip.id]=trip},index={},nests={}}
 local old_command=trip.group.command
 local original=trip.recruits[trip.scout.unit_number]
@@ -242,6 +243,7 @@ trip.recruits[trip.scout.unit_number]=original
 assert(combat.adopt(storage.fed_combat,rules,1015,trip,radar)==trip.id)
 local adopted=storage.fed_combat.operations[trip.id]
 assert(adopted.group==trip.group and adopted.cost==5 and adopted.deaths==1)
+assert(adopted.kind=='objective' and adopted.source_kind=='lead','the adopted lead lost its source kind')
 local outsider=entity(99990,'unit',2,foe)
 outsider.commandable={parent_group=trip.group}
 assert(not combat.owns_attacker(outsider,radar),'unpaid outsider gained credit')

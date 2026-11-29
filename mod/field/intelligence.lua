@@ -698,22 +698,22 @@ local function deliver_relay(s,op,tick,learn)
 end
 
 -- A delivered card is use of the member nest that received it.
-local function delivered(s,member)
-  funnel.count("cards_delivered")
+local function delivered(s,member,kind)
+  funnel.count("cards_delivered",1,kind)
   registry.touch(s,member.unit_number)
 end
 
 -- The best card goes in last and leads the notebook. Count the cards that
 -- were stored and are still kept after the notebook dropped its worst.
 -- The newest defense sighting goes in last and leads its list.
-local function deliver_sightings(s,member,book,cards,defenses,from,tick,learn)
+local function deliver_sightings(s,member,book,cards,defenses,from,tick,learn,kind)
   local filed={}
   for i=#cards,1,-1 do
     local card=cards[i]
     if tick-card.seen<=report_ticks and accept(book,card,learn,from,tick) then filed[#filed+1]=card end
   end
   for _,card in ipairs(filed) do
-    if get(book.cards,card.id)==card then delivered(s,member) end
+    if get(book.cards,card.id)==card then delivered(s,member,kind) end
   end
   for i=#defenses,1,-1 do record(book.defenses,defenses[i],kept.defenses) end
 end
@@ -731,11 +731,11 @@ local function deliver_home(s,book,anchor,notes,op,tick,learn)
     -- Everything else seen on the trip is delivered. The goal follows its own rule.
     local others={}
     for _,seen in ipairs(notes.cards) do if seen~=card then others[#others+1]=seen end end
-    deliver_sightings(s,op.nest,book,others,notes.defenses,anchor,tick,learn)
+    deliver_sightings(s,op.nest,book,others,notes.defenses,anchor,tick,learn,op.spec.kind)
     if learn and not op.legacy_profile and survey.returned(book,op.spec.subject,verdict,tick) and verdict=='interrupted'
        and card and tick-card.seen<=fresh_ticks then
       op.confirmed_supply_goal=card.id
-      if accept(book,card,true,anchor,tick) then delivered(s,op.nest) end
+      if accept(book,card,true,anchor,tick) then delivered(s,op.nest,op.spec.kind) end
     end
     return {outcome='success',reason='Returned industry survey: '..verdict}
   end
@@ -744,7 +744,7 @@ local function deliver_home(s,book,anchor,notes,op,tick,learn)
       if card.id==notes.missing and card.seen<=op.spec.seen then table.remove(book.cards,i) break end
     end
   end
-  deliver_sightings(s,op.nest,book,notes.cards,notes.defenses,anchor,tick,learn)
+  deliver_sightings(s,op.nest,book,notes.cards,notes.defenses,anchor,tick,learn,op.spec.kind)
   if notes.weak_points or notes.closed then
     book.weak_points=book.weak_points or {}
     for i=#(notes.weak_points or {}),1,-1 do trail.file_weak_point(book.weak_points,notes.weak_points[i],kept.weak_points) end

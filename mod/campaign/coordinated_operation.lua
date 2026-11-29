@@ -89,7 +89,7 @@ function joint.advance(s,offer,tick)
   local id,count=combat.launch(s,rules,tick,leg.nest,leg.target,"objective",true,leg.count)
   if not id then release(s,order,nil) return end
   local op=s.operations[id]
-  op.joint_order=order.id
+  op.joint_order,op.source_kind=order.id,'joint'
   session.assign(id,order.campaign,tick,leg.front)
   order.issued[#order.issued+1]=id
   table.remove(order.legs,1)

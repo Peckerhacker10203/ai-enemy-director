@@ -99,7 +99,8 @@ do
   assert(s.nests[1].used,"A delivered card did not count as use of the receiving nest")
   local book=require("field.bases").book(s,s.nests[1].nest)
   assert(#book.cards==2 and book.cards[1].id==machine.unit_number,"Delivery lost a carried card")
-  assert(funnel.status().cards_delivered==2,"Each stored card counts once")
+  assert(funnel.status().cards_delivered==2 and funnel.status().by_kind.cards_delivered.scout==2,
+    "Each stored card counts once, by the kind of the trip that carried it")
   assert(#book.defenses==2,"Delivery lost a defense sighting")
   local offered=leads(s,121)
   assert(#offered==2 and offered[1].contact_id==machine.unit_number and offered[2].contact_id==solar.unit_number,

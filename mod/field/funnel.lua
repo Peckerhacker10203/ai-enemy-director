@@ -9,7 +9,9 @@ local KEYS={"recon_launched","recon_returned","recon_lost","recon_timeout","reco
   "raids_launched","raids_ended","paid_objective_hits",
   "command_failures","command_reissues","lost_routes","escorts_offered","escorts_launched",
   "scouts_hatched_auto","scouts_hatched_model"}
-local KINDS={"scout","trail","escort","relay","search","probe","survey","lead","objective","defend","colony","joint"}
+-- Operations count by their kind; their paid hits by the kind that found the
+-- goal: an adopted lead or search keeps its own, a joint leg counts as joint.
+local KINDS={"scout","trail","escort","relay","search","probe","survey","lead","objective","defend","joint"}
 local allowed,known={},{}
 for _,key in ipairs(KEYS) do allowed[key]=true end
 for _,kind in ipairs(KINDS) do known[kind]=true end

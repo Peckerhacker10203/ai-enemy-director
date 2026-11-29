@@ -195,6 +195,7 @@ function engagements.adopt(s,rules,tick,trip,target)
     if not trip.recruits[member.unit_number] then return end
   end
   local id=start(s,rules,tick,trip.nest,target,"objective",true,trip.group,scout,trip.cost,trip)
+  if id then s.operations[id].source_kind=trip.spec.kind end
   return id
 end
 
@@ -217,9 +218,13 @@ function engagements.hit(cause,target,damage,remaining)
   if op.model and command and command.type==defines.command.attack and command.target==target
     and op.target_id==op.objective_id then
     if damage>0 and op.recruits and op.recruits[cause.unit_number] then
+      -- Both counters cover director-chosen (model) operations only, so live runs
+      -- stay comparable with the measured 0.11 baseline of 139 hits. The combat
+      -- counter is the session's (cleared when the mode suspends); the funnel
+      -- keeps the lifetime count by kind.
       local s=storage.fed_combat
       s.paid_objective_hits=(s.paid_objective_hits or 0)+1
-      funnel.count("paid_objective_hits")
+      funnel.count("paid_objective_hits",1,op.source_kind or op.kind)
       if op.phase=='interior_attack' then intelligence.report_opening(s,op,cause,target,game.tick) end
     end
     op.hits=op.hits+1
