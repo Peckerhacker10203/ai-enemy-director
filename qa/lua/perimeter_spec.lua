@@ -556,3 +556,39 @@ do
   home(s,op,u,tick)
 end
 print("PASS a curved line: the scout follows it at reach + 8 without reporting a weak point")
+
+-- The engine scenario 6b: a gun line at y=-160 meets the trail, then four
+-- flamethrowers, four lasers, a 30-tile gap and guns again. Every walk the
+-- scout plans, perimeter walks included, keeps reach + 8 tiles from every
+-- turret it has seen at that moment, also on its straight way there (a walk
+-- that starts closer only leads away). Teleported to each target, the scout
+-- finds the gap. Only turrets it has not seen yet can lie near a target.
+do
+  local s,u,op=fixture(function(p) return math.max(5,200-math.sqrt((p.x-127)^2+(p.y+200)^2)*0.6) end)
+  local function row(kind,from,to) for x=from,to,8 do turret(kind,x,-160) end end
+  row("gun",-224,16)
+  row("flame",24,48)
+  row("laser",56,80)
+  row("gun",168,288)
+  for x=0,104,16 do building("electric-pole","substation",x,-168) end
+  local t=op.field_notes.trail
+  local result
+  for i=1,60 do
+    local from=point(u.position.x,u.position.y)
+    local seen={}
+    for k,turret in ipairs(t.turrets) do seen[k]=turret end
+    if i>1 then
+      for _,turret in ipairs(seen) do
+        local limit=math.min((turret.reach+t.margin)^2,dist(from,turret.position))
+        assert(segment(from,op.destination,turret.position)>=limit-1e-6,
+          "Walk "..i.." comes within reach + 8 of a turret seen when it was planned")
+      end
+    end
+    result=reach(s,op,u,10+i)
+    if not result.position then break end
+  end
+  assert(result.outcome=="success" and t.ended=="weak_point","The probe of the scenario line did not end at its gap")
+  local gap=bases.book(s,n).weak_points[1]
+  assert(gap and gap.position.x>=112 and gap.position.x<=142 and gap.span>=24,"The 30-tile gap was not reported")
+end
+print("PASS the scenario line: every planned walk keeps reach + 8 from the turrets seen so far")
