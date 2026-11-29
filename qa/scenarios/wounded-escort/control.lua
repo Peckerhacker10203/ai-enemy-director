@@ -44,7 +44,18 @@ local function arrange(tick)
   -- engine while the group's commands, escrow, movement and reports remain live.
   local members=op.group.members
   local injured,casualty=members[2],members[count]
-  return {start=tick,op=op,radar=radar,injured=injured,casualty=casualty,origin=nest.position,spent=bank.spent}
+  return {start=tick,op=op,nest=nest,radar=radar,injured=injured,casualty=casualty,origin=nest.position,spent=bank.spent}
+end
+
+-- Walking home targets the operation's one home tile: a free tile next to the
+-- spawner, outside its collision box and within the 12-tile search radius.
+local function home_tile(q)
+  local home=assert(q.op.home_tile,"walk home without a home tile")
+  local box=q.nest.prototype.collision_box
+  local dx,dy=home.x-q.origin.x,home.y-q.origin.y
+  assert(distance(home,q.origin)<=12 and (dx<box.left_top.x or dx>box.right_bottom.x or
+    dy<box.left_top.y or dy>box.right_bottom.y),"home tile is not next to the spawner: "..serpent.line(home))
+  return home
 end
 
 script.on_nth_tick(1,function(e)
@@ -75,11 +86,12 @@ script.on_nth_tick(1,function(e)
     local g=rescue.group
     assert(q.choice and #g.members==2 and rescue.members[q.injured.unit_number]=="injured")
     assert(#op.group.members==3 and op.group.command.target==q.radar)
-    assert(g.command.type==defines.command.go_to_location and distance(g.command.destination,q.origin)<.1,
-      "expected nest at "..serpent.line(q.origin)..", got "..serpent.line(g.command))
+    q.home=home_tile(q)
+    assert(g.command.type==defines.command.go_to_location and distance(g.command.destination,q.home)<.1 and
+      distance(rescue.command_point,q.home)<.1,"expected home tile at "..serpent.line(q.home)..", got "..serpent.line(g.command))
     assert(storage.fed_director.spent==q.spent and not storage.fed_director.booked[g.unique_id],"escort was charged a second time")
     q.detached=tick
-    q.initial_distance=distance(q.injured.position,q.origin)
+    q.initial_distance=distance(q.injured.position,q.home)
     q.escort_group=g
     assert(q.initial_distance>20,"escort started inside the nest recruitment area")
     if mode=="foreign" then
@@ -93,8 +105,10 @@ script.on_nth_tick(1,function(e)
     q.outlived_target=true
   elseif op.battle and op.battle.rescue_all and not q.detached then
     assert(mode=="whole" and q.choice and #op.group.members==3 and op.phase=="evacuate")
-    assert(op.group.command.type==defines.command.go_to_location and distance(op.group.command.destination,q.origin)<.1)
-    q.detached,q.initial_distance=tick,distance(q.injured.position,q.origin)
+    q.home=home_tile(q)
+    assert(op.group.command.type==defines.command.go_to_location and distance(op.group.command.destination,q.home)<.1,
+      "expected home tile at "..serpent.line(q.home)..", got "..serpent.line(op.group.command))
+    q.detached,q.initial_distance=tick,distance(q.injured.position,q.home)
     assert(q.initial_distance>20)
   end
   local result=op.battle and op.battle.rescue_result
@@ -109,12 +123,13 @@ script.on_nth_tick(1,function(e)
         assert(result.returned==3 and result.status=="survivors returned","whole escort: "..serpent.line(result))
       end
       assert(result.injured_returned==1 and result.deaths==0)
-      assert(q.injured.valid and distance(q.injured.position,q.origin)<=14 and
-        q.initial_distance-distance(q.injured.position,q.origin)>7,"wounded fighter did not walk back")
+      assert(q.injured.valid and distance(q.injured.position,q.home)<=14 and
+        q.initial_distance-distance(q.injured.position,q.home)>7,"wounded fighter did not walk back")
     end
     assert(not combat.state().operations[op.id] and not storage.fed_director.booked[op.id] and storage.fed_director.spent==q.spent)
-    log(string.format("WOUNDED-ESCORT mode=%s status=%s returned=%d wounded_home=%d start_distance=%.2f end_distance=%.2f ticks=%d spent=%d",
-      mode,result.status,result.returned,result.injured_returned,q.initial_distance,distance(q.injured.position,q.origin),tick-q.detached,q.spent))
+    log(string.format("WOUNDED-ESCORT mode=%s status=%s returned=%d wounded_home=%d home=%.1f,%.1f start_distance=%.2f end_distance=%.2f ticks=%d spent=%d",
+      mode,result.status,result.returned,result.injured_returned,q.home.x,q.home.y,q.initial_distance,
+      distance(q.injured.position,q.home),tick-q.detached,q.spent))
     log("ENEMY-DIRECTOR-PASS wounded-escort")
     script.finish_test(true)
   end
