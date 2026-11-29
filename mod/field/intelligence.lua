@@ -783,6 +783,8 @@ local function deliver_home(s,book,anchor,notes,op,tick,learn)
       if card.id==notes.missing and card.seen<=op.spec.seen then table.remove(book.cards,i) break end
     end
   end
+  -- A trail ties the cards it saw beyond the line to the gaps it filed.
+  trail.tie(notes)
   deliver_sightings(s,op.nest,book,notes.cards,notes.defenses,anchor,tick,learn,op.spec.kind)
   if notes.weak_points or notes.closed then
     book.weak_points=book.weak_points or {}
@@ -869,9 +871,8 @@ function intel.migrate(s)
 end
 
 -- A trail scout scans from where it stands at each leg end and every 60 ticks
--- on the way out. What it sees from an open weak point it reached is marked as
--- seen through that weak point. News of an unguarded worthwhile objective
--- turns it back along its trail; the trail decides its legs from what it has seen.
+-- on the way out. News of an unguarded worthwhile objective turns it back
+-- along its trail; the trail decides its legs from what it has seen.
 -- Between those scans, on the way out and back, it reads the turrets in view
 -- every 15 ticks: at 0.30 tiles per tick a turret is seen at most 4.5 tiles
 -- inside the 40-tile view, outside the reach of any turret up to 35 tiles.
@@ -891,10 +892,6 @@ local function follow_trail(s,op,unit,tick,arrived,rules)
     -- A full turret scan leaves the caution list incomplete: no leg, step or
     -- weak point can be judged from it.
     if defenses.blind then return trail.return_home(op,unit,'blind') end
-    local through=arrived and trail.vantage(notes)
-    if through then
-      for _,card in ipairs(cards) do card.weak_point={id=through.id,position=point(through.position),seen=through.seen} end
-    end
     if enough(news(bases.book(s,op.nest),cards,tick),defenses,notes.trail.turrets) then return trail.return_home(op,unit,'objective') end
   elseif tick%15==0 then
     local defenses=turret_scan(unit,tick,op.nest.position)

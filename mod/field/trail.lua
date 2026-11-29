@@ -420,7 +420,8 @@ end
 -- the two is checked. A stretch of it at least 24 tiles long where no seen
 -- turret's reach comes within 8 tiles, between the two turrets' cover and
 -- with its middle in sight, is a weak point. Open ground past the last seen
--- turret is no evidence of one.
+-- turret is no evidence of one. The trip remembers of each stretch it filed
+-- the far side of the line, across from where the scout stood.
 local function sweep(notes,probe,anchor,unit,tick)
   local t=notes.trail
   local last=probe.anchor
@@ -429,6 +430,8 @@ local function sweep(notes,probe,anchor,unit,tick)
   local a,b=last.position,anchor.position
   local length=math.sqrt(dist2(a,b))
   local e={x=(b.x-a.x)/length,y=(b.y-a.y)/length}
+  local far={x=-e.y,y=e.x}
+  if dot({x=unit.position.x-a.x,y=unit.position.y-a.y},far)>0 then far={x=e.y,y=-e.x} end
   local cover={}
   for _,turret in ipairs(t.turrets) do
     local d={x=turret.position.x-a.x,y=turret.position.y-a.y}
@@ -448,7 +451,11 @@ local function sweep(notes,probe,anchor,unit,tick)
     if c.hi>from then
       local mid={x=a.x+e.x*(from+c.lo)/2,y=a.y+e.y*(from+c.lo)/2}
       if c.lo-from>=span_min and dist2(unit.position,mid)<=units.sight(unit)^2 then
-        trail.file_weak_point(notes.weak_points,weak_point(mid,c.lo-from,tick),weak_guard)
+        local row=weak_point(mid,c.lo-from,tick)
+        if trail.file_weak_point(notes.weak_points,row,weak_guard) then
+          t.filed=t.filed or {}
+          t.filed[row.id]={far=far}
+        end
       end
       from=math.max(from,c.hi)
     end
@@ -645,11 +652,35 @@ function trail.perimeter_step(notes,unit,tick)
   return advance(t,probe,unit) or nil,result
 end
 
--- The open weak point the scout has just reached to look through.
-function trail.vantage(notes)
+-- The straight way from a to b keeps reach + 8 tiles from every seen turret.
+local function open_way(turrets,a,b)
+  for _,turret in ipairs(turrets) do
+    if segment_gap2(a,b,turret.position)<(turret.reach+weak_margin)^2-slack then return false end
+  end
+  return true
+end
+
+-- At delivery each card of the trip that lies on the far side of a stretch
+-- the trip filed is tied to that weak point when the straight way from its
+-- middle to the card keeps reach + 8 tiles from every turret the trip saw,
+-- wherever the scout stood when it saw the card: the nearest such weak point
+-- (ties: the lower id). Cards on the scout's own side are never tied.
+function trail.tie(notes)
   local t=notes.trail
-  local walk=t and t.walk
-  if walk and walk.kind=='look' and not trail.covered(t.turrets,walk.weak_point.position) then return walk.weak_point end
+  local filed=t and t.filed
+  if not filed then return end
+  for _,card in ipairs(notes.cards) do
+    local best,room
+    for _,w in ipairs(notes.weak_points or {}) do
+      local line=w.span>0 and filed[w.id]
+      local d={x=card.position.x-w.position.x,y=card.position.y-w.position.y}
+      if line and dot(d,line.far)>0 and open_way(t.turrets,w.position,card.position) then
+        local d2=dot(d,d)
+        if not best or d2<room or d2==room and w.id<best.id then best,room=w,d2 end
+      end
+    end
+    if best then card.weak_point={id=best.id,position=point(best.position),seen=best.seen} end
+  end
 end
 
 -- The walk in flight ends. An arrival completes it: a station of the first

@@ -220,8 +220,7 @@ do
   assert(near(result.position,w.position),"The scout did not walk to the weak point to look through it")
   result=reach(s,op,u,tick+9)
   local card=op.field_notes.cards[1]
-  assert(card and card.id==behind.unit_number and card.weak_point and near(card.weak_point.position,w.position),
-    "The assembler behind the gap is not marked as seen through the weak point")
+  assert(card and card.id==behind.unit_number,"The scout did not see the assembler behind the gap")
   assert(op.field_notes.stage=="back" and t.ended=="objective","The unguarded assembler did not turn the scout home")
   for _,p in ipairs(t.legs) do
     for _,turret in ipairs(t.turrets) do
@@ -232,7 +231,8 @@ do
   assert(result.outcome=="success","The scout did not deliver its probe")
   local book=bases.book(s,n)
   assert(book.weak_points[1] and book.weak_points[1].span>=24,"The weak point did not reach the notebook")
-  assert(book.cards[1].weak_point,"The card lost its weak point in the notebook")
+  assert(book.cards[1].id==behind.unit_number and book.cards[1].weak_point and near(book.cards[1].weak_point.position,w.position),
+    "The assembler behind the gap was not delivered as seen through the weak point")
 
   -- A lead to the card marches via the weak point.
   local lead
@@ -279,6 +279,75 @@ do
   end
 end
 print("PASS the scout follows the line toward higher pollution, finds the gap and a lead marches through it")
+
+-- The gap scene of part 2 up to the look walk: the scout files the gap at
+-- step 7 and walks toward its middle.
+local function gap_scene()
+  local s,u,op=fixture(function(p) return math.max(0,p.x)+0.01*p.y end)
+  line("gun",-200,60,20)
+  line("gun",142,300,20)
+  meet(s,op,u,20)
+  local result
+  for k=1,8 do result=reach(s,op,u,200+k) end
+  local w=op.field_notes.weak_points[1]
+  assert(w and w.span>=24 and near(result.position,w.position),"The scout did not walk to the gap to look through it")
+  return s,u,op,w
+end
+local function lead_to(s,id,tick)
+  for _,v in ipairs(intel.propose(s,n,tick,rules)) do
+    if v.kind=="lead" and v.contact_id==id then return v end
+  end
+end
+
+-- Lagging as a group walk leaves it, the scout sees the assembler behind the
+-- gap 8 tiles before it reaches the gap and turns home at once. The card is
+-- tied to the gap at delivery all the same, and its lead marches through it.
+do
+  local s,u,op,w=gap_scene()
+  local behind=assembler(112,100)
+  local from=point(59,112)
+  local dx,dy=w.position.x-from.x,w.position.y-from.y
+  local length=math.sqrt(dx*dx+dy*dy)
+  u.position=point(w.position.x-8*dx/length,w.position.y-8*dy/length)
+  step(s,op,u,240,false)
+  local t=op.field_notes.trail
+  assert(op.field_notes.stage=="back" and t.ended=="objective","The assembler seen short of the gap did not turn the scout home")
+  local result=home(s,op,u,241)
+  assert(result.outcome=="success","The scout did not deliver its probe")
+  local book=bases.book(s,n)
+  local card
+  for _,c in ipairs(book.cards) do if c.id==behind.unit_number then card=c end end
+  assert(card and card.weak_point and card.weak_point.id==book.weak_points[1].id,
+    "The assembler seen 8 tiles short of the gap was not tied to the gap")
+  local lead=lead_to(s,behind.unit_number,300)
+  assert(lead and lead.approach and lead.approach.weak_point==book.weak_points[1].id
+    and near(lead.position,book.weak_points[1].position) and near(lead.final_position,behind.position),
+    "The lead to the tied card does not march through the gap")
+end
+print("PASS a card seen before the scout reaches the gap is tied to the gap at delivery")
+
+-- Seen from the gap: a pole on the scout's own side of the line and a pole
+-- beyond it whose straight way from the gap passes within a turret's reach +
+-- 8 stay untied; the assembler behind the gap is tied.
+do
+  local s,u,op,w=gap_scene()
+  local behind=assembler(112,100)
+  local own=building("electric-pole","small-electric-pole",70,101)
+  local flank=building("electric-pole","small-electric-pole",100,78)
+  local result=reach(s,op,u,209)
+  local seen={}
+  for _,c in ipairs(op.field_notes.cards) do seen[c.id]=true end
+  assert(seen[own.unit_number] and seen[flank.unit_number] and seen[behind.unit_number],"The scout did not see the three from the gap")
+  result=home(s,op,u,210)
+  assert(result.outcome=="success","The scout did not deliver its probe")
+  local cards={}
+  for _,c in ipairs(bases.book(s,n).cards) do cards[c.id]=c end
+  assert(cards[behind.unit_number] and cards[behind.unit_number].weak_point,"The assembler behind the gap was not tied")
+  assert(cards[own.unit_number] and not cards[own.unit_number].weak_point,"A card on the scout's own side was tied to the gap")
+  assert(cards[flank.unit_number] and not cards[flank.unit_number].weak_point,
+    "A card whose way from the gap passes within a turret's reach + 8 was tied to the gap")
+end
+print("PASS own-side cards and cards behind a turret's reach + 8 from the gap stay untied")
 
 -- Ten uncovered poles behind the same gap, seen only from the weak point: each
 -- is an uncovered objective in sight and the walk ends with a weak point, but
