@@ -171,6 +171,7 @@ def completion(log, case):
     return int(completed[0])
 
 
+# Unpacks the game ZIP into mods and makes its control require enemy-director-qa; returns the mod folder and the path the caller writes the scenario source to.
 def install_in_mod(mods, package):
     with zipfile.ZipFile(package) as archive:
         archive.extractall(mods)

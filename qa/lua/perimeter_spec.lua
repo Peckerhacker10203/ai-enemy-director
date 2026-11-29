@@ -1189,9 +1189,9 @@ do
   local probe=t.perimeter
   local ended
   local plan=trail.perimeter_step
-  trail.perimeter_step=function(notes,unit,tick)
+  trail.perimeter_step=function(notes,unit,tick,...)
     local before=probe.switched
-    local p,reason=plan(notes,unit,tick)
+    local p,reason=plan(notes,unit,tick,...)
     if not before and probe.switched and not ended then
       ended={steps=#probe.path-1,at=point(unit.position.x,unit.position.y)}
     end

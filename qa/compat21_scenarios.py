@@ -27,6 +27,7 @@ VERSION = '2.1.25'
 ARCHIVE_SHA256 = '78da2f5aa99e9e0af7586d6bf82c04aae91165d53036720dabb26e855688f3ae'
 
 
+# Unpacks the game ZIP into mods and installs the scenario's control.lua in it as enemy-director-qa; returns the mod folder.
 def install_in_mod(mods, directory, package):
     # White-box scenarios need the product's real Lua module scope.
     with ZipFile(package) as archive:
@@ -129,9 +130,14 @@ def main():
     print(evidence, flush=True)
     with tempfile.TemporaryDirectory(prefix='ed-gameplay21-') as tmp:
         scratch = Path(tmp)
-        # A concurrent package rebuild must not change the ZIP partway through the suite.
+        # A concurrent package rebuild must not change the ZIPs partway through the suite.
         snapshot = scratch / package.name
         shutil.copyfile(package, snapshot)
+        previous = None
+        if args.previous_package:
+            previous = scratch / 'previous' / args.previous_package.name
+            previous.parent.mkdir()
+            shutil.copyfile(args.previous_package, previous)
         with ZipFile(snapshot) as archive:
             info = json.loads(archive.read(snapshot.stem+'/info.json'))
         if (info['name'], info['factorio_version']) != (PRODUCT, '2.1'):
@@ -152,8 +158,7 @@ def main():
                 spec = directory / 'run.json'
                 variants = json.loads(spec.read_bytes()) if spec.is_file() else [dict(name=directory.name)]
                 for variant in variants:
-                    job = pool.submit(run_variant, engine, scratch/'maps', evidence, snapshot, directory, variant,
-                        args.previous_package and args.previous_package.resolve())
+                    job = pool.submit(run_variant, engine, scratch/'maps', evidence, snapshot, directory, variant, previous)
                     jobs[job] = (directory.name, variant['name'])
             for job in as_completed(jobs):
                 case, variant = jobs[job]
