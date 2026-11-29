@@ -473,14 +473,18 @@ end
 -- Relays carry reports only between bases: one relay per report and receiving
 -- base, between the closest pair of living members, under the same identity
 -- whichever member proposes it.
-local function relay(s,base,book,tick,learn)
+local function relay(s,base,book,tick,learn,memo)
   local reports={}
   if learn then
     for _,a in ipairs(book.alarms) do if member(base,a.origin) and tick-a.seen<1800 then reports[#reports+1]=a end end
   end
   for _,card in ipairs(book.cards) do if tick-card.seen<=report_ticks and card.hops<2 then reports[#reports+1]=card end end
   if #reports==0 then return end
-  local links=bases.links(s,base,144)
+  local links=memo and memo.links[base.id]
+  if not links then
+    links=bases.links(s,base,144)
+    if memo then memo.links[base.id]=links end
+  end
   for _,report in ipairs(reports) do
     for _,link in ipairs(links) do
       local to=link.to
@@ -503,6 +507,18 @@ local function has_spare(n,rules)
   return groups.capacity(n,1,(rules.reserve and 3 or 2)+colonies.garrison(n))>0
 end
 
+-- One draft asks for the same proposals many times: once per origin and again
+-- for every eligibility check. A draft memo, made for one draft and one rules
+-- table, keeps each nest's proposals, its spare check and each base's links
+-- for that draft. Nothing a proposal reads changes within one draft.
+function intel.draft_memo() return {proposals={},spare={},links={}} end
+
+local function spare_in(spare,n,rules)
+  local id=n.unit_number
+  if spare[id]==nil then spare[id]=has_spare(n,rules) end
+  return spare[id]
+end
+
 -- A mission drawn from the base's knowledge leaves from the member nearest
 -- its goal that has a recruit to spare, or from the nearest living member when
 -- none has one, where the planner can offer breeding instead.
@@ -513,11 +529,7 @@ local function origin_for(s,base,position,rules,spare)
   end
   table.sort(order,function(a,b) return a.d<b.d or (a.d==b.d and a.nest.unit_number<b.nest.unit_number) end)
   for _,row in ipairs(order) do
-    local id=row.nest.unit_number
-    if spare[id]==nil then
-      spare[id]=has_spare(row.nest,rules)
-    end
-    if spare[id] then return row.nest end
+    if spare_in(spare,row.nest,rules) then return row.nest end
   end
   return order[1] and order[1].nest
 end
@@ -543,13 +555,15 @@ end
 -- Every member offers what its base knows from the same origin and under the
 -- same identity, so a draft holds each base mission once. A goal the base
 -- already pursues is not offered again.
-function intel.propose(s,n,tick,rules)
+function intel.propose(s,n,tick,rules,memo)
   if not live(n) then return {} end
   local book,base=bases.book(s,n)
   if not book then return {} end
+  local cached=memo and memo.proposals[n.unit_number]
+  if cached then return cached end
   migrate_hits(s.nests[s.index[n.unit_number]],book,base.anchor,n,tick)
   local own=readings(s,n)
-  local result,spare={},{}
+  local result,spare={},memo and memo.spare or {}
   local learn=learning(rules)
   local function shared(kind,position,suffix,label)
     if pursued(s,base,kind..":"..suffix) then return end
@@ -606,7 +620,7 @@ function intel.propose(s,n,tick,rules)
       if offered==leads_per_base then break end
     end
   end
-  local runner=rules.reserve and relay(s,base,book,tick,learn)
+  local runner=rules.reserve and relay(s,base,book,tick,learn,memo)
   if runner then result[#result+1]=runner end
   local prediction=learn and rules.alternate_route and survey.prediction(book,tick)
   local ore=prediction and shared('scout',prediction.position,'ore:'..prediction.pole,
@@ -627,7 +641,7 @@ function intel.propose(s,n,tick,rules)
   if scented(s,n,tick,rules) then
     local route=trail.lost_pair(book.lost_routes,tick)
     local v
-    if route and (rules.recruit_limit or 0)>=1 and has_spare(n,rules) then
+    if route and (rules.recruit_limit or 0)>=1 and spare_in(spare,n,rules) then
       v=spec(n,'escort',n.position,'lost:'..route.seen,trail.escort_label)
       v.heading,v.pursuit=route.heading,'escort:'..n.unit_number
     else
@@ -636,22 +650,24 @@ function intel.propose(s,n,tick,rules)
     end
     result[#result+1]=v
   end
+  if memo then memo.proposals[n.unit_number]=result end
   return result
 end
 
-function intel.eligible(s,v,tick,rules)
+function intel.eligible(s,v,tick,rules,memo)
   if not live(v.nest) then return false end
   for _,trip in pairs(s.missions or {}) do
     if trip.spec.id==v.id then return false end
   end
   local book=bases.book(s,v.nest)
-  for _,candidate in ipairs(intel.propose(s,v.nest,tick,rules)) do
+  for _,candidate in ipairs(intel.propose(s,v.nest,tick,rules,memo)) do
     if v.id==candidate.id then return true end
     -- An offered origin stays valid while it can still send: the base still
     -- offers the same goal under the same terms, only from another member.
     local from=candidate.kind..":"..candidate.nest.unit_number..":"
     if v.pursuit and candidate.pursuit==v.pursuit and candidate.nest~=v.nest and candidate.id:sub(1,#from)==from
-        and v.id==candidate.kind..":"..v.nest.unit_number..":"..candidate.id:sub(#from+1) and has_spare(v.nest,rules)
+        and v.id==candidate.kind..":"..v.nest.unit_number..":"..candidate.id:sub(#from+1)
+        and spare_in(memo and memo.spare or {},v.nest,rules)
         and (candidate.kind~="lead" or not learning(rules) or experience.open_front(book,readings(s,v.nest),tick,rules)) then
       return true
     end

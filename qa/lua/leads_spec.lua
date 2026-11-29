@@ -249,6 +249,34 @@ do
 end
 print('PASS a chosen lead that does not launch is counted as unlaunched')
 
+-- A draft memo keeps each nest's proposals, spare checks and base links for
+-- one draft. The drafted menu is the same with and without it; the memo only
+-- saves the repeated work.
+do
+  local function drafted(memoized)
+    local f,s,n,target,rules,opts,state=world(12)
+    local neighbor=f.entity('unit-spawner','biter-spawner',110,0,f.enemy)
+    combat.on_spawned{spawner=neighbor}
+    for _=1,6 do f.guard(neighbor,'small-biter') end
+    local make,links=intel.draft_memo,bases.links
+    local built=0
+    if not memoized then intel.draft_memo=function() end end
+    bases.links=function(...) built=built+1 return links(...) end
+    state.recon_credits=2
+    planner.model_operation(assert(budget.offer(state,rules,900,0,false)),900,opts)
+    intel.draft_memo,bases.links=make,links
+    local menu={}
+    for i,v in ipairs(s.proposed or {}) do menu[i]=v.id..'|'..v.label..'|'..tostring(v.capacity) end
+    return table.concat(menu,'\n'),built
+  end
+  local plain,plain_links=drafted(false)
+  local kept,kept_links=drafted(true)
+  assert(plain:find('lead:',1,true) and plain:find('relay:',1,true),'the scene drafts no lead or relay:\n'..plain)
+  assert(kept==plain,'the memo changed the drafted menu:\n'..kept..'\nvs\n'..plain)
+  assert(kept_links<plain_links,'the memo did not save repeated base links')
+end
+print('PASS a draft memo changes no drafted option')
+
 -- A field hit gets the same window from its filing at the base. A hit that
 -- names its target beyond the nest's sight gets a dated report, and with
 -- capacity 20 it becomes a muster lead of 20.

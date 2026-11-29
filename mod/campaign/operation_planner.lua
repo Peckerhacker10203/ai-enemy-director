@@ -113,7 +113,8 @@ local function opportunity(list,s,nest,target,kind,capacity,tick)
     kind=kind,nest=nest,target=target,capacity=capacity}
 end
 
-local function eligible(s,v,rules,tick)
+-- A draft passes its memo (intelligence.draft_memo) for base knowledge.
+local function eligible(s,v,rules,tick,memo)
   if v.kind=="joint" then return joint.ready(s,v.legs,rules,tick) end
   if not rules or not contacts.is_nest(v.nest) or not v.nest.active or v.nest.surface.peaceful_mode
     or v.nest.surface.no_enemies_mode then return false end
@@ -126,7 +127,7 @@ local function eligible(s,v,rules,tick)
     if not rules.model_missions then return false end
     if v.kind=='lead' and (rules.defense_only or not colonies.raid_allowed(v.nest,tick,rules) or
       not recovery.open(s,{position=v.final_position or v.position,surface=v.nest.surface},tick)) then return false end
-    return intelligence.eligible(s,v,tick,rules)
+    return intelligence.eligible(s,v,tick,rules,memo)
   end
   if not v.target or not v.target.valid or not engagements.target_available(s,v.target) then return false end
   if v.kind=='defend' then
@@ -295,13 +296,13 @@ function planner.scout_nursery(tick)
   return scout_nursery(engagements.state(),tick)
 end
 
-local function submit_wave(s,draft,link,tick,rules)
+local function submit_wave(s,draft,link,tick,rules,memo)
   local brief=draft.brief
   local candidates={}
   local focus,available=limits(s,link,rules,tick)
   local found_focus,touches_focus=false,false
   for _,v in ipairs(draft.candidates) do
-    if v.id=="wait" or (slot_open(v,rules) and eligible(s,v,rules,tick)) then
+    if v.id=="wait" or (slot_open(v,rules) and eligible(s,v,rules,tick,memo)) then
       if contradicts(focus,v) then
         touches_focus=true
         link.last_constraint={tick=tick,plan=link.plan.reference,action=v.id,reason='competing-focus'}
@@ -327,7 +328,7 @@ local function submit_wave(s,draft,link,tick,rules)
   local seen={}
   for _,v in ipairs(candidates) do seen[v.id]=true end
   for _,v in ipairs(developments) do
-    if #candidates<8 and not seen[v.id] and slot_open(v,rules) and reserve_option(v,available,link.plan) and eligible(s,v,rules,tick) then candidates[#candidates+1]=v;seen[v.id]=true end
+    if #candidates<8 and not seen[v.id] and slot_open(v,rules) and reserve_option(v,available,link.plan) and eligible(s,v,rules,tick,memo) then candidates[#candidates+1]=v;seen[v.id]=true end
   end
   local using_plan
   local recommended={}
@@ -651,6 +652,7 @@ function planner.model_operation(offer,tick,options,gate)
     end
   end
   local raids,leads,recon,building,nursery={},{},{},{},{}
+  local memo=intelligence.draft_memo()
   local raiding=fronts and not offer.defense_only
   local review=review_window(s,tick)
   review.scans=review.scans+1
@@ -702,7 +704,7 @@ function planner.model_operation(offer,tick,options,gate)
     if checked_colonies[id] then return end
     checked_colonies[id]=true
     for _,spec in ipairs(colonies.propose(s,nest,tick,offer)) do
-      if eligible(s,spec,offer,tick) then building[#building+1]=spec end
+      if eligible(s,spec,offer,tick,memo) then building[#building+1]=spec end
     end
   end
   if not offer.defense_only or offer.model_missions then
@@ -765,10 +767,10 @@ function planner.model_operation(offer,tick,options,gate)
         -- A base mission leaves from whichever member can send it, so every
         -- origin asks its base.
         do
-          for _,spec in ipairs(intelligence.propose(s,e.nest,tick,offer)) do
+          for _,spec in ipairs(intelligence.propose(s,e.nest,tick,offer,memo)) do
             local first=not offered_intel[spec.id]
             offered_intel[spec.id]=true
-            if first and slot_open(spec,offer) and eligible(s,spec,offer,tick) then
+            if first and slot_open(spec,offer) and eligible(s,spec,offer,tick,memo) then
               -- A mission drawn from base knowledge can leave from another member.
               local _,origin_scouts=spare(spec.nest)
               -- A lead is a full raid: it takes the normal raid capacity, and
@@ -992,7 +994,7 @@ function planner.model_operation(offer,tick,options,gate)
   if offers_front and link.savings and bank>=link.savings.points and options.brain=='off' then
     link.savings=nil
   end
-  submit_wave(s,draft,link,tick,offer)
+  submit_wave(s,draft,link,tick,offer,memo)
 end
 
 function planner.try_operation(rules, tick)
