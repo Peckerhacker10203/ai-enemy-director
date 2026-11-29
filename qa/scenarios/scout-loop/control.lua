@@ -683,8 +683,9 @@ function perimeter_gap.setup(tick)
   segment('gun-turret',resume,resume+120,8)
   local middle=(gap_from+gap_to)/2
   local objective=build(s,'solar-panel',at(o,middle,line-28))
-  -- Behind every tested stretch: a marker the scout may see (within
-  -- 40 - (reach + 8) of the line) and one it must never see.
+  -- Behind every tested stretch: a marker the scout must never see, and,
+  -- where the visible depth 40 - (reach + 8) exceeds 3 tiles, a marker it may
+  -- see inside that depth (none behind the flamethrower stretch, depth 2).
   for _,row in ipairs(tested) do
     local depth=vision-(row.reach+margin)
     local mid=(row.from+row.to)/2
