@@ -306,6 +306,19 @@ do
   for i=1,12 do intel.impact(s,n,building("wall",20+i,-4),130+i) end
   assert(#book.cards==1 and book.cards[1].id==solar.unit_number,"A defense hit became a card")
 end
+-- A recent card within the origin's own 36 tiles is the nest's own objective
+-- raid and makes no lead; once its lead window has passed it is still searched.
+do
+  local s=fixture()
+  local machine=building("assembling-machine",20,0,1)
+  local book=require("field.bases").book(s,n)
+  book.cards={{id=machine.unit_number,kind=machine.type,name=machine.name,position=point(20),seen=100,delivered=100,
+    hops=0,trail={n.unit_number},front="G0L0F0W0",risk=0,purpose_rank=3,origin=n.unit_number}}
+  assert(#leads(s,110)==0,"A card within the nest's own sight became a lead")
+  local search
+  for _,v in ipairs(intel.propose(s,n,3710,rules)) do if v.kind=="search" then search=v end end
+  assert(search and search.contact_id==machine.unit_number,"An old card within the nest's sight was no longer searched")
+end
 -- A reported hit has no observed risk and follows every observed card.
 do
   local s,u,op=fixture()
@@ -314,7 +327,8 @@ do
   u.position=point(48)
   step(s,op,u,60,true)
   home(s,op,u,120)
-  local machine=building("assembling-machine",20,0,1)
+  -- Beyond the nest's own 36 tiles, where a hit can become a lead.
+  local machine=building("assembling-machine",40,0,1)
   intel.impact(s,n,machine,130)
   local offered=leads(s,131)
   assert(#offered==2 and offered[1].contact_id==solar.unit_number and offered[2].contact_id==machine.unit_number,

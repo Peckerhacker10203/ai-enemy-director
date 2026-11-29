@@ -604,6 +604,9 @@ function intel.propose(s,n,tick,rules,memo)
       and not (card.kind=="radar" and bias and bias.count>=2 and tick-bias.seen<=report_ticks)
       and not pursued(s,base,"card:"..card.id) then
       origin=origin_for(s,base,card.position,rules,spare)
+      -- A recent card the origin sees from its own position is its own
+      -- objective raid, not a lead; a search for an old card stays.
+      if origin and recent and dist(origin.position,card.position)<=36^2 then origin=nil end
     end
     if origin and (not learn or not recent or experience.open_front(book,readings(s,origin),tick,rules)) then
       local v=contact_mission(origin,card,tick)

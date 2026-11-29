@@ -146,8 +146,12 @@ do
   local result=i.step(s,trip,scout,105,true)
   assert(result.outcome=='success' and trip.confirmed_supply_goal==drill.unit_number)
   assert(not offer('survey',110))
-  assert(offer('lead',110).contact_id==drill.unit_number,'confirmed machine did not become a target')
   local book=require("field.bases").book(s,s.nests[1].nest)
+  local confirmed
+  for _,card in ipairs(book.cards) do if card.id==drill.unit_number then confirmed=card end end
+  assert(confirmed and confirmed.delivered==105,'confirmed machine did not become a target')
+  -- Within the nest's own sight it is the nest's own objective raid, not a lead.
+  assert(not offer('lead',110),'a card within the nest sight became a lead')
   assert(require('field.industry_survey').brief(book,110):find('no power'))
 end
 
