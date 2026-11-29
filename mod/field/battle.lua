@@ -632,7 +632,8 @@ function battle.candidates(op,scout,tick,rules)
       reserve.group.set_command{type=defines.command.go_to_location,destination=stage.right,radius=2,
         distraction=defines.distraction.none}
       reserve.group.start_moving()
-      reserve.command_point,stage.sent,reserve.walk_completed=stage.right,true,nil
+      -- A new walk for the reserve: no completion and no failures yet.
+      reserve.command_point,stage.sent,reserve.walk_completed,reserve.retry=stage.right,true,nil,nil
     end
     if stage.sent and arrived(op,stage.left,false) and arrived(reserve,stage.right,false) then
       b.stagger=nil

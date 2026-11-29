@@ -56,6 +56,11 @@ function retry.on_completed(event)
   end
 end
 
+-- A new order, given by any path but the re-issue, starts with no failures.
+function retry.forget(party)
+  party.retry=nil
+end
+
 -- True while the party's current order failed and waits for its re-issue.
 function retry.pending(party)
   local state=party.retry
@@ -68,8 +73,9 @@ end
 -- second re-issue; the caller then decides the party's next step.
 function retry.update(party,tick,reissue)
   local state=party.retry
-  if not (state and state.failed_at) then return end
+  if not state then return end
   if not same_order(state,party) then party.retry=nil return end
+  if not state.failed_at then return end
   if state.reissues>=REISSUES then party.retry=nil return 'exhausted' end
   if tick-state.failed_at<SPACING then return end
   if not reissue(party) then party.retry=nil return 'exhausted' end

@@ -35,6 +35,7 @@ local function walk(op,position)
   op.destination={x=position.x,y=position.y}
   op.approaches,op.last_approach=0,nil
   if op.field_notes then op.field_notes.stop=nil end
+  retry.forget(op)
   march(op,op.destination)
 end
 
@@ -63,6 +64,7 @@ local function close_distance(op,unit,tick)
   local reachable=unit.surface.find_non_colliding_position(unit.name,p,8,1)
   if not reachable then return end
   op.approaches,op.last_approach=(op.approaches or 0)+1,tick
+  retry.forget(op)
   march(op,reachable)
 end
 

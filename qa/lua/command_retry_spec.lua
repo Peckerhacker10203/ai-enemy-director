@@ -239,4 +239,58 @@ do
   assert(not s.operations[op.id] and not g.valid,'an operation that exhausts its re-issues ends')
   assert(notes[#notes]:find('End: path_failed.',1,true),'the operation ends with reason path_failed')
 end
+
+-- Re-issues belong to one order: a party that switches to another order and
+-- back gets a fresh budget for the order it returns to.
+do
+  local factory=f.entity('assembling-machine','assembling-machine-2',30,4,f.player)
+  local member=f.guard(nest,'medium-biter')
+  local g=f.map.create_unit_group{position=member.position,force=f.enemy}
+  g.add_member(member)
+  local op={id=g.unique_id,group=g,scout=member,nest=nest,origin=nest.position,model=true,
+    recruits={[member.unit_number]='melee'},cost=1,started=3000,hits=0,damage=0,deaths=0,kind='objective',
+    generation=0,objective=factory,objective_id=factory.unit_number,destination=factory.position,
+    samples={},retry_intercept=0}
+  s.operations[op.id]=op
+  local base={phase='objective',entity=factory,id='objective/'..factory.unit_number}
+  local side={phase='detour',entity=factory,id='detour/'..factory.unit_number,point={x=5,y=5}}
+  assert(orders.apply_order(op,1,{base},base.id,3000))
+  for _,tick in ipairs{3010,3080} do
+    g.command=nil
+    complete(op,'fail',tick)
+    assert(retry.update(op,tick+60,orders.reissue)=='reissued')
+  end
+  op.waypoint=side.point
+  assert(orders.apply_order(op,op.generation+1,{side,base},side.id,3150) and g.command.destination.x==5)
+  assert(orders.apply_order(op,op.generation+1,{side,base},base.id,3160) and g.command.target==factory)
+  g.command=nil
+  complete(op,'fail',3170)
+  assert(retry.update(op,3230,orders.reissue)=='reissued' and op.retry.reissues==1,
+    'an order given again after another one starts with no used re-issues')
+  s.operations[op.id]=nil
+end
+
+-- An escort walks home on its own after its parent ended. A failed home walk
+-- is re-issued, and its later success is credited.
+do
+  local rules={front_limit=1}
+  local u,eg=walker(20)
+  local home={x=0,y=0}
+  local escort={id=eg.unique_id,group=eg,command_point=home,deadline=5000,members={[u.unit_number]='injured'},
+    sent=1,injured=1,deaths=0}
+  local parent={id=950,kind='objective',nest=nest,origin=nest.position,group={valid=false},recruits={[u.unit_number]=true},
+    primary_end='deadline reached',home_tile=home,battle={rescue=escort},cost=1,deaths=0}
+  s.operations[parent.id]=parent
+  s.escort_parents={[escort.id]=parent.id}
+  complete(escort,'fail',4000)
+  assert(escort.home_interrupted and escort.retry.failed_at==4000)
+  combat.update(4060,rules)
+  assert(eg.command and eg.command.destination==home and eg.command.radius==3 and escort.retry.reissues==1,
+    'an escort of an ended parent repeats its failed home walk')
+  assert(not escort.home_interrupted)
+  eg.command=nil
+  complete(escort,'success',4100)
+  assert(escort.walk_completed,'a re-issued escort walk that succeeds is credited')
+  s.operations[parent.id],s.escort_parents=nil,nil
+end
 print('PASS failed commands are re-issued twice, then observed in place, walked to the next home tile or ended')

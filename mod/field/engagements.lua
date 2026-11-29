@@ -531,7 +531,7 @@ end
 -- A stagger reserve and an escort repeat the walk to their own point.
 local function walk_again(part,radius)
   if not groups.owned(part) then return false end
-  part.walk_completed=nil
+  part.walk_completed,part.home_interrupted=nil,nil
   part.group.set_command{type=defines.command.go_to_location,destination=part.command_point,radius=radius,
     distraction=defines.distraction.none}
   part.group.start_moving()
@@ -540,12 +540,11 @@ end
 local function reserve_walk(part) return walk_again(part,2) end
 local function escort_walk(part) return walk_again(part,3) end
 
--- A reserve or an escort that exhausts its re-issues keeps its own stagger or
--- escort deadline. An operation that exhausts them ends with path_failed.
+-- A reserve that exhausts its re-issues keeps its own stagger deadline. An
+-- operation that exhausts them ends with path_failed.
 local function recover(op,tick)
-  local b=op.battle
-  if b and b.reserve then retry.update(b.reserve,tick,reserve_walk) end
-  if b and b.rescue then retry.update(b.rescue,tick,escort_walk) end
+  local reserve=op.battle and op.battle.reserve
+  if reserve then retry.update(reserve,tick,reserve_walk) end
   return retry.update(op,tick,orders.reissue)
 end
 
@@ -556,6 +555,9 @@ function engagements.update(tick, rules)
   local active = {}
   for id, op in pairs(s.operations) do
     local escort_pending=battle.update_rescue(op,tick)
+    -- An escort walks home on its own, also after its parent ended, and
+    -- keeps its own deadline when its re-issues are exhausted.
+    if escort_pending then retry.update(op.battle.rescue,tick,escort_walk) end
     local owned = not op.primary_end and groups.owned(op)
     local scout = owned and groups.scout(op)
     local path_failed = scout and recover(op,tick)=="exhausted"

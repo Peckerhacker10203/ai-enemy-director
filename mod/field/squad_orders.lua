@@ -3,6 +3,7 @@ local observations = require("field.contact_map")
 local battle = require("field.battle")
 local foot_search=require('field.foot_search')
 local intelligence = require("field.intelligence")
+local retry = require("field.command_retry")
 local orders = {}
 
 -- Preserve both continuity and the legal default when a busy encounter has
@@ -142,7 +143,10 @@ function orders.apply_order(op, generation, options, id, tick)
       if op.phase == "intercept" then op.retry_intercept = tick+120 end
       -- A group created at its assembly point must remain in Factorio's
       -- gathering state while its recruits approach from different nests.
-      if choice.phase~="muster" then command(op,choice.phase,choice.point,choice.entity) end
+      if choice.phase~="muster" then
+        retry.forget(op)
+        command(op,choice.phase,choice.point,choice.entity)
+      end
       if op.model and (choice.phase=="intercept" or choice.phase=="detour" or choice.phase=="feint") then
         op.tactical_counts=op.tactical_counts or {}
         op.tactical_counts[choice.phase]=(op.tactical_counts[choice.phase] or 0)+1
