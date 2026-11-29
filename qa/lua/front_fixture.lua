@@ -55,7 +55,11 @@ return function()
       g.members[#g.members+1]=u
     end
     function g.destroy()
-      for _,u in ipairs(g.members) do u.commandable.parent_group=nil end
+      for _,u in ipairs(g.members) do
+        u.commandable.parent_group=nil
+        local c=u.commandable.command
+        if c and c.group==g then u.commandable.command=nil end
+      end
       g.members={}
       g.valid=false
     end

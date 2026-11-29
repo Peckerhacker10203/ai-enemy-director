@@ -41,15 +41,19 @@ end
 -- Between two walks a unit group holds no command, and its members fall back
 -- to attacking what they see. A scout sees 40 tiles, past every turret's
 -- reach + 8, and walks straight at the turret; on Factorio 2.1 the group then
--- attacks the distraction and no new walk ends it. A trail party's members
--- follow the group with a distraction of their own, none, from the moment
--- the group forms.
-local function steady(op)
-  if not kinds.follows_trail(op.spec.kind) then return end
+-- attacks the distraction and no new walk ends it. A reconnaissance party's
+-- members follow the group with a distraction of their own, none, from the
+-- moment the group forms. A party handed over to an operation follows its
+-- group's distraction again, as any member that joined a group.
+local function follow(op,distraction,own)
   for _,unit in ipairs(op.group.members) do
-    unit.commandable.set_command{type=defines.command.group,group=op.group,distraction=defines.distraction.none,
-      use_group_distraction=false}
+    unit.commandable.set_command{type=defines.command.group,group=op.group,distraction=distraction,
+      use_group_distraction=not own}
   end
+end
+
+local function steady(op)
+  if kinds.is_recon(op.spec.kind) then follow(op,defines.distraction.none,true) end
 end
 
 -- A new leg ends an observation stop left by an unreachable waypoint.
@@ -416,6 +420,7 @@ function missions.update(s,tick,rules)
       if result and result.attack and result.attack.valid and contacts.hostile(unit,result.attack) and
         near(unit.position,result.attack.position,units.sight(unit)) then
         if combat.adopt(s,rules,tick,op,result.attack) then
+          if kinds.is_recon(op.spec.kind) then follow(op,defines.distraction.by_enemy,false) end
           if op.spec.kind=='lead' then funnel.count("leads_confirmed",1,"lead") end
           s.missions[id]=nil
         elseif op.large_lead then
