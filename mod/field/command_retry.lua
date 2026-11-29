@@ -3,9 +3,10 @@
 -- escort. The state lives in the party table, keyed by the order it repeats.
 local battle=require('field.battle')
 local funnel=require('field.funnel')
+local limits=require('field.command_limits')
 local retry={}
 
-local REISSUES,SPACING=2,60
+local REISSUES,SPACING=limits.reissues,limits.spacing
 
 -- A failure belongs to the order the party holds now: the same walk point,
 -- or the same attack target for an order without one.

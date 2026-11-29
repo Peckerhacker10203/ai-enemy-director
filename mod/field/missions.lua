@@ -102,10 +102,10 @@ end
 missions.owned=owned
 missions.deadline=deadlines.at
 
--- A scout that leaves its party alive waits at its nest again, as when it hatched.
-local function release(op)
+-- A scout that leaves its party alive goes back to its nest's stock.
+local function release(op,tick)
   local u=op.scout
-  if u and u.valid and units.is_scout(u.name) and not u.commandable.parent_group then units.wait_at_nest(u) end
+  if u and u.valid and units.is_scout(u.name) and not u.commandable.parent_group then brood.release(u,tick) end
 end
 
 -- The deadline covers the planned walk in straight legs: from the given
@@ -173,7 +173,7 @@ function missions.launch(s,spec,rules,tick)
   local start=intelligence.begin(s,op,tick)
   if start and start.outcome then
     group.destroy()
-    release(op)
+    release(op,tick)
     return
   end
   local departure=start and start.position or spec.position
@@ -206,7 +206,7 @@ local function finish(s,op,tick,outcome,reason)
   bridge.record(op.sector,outcome,tick,string.format('%s. %d committed. %s',op.spec.kind,op.cost,reason):sub(1,384),
     nil,op.legacy_profile,op.id,op.spec.kind,confirmed or op.confirmed_supply_goal)
   if owned(op) then op.group.destroy() end
-  release(op)
+  release(op,tick)
   s.missions[op.id]=nil
 end
 

@@ -8,6 +8,8 @@ local tactics=require("campaign.brood_manoeuvres")
 local families=require("compat.enemy_families")
 local groups=require("field.recruitment")
 local funnel=require("field.funnel")
+local arrival=require("field.arrival")
+local limits=require("field.command_limits")
 local nodes=units.nodes
 local brood={record=trials.record,roster=trials.roster,role=units.role,is_siege=units.is_siege,siege_limit=units.siege_limit,
   birth_cost=units.birth_cost,origin=units.origin}
@@ -186,17 +188,19 @@ local function start_scouts(s,nest,tick,rules,count)
   return true
 end
 
--- Stocked scouts of a nest that are in no party and stand in its guard area,
--- by unit number. A scout released far from its nest is not offered there.
+local guard_area,homeward_ticks=20,3600
+local function distance2(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
+
+-- Stocked scouts of a nest that are in no party, stand in its guard area and
+-- are not walking home, by unit number.
 function brood.scouts(nest)
   local list={}
   local s=storage.fed_brood
   if not (s and nest and nest.valid) then return list end
-  local p=nest.position
   for _,record in pairs(s.stock) do
     local u=record.unit
     if record.origin==nest.unit_number and u.valid and units.is_scout(u.name) and not u.commandable.parent_group
-        and (u.position.x-p.x)^2+(u.position.y-p.y)^2<=20^2 then
+        and not record.homing and distance2(u.position,nest.position)<=guard_area^2 then
       list[#list+1]=u
     end
   end
@@ -207,6 +211,40 @@ end
 -- The caller admits the scout to its party at once; a scout in a party is not offered again.
 function brood.take_scout(nest)
   return brood.scouts(nest)[1]
+end
+
+local function walk_home(u,homing)
+  homing.failed_at,homing.walked=nil,nil
+  u.commandable.set_command{type=defines.command.go_to_location,destination=homing.tile,radius=2,
+    distraction=defines.distraction.none}
+end
+
+-- A scout that leaves its party alive waits at its nest again, as when it
+-- hatched. Outside the nest's guard area it first walks to the nest's home
+-- tile on its own; it still counts toward the stock but is not offered.
+function brood.release(u,tick)
+  local s=storage.fed_brood
+  local record=s and s.stock[u.unit_number]
+  local home=record and record.home
+  if not (home and home.valid and home.surface==u.surface) or distance2(u.position,home.position)<=guard_area^2 then
+    units.wait_at_nest(u)
+    return
+  end
+  record.homing={tile=arrival.home_point(home,u),since=tick,reissues=0}
+  walk_home(u,record.homing)
+end
+
+-- The home walk of a released scout reports its own command result.
+function brood.command_completed(event)
+  local s=storage.fed_brood
+  local record=s and event.unit_number and s.stock[event.unit_number]
+  local homing=record and record.homing
+  if not homing or event.was_distracted then return end
+  local result=event.result
+  if result==defines.behavior_result.success then homing.walked=true
+  elseif result==defines.behavior_result.fail or result==defines.behavior_result.deleted then
+    homing.walked,homing.failed_at=nil,event.tick
+  end
 end
 
 function brood.ensure_scouts(tick,rules,nest)
@@ -270,6 +308,38 @@ local function recall_paid(record)
   end
 end
 
+-- The stock and its per-nest count stop counting an animal.
+local function forget(s,id,record)
+  local n=record.origin
+  local left=s.local_count[n]-1
+  s.local_count[n]=left>0 and left or nil
+  s.stock[id]=nil;s.stock_size=s.stock_size-1
+end
+
+-- A walking scout reaches home within 7 tiles of the home tile, or within 10
+-- once its walk completed: a lone walker is its own group centre. A walk that
+-- failed is given again on the command-retry limits. A scout that cannot get
+-- home in time leaves the stock as a plain, harmless unit, so the minimum
+-- stock hatches a replacement.
+local function bring_home(s,tick)
+  for id,record in pairs(s.stock) do
+    local u,homing=record.unit,record.homing
+    if homing and u.valid then
+      local d=distance2(u.position,homing.tile)
+      if d<=7^2 or (homing.walked and d<=10^2) then
+        record.homing=nil
+        units.wait_at_nest(u)
+      elseif tick-homing.since>=homeward_ticks or (homing.failed_at and homing.reissues>=limits.reissues) then
+        forget(s,id,record)
+        u.commandable.set_command{type=defines.command.stop}
+      elseif homing.failed_at and tick-homing.failed_at>=limits.spacing then
+        homing.reissues=homing.reissues+1
+        walk_home(u,homing)
+      end
+    end
+  end
+end
+
 local function prune(s,allowed)
   for id,record in pairs(s.stock) do
     local u=record.unit
@@ -286,12 +356,7 @@ local function prune(s,allowed)
       record.quarantined=nil
       units.wait_at_nest(u)
     end
-    if not record.unit.valid then
-      local n=record.origin
-      local left=s.local_count[n]-1
-      s.local_count[n]=left>0 and left or nil
-      s.stock[id]=nil;s.stock_size=s.stock_size-1
-    end
+    if not record.unit.valid then forget(s,id,record) end
   end
 end
 
@@ -365,6 +430,7 @@ function brood.update(tick,rules,nursery)
   if s and (s.active or s.maneuver or s.project or next(s.stock) or next(s.jobs) or next(s.scout_jobs)) then
     allowed=tech.allowed(game.forces.enemy,true)
     prune(s,allowed)
+    bring_home(s,tick)
     if s.active and not allowed[s.active] then s.active=nil end
     if s.maneuver and not allowed[s.maneuver] then s.maneuver=nil end
   end

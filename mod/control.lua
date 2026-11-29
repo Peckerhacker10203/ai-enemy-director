@@ -248,7 +248,10 @@ script.on_event(defines.events.on_entity_died,function(event)
   else engagements.death(event.entity,event.cause) end
 end,{{filter="type",type="unit"},{filter="type",type="unit-spawner"}})
 
-script.on_event(defines.events.on_ai_command_completed,retry.on_completed)
+script.on_event(defines.events.on_ai_command_completed,function(event)
+  retry.on_completed(event)
+  brood.command_completed(event)
+end)
 script.on_event(defines.events.on_script_path_request_finished,corridor.path_finished)
 
 local function paid_party_size(job,roster)

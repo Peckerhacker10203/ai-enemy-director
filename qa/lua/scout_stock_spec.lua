@@ -347,3 +347,72 @@ do
   for _,u in ipairs(brood.scouts(nest)) do assert(not u.commandable.parent_group,'a raid recruited a scout') end
 end
 print('PASS stocked scouts stay out of front recruitment')
+
+-- A scout released outside its guard area walks home on its own and is offered again there.
+local function released(tick)
+  local w=world('medium',true)
+  local nest=w.nests[1]
+  defines.behavior_result={success=0,fail=1,deleted=2}
+  w.account.recon_credits=2
+  w.step(60)
+  w.step(660)
+  local scout=brood.take_scout(nest)
+  local group=groups.form(nest,{scout},1)
+  scout.position={x=60,y=0}
+  group.destroy()
+  brood.release(scout,tick)
+  return w,nest,scout
+end
+
+do
+  local w,nest,scout=released(700)
+  local command=scout.commandable.command
+  assert(command.type==defines.command.go_to_location and command.distraction==defines.distraction.none
+    and command.destination.x==3 and command.destination.y==0,'a far scout did not walk to its home tile')
+  equal(#brood.scouts(nest),1,'a walking scout was offered')
+  scout.position={x=14,y=0}
+  w.account.recon_credits=2
+  w.step(720)
+  equal(#brood.scouts(nest),1,'a walking scout inside the guard area was offered')
+  assert(not next(storage.fed_brood.scout_jobs) and w.account.recon_credits==2,'a walking scout left the stock minimum')
+  brood.command_completed{unit_number=scout.unit_number,result=defines.behavior_result.success,tick=730}
+  scout.position={x=12,y=0}
+  w.step(780)
+  assert(units.standby(scout,scout.commandable.command),'an arrived scout does not wait at its nest')
+  equal(#brood.scouts(nest),2,'an arrived scout is not offered again')
+end
+print('PASS a far released scout walks home and is offered again')
+
+-- A home walk that fails after its two re-issues, or takes 3,600 ticks, gives the scout up.
+do
+  local w,nest,scout=released(700)
+  local s=storage.fed_brood
+  local function fail(tick) brood.command_completed{unit_number=scout.unit_number,result=defines.behavior_result.fail,tick=tick} end
+  fail(710)
+  w.account.recon_credits=0
+  w.step(720)
+  assert(s.stock[scout.unit_number].homing.reissues==0,'the failed walk was given again within 60 ticks')
+  w.step(780)
+  equal(s.stock[scout.unit_number].homing.reissues,1,'first re-issue')
+  fail(790)
+  w.step(900)
+  equal(s.stock[scout.unit_number].homing.reissues,2,'second re-issue')
+  fail(910)
+  w.account.recon_credits=2
+  w.step(960)
+  assert(not s.stock[scout.unit_number] and s.stock_size==1 and s.local_count[nest.unit_number]==1,
+    'a scout that cannot get home stayed in the stock')
+  assert(scout.valid and scout.commandable.command.type==defines.command.stop and not scout.commandable.command.ticks_to_wait,
+    'the given-up scout did not keep a plain stop')
+  assert(s.scout_jobs[nest.unit_number] and w.account.recon_credits==0,'no replacement clutch started')
+
+  w,nest,scout=released(700)
+  s=storage.fed_brood
+  w.account.recon_credits=0
+  w.step(4260)
+  assert(s.stock[scout.unit_number],'the home walk was given up before 3,600 ticks')
+  w.account.recon_credits=2
+  w.step(4320)
+  assert(not s.stock[scout.unit_number] and s.scout_jobs[nest.unit_number],'a scout late by 3,600 ticks stayed in the stock')
+end
+print('PASS a scout that cannot get home leaves the stock and is replaced')
