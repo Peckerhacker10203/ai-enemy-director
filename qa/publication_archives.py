@@ -69,6 +69,8 @@ def game_archive(game, baseline=None, series="2.0"):
     for name, content in expected.items():
         assert files[name] == content, name
     assert manifest["name"] == "factorio-enemy-director"
+    locale = files["locale/en/enemy-director.cfg"].decode("utf-8").splitlines()
+    assert locale[locale.index("[mod-name]") + 1] == manifest["name"] + "=" + manifest["title"]
     return dict(mod_sha256=digest(game), entries=len(files), modified_lua=changed,
                 extensions=dict(Counter(Path(n).suffix for n in files)))
 

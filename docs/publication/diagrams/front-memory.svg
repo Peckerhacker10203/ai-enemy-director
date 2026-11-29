@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 648" width="840" height="648" role="img" aria-labelledby="title desc">
+  <title id="title">One radar design, two different raid groups</title>
+  <desc id="desc">In a controlled Factorio 2.0.77 test, eight animals attacked identical radars for 145 ticks. From a single bank, a group with six spitters dealt 72 damage compared with 48 for a balanced mix and 24 for six biters. On dry ground six biters dealt 192 compared with 160 for a balanced mix and 128 for six spitters. The save compares witnessed outcomes for each front and requests a mix from available recruits on later raids.</desc>
+  <defs>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#30393d" stroke-width="1"/></pattern>
+    <pattern id="terrain" width="22" height="22" patternUnits="userSpaceOnUse">
+      <rect width="22" height="22" fill="#394638"/><path d="M22 0H0V22" fill="none" stroke="#515c45" stroke-width="1"/>
+    </pattern>
+    <pattern id="water" width="20" height="17" patternUnits="userSpaceOnUse">
+      <rect width="20" height="17" fill="#2f6270"/><path d="M2 10q4-4 8 0t8 0" stroke="#49818a" stroke-width="1.3" fill="none"/>
+    </pattern>
+      </defs>
+  <rect width="840" height="648" rx="10" fill="#1e2427"/>
+  <rect width="840" height="648" rx="10" fill="url(#grid)"/>
+  <text font-family="Segoe UI, Arial, sans-serif" x="28" y="48" font-weight="700" font-size="32" fill="#f6f0de">One radar design, two different raid groups</text>
+  <text font-family="Segoe UI, Arial, sans-serif" x="28" y="78" font-size="16" fill="#dbe1dd">Measured in Factorio 2.0.77 · 8 animals per wave · 145 ticks at each radar</text>
+
+  <g transform="translate(39 111)"><path d="m-7 5 7-12 7 12z" fill="#edb765" stroke="#211e15" stroke-width="1.7"/></g><text font-family="Segoe UI, Arial, sans-serif" x="54" y="117" font-size="16" fill="#dbe1dd">Biter</text>
+  <g transform="translate(128 111)"><circle r="6.7" fill="#c8c1ea" stroke="#2d2739" stroke-width="1.6"/><circle r="2" fill="#514960"/></g><text font-family="Segoe UI, Arial, sans-serif" x="144" y="117" font-size="16" fill="#dbe1dd">Spitter</text>
+  <g transform="translate(246 111) scale(.69)">
+      <rect x="-16" y="-16" width="32" height="32" rx="4" fill="#202a2b" stroke="#d4e3dc" stroke-width="1.7"/>
+      <path d="M-9 9h19M0 8l1-9M-9-7q0 15 13 12L-9-7Z" stroke="#e5ede4" stroke-width="2" fill="none"/>
+      <path d="m-2-1 7-8m-1-1 3 3" stroke="#edb765" stroke-width="2.2" fill="none"/>
+    </g><text font-family="Segoe UI, Arial, sans-serif" x="266" y="117" font-size="16" fill="#dbe1dd">Radar</text>
+
+  <rect x="28" y="138" width="382" height="282" rx="7" fill="#2a312f" stroke="#657062" stroke-width="1.5"/>
+  <text font-family="Segoe UI, Arial, sans-serif" x="44" y="170" font-weight="700" font-size="21" fill="#f6f0de">Across a water channel</text>
+  <rect x="44" y="188" width="350" height="106" rx="3" fill="url(#terrain)"/>
+  <path d="M174 188h89v106h-89z" fill="url(#water)"/>
+  <path d="M174 188v106m89-106v106" stroke="#7f9b87" stroke-width="2"/>
+  <g>
+    <g transform="translate(144 203)"><circle r="6.7" fill="#c8c1ea" stroke="#2d2739" stroke-width="1.6"/><circle r="2" fill="#514960"/></g><g transform="translate(146 218)"><circle r="6.7" fill="#c8c1ea" stroke="#2d2739" stroke-width="1.6"/><circle r="2" fill="#514960"/></g>
+    <g transform="translate(144 233)"><circle r="6.7" fill="#c8c1ea" stroke="#2d2739" stroke-width="1.6"/><circle r="2" fill="#514960"/></g><g transform="translate(146 248)"><circle r="6.7" fill="#c8c1ea" stroke="#2d2739" stroke-width="1.6"/><circle r="2" fill="#514960"/></g>
+    <g transform="translate(144 263)"><circle r="6.7" fill="#c8c1ea" stroke="#2d2739" stroke-width="1.6"/><circle r="2" fill="#514960"/></g><g transform="translate(146 278)"><circle r="6.7" fill="#c8c1ea" stroke="#2d2739" stroke-width="1.6"/><circle r="2" fill="#514960"/></g>
+    <g transform="translate(122 231)"><path d="m-7 5 7-12 7 12z" fill="#edb765" stroke="#211e15" stroke-width="1.7"/></g><g transform="translate(122 252)"><path d="m-7 5 7-12 7 12z" fill="#edb765" stroke="#211e15" stroke-width="1.7"/></g>
+    <g transform="translate(291 241)">
+      <rect x="-16" y="-16" width="32" height="32" rx="4" fill="#202a2b" stroke="#d4e3dc" stroke-width="1.7"/>
+      <path d="M-9 9h19M0 8l1-9M-9-7q0 15 13 12L-9-7Z" stroke="#e5ede4" stroke-width="2" fill="none"/>
+      <path d="m-2-1 7-8m-1-1 3 3" stroke="#edb765" stroke-width="2.2" fill="none"/>
+    </g>
+  </g>
+  <text font-family="Segoe UI, Arial, sans-serif" x="44" y="324" font-weight="700" font-size="15" letter-spacing=".8" fill="#c6d8d9">6 SPITTERS + 2 BITERS</text>
+  <text font-family="Segoe UI, Arial, sans-serif" x="44" y="358" font-weight="700" font-size="28" fill="#f6f0de">72 radar damage</text>
+  <text font-family="Segoe UI, Arial, sans-serif" x="44" y="387" font-size="16" fill="#dbe1dd">Balanced group: 48</text>
+  <text font-family="Segoe UI, Arial, sans-serif" x="44" y="408" font-size="16" fill="#dbe1dd">Biter-heavy group: 24</text>
+
+  <rect x="430" y="138" width="382" height="282" rx="7" fill="#2a312f" stroke="#657062" stroke-width="1.5"/>
+  <text font-family="Segoe UI, Arial, sans-serif" x="446" y="170" font-weight="700" font-size="21" fill="#f6f0de">On open ground</text>
+  <rect x="446" y="188" width="350" height="106" rx="3" fill="url(#terrain)"/>
+  <g transform="translate(621 241)">
+      <rect x="-16" y="-16" width="32" height="32" rx="4" fill="#202a2b" stroke="#d4e3dc" stroke-width="1.7"/>
+      <path d="M-9 9h19M0 8l1-9M-9-7q0 15 13 12L-9-7Z" stroke="#e5ede4" stroke-width="2" fill="none"/>
+      <path d="m-2-1 7-8m-1-1 3 3" stroke="#edb765" stroke-width="2.2" fill="none"/>
+    </g>
+  <g>
+    <g transform="translate(560 241)"><circle r="6.7" fill="#c8c1ea" stroke="#2d2739" stroke-width="1.6"/><circle r="2" fill="#514960"/></g><g transform="translate(682 241)"><circle r="6.7" fill="#c8c1ea" stroke="#2d2739" stroke-width="1.6"/><circle r="2" fill="#514960"/></g>
+    <g transform="translate(621 204)"><path d="m-7 5 7-12 7 12z" fill="#edb765" stroke="#211e15" stroke-width="1.7"/></g><g transform="translate(621 278)"><path d="m-7 5 7-12 7 12z" fill="#edb765" stroke="#211e15" stroke-width="1.7"/></g>
+    <g transform="translate(584 216)"><path d="m-7 5 7-12 7 12z" fill="#edb765" stroke="#211e15" stroke-width="1.7"/></g><g transform="translate(660 267)"><path d="m-7 5 7-12 7 12z" fill="#edb765" stroke="#211e15" stroke-width="1.7"/></g>
+    <g transform="translate(584 267)"><path d="m-7 5 7-12 7 12z" fill="#edb765" stroke="#211e15" stroke-width="1.7"/></g><g transform="translate(660 216)"><path d="m-7 5 7-12 7 12z" fill="#edb765" stroke="#211e15" stroke-width="1.7"/></g>
+  </g>
+  <text font-family="Segoe UI, Arial, sans-serif" x="446" y="324" font-weight="700" font-size="15" letter-spacing=".8" fill="#c6d8d9">6 BITERS + 2 SPITTERS</text>
+  <text font-family="Segoe UI, Arial, sans-serif" x="446" y="358" font-weight="700" font-size="28" fill="#f6f0de">192 radar damage</text>
+  <text font-family="Segoe UI, Arial, sans-serif" x="446" y="387" font-size="16" fill="#dbe1dd">Balanced group: 160</text>
+  <text font-family="Segoe UI, Arial, sans-serif" x="446" y="408" font-size="16" fill="#dbe1dd">Spitter-heavy group: 128</text>
+
+  <path d="M219 421v26h198m204-26v26H423m-3 0v18" fill="none" stroke="#edb765" stroke-width="2"/>
+  <path d="M420 450v17" fill="none" stroke="#edb765" stroke-width="2"/>
+  <rect x="28" y="475" width="784" height="64" rx="7" fill="#25343a" stroke="#65868d" stroke-width="1.5"/>
+  <text font-family="Segoe UI, Arial, sans-serif" x="45" y="502" font-weight="700" font-size="21" fill="#f6f0de">Compare each front with its own history</text>
+  <text font-family="Segoe UI, Arial, sans-serif" x="45" y="526" font-size="16" fill="#dbe1dd">Match recent trials by target, group size and cost. Compare damage and losses.</text>
+  <path d="M420 539v22" fill="none" stroke="#edb765" stroke-width="2"/>
+  <rect x="28" y="568" width="784" height="59" rx="7" fill="#2d312d" stroke="#827350" stroke-width="1.5"/>
+  <text font-family="Segoe UI, Arial, sans-serif" x="45" y="593" font-weight="700" font-size="21" fill="#f6f0de">Use the evidence for the next funded raid</text>
+  <text font-family="Segoe UI, Arial, sans-serif" x="45" y="615" font-size="16" fill="#dbe1dd">Request a mix for this front. The actual roster depends on what the nests can spare.</text>
+  <path d="m420 468-5-10h10z m0 96-5-10h10z" fill="#edb765"/>
+</svg>

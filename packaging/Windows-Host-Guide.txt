@@ -53,7 +53,7 @@ Joining another player's game
 
 Install AI Enemy Director from Factorio's Mods menu, or download the game
 mod ZIP from the host's matching GitHub release at
-https://github.com/Peckerhacker10203/ai-enemy-director/releases
+https://github.com/Peckerhacker10203/ai-enemy-director-WIP-/releases
 and copy it unchanged to your mods folder. Enable the mod in Factorio. Windows
 normally uses %APPDATA%\Factorio\mods and Linux uses ~/.factorio/mods.
 Match the host's Factorio patch, active mods and startup settings. The host
