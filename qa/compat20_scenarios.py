@@ -312,6 +312,8 @@ def main():
     cases=sorted(path.name for path in (ROOT/'qa/scenarios').iterdir() if path.is_dir())
     parser.add_argument('--case',action='append',choices=[*cases,'unpinned'],help='Limit to a scenario or edition resolution')
     parser.add_argument('--jobs',type=int,default=3)
+    parser.add_argument('--output',type=Path,default=ROOT/'out/compat20-gameplay',
+                        help='Directory that receives one evidence folder per run')
     args = parser.parse_args()
     if args.case and 'unpinned' in args.case and not args.next_package:
         parser.error('--case unpinned requires --next-package')
@@ -322,15 +324,25 @@ def main():
         for variant in json.loads(config.read_bytes()):
             if variant.get('previousPackage'):
                 parser.error(f"{directory.name}/{variant['name']} requires --previous-package")
-    evidence = ROOT/'out/compat20-gameplay'/uuid4().hex
+    evidence = args.output.resolve()/uuid4().hex
     evidence.mkdir(parents=True)
     print(evidence,flush=True)
-    snapshot = dict(engine_version=VERSION, archive_sha256=digest(args.engine), package_sha256=digest(args.package),
+    snapshot = dict(engine_version=VERSION, archive_sha256=digest(args.engine),
         next_package_sha256=digest(args.next_package) if args.next_package else None, results=[], failures=[])
     if snapshot['archive_sha256']!='c4efc11529f74d37c96933e291e0db73fd9f5aa4738913d9301b24680b3e947f':
         raise ValueError('Unexpected official 2.0.77 archive hash')
     with tempfile.TemporaryDirectory(prefix='fed-gameplay20-') as temp:
         scratch = Path(temp)
+        # Every variant installs the same bytes: the game ZIPs are copied once,
+        # under their own names, before any variant starts.
+        package = scratch/args.package.name
+        shutil.copyfile(args.package, package)
+        snapshot['package_sha256'] = digest(package)
+        previous = None
+        if args.previous_package:
+            previous = scratch/'previous'/args.previous_package.name
+            previous.parent.mkdir()
+            shutil.copyfile(args.previous_package, previous)
         with tarfile.open(args.engine) as archive:
             archive.extractall(scratch, filter='data')
         root=scratch/'factorio'
@@ -344,7 +356,7 @@ def main():
             if not args.case or 'unpinned' in args.case:
                 for dlc in (False,True):
                     for mode in (('single','unpinned','pinned') if args.next_package else ('single',)):
-                        future=pool.submit(combined_zip_test,root,scratch,evidence,args.package,args.next_package,dlc,mode)
+                        future=pool.submit(combined_zip_test,root,scratch,evidence,package,args.next_package,dlc,mode)
                         pending[future]=mode+'-'+('space-age' if dlc else 'base')
             for directory in sorted((ROOT/'qa/scenarios').iterdir()):
                 if not directory.is_dir() or args.case and directory.name not in args.case:
@@ -352,8 +364,8 @@ def main():
                 config=directory/'run.json'
                 variants=json.loads(config.read_bytes()) if config.exists() else [dict(name=directory.name)]
                 for variant in variants:
-                    future=pool.submit(scenario,root,scratch,evidence,args.package,player_save,directory.name,variant,
-                        args.previous_package)
+                    future=pool.submit(scenario,root,scratch,evidence,package,player_save,directory.name,variant,
+                        previous)
                     pending[future]=directory.name+'/'+variant['name']
             for future in concurrent.futures.as_completed(pending):
                 try:
