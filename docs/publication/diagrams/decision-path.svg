@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 686" width="840" height="686" role="img" aria-labelledby="title desc">
+  <title id="title">How a colony gets a group order</title>
+  <desc id="desc">Factorio builds choices from sightings, credits and recruits. When a planning opportunity arises, the optional Mother Brain can reserve credits or focus an observed front. In Dual mode Liquid d1-2B chooses a funded operation. Factorio rechecks the offer and forms a paid group. If that group sees an opening, Laya 421M can select a crossing. Factorio rechecks the route and issues the group command. Compact mode uses one Laya worker for both local roles.</desc>
+  <defs>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="#30393d" stroke-width="1"/></pattern>
+      </defs>
+  <rect width="840" height="686" rx="10" fill="#1e2427"/>
+  <rect width="840" height="686" rx="10" fill="url(#grid)"/>
+  <text font-family="Segoe UI, Arial, sans-serif" x="28" y="48" font-size="32" font-weight="700" fill="#f6f0de">How a colony gets a group order</text>
+  <text font-family="Segoe UI, Arial, sans-serif" x="28" y="89" font-size="15" font-weight="700" letter-spacing="1" fill="#d3dedf">FACTORIO  /  NAUVIS</text>
+  <text font-family="Segoe UI, Arial, sans-serif" x="515" y="89" font-size="15" font-weight="700" letter-spacing="1" fill="#d3dedf">MODEL CHOICES</text>
+
+  <rect x="28" y="106" width="300" height="95" rx="7" fill="#2d312d" stroke="#827350" stroke-width="1.5"/>
+  <text font-family="Segoe UI, Arial, sans-serif" x="44" y="138" font-size="21" font-weight="700" fill="#f6f0de">A planning opportunity</text>
+  <text font-family="Segoe UI, Arial, sans-serif" x="44" y="165" font-size="16" fill="#dbe1dd">Credits, spare recruits and</text>
+  <text font-family="Segoe UI, Arial, sans-serif" x="44" y="186" font-size="16" fill="#dbe1dd">observations at known fronts</text>
+  <rect x="515" y="106" width="297" height="95" rx="7" fill="#25343a" stroke="#65868d" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text font-family="Segoe UI, Arial, sans-serif" x="531" y="138" font-size="21" font-weight="700" fill="#f6f0de">Mother Brain · optional</text>
+  <text font-family="Segoe UI, Arial, sans-serif" x="531" y="165" font-size="16" fill="#dbe1dd">Host-selected endpoint can</text>
+  <text font-family="Segoe UI, Arial, sans-serif" x="531" y="186" font-size="16" fill="#dbe1dd">reserve funds or focus a target.</text>
+  <text font-family="Segoe UI, Arial, sans-serif" x="421" y="136" font-size="15" font-weight="600" fill="#e4e4d9" text-anchor="middle">observed fronts</text><path d="M336 145h170" stroke="#a0cdd8" stroke-width="2" fill="none" stroke-dasharray="6 4"/>
+  <text font-family="Segoe UI, Arial, sans-serif" x="421" y="171" font-size="15" font-weight="600" fill="#e4e4d9" text-anchor="middle">strategic choice</text><path d="M506 181H336" stroke="#edb765" stroke-width="2" fill="none" stroke-dasharray="6 4"/>
+  <path d="M55 201v25" stroke="#edb765" stroke-width="2" fill="none"/>
+
+  <rect x="28" y="234" width="300" height="95" rx="7" fill="#2d312d" stroke="#827350" stroke-width="1.5"/>
+  <text font-family="Segoe UI, Arial, sans-serif" x="44" y="266" font-size="21" font-weight="700" fill="#f6f0de">Offer funded operations</text>
+  <text font-family="Segoe UI, Arial, sans-serif" x="44" y="293" font-size="16" fill="#dbe1dd">Apply any active strategy.</text>
+  <text font-family="Segoe UI, Arial, sans-serif" x="44" y="314" font-size="16" fill="#dbe1dd">Keep guards at the nests.</text>
+  <rect x="515" y="234" width="297" height="95" rx="7" fill="#25343a" stroke="#65868d" stroke-width="1.5"/>
+  <text font-family="Segoe UI, Arial, sans-serif" x="531" y="266" font-size="21" font-weight="700" fill="#f6f0de">Liquid d1-2B</text>
+  <text font-family="Segoe UI, Arial, sans-serif" x="531" y="293" font-size="16" fill="#dbe1dd">Compare the cost and likely</text>
+  <text font-family="Segoe UI, Arial, sans-serif" x="531" y="314" font-size="16" fill="#dbe1dd">gain. Raid, scout or hold.</text>
+  <text font-family="Segoe UI, Arial, sans-serif" x="421" y="264" font-size="15" font-weight="600" fill="#e4e4d9" text-anchor="middle">mission options</text><path d="M336 273h170" stroke="#a0cdd8" stroke-width="2" fill="none"/>
+  <text font-family="Segoe UI, Arial, sans-serif" x="421" y="299" font-size="15" font-weight="600" fill="#e4e4d9" text-anchor="middle">one operation</text><path d="M506 309H336" stroke="#edb765" stroke-width="2" fill="none"/>
+  <path d="M55 329v25" stroke="#edb765" stroke-width="2" fill="none"/>
+
+  <rect x="28" y="362" width="784" height="62" rx="7" fill="#2d312d" stroke="#827350" stroke-width="1.5"/>
+  <path d="m44 390 7 7 12-15" stroke="#edb765" stroke-width="3" fill="none"/>
+  <text font-family="Segoe UI, Arial, sans-serif" x="77" y="388" font-size="21" font-weight="700" fill="#f6f0de">If a raid still qualifies, form the group</text>
+  <text font-family="Segoe UI, Arial, sans-serif" x="77" y="411" font-size="16" fill="#dbe1dd">Check the target, cover, credits and free animals. Book the recruits that actually join.</text>
+  <path d="M55 424v25" stroke="#edb765" stroke-width="2" fill="none"/>
+
+  <rect x="28" y="457" width="300" height="95" rx="7" fill="#2d312d" stroke="#827350" stroke-width="1.5"/>
+  <text font-family="Segoe UI, Arial, sans-serif" x="44" y="489" font-size="21" font-weight="700" fill="#f6f0de">The group sees a gap</text>
+  <text font-family="Segoe UI, Arial, sans-serif" x="44" y="516" font-size="16" fill="#dbe1dd">A paid member sees an interior</text>
+  <text font-family="Segoe UI, Arial, sans-serif" x="44" y="537" font-size="16" fill="#dbe1dd">target. The game checks a path.</text>
+  <rect x="515" y="457" width="297" height="95" rx="7" fill="#25343a" stroke="#65868d" stroke-width="1.5"/>
+  <text font-family="Segoe UI, Arial, sans-serif" x="531" y="489" font-size="21" font-weight="700" fill="#f6f0de">Laya 421M</text>
+  <text font-family="Segoe UI, Arial, sans-serif" x="531" y="516" font-size="16" fill="#dbe1dd">Pick a move for the group.</text>
+  <text font-family="Segoe UI, Arial, sans-serif" x="531" y="537" font-size="16" fill="#dbe1dd">A crossing is one option.</text>
+  <text font-family="Segoe UI, Arial, sans-serif" x="421" y="487" font-size="15" font-weight="600" fill="#e4e4d9" text-anchor="middle">tactical options</text><path d="M336 496h170" stroke="#a0cdd8" stroke-width="2" fill="none"/>
+  <text font-family="Segoe UI, Arial, sans-serif" x="421" y="522" font-size="15" font-weight="600" fill="#e4e4d9" text-anchor="middle">one move</text><path d="M506 532H336" stroke="#edb765" stroke-width="2" fill="none"/>
+  <path d="M55 562v25" stroke="#edb765" stroke-width="2" fill="none"/>
+
+  <rect x="28" y="595" width="784" height="69" rx="7" fill="#2d312d" stroke="#827350" stroke-width="1.5"/>
+  <path d="m44 625 7 7 12-15" stroke="#edb765" stroke-width="3" fill="none"/>
+  <text font-family="Segoe UI, Arial, sans-serif" x="77" y="624" font-size="21" font-weight="700" fill="#f6f0de">Factorio checks again before giving the order</text>
+  <text font-family="Segoe UI, Arial, sans-serif" x="77" y="649" font-size="16" fill="#dbe1dd">If the group still owns the mission and the gap is open, its biters and spitters can cross.</text>
+  <path d="m508 145-10-5v10z" fill="#a0cdd8"/>
+  <path d="m334 181 10-5v10z" fill="#edb765"/>
+  <path d="m508 273-10-5v10z" fill="#a0cdd8"/>
+  <path d="m334 309 10-5v10z" fill="#edb765"/>
+  <path d="m508 496-10-5v10z" fill="#a0cdd8"/>
+  <path d="m334 532 10-5v10z" fill="#edb765"/>
+  <path d="m55 228-5-10h10z" fill="#edb765"/>
+  <path d="m55 356-5-10h10z" fill="#edb765"/>
+  <path d="m55 451-5-10h10z" fill="#edb765"/>
+  <path d="m55 589-5-10h10z" fill="#edb765"/>
+</svg>

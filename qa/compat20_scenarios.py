@@ -131,6 +131,21 @@ def mod_list(folder, *, qa=None, active=True, dlc=False, pin=None):
     write_json(folder/'mod-list.json', {'mods':entries})
 
 
+def stage_scenario_prototypes(scenario, mods, qa_name, series):
+    source = scenario / 'data.lua'
+    if not source.is_file():
+        return qa_name
+    if qa_name is None:
+        # Keep third-party test content outside the Director's own data stage.
+        qa_name = PRODUCT+'-qa'
+        fixture = mods/(qa_name+'_1.0.0')
+        fixture.mkdir()
+        write_json(fixture/'info.json', dict(name=qa_name, version='1.0.0', title='Scenario content',
+            author='QA', factorio_version=series, dependencies=['base']))
+    shutil.copyfile(source, mods/(qa_name+'_1.0.0')/'data.lua')
+    return qa_name
+
+
 def stage(root, work):
     data = root/'data'
     mods = work/'mods'
@@ -186,7 +201,9 @@ def run_phases(root, work, retained, package, player_save, case, config):
         with (mod/'control.lua').open('a') as product_control:
             product_control.write('\nrequire("enemy-director-qa")\n')
         control = mod/'enemy-director-qa.lua'
-    source = (ROOT/'qa/scenarios'/case/'control.lua').read_text()
+    directory = ROOT/'qa/scenarios'/case
+    qa_name = stage_scenario_prototypes(directory, mods, qa_name, '2.0')
+    source = (directory/'control.lua').read_text()
     if case not in PLAYER_CASES:
         # Fresh headless servers have no spectator. The removed player check
         # is a launch guard only. All gameplay assertions remain unchanged.
