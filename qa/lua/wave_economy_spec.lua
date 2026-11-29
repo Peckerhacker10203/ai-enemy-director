@@ -142,11 +142,11 @@ assert(constrained.spent==2 and budget.active_units(constrained)==2,'unhatched b
 -- One hot registered nest must contribute whichever census slot it occupies.
 do
   local function peak(hot)
-    local indexed={nests={}}
+    local indexed={nests={},index={}}
     local map={name='nauvis',find_entities_filtered=function() return {} end,
       get_pollution=function(p) return p.x==hot and 100 or 0 end}
-    for id=1,120 do indexed.nests[id]={nest={valid=true,active=true,name='biter-spawner',unit_number=id,
-      force=enemy,surface=map,position={x=id,y=0}}} end
+    for id=1,120 do indexed.nests[id],indexed.index[id]={nest={valid=true,active=true,name='biter-spawner',unit_number=id,
+      force=enemy,surface=map,position={x=id,y=0}}},id end
     local s=budget.new(0,rules)
     for t=15,18000,15 do budget.advance(s,rules,t,indexed) end
     return s.last_income

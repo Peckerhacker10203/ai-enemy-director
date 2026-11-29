@@ -13,6 +13,7 @@ local front_recruits = require("campaign.front_recruits")
 local mobilization = require("campaign.mobilization")
 local joint=require("campaign.coordinated_operation")
 local kinds=require("campaign.mission_kinds")
+local budget=require("campaign.wave_budget")
 local planner = {}
 
 local industry_survey=require('field.industry_survey')
@@ -240,18 +241,35 @@ local function wait_key(wire,brief,session_id,alarms)
   return table.concat({session_id or '',storage.fed_generation or 0,alarms or 0,brief,table.concat(choices,'\n')},'\n')
 end
 
--- Give a just-funded origin one place in the normal four-nest window. The
--- other places continue rotating, and an unvisited origin gives no negative
--- evidence about an otherwise live promise.
+-- Long scouting starts at the polluted nests. Rotate through them so no single
+-- nest holds the place; a nest already in the window passes it to the next.
+local function scent_origin(account,s,tick,priority,sighting)
+  local scented=budget.scent_origins(account,s,tick)
+  for step=1,#scented do
+    local slot=(account.scent_cursor+step-2)%#scented+1
+    local e=scented[slot]
+    if e~=priority and e~=sighting then
+      account.scent_cursor=slot%#scented+1
+      return e
+    end
+  end
+end
+
+-- Give a just-funded origin, a recent industry sighting and the next polluted
+-- nest one place each in the normal four-nest window. The other places continue
+-- rotating, and an unvisited origin gives no negative evidence about an
+-- otherwise live promise.
 local function origins(s,priority,tick)
   local entries=priority and {priority} or {}
   local sighting=origin_reports.take(s,tick)
   if sighting and sighting~=priority then entries[#entries+1]=sighting end
+  local scent=scent_origin(storage.fed_director,s,tick,priority,sighting)
+  if scent then entries[#entries+1]=scent end
   for _=1,math.min(4,#s.nests) do
     if #entries==4 then break end
     local e=s.nests[s.offer]
     s.offer=s.offer%#s.nests+1
-    if e~=priority and e~=sighting then entries[#entries+1]=e end
+    if e~=priority and e~=sighting and e~=scent then entries[#entries+1]=e end
   end
   return entries,sighting~=nil
 end

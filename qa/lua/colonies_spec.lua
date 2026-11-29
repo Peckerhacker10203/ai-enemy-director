@@ -311,13 +311,14 @@ do
   assert(not colonies.raid_allowed(child,120,rules))
   local supply=assert(job(mother,120,"supply"))
   storage.fed_link={roles={operation="ready"},session="test",outbox={},pending={}}
+  storage.fed_director=require("campaign.wave_budget").new(0)
   requests={}
   local offer={difficulty="hard",model_missions=true,recruit_limit=4,reserve=true}
   planner.model_operation(offer,180,{difficulty="hard",brain="off"})
   local offered=false
   for _,r in ipairs(requests) do for _,c in ipairs(r[7]) do if c.id==supply.id then offered=true end end end
   assert(offered,"parent outside the 512 combat observers never reaches the real Liquid planner")
-  storage.fed_link=nil
+  storage.fed_link,storage.fed_director=nil,nil
   assert(colonies.launch(supply,rules,240));local convoy=colonies.active_groups()[1]
   for i=1,530 do notice(w.nest(4000+i,0)) end
   assert(not colonies.raid_allowed(child,250,rules))

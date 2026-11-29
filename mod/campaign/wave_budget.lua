@@ -13,6 +13,7 @@ local income_period = 1800
 local census_interval = 120
 local census_batch = 8
 local census_lifetime = 6 * income_period
+local scent_rows = 8
 local min_wave_spacing = 300
 local opening_size = 6
 local recruitment=require('field.recruitment')
@@ -51,15 +52,18 @@ function director.new(tick,rules)
     credits = rules and math.min(rules.start_credits,rules.credit_cap) or 12,
     income_tick = tick, grace_until = tick + 600,
     next_wave = tick, booked = {}, pressure_count = 0, operations = 0, spent = 0,
-    recon_credits = 0, recon_booked = {}
+    recon_credits = 0, recon_booked = {}, scent = {}, scent_cursor = 1
   }
 end
 
 -- Saves from before the reconnaissance ledger start it empty. Their in-flight
 -- reconnaissance moves over at the next reconciliation (release_missing).
+-- The census fills an empty scent list within one pass over the registry.
 function director.migrate(state)
   state.recon_credits=state.recon_credits or 0
   state.recon_booked=state.recon_booked or {}
+  state.scent=state.scent or {}
+  state.scent_cursor=state.scent_cursor or 1
 end
 
 local function ramp(first,last,progress)
@@ -97,6 +101,29 @@ local function usable(n)
   return contacts.is_nest(n) and n.active and not n.surface.peaceful_mode and not n.surface.no_enemies_mode
 end
 
+-- A scent row stands while its nest is live in the registry and its reading
+-- is as current as the income census requires.
+local function scent_entry(registry,row,tick)
+  local slot=registry.index[row.id]
+  local entry=slot and registry.nests[slot]
+  if entry and row.tick<=tick and tick-row.tick<census_lifetime and usable(entry.nest) then return entry end
+end
+
+-- The most polluted nests, best first, ties by unit number. The rows of the
+-- nests a batch sampled are replaced by its readings; other rows stay while
+-- they stand.
+local function rank_scent(state,registry,sampled,rows,tick)
+  for _,row in ipairs(state.scent) do
+    if not sampled[row.id] and scent_entry(registry,row,tick) then rows[#rows+1]=row end
+  end
+  table.sort(rows,function(a,b)
+    if a.value~=b.value then return a.value>b.value end
+    return a.id<b.id
+  end)
+  for i=#rows,scent_rows+1,-1 do rows[i]=nil end
+  state.scent=rows
+end
+
 -- Remember local sightings across batches. With 512 registered nests the
 -- running map revisits every location within 7,680 ticks. A stopped director
 -- cannot use old sightings to collect income when it resumes.
@@ -105,13 +132,16 @@ local function observe_nests(state,registry,rules,tick,payday)
   if not nests or #nests==0 then return 0 end
   if not payday and tick-(state.census_tick or state.income_tick)<census_interval then return 0 end
   local slot=math.min(state.census_next or 1,#nests)
+  local sampled,scent={},{}
   for _=1,math.min(census_batch,#nests) do
     local entry=nests[slot]
     local n=entry.nest
     entry.census,entry.air=nil,nil
     if usable(n) then
+      sampled[n.unit_number]=true
       if n.surface.get_pollution then
         entry.air={tick=tick,value=math.min(100,n.surface.get_pollution(n.position))}
+        if entry.air.value>0 then scent[#scent+1]={id=n.unit_number,value=entry.air.value,tick=tick} end
       end
       if colonies.raid_allowed(n,tick,rules) then
         local units=recruitment.free_units(n,nil,48)
@@ -121,6 +151,7 @@ local function observe_nests(state,registry,rules,tick,payday)
     slot=slot%#nests+1
   end
   state.census_next,state.census_tick=slot,tick
+  rank_scent(state,registry,sampled,scent,tick)
   if not payday then return 0 end
   local pollution=0
   for _,entry in ipairs(nests) do
@@ -196,6 +227,17 @@ function director.advance(state,rules,tick,registry)
   end
   state.credits=math.min(director.cap(state,rules),state.credits)
   state.recon_credits=math.min(rules.recon_cap,state.recon_credits)
+end
+
+-- Long scouting starts where the factory's pollution reaches the colony: the
+-- registry entries of the standing scent rows, best first.
+function director.scent_origins(state,registry,tick)
+  local origins={}
+  for _,row in ipairs(state.scent) do
+    local entry=scent_entry(registry,row,tick)
+    if entry then origins[#origins+1]=entry end
+  end
+  return origins
 end
 
 -- The dying nest must be registered. A second living observer in sight, or
