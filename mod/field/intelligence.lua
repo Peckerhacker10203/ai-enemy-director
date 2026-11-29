@@ -869,7 +869,8 @@ end
 -- turns it back along its trail; the trail decides its legs from what it has seen.
 -- Between those scans, on the way out and back, it reads the turrets in view
 -- every 15 ticks: at 0.30 tiles per tick a turret is seen at most 4.5 tiles
--- inside the 40-tile view, outside the reach of any turret up to 35 tiles.
+-- inside the 40-tile view, outside the reach of any turret up to 35 tiles. A
+-- full read on the way out turns it home like a full scan.
 local function follow_trail(s,op,unit,tick,arrived,rules)
   local notes=op.field_notes
   local sighted
@@ -889,7 +890,11 @@ local function follow_trail(s,op,unit,tick,arrived,rules)
     end
     if enough(news(bases.book(s,op.nest),cards,tick),defenses,notes.trail.turrets) then return trail.return_home(op,unit,'objective') end
   elseif tick%15==0 then
-    sighted=trail.sight(notes,turret_scan(unit,tick,op.nest.position))
+    local defenses=turret_scan(unit,tick,op.nest.position)
+    sighted=trail.sight(notes,defenses)
+    -- On the way out a full read judges nothing either; on the way home the
+    -- scout only chooses among its own trail points.
+    if defenses.blind and notes.stage=='out' then return trail.return_home(op,unit,'blind') end
   end
   return trail.step(s,op,unit,tick,arrived,rules,sighted)
 end

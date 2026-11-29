@@ -712,3 +712,32 @@ do
   equal(result.outcome,"success","outcome of the re-planned way home")
 end
 print("PASS a gun seen on the way home: the walk to the trail point near it is planned again at once")
+
+-- A 15-tick turret read that fills its limit on the way out is blind like a
+-- full scan: the scout turns home at once and plans no leg or step from it.
+do
+  local s,u,op=fixture()
+  local t=op.field_notes.trail
+  reach(s,op,u,1)
+  local find=surface.find_entities_filtered
+  surface.find_entities_filtered=function(q)
+    local found=find(q)
+    if q.limit and #found>q.limit then
+      local cut={}
+      for i=1,q.limit do cut[i]=found[i] end
+      return cut
+    end
+    return found
+  end
+  -- 68 guns 38 to 40 tiles from x=44.5, all more than 40 tiles from x=40.
+  for y=-10,10,0.625 do turret("gun",82.5,y) turret("gun",83,y) end
+  u.position=point(40)
+  assert(not step(s,op,u,60,false) and #t.turrets==0,"The scout saw the guns from x=40")
+  u.position=point(44.5)
+  local result=step(s,op,u,75,false)
+  surface.find_entities_filtered=find
+  assert(op.field_notes.stage=="back" and t.ended=="blind","A blind 15-tick read did not turn the scout home")
+  assert(result and result.position and not t.perimeter and #(op.field_notes.weak_points or {})==0,
+    "A blind 15-tick read planned a walk out")
+end
+print("PASS a blind 15-tick turret read on the way out turns the scout home")
