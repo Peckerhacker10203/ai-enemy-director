@@ -2,6 +2,7 @@
 -- Never keep a LuaEntity in these reports: looking up its later state would
 -- disclose destruction or a status change before the next actual visit.
 local contacts=require('field.contact_map')
+local units=require('campaign.brood_units')
 local survey={}
 local producers={'mining-drill','assembling-machine','furnace','lab'}
 local function point(p) return {x=p.x,y=p.y} end
@@ -90,7 +91,7 @@ end
 -- earlier sites developed a working drill. Only a fully visible local
 -- footprint with an unsaturated drill scan supports a negative observation.
 function survey.landmark(unit)
-  local sight=math.min(36,unit.prototype.vision_distance or 30)
+  local sight=units.sight(unit)
   if sight<=12 then return end
   local best,nearest
   for _,pole in ipairs(unit.surface.find_entities_filtered{position=unit.position,radius=sight-12,type='electric-pole',limit=8}) do
@@ -158,7 +159,7 @@ function survey.shift_note(unit,seen,tick,wanted)
   local phase=survey.phase(unit.surface)
   if not phase then return end
   local chosen,state,nearest
-  local sight=math.min(36,unit.prototype.vision_distance or 30)
+  local sight=units.sight(unit)
   for _,e in ipairs(seen) do
     if shift_producers[e.type] and (not wanted or e.unit_number==wanted) and contacts.hostile(unit,e) then
       local status=e.status

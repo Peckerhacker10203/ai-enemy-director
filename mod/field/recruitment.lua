@@ -13,8 +13,10 @@ local function pledged(id)
   return false
 end
 
+-- Scouts serve reconnaissance only: raids, leads, defense and colony jobs never take them.
 function groups.eligible(unit, nest, defending_against, allowed)
-  if not (unit.valid and brood.role(unit.name) and unit.force == nest.force and unit.active) then
+  if not (unit.valid and brood.role(unit.name) and unit.force == nest.force and unit.active)
+    or brood.is_scout(unit.name) then
     return false
   end
   local branch=brood.branch(unit.name)

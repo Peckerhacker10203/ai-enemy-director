@@ -33,9 +33,10 @@ local function scenario(change,preferred)
   local courier=s.missions[id]
   courier.scout.position=p
   trips.update(s,630,rules)
-  assert(courier.field_notes.card and courier.field_notes.card.id==target.unit_number)
+  local carried=courier.field_notes.cards[1]
+  assert(carried and carried.id==target.unit_number)
   if preferred then
-    local key=courier.field_notes.card.front
+    local key=carried.front
     local sector=require('field.contact_map').sector(target.position)
     local trials=require('campaign.brood_trials')
     for i=1,4 do

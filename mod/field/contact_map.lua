@@ -1,6 +1,7 @@
 local observations = {}
 local weapons=require('compat.weapons')
 local purpose=require('field.target_purpose')
+local units=require('campaign.brood_units')
 local origin_sight = 36
 local families=require("compat.enemy_families")
 
@@ -116,8 +117,7 @@ function observations.front_key(observer,target,visible)
   if not (observer and observer.valid and target and target.valid and observer.surface==target.surface) then
     return 'unknown',0
   end
-  local sight=origin_sight
-  if observer.type=='unit' and observer.prototype then sight=math.min(sight,observer.prototype.vision_distance or 30) end
+  local sight=observer.type=='unit' and observer.prototype and units.sight(observer) or origin_sight
   if distance2(observer.position,target.position)>sight^2 then return 'unknown',0 end
   visible=visible or visible_entities(observer,sight,defenses,48)
   local counts={G=0,L=0,F=0,W=0}
@@ -242,9 +242,7 @@ function observations.scout_contacts(unit,sight)
   return seen
 end
 
-local function sight(unit)
-  return math.min(origin_sight,(unit.prototype and unit.prototype.vision_distance) or 30)
-end
+local sight=units.sight
 function observations.covered(scout,point,seen)
   if distance2(scout.position,point)>sight(scout)^2 then return true end
   seen=seen or scout.surface.find_entities_filtered{position=scout.position,radius=sight(scout),type=defenses,limit=48}
@@ -337,6 +335,17 @@ function observations.confirmed(nest,target,tick,contact)
     and contact.x==target.position.x and contact.y==target.position.y
 end
 
+-- Every sighting is ordered the same way: observed risk, then purpose, then
+-- squared distance from the viewpoint, then id. A card without observed risk
+-- (a reported hit, an old save, a changed ruleset) follows the observed ones.
+function observations.rank_sighting(a,b)
+  if (a.risk==nil)~=(b.risk==nil) then return b.risk==nil end
+  if a.risk~=b.risk then return a.risk<b.risk end
+  if a.purpose_rank~=b.purpose_rank then return a.purpose_rank>b.purpose_rank end
+  if a.distance~=b.distance then return a.distance<b.distance end
+  return a.id<b.id
+end
+
 -- Separate bounded queries keep dense infrastructure from hiding industry.
 function observations.model_targets(nest,tick,contacts)
   local sections={observations.structures(nest,tick)}
@@ -359,21 +368,16 @@ function observations.model_targets(nest,tick,contacts)
     end
   end
   sections[#sections+1]=infrastructure
-  local function cheaper(a,b)
-    if a.risk~=b.risk then return a.risk<b.risk end
-    if a.purpose_rank~=b.purpose_rank then return a.purpose_rank>b.purpose_rank end
-    local da,db=distance2(nest.position,a.entity.position),distance2(nest.position,b.entity.position)
-    return da<db or (da==db and a.id<b.id)
-  end
   local ranked={}
   for _,section in ipairs(sections) do
     for _,v in ipairs(section) do
       v.front,v.risk,v.guns,v.approach_guns=observations.front_key(nest,v.entity,visible_defenses)
       v.purpose_rank,v.purpose=purpose.observe(v.entity,nest)
+      v.distance=distance2(nest.position,v.entity.position)
       ranked[#ranked+1]=v
     end
   end
-  table.sort(ranked,cheaper)
+  table.sort(ranked,observations.rank_sighting)
   local result,seen={},{}
   for _,c in ipairs(contacts or {}) do
     if observations.confirmed(nest,c.entity,tick,c) then

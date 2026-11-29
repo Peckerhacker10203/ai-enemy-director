@@ -4,6 +4,7 @@ assert(loaded and type(intel.propose)=='function', 'paid field intelligence is m
 local enemy = {get_friend=function() return false end, get_cease_fire=function() return false end}
 local player = {}
 game = {forces={enemy=enemy,neutral={}}}
+storage = {}
 defines = {entity_status={working=1},command={attack=1,go_to_location=2}}
 local surface = {name='nauvis',peaceful_mode=false,no_enemies_mode=false}
 local entities, pollution = {}, {}
@@ -87,7 +88,7 @@ do
       assert(seen[home.unit_number],'industry sampler skipped nest '..home.unit_number..' in a registry of '..size)
     end
   end
-  storage=nil
+  storage={}
   game.surfaces,surface.get_random_chunk=saved_surfaces,saved_random_chunk
 end
 do
@@ -143,7 +144,7 @@ do
   intel.observe(campaign,a,110,{experience=false})
   assert(#receiver.notebook.cards==1 and receiver.notebook.cards[1].id==974 and receiver.notebook.cards[1].seen==90)
   bearer.valid=false
-  storage=nil
+  storage={}
 end
 local function proposal(s,n,tick,kind)
   for _,v in ipairs(intel.propose(s,n,tick,rules)) do if v.kind==kind then return v end end
@@ -356,7 +357,7 @@ do
   assert(intel.step(s,denied,unit,9075,true,rules).outcome=='success')
   assert(not intel.raid_allowed(s,a,goal,9080),"disproved and delivered route still releases a direct raid")
   wall.valid=false
-  storage=nil
+  storage={}
 end
 goal.valid=false
 

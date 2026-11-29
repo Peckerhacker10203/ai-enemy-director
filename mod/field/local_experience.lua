@@ -1,11 +1,12 @@
 local contacts=require("field.contact_map")
 local weapons=require("compat.weapons")
+local units=require("campaign.brood_units")
 local experience={}
 local age=9600
 
 local function point(p) return {x=p.x,y=p.y} end
 local function dist(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
-local function sight(e) return math.min(36,(e.prototype and e.prototype.vision_distance) or 30) end
+local sight=units.sight
 local function signature(witness,p)
   if dist(witness.position,p)>(sight(witness)-8)^2 then return end
   local nearby=witness.surface.find_entities_filtered{position=p,radius=8,type={"wall","gate","cliff"},limit=13}
