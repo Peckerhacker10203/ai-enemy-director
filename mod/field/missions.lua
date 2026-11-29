@@ -155,10 +155,13 @@ local function trail_party(spec,rules)
 end
 
 -- Other reconnaissance prefers a stocked scout of the nest and sends an
--- ordinary unit when none is stocked.
+-- ordinary unit when none is stocked or the stocked scout cannot join.
 local function recon_party(spec,limit,rules)
   local stocked=brood.take_scout(spec.nest)
-  if stocked then return stocked_party(spec.nest,stocked,{stocked}) end
+  if stocked then
+    local group,scout,count=stocked_party(spec.nest,stocked,{stocked})
+    if group then return group,scout,count end
+  end
   return recruits.recruit(spec.nest,limit,rules.garrison or (rules.reserve and 3 or 2))
 end
 

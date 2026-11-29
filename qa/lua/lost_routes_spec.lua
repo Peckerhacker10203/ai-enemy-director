@@ -390,3 +390,21 @@ do
   equal(counted('escorts_offered','escort'),1,'escorts_offered')
 end
 print('PASS the planner offers the escort and counts it')
+
+-- Reconnaissance other than a trail takes the stocked scout. When the scout
+-- cannot join the party, the mission goes with an ordinary unit, as from a
+-- nest with no scout stocked.
+do
+  local w=world(3)
+  local scout=w.scout()
+  local commandable=scout.commandable
+  scout.commandable=setmetatable({},{__index=commandable,
+    __newindex=function(t,k,v) if k~='parent_group' then rawset(t,k,v) end end})
+  local id,count=missions.launch(w.s,assert(w.offered('scout',200),'no scout on offer'),w.offer(200),200)
+  local op=assert(id and w.s.missions[id],'a scout that could not join kept the mission from launching')
+  equal(count,1,'party size')
+  assert(op.scout~=scout and op.scout.name=='small-biter' and op.group.members[1]==op.scout,
+    'the mission did not go with an ordinary unit')
+  assert(not scout.commandable.parent_group,'the refused scout was left in a party')
+end
+print('PASS a stocked scout that cannot join leaves the reconnaissance to an ordinary unit')
