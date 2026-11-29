@@ -14,9 +14,9 @@ local funnel=require("field.funnel")
 local retry=require("field.command_retry")
 local deadlines=require("field.deadlines")
 local bases=require("field.bases")
+local registry=require("field.nest_registry")
 local engagements = {}
 
-local MAX_NESTS = 512
 local ALARM_TICKS = 360
 local OPERATION_TICKS = 3600
 
@@ -27,21 +27,9 @@ function engagements.state()
   return storage.fed_combat
 end
 
-local function remember(s, nest)
-  local id = nest.unit_number
-  if s.index[id] then return s.nests[s.index[id]] end
-  local slot = #s.nests+1
-  if slot > MAX_NESTS then
-    slot = s.replace
-    s.replace = slot%MAX_NESTS+1
-    bases.remove(s,s.nests[slot].id)
-    s.index[s.nests[slot].id] = nil
-  end
-  local entry = {id=id, nest=nest, targets={}}
-  s.nests[slot], s.index[id] = entry, slot
-  bases.assign(s,entry)
-  return entry
-end
+local remember=registry.remember
+engagements.touch=registry.touch
+engagements.migrate=registry.migrate
 
 function engagements.on_spawned(event)
   local nest = event.spawner or event.entity
@@ -49,8 +37,8 @@ function engagements.on_spawned(event)
     local s=engagements.state()
     if event.spawner then flow.birth(s,event.entity,nest,event.tick or game.tick) end
     local fresh=not s.index[nest.unit_number]
-    local entry=remember(s,nest)
-    if fresh and not event.spawner then s.new_origin=entry.id end
+    local entry=remember(s,nest,event.tick or game.tick)
+    if fresh and entry and not event.spawner then s.new_origin=entry.id end
   end
 end
 
@@ -68,7 +56,7 @@ function engagements.report_contact(event)
   local sight=math.min(36,scout.prototype.vision_distance or 30)
   if dx*dx+dy*dy>sight*sight or observations.at_nest(nest,target) then return end
   local s=engagements.state()
-  remember(s,nest)
+  if not remember(s,nest,event.tick) then return end
   intelligence.impact(s,nest,target,event.tick,scout)
 end
 
@@ -79,7 +67,8 @@ function engagements.on_damage(event)
     return false
   end
   local s = engagements.state()
-  local entry=remember(s,n)
+  local entry=remember(s,n,event.tick)
+  if not entry then return false end
   local burst=entry.damage_burst
   if not burst or event.tick-burst.started>ALARM_TICKS then
     burst={started=event.tick,hits=0,damage=0}
@@ -354,7 +343,7 @@ local function observe_nest(s,tick,model_missions)
       for _, nest in ipairs(surface.find_entities_filtered{
         area={{x,y},{x+32,y+32}},type="unit-spawner",force="enemy",limit=4
       }) do
-        if observations.is_nest(nest) then remember(s,nest) end
+        if observations.is_nest(nest) then remember(s,nest,tick) end
       end
     end
   end

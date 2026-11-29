@@ -47,6 +47,7 @@ local function initialize()
   session.init()
   battle.reindex_escorts(storage.fed_combat)
   missions.migrate(storage.fed_combat)
+  engagements.migrate(storage.fed_combat)
   if existing then corridor.reconfigure(storage.fed_combat) end
   if not storage.fed_director then storage.fed_director = budget.new(game.tick,budget.rules(options)) end
   budget.migrate(storage.fed_director)
@@ -306,6 +307,7 @@ script.on_nth_tick(15, function(event)
       s.watch_nests=s.watch_nests or {}
       local function see(nest)
         if nest and nest.valid and nest.active and not nest.surface.peaceful_mode and not nest.surface.no_enemies_mode then
+          engagements.touch(s,nest.unit_number)
           intelligence.observe(s,nest,event.tick,rules)
           colonies.sample(nest,event.tick)
           local slot=s.index[nest.unit_number]

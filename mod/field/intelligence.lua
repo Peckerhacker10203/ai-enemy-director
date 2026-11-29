@@ -10,6 +10,7 @@ local bases=require('field.bases')
 local colonies=require('campaign.colonies')
 local intel = {}
 local fresh_ticks, report_ticks = 1800, 9600
+intel.report_ticks=report_ticks
 -- Trip guards are technical bounds, never a reason to turn home.
 local trip_cards, trip_defenses, book_cards, book_defenses, leads_per_base = 24, 64, 12, 128, 2
 -- Dated notebook lists keep their newest records within these limits.

@@ -72,12 +72,12 @@ assert(state.credits==180 and state.maturity==100,'72 full seven-animal nests ca
 -- sample contains only empty sites, so any continued strength needs evidence.
 local function small_network(overlap)
   local map={name='nauvis'}
-  local sites={nests={}}
+  local sites={nests={},index={}}
   local local_guards={}
   for i=1,24 do
     local x=overlap and i==9 and 30 or i*30
     local n={valid=true,active=true,name='biter-spawner',unit_number=i,force=enemy,surface=map,position={x=x,y=0}}
-    sites.nests[i]={nest=n}
+    sites.nests[i],sites.index[i]={id=i,nest=n},i
     if (i==1 or i==9) and not local_guards[x] then
       local_guards[x]={}
       for j=1,7 do

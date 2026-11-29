@@ -169,6 +169,7 @@ function missions.launch(s,spec,rules,tick)
   -- A muster keeps its own deadline; the march is scheduled when it ends.
   if not large then schedule(op,op.origin,departure,tick) end
   s.missions[op.id]=op
+  combat.touch(s,op.nest.unit_number)
   return op.id,count
 end
 
