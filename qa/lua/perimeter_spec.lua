@@ -280,6 +280,37 @@ do
 end
 print("PASS the scout follows the line toward higher pollution, finds the gap and a lead marches through it")
 
+-- Ten uncovered poles behind the same gap, seen only from the weak point: each
+-- is an uncovered objective in sight and the walk ends with a weak point, but
+-- none pushes the gap out of the trip's list, the notebook keeps only the
+-- gap, and a lead to a pole still marches through it.
+do
+  local s,u,op=fixture(function(p) return math.max(0,p.x)+0.01*p.y end)
+  local t=op.field_notes.trail
+  line("gun",-200,60,20)
+  line("gun",142,300,20)
+  local poles={}
+  for y=92,110,2 do poles[#poles+1]=building("electric-pole","small-electric-pole",118,y) end
+  meet(s,op,u,20)
+  local tick=200
+  for k=1,8 do reach(s,op,u,tick+k) end
+  local w=op.field_notes.weak_points[1]
+  assert(w and w.span>=24,"The gap was not recorded")
+  reach(s,op,u,tick+9)
+  assert(op.field_notes.stage=="back" and t.ended=="weak_point","The uncovered poles did not end the walk with a weak point")
+  local gaps=0
+  for _,row in ipairs(op.field_notes.weak_points) do if row.span>0 then gaps=gaps+1 end end
+  assert(gaps==1 and #op.field_notes.weak_points==8,"Uncovered poles pushed the gap out of the trip's weak points")
+  local result=home(s,op,u,tick+10)
+  assert(result.outcome=="success","The scout did not deliver its probe")
+  local book=bases.book(s,n)
+  assert(#book.weak_points==1 and book.weak_points[1].span>0,"The notebook kept a row that is no gap")
+  local lead
+  for _,v in ipairs(intel.propose(s,n,250,rules)) do if v.kind=="lead" then lead=v end end
+  assert(lead and lead.approach and lead.approach.weak_point==book.weak_points[1].id,"The pole lead lost its gap approach")
+end
+print("PASS uncovered objectives never push a gap out and the notebook keeps gaps only")
+
 -- Depth hidden: a scout keeps reach + 8 tiles from every turret and sees 40
 -- tiles, so it sees 40 - (reach + 8) tiles behind a turret on its line of
 -- sight: 14 behind gun turrets, 8 behind lasers, 2 behind flamethrowers and

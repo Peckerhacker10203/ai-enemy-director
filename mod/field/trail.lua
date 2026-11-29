@@ -367,7 +367,9 @@ local function same(a,b)
 end
 
 -- The newest observation of a weak point replaces older ones and leads the
--- list; the oldest beyond the limit is dropped.
+-- list. Beyond the limit the oldest uncovered objective is dropped first, so
+-- an objective never pushes out a stretch; with none the oldest stretch goes.
+-- False when the row was not kept.
 function trail.file_weak_point(list,row,limit)
   for i=#list,1,-1 do
     if same(list[i],row) then
@@ -376,8 +378,14 @@ function trail.file_weak_point(list,row,limit)
     end
   end
   table.insert(list,1,row)
-  if #list>limit then table.remove(list) end
-  return true
+  if #list>limit then
+    local drop=#list
+    for i=#list,1,-1 do
+      if list[i].span==0 then drop=i break end
+    end
+    table.remove(list,drop)
+  end
+  return list[1]==row
 end
 
 -- The stretch weak point a sighting refers to, as the list holds it now.

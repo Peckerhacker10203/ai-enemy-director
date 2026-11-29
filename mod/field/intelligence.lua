@@ -763,7 +763,11 @@ local function deliver_home(s,book,anchor,notes,op,tick,learn)
   deliver_sightings(s,op.nest,book,notes.cards,notes.defenses,anchor,tick,learn,op.spec.kind)
   if notes.weak_points or notes.closed then
     book.weak_points=book.weak_points or {}
-    for i=#(notes.weak_points or {}),1,-1 do trail.file_weak_point(book.weak_points,notes.weak_points[i],kept.weak_points) end
+    -- The base keeps the gaps a scout found; uncovered objectives travel as cards.
+    for i=#(notes.weak_points or {}),1,-1 do
+      local row=notes.weak_points[i]
+      if row.span>0 then trail.file_weak_point(book.weak_points,row,kept.weak_points) end
+    end
     if notes.closed then trail.close_weak_point(book.weak_points,notes.closed) end
   end
   if learn and notes.invalidated and book.approved and book.approved.seen==notes.invalidated.seen
