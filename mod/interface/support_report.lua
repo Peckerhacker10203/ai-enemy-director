@@ -22,7 +22,7 @@ function diagnostics.export(player)
       local row=status.decision_counts and status.decision_counts[role] or {}
       local counts={}
       for _,field in ipairs{'requested','received','taken','applied','expired','cancelled','rejected_reply',
-          'not_ready','pending_collision','too_large','short_labels','omitted_sketch'} do
+          'not_ready','pending_collision','too_many','too_large','short_labels','omitted_sketch'} do
         counts[field]=row[field] or 0
       end
       counts.round_trip_ticks={}

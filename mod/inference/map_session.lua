@@ -345,6 +345,8 @@ function bridge.request(role, group, generation, tick, lifetime, state, options,
   local p=s.pending[key]
   if p and p.expires>=tick then count(role,'pending_collision') return end
   if p then s.pending[key]=nil count(role,'expired') end
+  -- The host drops a whole question with more than eight options, unanswered.
+  if #options>8 then count(role,'too_many') return end
   local allowed, public={},{}
   for i,o in ipairs(options) do
     allowed[o.id]=true

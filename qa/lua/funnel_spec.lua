@@ -109,3 +109,16 @@ end
 assert(table.concat(kept,",")=="trail,escort,relay","the game's record lost the trip kinds: "..table.concat(kept,","))
 assert(storage.fed_link.outbox[1].summary:find("^trail%."),"the summary lost the trip kind")
 print("PASS trail and escort episodes go out to the host as scout")
+
+-- The host drops a question with more than eight options unanswered, so the
+-- game never sends one: it counts the refusal, and the support report lists it.
+storage.fed_link.roles,storage.fed_link.session={operation="ready"},"s"
+local nine={}
+for i=1,9 do nine[i]={id="option-"..i,label="Option "..i} end
+assert(not bridge.request("operation","front",1,200,150,"state",nine,"nauvis/0,0"),"a nine-option menu was sent")
+assert(storage.fed_decision_counts.operation.too_many==1 and not storage.fed_link.pending["operation:front"],
+  "a nine-option menu was not counted as too many")
+remote={call=function() return {status="ready",decision_counts=storage.fed_decision_counts} end}
+report.export({index=1,admin=true,print=function() end})
+assert(exported.decision_counts.operation.too_many==1,"the support report lost the too-many count")
+print("PASS a menu of more than eight options is refused and counted")
