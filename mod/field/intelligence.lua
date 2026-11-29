@@ -5,6 +5,7 @@ local groups = require("field.recruitment")
 local experience = require("field.local_experience")
 local survey=require('field.industry_survey')
 local funnel=require('field.funnel')
+local units=require('campaign.brood_units')
 local intel = {}
 local fresh_ticks, report_ticks = 1800, 9600
 -- Trip guards are technical bounds, never a reason to turn home.
@@ -133,7 +134,7 @@ end
 -- covering its objective in the same scan. Defenses are no cards: every seen
 -- weapon becomes a dated defense sighting. Entities stay out of the notes.
 local function inspect(unit,tick,origin,wanted,observe_shift,outside_home)
-  local sight=math.min(36,unit.prototype.vision_distance or 30)
+  local sight=units.sight(unit)
   local seen=contacts.scout_contacts(unit,sight)
   local found,entities,defenses,productive={},{},{},false
   for _,e in ipairs(seen) do

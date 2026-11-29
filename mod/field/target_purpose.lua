@@ -1,6 +1,7 @@
 -- Called on a directly observed objective. Only its own current work and the
 -- public properties of its outputs are evidence of what this facility makes.
 local weapons=require('compat.weapons')
+local units=require('campaign.brood_units')
 local purpose={}
 local turrets={turret=true,['ammo-turret']=true,['electric-turret']=true,['fluid-turret']=true,['artillery-turret']=true}
 local crafting={['assembling-machine']=true,furnace=true,['rocket-silo']=true}
@@ -49,7 +50,7 @@ function purpose.observe(e,observer)
   elseif working and kind=='mining-drill' and observer then
     local resource=e.mining_target
     if resource and resource.valid then
-      local radius=observer.type=='unit' and math.min(36,observer.prototype.vision_distance or 30) or 36
+      local radius=observer.type=='unit' and units.sight(observer) or 36
       local x,y=resource.position.x-observer.position.x,resource.position.y-observer.position.y
       if x*x+y*y<=radius*radius then
         for _,product in ipairs(resource.prototype.mineable_properties.products or {}) do

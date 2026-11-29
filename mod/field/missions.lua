@@ -8,6 +8,7 @@ local combat=require('field.engagements')
 local fronts=require('campaign.front_recruits')
 local battle=require('field.battle')
 local brood=require('campaign.brood')
+local units=require('campaign.brood_units')
 local missions={}
 
 local function near(a,b,radius)
@@ -35,7 +36,7 @@ local function close_distance(op,unit,tick)
   local p=op.destination
   local dx,dy=p.x-unit.position.x,p.y-unit.position.y
   local length=math.sqrt(dx*dx+dy*dy)
-  if length<=4 or length+10>math.min(36,unit.prototype.vision_distance or 30) then return end
+  if length<=4 or length+10>units.sight(unit) then return end
   local past={x=p.x+10*dx/length,y=p.y+10*dy/length}
   if unit.surface.entity_prototype_collides(unit.name,past,false) then past=p end
   op.approaches,op.last_approach=(op.approaches or 0)+1,tick

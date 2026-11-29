@@ -66,7 +66,16 @@ runner.max_health=math.floor(runner.max_health*0.80)
 local armored=brood_unit("big-biter","fed-armored-biter",{r=0.32,g=0.75,b=0.95})
 armored.max_health=math.floor(armored.max_health*1.45)
 armored.movement_speed=armored.movement_speed*0.80
-data:extend{reserve,siege,runner,armored}
+local scout=brood_unit("small-biter","fed-scout-biter",{r=0.85,g=0.85,b=0.85})
+scout.movement_speed=0.30
+scout.vision_distance=40
+scout.max_health=15
+-- The bite has no action, so a scout never deals damage.
+scout.attack_parameters.ammo_type={target_type="entity"}
+-- A Nauvis spawner sends a unit to a native attack once it has absorbed this
+-- much pollution for it. No spawner absorbs that amount, so no native attack takes a scout.
+scout.absorptions_to_join_attack={pollution=1e9}
+data:extend{reserve,siege,runner,armored,scout}
 if mods and (mods.RampantArsenalFork or mods["combat-mechanics-overhaul"] or mods.bobwarfare or mods.bobvehicleequipment) then
   local extended=brood_unit("big-spitter","fed-siege-ii-spitter",{r=0.76,g=0.34,b=1})
   extended.attack_parameters.range=siege.attack_parameters.range+2

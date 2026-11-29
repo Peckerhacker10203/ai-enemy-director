@@ -1,6 +1,7 @@
 local observations = {}
 local weapons=require('compat.weapons')
 local purpose=require('field.target_purpose')
+local units=require('campaign.brood_units')
 local origin_sight = 36
 local families=require("compat.enemy_families")
 
@@ -116,8 +117,7 @@ function observations.front_key(observer,target,visible)
   if not (observer and observer.valid and target and target.valid and observer.surface==target.surface) then
     return 'unknown',0
   end
-  local sight=origin_sight
-  if observer.type=='unit' and observer.prototype then sight=math.min(sight,observer.prototype.vision_distance or 30) end
+  local sight=observer.type=='unit' and observer.prototype and units.sight(observer) or origin_sight
   if distance2(observer.position,target.position)>sight^2 then return 'unknown',0 end
   visible=visible or visible_entities(observer,sight,defenses,48)
   local counts={G=0,L=0,F=0,W=0}
@@ -242,9 +242,7 @@ function observations.scout_contacts(unit,sight)
   return seen
 end
 
-local function sight(unit)
-  return math.min(origin_sight,(unit.prototype and unit.prototype.vision_distance) or 30)
-end
+local sight=units.sight
 function observations.covered(scout,point,seen)
   if distance2(scout.position,point)>sight(scout)^2 then return true end
   seen=seen or scout.surface.find_entities_filtered{position=scout.position,radius=sight(scout),type=defenses,limit=48}
