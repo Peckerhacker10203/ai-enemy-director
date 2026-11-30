@@ -328,7 +328,6 @@ function missions.launch(s,spec,rules,tick)
     if not large then funnel.count("leads_departed",1,"lead") end
   end
   s.missions[op.id]=op
-  combat.touch(s,op.nest.unit_number)
   return op.id,count
 end
 

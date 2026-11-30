@@ -37,56 +37,92 @@ local function consistent(s)
   assert(count==#s.nests and #s.nests==LIMIT,'the registry lost density or index entries')
 end
 
--- 600 new nests on a full registry: the hand clears a used entry once and
--- evicts the first unused one; nests the planner keeps touching stay.
+-- 600 new nests on a full registry: each insert evicts exactly one entry,
+-- the least recently witnessed. Never-witnessed entries go first, in the
+-- order they were registered; nests that keep witnessing stay.
 do
-  local _,s,spawn,combat=world()
-  local touched={}
+  local _,s,spawn=world()
+  local registry=require('field.nest_registry')
+  local witnessing={}
   for i=1,LIMIT do
     local n=spawn(i)
-    if i%2==0 then touched[n.unit_number]=true end
+    if i%2==0 then witnessing[n.unit_number]=true end
   end
   local total=0
   for i=1,600 do
-    for id in pairs(touched) do combat.touch(s,id) end
-    local used,unused={},false
-    for _,e in ipairs(s.nests) do
-      used[e.id]=e.used
-      unused=unused or not e.used
-    end
+    game.tick=i
+    for _,id in ipairs(require('field.ordered').keys(witnessing)) do registry.witness(s,id,i) end
+    local before={}
+    for _,e in ipairs(s.nests) do before[e.id]=e end
     local cost=visits(s,function() spawn(LIMIT+i) end)
-    -- Two laps of the hand, plus the evicted entry's base lookup.
-    assert(cost<=2*LIMIT+1,'an insert visited more than two laps')
     total=total+cost
     local gone={}
-    for id in pairs(used) do if not s.index[id] then gone[#gone+1]=id end end
+    for id in pairs(before) do if not s.index[id] then gone[#gone+1]=id end end
     assert(#gone==1,'one insert must evict exactly one entry')
-    assert(not touched[gone[1]],'a touched nest was evicted')
-    assert(not unused or not used[gone[1]],'a used entry was evicted while an unused one waited')
+    local evicted=before[gone[1]]
+    assert(not witnessing[gone[1]],'a witnessing nest was evicted')
+    for _,e in pairs(before) do
+      assert(e.witnessed or not evicted.witnessed,'a witnessed entry was evicted while a never-witnessed one waited')
+      assert(evicted.witnessed or e.witnessed or e.id>=evicted.id,'never-witnessed entries did not go in registration order')
+    end
   end
-  for id in pairs(touched) do assert(s.index[id],'a touched nest left the registry') end
+  for id in pairs(witnessing) do assert(s.index[id],'a witnessing nest left the registry') end
   consistent(s)
   assert(total/600<=4,'eviction is not amortized constant: '..total/600)
 end
 
+-- An alarm a nest raises and a hit it observes are witnessed at that tick.
+do
+  local f,s,spawn=world()
+  local intel=require('field.intelligence')
+  local a,b=spawn(1),spawn(2)
+  intel.alarm(s,a,70,{experience=true})
+  intel.impact(s,b,f.entity('radar','radar',260,0,f.player),80)
+  assert(s.nests[1].witnessed==70 and s.nests[2].witnessed==80,'an observation was not witnessed')
+end
+
+-- Without never-witnessed entries the least recently witnessed goes first.
+do
+  local _,s,spawn=world()
+  local registry=require('field.nest_registry')
+  local nests={}
+  for i=1,LIMIT do nests[i]=spawn(i) end
+  for i=1,LIMIT do registry.witness(s,nests[i].unit_number,i) end
+  registry.witness(s,nests[2].unit_number,1000)
+  game.tick=1000
+  local newcomer=spawn(LIMIT+1)
+  assert(not s.index[nests[1].unit_number],'the least recently witnessed entry stayed')
+  registry.witness(s,newcomer.unit_number,1001)
+  spawn(LIMIT+2)
+  assert(not s.index[nests[3].unit_number] and s.index[nests[2].unit_number] and s.index[newcomer.unit_number],
+    'a newer witness did not protect its entry')
+  consistent(s)
+end
+
 -- A base whose notebook holds a card younger than report_ticks keeps its
--- nests through 10,000 spawn events; once the card ages out it may go.
+-- nests through 10,000 spawn events while it is the least recently witnessed;
+-- once the card ages out it goes. Every other nest witnesses on arrival.
 do
   local f,s,spawn,_,bases=world()
   local intel=require('field.intelligence')
+  local registry=require('field.nest_registry')
   local guarded=spawn(1)
   intel.impact(s,guarded,f.entity('radar','radar',160,0,f.player),0)
-  assert(#bases.book(s,guarded).cards==1)
-  for i=2,LIMIT do spawn(i) end
+  assert(#bases.book(s,guarded).cards==1 and s.nests[1].witnessed==0)
+  local function arrive(i)
+    local n=spawn(i)
+    registry.witness(s,n.unit_number,game.tick+1)
+  end
+  for i=2,LIMIT do arrive(i) end
   for i=1,10000 do
     game.tick=math.floor(i*bases.report_ticks/10000)
-    spawn(LIMIT+i)
+    arrive(LIMIT+i)
     assert(s.index[guarded.unit_number],'a nest with a fresh card was evicted')
   end
   consistent(s)
   local id=bases.of(s,guarded).id
   game.tick=bases.report_ticks+1
-  for i=1,2*LIMIT do spawn(LIMIT+10000+i) end
+  arrive(LIMIT+10001)
   assert(not s.index[guarded.unit_number] and not s.bases[id],'an expired card still protected its base')
   consistent(s)
 end
@@ -152,17 +188,16 @@ do
   consistent(s)
 end
 
--- Visits are no use: a nest the census samples on every pass is evicted
--- after one lap without use, while a drafted origin keeps its place.
+-- Visits witness nothing: a nest the census samples on every pass is
+-- evicted in its turn, while a nest that witnessed something keeps its place.
 do
-  local _,s,spawn,combat=world()
+  local _,s,spawn=world()
+  local registry=require('field.nest_registry')
   local budget=require('campaign.wave_budget')
   local rules=budget.rules{difficulty='medium'}
   local bank=budget.new(0,rules)
   local nests={}
   for i=1,LIMIT do nests[i]=spawn(i) end
-  combat.migrate(s)
-  for _,e in ipairs(s.nests) do e.used=true end
   local drafted=nests[2]
   local tick=1800
   local function census()
@@ -172,13 +207,13 @@ do
   end
   for i=1,2 do
     census()
-    combat.touch(s,drafted.unit_number)
+    registry.witness(s,drafted.unit_number,tick)
     local cost=visits(s,function() spawn(LIMIT+i) end)
-    assert(cost<=2*LIMIT+1,'an insert visited more than two laps')
+    assert(cost<=LIMIT+1,'an insert visited more than one lap')
   end
   assert(not s.index[nests[1].unit_number] and not s.index[nests[3].unit_number],
     'a nest only the census visited kept its place')
-  assert(s.index[drafted.unit_number],'a drafted origin was evicted')
+  assert(s.index[drafted.unit_number],'a witnessing nest was evicted')
   consistent(s)
 end
 
@@ -199,13 +234,19 @@ do
   consistent(s)
 end
 
--- Old registries count every entry as used.
+-- Registries from second-chance eviction line their entries up as never
+-- witnessed, in slot order, and drop the use flag and the hand.
 do
   local _,s,spawn,combat=world()
   for i=1,4 do spawn(i) end
-  for _,e in ipairs(s.nests) do e.used=nil end
+  s.queues,s.replace=nil,1
+  for _,e in ipairs(s.nests) do e.used,e.queue,e.older,e.newer=true,nil,nil,nil end
   combat.migrate(s)
-  for _,e in ipairs(s.nests) do assert(e.used==true,'migration left an entry unused') end
+  assert(s.replace==nil and s.queues.fresh.oldest==s.nests[1].id and s.queues.fresh.newest==s.nests[4].id)
+  for i,e in ipairs(s.nests) do
+    assert(e.used==nil and e.queue=='fresh','migration kept the use flag')
+    assert(e.newer==(s.nests[i+1] and s.nests[i+1].id),'migration lost the slot order')
+  end
 end
 
-print('PASS nest registry: clock eviction, protected bases, refused inserts, bounded visits, visits without use, scent rows and migration')
+print('PASS nest registry: least recently witnessed eviction, protected bases, refused inserts, bounded visits, visits without witness, scent rows and migration')

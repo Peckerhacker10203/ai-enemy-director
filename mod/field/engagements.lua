@@ -24,13 +24,12 @@ local OPERATION_TICKS = 3600
 
 function engagements.state()
   if not storage.fed_combat then
-    storage.fed_combat = {nests={}, index={}, scan=1, replace=1, offer=1, operations={}, alarms=0}
+    storage.fed_combat = {nests={}, index={}, scan=1, offer=1, operations={}, alarms=0}
   end
   return storage.fed_combat
 end
 
 local remember=registry.remember
-engagements.touch=registry.touch
 engagements.migrate=registry.migrate
 
 function engagements.on_spawned(event)
@@ -160,7 +159,6 @@ local function start(s,rules,tick,nest,target,kind,model,group,first,count,trip,
   intelligence.observe_industry(op,tick)
   s.operations[op.id] = op
   funnel.count("raids_launched",1,op.kind)
-  engagements.touch(s,nest.unit_number)
   return op.id, count
 end
 

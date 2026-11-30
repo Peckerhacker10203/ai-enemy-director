@@ -22,7 +22,13 @@ local ordered=require('field.ordered')
 local bases=require('field.bases')
 local arrival=require('field.arrival')
 local orders=require('campaign.wave_orders')
+local map_rules=require('campaign.map_rules')
+local budget=require('campaign.wave_budget')
 local waves={limit=256,poll_budget=4,stale_ticks=3600,stale_limit=2,home_radius=8}
+-- waves and adoption need each other: each publishes itself before it loads
+-- the other, so either may load first and both stay single.
+package.loaded['campaign.waves']=waves
+local adoption=require('campaign.wave_adoption')
 
 local LIMIT,BUDGET,STALE,STALE_LIMIT=waves.limit,waves.poll_budget,waves.stale_ticks,waves.stale_limit
 local SPACING=limits.spacing
@@ -215,8 +221,10 @@ function waves.on_command_completed(event)
   return true
 end
 
--- Adoption (Task 6) decides here which gathered vanilla groups become waves.
+-- A vanilla group finished gathering: adoption decides whether it becomes a wave.
 function waves.on_gathered(event)
+  local options=map_rules.get()
+  if options then adoption.adopt(event.group,event.tick,budget.rules(options)) end
 end
 
 function waves.on_destroyed(event)
@@ -252,7 +260,10 @@ function waves.unit_removed(event)
   if wave then lose(wave,event.unit) end
 end
 
+-- A recon unit the engine adds to a group goes back to its party; any other
+-- unit joining a wave is tracked.
 function waves.unit_added(event)
+  if adoption.guard(event.unit,event.tick) then return end
   local wave=wave_of(event.group)
   if not wave or wave.members[event.unit.unit_number] then return end
   wave.members[event.unit.unit_number]=true

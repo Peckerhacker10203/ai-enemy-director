@@ -297,6 +297,7 @@ function intel.impact(s,n,target,tick)
   local book,base=bases.book(s,n)
   if not book then return end
   field_hit(book,base.anchor,n,target.unit_number,target.name,target.type,target.position,target.health,tick,tick,tick)
+  registry.witness(s,n.unit_number,tick)
 end
 
 local function migrate_hits(entry,book,anchor,n,tick)
@@ -847,14 +848,14 @@ local function deliver_relay(s,op,tick,learn)
   if copy.alarm and learn then
     copy.foreign=true
     record(book.alarms,copy,kept.alarms)
-  elseif not copy.alarm and accept(book,copy,learn,base.anchor,tick) then registry.touch(s,to.unit_number) end
+  elseif not copy.alarm and accept(book,copy,learn,base.anchor,tick) then registry.witness(s,to.unit_number,tick) end
   return true
 end
 
--- A delivered card is use of the member nest that received it.
-local function delivered(s,member,kind)
+-- A delivered card is witnessed by the member nest that received it.
+local function delivered(s,member,kind,tick)
   funnel.count("cards_delivered",1,kind)
-  registry.touch(s,member.unit_number)
+  registry.witness(s,member.unit_number,tick)
 end
 
 -- The best card goes in last and leads the notebook. Count the cards that
@@ -867,7 +868,7 @@ local function deliver_sightings(s,member,book,cards,defenses,from,tick,learn,ki
     if tick-card.seen<=report_ticks and accept(book,card,learn,from,tick) then filed[#filed+1]=card end
   end
   for _,card in ipairs(filed) do
-    if get(book.cards,card.id)==card then delivered(s,member,kind) end
+    if get(book.cards,card.id)==card then delivered(s,member,kind,tick) end
   end
   for i=#defenses,1,-1 do record(book.defenses,defenses[i],kept.defenses) end
 end
@@ -889,7 +890,7 @@ local function deliver_home(s,book,anchor,notes,op,tick,learn)
     if learn and not op.legacy_profile and survey.returned(book,op.spec.subject,verdict,tick) and verdict=='interrupted'
        and card and tick-card.seen<=fresh_ticks then
       op.confirmed_supply_goal=card.id
-      if accept(book,card,true,anchor,tick) then delivered(s,op.nest,op.spec.kind) end
+      if accept(book,card,true,anchor,tick) then delivered(s,op.nest,op.spec.kind,tick) end
     end
     return {outcome='success',reason='Returned industry survey: '..verdict}
   end
@@ -1212,6 +1213,7 @@ function intel.alarm(s,n,tick,rules)
     record(book.alarms,{id="alarm-"..n.unit_number.."-"..tick,origin=n.unit_number,seen=tick,
       alarm=true,hops=0,trail={n.unit_number}},kept.alarms)
     own.last_alarm=tick
+    registry.witness(s,n.unit_number,tick)
   end
 end
 

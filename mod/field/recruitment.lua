@@ -2,15 +2,16 @@ local groups = {}
 local brood=require("campaign.brood_units")
 local tech=require("campaign.brood_technology")
 
-local function pledged(id)
+-- The live party (operation, mission or colony job) the unit is pledged to,
+-- or nil. A unit is pledged to at most one party.
+function groups.pledged(id)
   local s=storage and storage.fed_combat
   if s then
-    for _,op in pairs(s.operations or {}) do if op.recruits and op.recruits[id] then return true end end
-    for _,trip in pairs(s.missions or {}) do if trip.recruits and trip.recruits[id] then return true end end
+    for _,op in pairs(s.operations or {}) do if op.recruits and op.recruits[id] then return op end end
+    for _,trip in pairs(s.missions or {}) do if trip.recruits and trip.recruits[id] then return trip end end
   end
   local colonies=storage and storage.fed_colonies
-  for _,m in pairs(colonies and colonies.missions or {}) do if m.members and m.members[id] then return true end end
-  return false
+  for _,m in pairs(colonies and colonies.missions or {}) do if m.members and m.members[id] then return m end end
 end
 
 -- Scouts serve reconnaissance only: raids, leads, defense and colony jobs never take them.
@@ -24,7 +25,7 @@ function groups.eligible(unit, nest, defending_against, allowed)
   local ai = unit.commandable
   if not ai or ai.parent_group or not unit.ai_settings.join_attacks or
     (ai.spawner and ai.spawner ~= nest) then return false end
-  if pledged(unit.unit_number) then return false end
+  if groups.pledged(unit.unit_number) then return false end
   local origin=not ai.spawner and brood.origin(unit)
   if origin and origin~=nest.unit_number then return false end
   local distraction = ai.distraction_command

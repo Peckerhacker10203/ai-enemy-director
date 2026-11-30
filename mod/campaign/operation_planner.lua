@@ -283,7 +283,6 @@ local function origins(s,priority,tick,rules)
     s.offer=s.offer%#s.nests+1
     if e~=priority and e~=sighting and e~=scent then entries[#entries+1]=e end
   end
-  for _,e in ipairs(entries) do engagements.touch(s,e.id) end
   return entries,sighting~=nil
 end
 

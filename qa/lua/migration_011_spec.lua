@@ -149,7 +149,7 @@ local s,state=storage.fed_combat,storage.fed_director
 local bases=require('field.bases')
 local base=assert(bases.of(s,west),'the migration formed no base')
 assert(bases.of(s,east)==base and #base.members==2,'neighbouring nests did not form one base')
-for _,e in ipairs(s.nests) do assert(e.used==true and e.notebook==nil,'a registry entry kept its 0.11 shape') end
+for _,e in ipairs(s.nests) do assert(e.used==nil and e.queue=='fresh' and e.notebook==nil,'a registry entry kept its 0.11 shape') end
 local ids={}
 for _,c in ipairs(base.book.cards) do ids[c.id]=true end
 assert(ids[90] and ids[96] and not ids[95],'per-nest notebooks did not merge into the base without defense cards')

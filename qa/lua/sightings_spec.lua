@@ -94,9 +94,9 @@ do
     "Turrets in view should become dated defense sightings")
   -- Delivery stores every card and offers two leads for distinct targets, best first.
   u.position=point(0)
-  s.nests[1].used=false
+  s.nests[1].witnessed=nil
   assert(step(s,op,u,120,true).outcome=="success")
-  assert(s.nests[1].used,"A delivered card did not count as use of the receiving nest")
+  assert(s.nests[1].witnessed==120,"A delivered card was not witnessed by the receiving nest")
   local book=require("field.bases").book(s,s.nests[1].nest)
   assert(#book.cards==2 and book.cards[1].id==machine.unit_number,"Delivery lost a carried card")
   assert(funnel.status().cards_delivered==2 and funnel.status().by_kind.cards_delivered.scout==2,
@@ -107,9 +107,8 @@ do
     "Expected two ranked leads")
   -- A repeated delivery of the same dated cards stores and counts nothing new.
   op.field_notes.stage="home"
-  s.nests[1].used=false
   assert(step(s,op,u,130,true).outcome=="success" and funnel.status().cards_delivered==2)
-  assert(not s.nests[1].used,"A delivery without a new card counted as use")
+  assert(s.nests[1].witnessed==120,"A delivery without a new card was witnessed")
 end
 print("PASS observed cover ranks a guarded plant below an open workshop; delivery stores all cards and two leads")
 
