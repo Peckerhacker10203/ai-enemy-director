@@ -102,7 +102,7 @@ dotnet run --project qa/ReflectionChecks/ReflectionChecks.csproj
 
 ## Release archives
 
-`python -B qa/publication_archives.py --factorio-series 2.1` verifies a staged release: archive names, checksums, the game ZIP embedded in the host download, the host's runtime contract and the gallery panels referenced by the README. The release workflow runs it for both editions.
+`python -B qa/publication_archives.py --factorio-series 2.1` verifies a staged release: archive names, checksums, the game ZIP embedded in the host download, the host's runtime contract and each gallery panel with its link on the page that shows it. The release workflow runs it for both editions.
 
 ## Results: scouting loop
 
