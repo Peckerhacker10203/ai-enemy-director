@@ -11,4 +11,10 @@ function decisions.at_staging(s,wave,tick)
   return {target=wave.target,hold=hold,steps=orders.plan_default(s,wave,tick)}
 end
 
+-- The composition of the base's next clutch (5.5.3): the default is "nests",
+-- the base's own spawn by evolution. Task 22 ranks the presets.
+function decisions.composition(s,base,tick)
+  return 'nests'
+end
+
 return decisions

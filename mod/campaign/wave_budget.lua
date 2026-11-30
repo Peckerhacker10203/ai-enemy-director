@@ -267,6 +267,13 @@ function director.scent_origins(state,registry,tick)
   return origins
 end
 
+-- Scouts hatch where long scouting starts: at the most polluted nest,
+-- otherwise at the first nest of the origin window.
+function director.scout_nursery(state,registry,tick)
+  local e=director.scent_origins(state,registry,tick)[1] or registry.nests[registry.offer]
+  return e and e.nest
+end
+
 -- The dying nest must be registered. A second living observer in sight, or
 -- its own recent close-range alarm, is evidence that the loss was observed.
 function director.nest_lost(state,registry,n,tick,rules)

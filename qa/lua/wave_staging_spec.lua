@@ -287,6 +287,7 @@ do
   end
   assert(wave.phase=='dispatched' and second and second.target==wave.target,'the 160-slot wave did not split')
   assert(wave.slots==80 and second.slots==80 and wave.dispatch_slots==80 and second.dispatch_slots==80)
+  assert(second.mix=='nests' and second.mix==wave.mix,'the second group does not carry the mix of the wave')
   assert(g.command.type==defines.command.compound)
   local c=second.group.command
   assert(c.type==defines.command.stop and c.ticks_to_wait==60,'the second group did not wait 60 ticks')

@@ -9,7 +9,7 @@ local player_notice = require("interface.player_notice")
 local budget = require("campaign.wave_budget")
 local brood = require("campaign.brood")
 local planner = require("campaign.operation_planner")
-local assault = require("campaign.assault")
+local cycle = require("campaign.wave_cycle")
 local waves = require("campaign.waves")
 local engagements = require("field.engagements")
 local session = require("inference.map_session")
@@ -56,7 +56,7 @@ local function initialize()
   if not storage.fed_director then storage.fed_director = budget.new(game.tick,budget.rules(options)) end
   budget.migrate(storage.fed_director)
   brood.migrate()
-  assault.migrate()
+  cycle.migrate()
   waves.migrate()
   if not storage.fed_generation then storage.fed_generation = 1 end
   if technology.invalidate then technology.invalidate() end
@@ -314,6 +314,8 @@ script.on_nth_tick(15, function(event)
   if event.tick%60==0 and (rules.model_missions or storage.fed_brood) then
     brood.update(event.tick,rules,planner.scout_nursery(event.tick))
   end
+  -- Hatched Director clutches form their waves after the brood's minute.
+  if commanding and event.tick%60==0 then cycle.update(engagements.state(),event.tick,rules) end
   if not options.reference and not storage.fed_link.roles and next(state.booked)==nil and next(state.recon_booked)==nil then
     return
   end
@@ -417,7 +419,6 @@ remote.add_interface("factorio-enemy-director", {
     result.turret_reaction = turret_reaction.status()
     result.colonies=colonies.status()
     result.brood=brood.status(nil,nil,game.tick)
-    result.assaults=assault.status()
     result.waves=waves.status()
     local profile=storage.fed_compatibility
     if profile then
