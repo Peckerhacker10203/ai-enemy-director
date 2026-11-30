@@ -53,8 +53,8 @@ A scout sees 40 tiles. Base-game turret reach is 18 tiles for the gun turret, 24
 
 - **Every player** needs the game mod, on Windows or Linux. Multiplayer guests get it by syncing with the server.
 - **The host** (a solo player or the multiplayer host) runs the models on **Windows x64** with the **.NET 10 Desktop Runtime x64**. Setup downloads about 1.55 GB of model weights for the default **Dual** mode or 449 MB for **Compact**, plus the inference runtime. The models run on a supported GPU or on the CPU.
-- **The map** needs hostile nests on Nauvis and peaceful mode off. Base Factorio and Space Age both work.
-- **Mother Brain** is optional and off by default. A host can connect an OpenAI-compatible endpoint that plans across fronts.
+- **The map** needs hostile nests on Nauvis and peaceful mode off. Base Factorio and Space Age both work. Run the Director as the only enemy AI controller; **Rampant**, **Rampant, fixed** and **Enhanced Enemy AI** are unsupported alongside it.
+- **Mother Brain** is optional and off by default. A host can connect an OpenAI-compatible endpoint that plans across fronts. That endpoint receives a compact game report and, only if enabled, a sketch of observed positions.
 
 ## Quick start
 
