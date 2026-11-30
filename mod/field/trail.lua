@@ -899,7 +899,7 @@ end
 -- or on the way out a spent budget (judged every 60 ticks), ends where the
 -- scout stands. A defended line turns the trail into a perimeter probe. The
 -- first damage turns it home at once.
-function trail.step(s,op,unit,tick,arrived,rules,sighted)
+function trail.step(s,op,unit,tick,arrived,rules)
   local notes=op.field_notes
   local t=notes.trail
   if notes.stage=='back' then

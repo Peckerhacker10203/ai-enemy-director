@@ -1002,7 +1002,6 @@ end
 -- out turns it home like a full scan.
 local function follow_trail(s,op,unit,tick,arrived,rules)
   local notes=op.field_notes
-  local sighted
   if notes.stage=='out' and (arrived or tick%60==0) then
     local cards,_,defenses=inspect(unit,tick,op.nest.unit_number,nil,false,op.nest.position)
     if #cards>0 or #defenses>0 then
@@ -1021,13 +1020,13 @@ local function follow_trail(s,op,unit,tick,arrived,rules)
       file_defenses(notes,defenses)
       notes.bearer=unit.unit_number
     end
-    sighted=trail.sight(notes,defenses)
+    trail.sight(notes,defenses)
     trail.viewed(notes,unit)
     -- On the way out a full read judges nothing either; on the way home the
     -- scout only chooses among its own trail points.
     if defenses.blind and notes.stage=='out' then return trail.return_home(op,unit,'blind') end
   end
-  return trail.step(s,op,unit,tick,arrived,rules,sighted)
+  return trail.step(s,op,unit,tick,arrived,rules)
 end
 
 function intel.step(s,op,unit,tick,arrived,rules)

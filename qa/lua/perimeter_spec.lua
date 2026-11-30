@@ -1353,5 +1353,10 @@ do
   u.position=point(45,8)
   local result=step(s,op,u,75,false)
   assert(result,"A drift into a seen gun's reach + 8 between two checks was not judged")
+  -- The leg ends where the scout stands, and the next walk is planned from
+  -- there; that spot lies inside the margin, so it is no trail point home.
+  assert(result.position and t.goal and near(t.goal,result.position),"No walk was planned where the leg ended")
+  assert(keeps_margin(t,u.position,result.position),"The walk planned where the leg ended comes closer to a seen turret")
+  for _,p in ipairs(t.legs) do assert(not near(p,point(45,8)),"A spot inside the margin became a trail point home") end
 end
 print("PASS a scout that drifts into a seen gun's reach + 8 on its way out is judged at once")
