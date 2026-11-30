@@ -192,8 +192,7 @@ function trail.begin(op,routes,tick)
   if not best then return {outcome='failure',reason='No ground around the nest to follow a trail'} end
   -- The trip remembers where it was sent: the heading and the first leg's end.
   local t={heading=best.heading,legs={},turrets={},flat=0,out=1,walk={kind='leg',flat=0},mean={x=0,y=0},goal=best.position,
-    margin=open and margin or wide_margin,sent={heading=best.heading,position=point(best.position)},
-    since={tick=tick,from=point(unit.position)}}
+    margin=open and margin or wide_margin,sent={heading=best.heading,position=point(best.position)}}
   steer(t,best.heading)
   op.field_notes.trail=t
   return {position=point(best.position)}
@@ -773,34 +772,13 @@ function trail.return_home(op,unit,reason)
   return homeward(op,unit)
 end
 
--- Every walk out adds the ground it covered and the ticks it took to the
--- trip's pace, whether it arrived or was cancelled.
-local function paced(t,unit,tick)
-  local since=t.since
-  if not since then return end
-  local walked=t.pace or {tiles=0,ticks=0}
-  walked.tiles=walked.tiles+math.sqrt(dist2(since.from,unit.position))
-  walked.ticks=walked.ticks+tick-since.tick
-  t.pace,t.since=walked,nil
-end
-
--- The party walks home at its slowest member's speed or, once its walks out
--- have covered a leg, at the pace they kept when that is slower: a group walk
--- around water and obstacles makes far less ground than the unit's speed.
-local function speed(op,t)
-  local slowest=deadlines.slowest(op.group.members)
-  local walked=t.pace
-  if walked and walked.tiles>=leg and walked.ticks>0 then return math.min(slowest,walked.tiles/walked.ticks) end
-  return slowest
-end
-
 -- The walk home along the trail would end the mission budget: the deadline
--- less a 600-tick reserve.
+-- less a 600-tick reserve. The party walks at its slowest member's speed.
 local function spent(op,t,unit,tick)
   local path={unit.position}
   for i=#t.legs,1,-1 do path[#path+1]=t.legs[i] end
   path[#path+1]=op.origin
-  return tick+deadlines.length(path)/speed(op,t)*return_slack+return_margin>=op.deadline-reserve
+  return tick+deadlines.length(path)/deadlines.slowest(op.group.members)*return_slack+return_margin>=op.deadline-reserve
 end
 
 -- One step of a trail scout, after intelligence has filed what it sees. On
@@ -822,7 +800,6 @@ function trail.step(s,op,unit,tick,arrived,rules,sighted)
     if (tick%60~=0 or not spent(op,t,unit,tick)) and clear(t,unit.position,t.goal,t.perimeter~=nil) then return end
   end
   settle(t,arrived,unit.position,arrived and not notes.stop)
-  paced(t,unit,tick)
   t.legs[#t.legs+1]=point(unit.position)
   -- A spent budget turns the scout home, but a perimeter probe first checks
   -- for the one look walk the trip may extend its budget for.
@@ -836,7 +813,7 @@ function trail.step(s,op,unit,tick,arrived,rules,sighted)
     op.deadline=op.deadline+look_extension
     funnel.count('look_extensions',1,op.spec.kind)
   end
-  t.goal,t.since=p,{tick=tick,from=point(unit.position)}
+  t.goal=p
   return {position=point(p)}
 end
 
