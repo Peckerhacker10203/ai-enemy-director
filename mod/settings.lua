@@ -24,6 +24,10 @@ data:extend{
     default_value = 'map-default', allowed_values = {'map-default', 'easy', 'medium', 'hard', 'nightmare'}, order = 'b-a-a'
   },
   {
+    type = 'string-setting', name = 'fed-native-roles', setting_type = 'startup',
+    default_value = 'default', allowed_values = {'default', 'reduced', 'off'}, order = 'b-a-c'
+  },
+  {
     type = 'bool-setting', name = 'fed-native-map-pacing', setting_type = 'runtime-global',
     default_value = false, order = 'b-a-b'
   },
