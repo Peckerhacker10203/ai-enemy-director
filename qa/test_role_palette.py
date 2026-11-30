@@ -75,6 +75,16 @@ class RolePaletteTests(unittest.TestCase):
         found = self.failures('"#2d363d","#1f2429"', '"#2d363d","#303030"')
         self.assertNotIn("FAIL tier 5 tint1", "\n".join(found))
 
+    def test_tier_four_and_five_too_alike(self):
+        found = self.failures('"#2d363d","#1f2429"', '"#2d363d","#283138"')
+        self.assertEqual(len(found), 1, found)
+        self.assertTrue(found[0].startswith("FAIL neighboring tiers: tank T4 #2d363d - tank T5 #283138: dE00 1.60"))
+
+    def test_a_tier_five_body_on_a_vanilla_tint(self):
+        found = self.failures('"#2d363d","#1f2429"', '"#2d363d","#3a2a10"')
+        self.assertIn("FAIL against vanilla: tank T5 #3a2a10 - behemoth-spitter [0.3, 0.2, 0.06, 1]: dE00 5.549",
+                      "\n".join(found))
+
     def test_an_accent_on_a_vanilla_tint(self):
         found = self.failures('"#27231e",accent="#ad7e2d"', '"#27231e",accent="#cc7300"')
         self.assertIn("FAIL accent against vanilla: runner accent #cc7300 - small-spitter", "\n".join(found))
