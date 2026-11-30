@@ -4,12 +4,9 @@
 -- group goes back to its party in the same tick. The wave belongs to the
 -- base whose anchor is nearest its gathering position within 64 tiles.
 -- The group's native command destination is never read: where the engine
--- meant to go is not witnessed.
-local adoption={spawner_radius=32,base_radius=64}
--- waves and adoption need each other: each publishes itself before it loads
--- the other, so either may load first and both stay single.
-package.loaded['campaign.wave_adoption']=adoption
-local waves=require('campaign.waves')
+-- meant to go is not witnessed. The wave layer depends on adoption, never the
+-- reverse: it hands in the two wave services adoption needs (register,
+-- is_wave).
 local groups=require('field.recruitment')
 local registry=require('field.nest_registry')
 local engagements=require('field.engagements')
@@ -17,6 +14,7 @@ local map_rules=require('campaign.map_rules')
 local units=require('campaign.brood_units')
 local brood=require('campaign.brood')
 local ordered=require('field.ordered')
+local adoption={spawner_radius=32,base_radius=64}
 
 local SPAWNER_RADIUS,BASE_RADIUS=adoption.spawner_radius,adoption.base_radius
 
@@ -56,9 +54,10 @@ end
 -- of waves: one with a script-driven party group stays with it; one pledged
 -- to a party is given a group command back to that party's group; a scout
 -- pledged to no party is released to its nest. True when the unit was kept out.
-function adoption.guard(unit,tick)
+-- is_wave(group) names the commanded waves, whose script flag is never read.
+function adoption.guard(unit,tick,is_wave)
   local parent=unit.commandable.parent_group
-  if parent and parent.valid and not waves.state().records[parent.unique_id] and parent.is_script_driven then return true end
+  if parent and parent.valid and not is_wave(parent) and parent.is_script_driven then return true end
   local party=groups.pledged(unit.unit_number)
   if party then
     local home=party.group
@@ -100,19 +99,20 @@ local function nearest_base(s,surface,p)
   return best
 end
 
--- Adopts the gathered group as a wave, or returns nil. Recon units leave it
--- first, by unit number; the group's spawner joins the nest registry.
-function adoption.adopt(group,tick,rules)
+-- Adopts the gathered group as a wave through register(group, base_id, tick)
+-- and returns the wave, or returns nil. Recon units leave the group first, by
+-- unit number; the group's spawner joins the nest registry.
+function adoption.adopt(group,tick,rules,register,is_wave)
   if not adoption.eligible(group,map_rules.get()) then return end
   local members=group.members
   table.sort(members,function(a,b) return a.unit_number<b.unit_number end)
-  for _,unit in ipairs(members) do adoption.guard(unit,tick) end
+  for _,unit in ipairs(members) do adoption.guard(unit,tick,is_wave) end
   if #group.members==0 then return end
   local s=engagements.state()
   local nest=spawner_of(group)
   if nest then registry.remember(s,nest,tick) end
   local base=nearest_base(s,group.surface.index,group.position)
-  return waves.register(group,base and base.id,tick)
+  return register(group,base and base.id,tick)
 end
 
 return adoption

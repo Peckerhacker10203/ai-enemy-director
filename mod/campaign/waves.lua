@@ -24,11 +24,8 @@ local arrival=require('field.arrival')
 local orders=require('campaign.wave_orders')
 local map_rules=require('campaign.map_rules')
 local budget=require('campaign.wave_budget')
-local waves={limit=256,poll_budget=4,stale_ticks=3600,stale_limit=2,home_radius=8}
--- waves and adoption need each other: each publishes itself before it loads
--- the other, so either may load first and both stay single.
-package.loaded['campaign.waves']=waves
 local adoption=require('campaign.wave_adoption')
+local waves={limit=256,poll_budget=4,stale_ticks=3600,stale_limit=2,home_radius=8}
 
 local LIMIT,BUDGET,STALE,STALE_LIMIT=waves.limit,waves.poll_budget,waves.stale_ticks,waves.stale_limit
 local SPACING=limits.spacing
@@ -221,10 +218,20 @@ function waves.on_command_completed(event)
   return true
 end
 
+local function wave_of(group)
+  local s=storage.fed_waves
+  return s and group and group.valid and s.records[group.unique_id]
+end
+
+-- True when the group is a commanded wave.
+function waves.is_wave(group)
+  return wave_of(group) and true or false
+end
+
 -- A vanilla group finished gathering: adoption decides whether it becomes a wave.
 function waves.on_gathered(event)
   local options=map_rules.get()
-  if options then adoption.adopt(event.group,event.tick,budget.rules(options)) end
+  if options then adoption.adopt(event.group,event.tick,budget.rules(options),waves.register,waves.is_wave) end
 end
 
 function waves.on_destroyed(event)
@@ -244,11 +251,6 @@ local function lose(wave,unit)
   waves.state().marked[wave.id]=true
 end
 
-local function wave_of(group)
-  local s=storage.fed_waves
-  return s and group and group.valid and s.records[group.unique_id]
-end
-
 function waves.entity_died(event)
   local commandable=event.entity.commandable
   local wave=wave_of(commandable and commandable.parent_group)
@@ -263,7 +265,7 @@ end
 -- A recon unit the engine adds to a group goes back to its party; any other
 -- unit joining a wave is tracked.
 function waves.unit_added(event)
-  if adoption.guard(event.unit,event.tick) then return end
+  if adoption.guard(event.unit,event.tick,waves.is_wave) then return end
   local wave=wave_of(event.group)
   if not wave or wave.members[event.unit.unit_number] then return end
   wave.members[event.unit.unit_number]=true

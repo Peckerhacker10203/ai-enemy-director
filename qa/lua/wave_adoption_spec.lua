@@ -147,7 +147,7 @@ do
   local member=unit(home)
   party.add_member(member)
   local before=member.commandable.command
-  assert(adoption.guard(member,31)==true and member.commandable.command==before and member.commandable.parent_group==party)
+  assert(adoption.guard(member,31,waves.is_wave)==true and member.commandable.command==before and member.commandable.parent_group==party)
   -- The engine adds a pledged unit to a gathering vanilla group.
   local gathering=vanilla{unit(home)}
   gathering.add_member(escort)
@@ -157,7 +157,7 @@ do
   local extra=unit(home)
   g.add_member(extra)
   waves.unit_added{group=g,unit=extra,tick=33}
-  assert(wave.members[extra.unit_number] and not adoption.guard(extra,33))
+  assert(wave.members[extra.unit_number] and not adoption.guard(extra,33,waves.is_wave))
   s.missions,s.operations={},{}
 end
 print('PASS recon units go back to their party in the same tick and never join a wave')
