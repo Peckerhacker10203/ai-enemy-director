@@ -266,7 +266,7 @@ function waves.entity_died(event)
   local commandable=event.entity.commandable
   local wave=wave_of(commandable and commandable.parent_group)
   if not wave then return end
-  if wave.members[event.entity.unit_number] then notes.death(wave,event.entity,event.damage_type,event.tick) end
+  if wave.members[event.entity.unit_number] then notes.death(wave,event.entity,event.damage_type,waves.slots(event.entity)) end
   lose(wave,event.entity)
 end
 
@@ -335,15 +335,30 @@ local function recount(wave)
   wave.members,wave.slots=present,slots
 end
 
-local function check(wave,tick)
-  local g=wave.group
-  if not g.valid then
-    if next(wave.members)==nil then return waves.dead(wave,tick) end
-    return remove(wave)
+-- Settles the wave's members: an invalid group or no tracked member left ends
+-- the record, under 1 slot the wave dissolves. True while the wave stays.
+local function settle(wave,tick)
+  if not wave.group.valid then
+    if next(wave.members)==nil then waves.dead(wave,tick) else remove(wave) end
+    return false
   end
   recount(wave)
-  if next(wave.members)==nil then return waves.dead(wave,tick) end
-  if wave.slots<1 then return waves.dissolve(wave,'small') end
+  if next(wave.members)==nil then
+    waves.dead(wave,tick)
+    return false
+  end
+  if wave.slots<1 then
+    waves.dissolve(wave,'small')
+    return false
+  end
+  return true
+end
+
+-- A budgeted visit: the members are settled, the wave observes and delivers,
+-- and a stale wave gets its next step or is released.
+local function check(wave,tick)
+  if not settle(wave,tick) then return end
+  local g=wave.group
   local s=storage.fed_combat
   notes.observe(s,wave,tick)
   notes.deliver(s,wave,tick)
@@ -359,8 +374,9 @@ local function check(wave,tick)
   end
 end
 
--- Safety net, every 15-tick slot: every wave a member event marked, plus at
--- most 4 other records round-robin by unique_id. Returns the waves checked.
+-- Safety net, every 15-tick slot: every wave a member event marked has its
+-- members settled, and at most 4 other records round-robin by unique_id get
+-- the full check (with the scan and the delivery). Returns the waves checked.
 function waves.poll(tick,rules)
   local s=waves.state()
   local checked,n={},0
@@ -369,7 +385,7 @@ function waves.poll(tick,rules)
     checked[id]=true
     local wave=s.records[id]
     if wave then
-      check(wave,tick)
+      settle(wave,tick)
       n=n+1
     end
   end

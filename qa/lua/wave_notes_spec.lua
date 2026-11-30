@@ -6,7 +6,8 @@ local function dist(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 local enemy={name='enemy',index=2,get_friend=function() return false end,get_cease_fire=function() return false end}
 local player={name='player',index=1}
 game={tick=0,forces={enemy=enemy,player=player,neutral={}}}
-prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}},mod_data={}}
+prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}},
+  mod_data={['fed-roles']={data={units={['fed-tank-biter-3']={slots=3}}}}}}
 defines={entity_status={working=1,no_power=2},
   command={attack=1,go_to_location=2,compound=3,group=4,attack_area=5,wander=6,build_base=7,flee=8,stop=9},
   distraction={none=0,by_enemy=1,by_anything=3,by_damage=4},compound_command={return_last=2},
@@ -72,8 +73,8 @@ local notes=require('campaign.wave_notes')
 local deaths=require('campaign.death_memory')
 local contacts=require('field.contact_map')
 
-local function member(x)
-  local u=entity('unit',x,enemy,{name='small-biter',prototype={vision_distance=28},health=15})
+local function member(x,name)
+  local u=entity('unit',x,enemy,{name=name or 'small-biter',prototype={vision_distance=28},health=15})
   u.commandable={}
   return u
 end
@@ -141,7 +142,7 @@ print('PASS death memory halves every 18,000 ticks and keeps the 64 newest secto
 do
   local wave,g,list=wave_at(2,600)
   wave.phase,wave.dispatch_slots,wave.target='dispatched',12,{kind='sector',sector='nauvis/20,0'}
-  notes.death(wave,list[1],{name='physical'},5)
+  notes.death(wave,list[1],{name='physical'},1)
   local cards,defenses=#base.book.cards,#base.book.defenses
   for _,u in ipairs(list) do
     u.valid=false
@@ -221,3 +222,40 @@ do
   assert(#own.breaches==0 and next(own.repair)==nil,'delivered notes were kept for a second filing')
 end
 print('PASS delivery files breaches and repair evidence')
+
+-- Observed deaths count slots, the unit of the death memory and of the loss
+-- record: a tank of 3 slots counts 3.
+do
+  local wave,g,list=wave_at(5,700)
+  local tank=member(700,'fed-tank-biter-3')
+  tank.commandable.parent_group=g
+  table.insert(g.members,tank)
+  waves.unit_added{group=g,unit=tank,tick=1}
+  local sector=contacts.sector(tank.position)
+  tank.valid=false
+  table.remove(g.members)
+  waves.entity_died{entity=tank,damage_type={name='explosion'},tick=2}
+  assert(wave.notes.deaths[sector].explosion==3,'a death did not count its slots')
+end
+print('PASS observed deaths count slots like the loss record')
+
+-- Notes with nothing new deliver nothing: no filing and no witness.
+do
+  local wave,g,list=wave_at(6,40)
+  local turret=gun(50)
+  observer=list[1]
+  notes.observe(s,wave,100)
+  assert(notes.deliver(s,wave,101),'the first delivery failed')
+  local intel=require('field.intelligence')
+  local file,filed=intel.file_sightings,0
+  intel.file_sightings=function(...) filed=filed+1 return file(...) end
+  local witnessed=s.nests[1].witnessed
+  assert(notes.deliver(s,wave,500)==false and filed==0,'an idle re-delivery filed again')
+  assert(s.nests[1].witnessed==witnessed,'an idle re-delivery witnessed the base')
+  notes.observe(s,wave,600)
+  assert(notes.deliver(s,wave,601) and filed==1,'a refreshed sighting was not delivered')
+  intel.file_sightings=file
+  turret.valid=false
+  observer=nil
+end
+print('PASS a delivery with nothing new files and witnesses nothing')

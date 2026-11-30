@@ -245,6 +245,32 @@ do
 end
 print('PASS the poll touches 4 records per slot in unique_id order and drops invalid groups')
 
+-- The scan and the delivery run only on the budgeted visits: with 256 waves
+-- marked by member losses a slot still scans at most 4 waves, and the marked
+-- visits only settle the members.
+do
+  local s=fresh()
+  local wave_notes=require('campaign.wave_notes')
+  local observe,scans=wave_notes.observe,0
+  wave_notes.observe=function(...) scans=scans+1 return observe(...) end
+  for i=1,260 do
+    local a,b=unit(),unit()
+    local g=group(7000+i,{a,b})
+    local wave=waves.register(g,1,0)
+    wave.steps={walk(-60)}
+    waves.advance(wave,0)
+    if i<=256 then
+      rawset(g,'list',{a})
+      waves.unit_removed{group=g,unit=b,tick=5}
+    end
+  end
+  assert(table_size(s.marked)==256)
+  assert(waves.poll(15,{})==260,'the marked waves were not all settled')
+  assert(scans==4,'a slot scanned '..scans..' waves')
+  wave_notes.observe=observe
+end
+print('PASS a slot scans at most 4 waves however many are marked')
+
 -- Stale: finished without a command, or 3,600 ticks without a completed
 -- order; only a completion resets the count, so a stuck wave polled in every
 -- 15-tick slot is released at its second verdict. A stale walk home ends in

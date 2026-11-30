@@ -5,10 +5,12 @@
 --
 -- Record shapes (shared interface):
 --   wave.notes = {
---     cards={card},               -- the scout's card shape (intelligence)
+--     cards={card},               -- the scout's card shape (intelligence); a
+--                                 -- wave card names no origin nest
 --     defenses={sighting},        -- {id, name, type, position, reach, seen, destroyed=tick|nil}
+--     sightings_changed=true|nil, -- defenses changed since the last delivery
 --     breaches={{position, tick, type}},
---     deaths={[sector]={[damage_type]=count}},  -- sector from contacts.sector
+--     deaths={[sector]={[damage_type]=slots}},  -- sector from contacts.sector
 --     repair={[class]={rate, tick}}}            -- Task 20 writes it
 --   book.defenses[i].destroyed = tick  -- a survivor saw the turret gone;
 --                                      -- a later sighting replaces the record
@@ -36,14 +38,15 @@ function notes.of(wave)
   return wave.notes
 end
 
--- A tracked member died: its sector and the damage type that killed it.
-function notes.death(wave,unit,damage_type,tick)
+-- A tracked member died: its slots count in its sector under the damage type
+-- that killed it, the unit the death memory and the loss record use.
+function notes.death(wave,unit,damage_type,slots)
   local sector=contacts.sector(unit.position)
   local own=notes.of(wave)
   local row=own.deaths[sector] or {}
   own.deaths[sector]=row
   local kind=damage_type and damage_type.name or 'unknown'
-  row[kind]=(row[kind] or 0)+1
+  row[kind]=(row[kind] or 0)+slots
 end
 
 -- The tracked member nearest the group position (ties to the lower unit number).
@@ -76,10 +79,14 @@ function notes.observe(s,wave,tick)
     seen[d.id]=true
     if not known[d.id] then fresh[#fresh+1]=d end
   end
+  if #defenses>0 then own.sightings_changed=true end
   if not defenses.blind then
     local sight=units.sight(unit)
     for _,d in ipairs(own.defenses) do
-      if not seen[d.id] and not d.destroyed and distance(d.position,unit.position)<=sight^2 then d.destroyed=tick end
+      if not seen[d.id] and not d.destroyed and distance(d.position,unit.position)<=sight^2 then
+        d.destroyed=tick
+        own.sightings_changed=true
+      end
     end
   end
   return fresh
@@ -120,12 +127,19 @@ local function file_destroyed(book,d)
   end
 end
 
+-- Something the base has not been told yet.
+local function pending(own)
+  return own.sightings_changed or #own.cards>0 or next(own.deaths)~=nil or #own.breaches>0 or next(own.repair)~=nil
+end
+
 -- Delivers the notes at the receiving nest and keeps the wave's own defense
--- sightings for its next scans. Returns true when the wave delivered.
+-- sightings for its next scans. Returns true when the wave delivered; notes
+-- with nothing new deliver nothing, and the nest witnesses nothing.
 function notes.deliver(s,wave,tick)
+  local own=notes.of(wave)
+  if not pending(own) then return false end
   local nest=receiver(s,wave)
   if not nest then return false end
-  local own=notes.of(wave)
   local book=bases.book(s,nest)
   -- The book gets copies: the wave keeps scanning its own sightings.
   local filed={}
@@ -150,7 +164,7 @@ function notes.deliver(s,wave,tick)
     if not old or old.tick<=rep.tick then book.repair[class]={rate=rep.rate,tick=rep.tick} end
   end
   registry.witness(s,nest.unit_number,tick)
-  own.cards,own.breaches,own.deaths,own.repair={},{},{},{}
+  own.cards,own.breaches,own.deaths,own.repair,own.sightings_changed={},{},{},{},nil
   return true
 end
 
