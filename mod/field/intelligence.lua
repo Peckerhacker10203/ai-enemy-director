@@ -1036,7 +1036,11 @@ function intel.step(s,op,unit,tick,arrived,rules)
     return {outcome="failure",reason="Scout or reporting nest lost"}
   end
   if notes.bearer and notes.bearer~=unit.unit_number then return {outcome="failure",reason="Field report carrier lost"} end
-  if kinds.follows_trail(v.kind) and notes.stage~='home' then return follow_trail(s,op,unit,tick,arrived,rules) end
+  if kinds.follows_trail(v.kind) then
+    if notes.stage~='home' then return follow_trail(s,op,unit,tick,arrived,rules) end
+    local back=not arrived and trail.guard_home(op,unit)
+    if back then return back end
+  end
   -- A weak point is checked whenever the carrier sees it: a turret now
   -- covering it ends the lead and closes the weak point in the notebook.
   if v.approach and v.approach.weak_point and notes.stage=="out" and not notes.next_position then

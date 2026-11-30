@@ -941,8 +941,9 @@ print("PASS the scenario line walked at 15-tick updates: never inside reach, thr
 
 -- On the way home the 15-tick read re-plans too: a gun the scout could not see
 -- when it turned home lies within reach + 8 of the trail point it walks to.
--- The read sees it mid-walk, and the walk turns at once to the next trail
--- point, by the rule of the way home.
+-- The read sees it mid-walk, and the walk turns at once. The straight walk to
+-- the next trail point (35) would pass 24 tiles from the gun, so the scout
+-- goes around keeping reach + 8 (R95), and gets home.
 do
   local s,u,op=fixture()
   local t=op.field_notes.trail
@@ -956,8 +957,9 @@ do
     u.position=point(u.position.x-4.5)
     result=step(s,op,u,tick,false)
   until result or u.position.x<=67
-  assert(result and near(result.position,point(35)) and u.position.x>67,
+  assert(result and result.position and u.position.x>67,
     "The walk home to a trail point near a newly seen gun was not planned again")
+  assert(walk_clear(t,u.position,result.position),"The walk planned again passes within the gun's reach + 8")
   assert(t.turrets[1].id==gun.unit_number and dist(u.position,gun.position)>18^2,"The gun was not seen outside its reach")
   result=walk_trip(s,op,u,tick)
   equal(result.outcome,"success","outcome of the re-planned way home")
@@ -1234,3 +1236,84 @@ do
   equal(ended.steps,8,"steps of a side whose line the scout never saw")
 end
 print("PASS views beyond sight of the line cover none of it: a wide-margin flamethrower side runs to its cap")
+
+-- R95: the engine walks a group off the straight way a check approved, and a
+-- unit off its group (2.1.25 megabase: 5 and 10 tiles, two trail scouts lost
+-- on their way home). Every update judges the walk from where the scout
+-- actually stands, out and home, with no new sighting needed.
+-- A straight walk keeps reach + 8 from every seen turret, or, from a point
+-- inside that margin, never comes closer than where it starts.
+local function keeps_margin(t,from,to)
+  for _,turret in ipairs(t.turrets) do
+    local limit=math.min((turret.reach+8)^2,dist(from,turret.position))
+    if segment(from,to,turret.position)<limit-1e-6 then return false end
+  end
+  return true
+end
+-- Home: walking from x=99 to the trail point at 67 past a gun at (67, 30),
+-- seen on the way out, the scout drifts to (85, 14), inside the gun's reach +
+-- 8. Its straight way on comes closer to the gun: the walk is planned again
+-- at once, by a walk that never comes closer to the gun.
+do
+  local s,u,op=fixture()
+  local t=op.field_notes.trail
+  turret("gun",67,30)
+  for leg=1,3 do reach(s,op,u,leg) end
+  equal(#t.turrets,1,"the gun seen on the way out")
+  op.destination=trail.return_home(op,u,'budget').position
+  assert(near(op.destination,point(67)),"The way home does not start toward x=67")
+  u.position=point(85,14)
+  local result=step(s,op,u,101,false)
+  assert(result and result.position,"A drift toward a seen gun on the way home was not judged")
+  assert(keeps_margin(t,u.position,result.position),"The walk planned after a drift comes closer to a seen turret")
+end
+print("PASS a scout that drifts toward a seen gun on its way home is walked again at once, never closer to it")
+
+-- Home, the fallback: from x=99 every trail point lies inside a gun's reach +
+-- 8 (a gun at (50, 8)) and the walk to the nest crosses its reach. The scout
+-- no longer walks into reach: it goes around, keeping reach + 8.
+do
+  local s,u,op=fixture()
+  local t=op.field_notes.trail
+  for leg=1,3 do reach(s,op,u,leg) end
+  t.turrets[#t.turrets+1]={id=999,name="gun-turret",position=point(50,8),reach=18}
+  local result=trail.return_home(op,u,'budget')
+  assert(result and result.position and not near(result.position,u.position),"The scout has no way home")
+  assert(walk_clear(t,u.position,result.position),"The way home crosses a seen turret's reach + 8")
+end
+print("PASS a scout with no clear way home goes around instead of walking into a seen turret's reach")
+
+-- Home, the last walk: from the trail point at 35 to the nest past a gun at
+-- (30, 27), seen on the way out. The scout drifts to (40, 10), inside the
+-- gun's reach + 8, and its straight way on comes closer: the walk to the nest
+-- is judged too, and planned again at once.
+do
+  local s,u,op=fixture()
+  local t=op.field_notes.trail
+  turret("gun",30,27)
+  reach(s,op,u,1)
+  equal(#t.turrets,1,"the gun seen on the way out")
+  op.destination=trail.return_home(op,u,'budget').position
+  equal(op.field_notes.stage,"home","stage of the walk to the nest")
+  u.position=point(40,10)
+  local result=step(s,op,u,101,false)
+  assert(result and result.position,"A drift toward a seen gun on the walk to the nest was not judged")
+  assert(keeps_margin(t,u.position,result.position),"The walk planned after the drift comes closer to a seen turret")
+end
+print("PASS the walk to the nest is judged from where the scout stands")
+
+-- Out: on its second leg from 35 to 67 past a gun at (51, 30), the scout
+-- drifts to (45, 8), inside the gun's reach + 8, at tick 75, between two
+-- 60-tick checks. The leg ends at once.
+do
+  local s,u,op=fixture()
+  local t=op.field_notes.trail
+  turret("gun",51,30)
+  reach(s,op,u,1)
+  equal(#t.turrets,1,"the gun seen at the first leg's end")
+  assert(near(op.destination,point(67)),"The second leg does not head for x=67")
+  u.position=point(45,8)
+  local result=step(s,op,u,75,false)
+  assert(result,"A drift into a seen gun's reach + 8 between two checks was not judged")
+end
+print("PASS a scout that drifts into a seen gun's reach + 8 on its way out is judged at once")
