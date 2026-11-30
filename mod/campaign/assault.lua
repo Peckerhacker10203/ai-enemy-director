@@ -66,10 +66,15 @@ local function state()
 end
 
 -- Saves from before assaults start without them; the state is made on first use.
+-- An assault saved ready before counted_ready was kept has been counted ready.
 function assault.migrate()
   local a=storage.fed_assaults
   if a then
     a.bases,a.next_after,a.log,a.cancelled=a.bases or {},a.next_after or {},a.log or {},a.cancelled or {}
+    for _,id in ipairs(ordered.keys(a.bases)) do
+      local row=a.bases[id]
+      if row.state=='ready' then row.counted_ready=true end
+    end
   end
 end
 
