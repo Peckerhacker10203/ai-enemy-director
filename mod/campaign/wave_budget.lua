@@ -26,7 +26,6 @@ function director.rules(options)
   local rules = {
     difficulty = options.difficulty,
     experience = options.experience,
-    siege_trial = options.siege_trial == true,
     front_limit = tier.fronts,
     recon_limit = tier.recon,
     recon_cap = tier.recon_cap,

@@ -223,8 +223,8 @@ end
 -- The reserve protects main-bank credits; reconnaissance and scout breeding are paid from recon credits.
 local function reserve_option(v,available)
   if not available or v.kind=='defend' or v.id=='wait' or slot_class(v)~='front' then return v end
-  -- Research consumes separate study points. Paid eggs can wait ten seconds.
-  if v.source=='brood' then return not v.id:match('^incubate%-') and v or nil end
+  -- Research consumes separate study points.
+  if v.source=='brood' then return v end
   if v.legs then
     local total=0
     for _,leg in ipairs(v.legs) do total=total+leg.count end

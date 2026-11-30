@@ -224,3 +224,16 @@ spawner2.surface={name='gleba',index=2}
 died(spawner2)
 assert(api.status().recent_nest_losses==1,'off-world event changed Nauvis funding')
 print('PASS evolving wave bank, bounded local evidence, three funded fronts, real unit cap and old saves')
+
+-- Lane B retired the siege trial (T16): no wave rule, live setting or
+-- planner filter of it is left in the lane A files.
+do
+  assert(budget.rules{difficulty='hard',siege_trial=true}.siege_trial==nil,'the wave rules still carry the siege trial')
+  for path,word in pairs{['mod/control.lua']='fed-siege-trial',['mod/campaign/operation_planner.lua']='incubate'} do
+    local file=assert(io.open(path,'r'))
+    local source=file:read('*a')
+    file:close()
+    assert(not source:find(word,1,true),path..' still holds '..word)
+  end
+end
+print('PASS the retired siege trial leaves no rule, setting or filter behind')

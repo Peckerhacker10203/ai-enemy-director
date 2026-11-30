@@ -150,7 +150,6 @@ local live_settings = {
   ["fed-difficulty"] = true, ["fed-dynamic-pauses"] = true, ["fed-feints"] = true,
   ["fed-experience"] = true, ["fed-reference-mode"] = true,
   ["fed-brain-profile"] = true, ["fed-brain-images"] = true,
-  ["fed-siege-trial"] = true,
   ["fed-host-port"]=true,["fed-game-port"]=true
 }
 script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
