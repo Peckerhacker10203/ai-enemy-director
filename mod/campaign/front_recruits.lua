@@ -165,12 +165,34 @@ end
 -- has an assault (R77) it sends no other lead into seen fire ('assault');
 -- an unguarded lead goes as an ordinary lead, and the ready assault's own
 -- lead needs the assault's floor.
+-- The units the other gathering or ready assaults counted last (R77f): an
+-- assault's own lead leaves them to those assaults.
+function front.assault_claims(s,base_id)
+  local root=storage.fed_assaults
+  local claimed
+  for id,a in pairs(root and root.bases or {}) do
+    if id~=base_id and (a.state=='gathering' or a.state=='ready') then
+      for _,n in ipairs(a.claims or {}) do
+        claimed=claimed or {}
+        claimed[n]=true
+      end
+    end
+  end
+  return claimed
+end
+
 function front.lead_capacity(s,spec,tick,rules,cache)
   local base=bases.of(s,spec.nest)
   local gathering=base and storage.fed_assaults and storage.fed_assaults.bases[base.id]
   local own=gathering and gathering.state=='ready' and gathering.card==spec.contact_id
   local exposure=intel.lead_exposure(s,spec,tick)
   if gathering and not own and exposure>0 then return 0,'assault' end
+  if own then
+    local shared={}
+    for k,v in pairs(rules) do shared[k]=v end
+    shared.claimed=front.assault_claims(s,base.id)
+    rules,cache=shared,{}
+  end
   local count,units=front.capacity(s,spec.nest,spec.report,tick,rules,cache,spec.front)
   if not spec.report then count=math.min(6,count) end
   if count==0 then return 0 end

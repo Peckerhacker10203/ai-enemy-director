@@ -338,6 +338,12 @@ do
   for _,a in pairs(root.bases) do booked=booked+a.count+brood.assault_eggs(a.base) end
   assert(w.state.credits>=booked,'concurrent assaults bred more than the bank can book: '..w.state.credits..' for '..booked)
   equal(second.count,0,'units the first assault claimed counted for the second')
+  -- The second assault, ready, offers its own lead without the first's units (review M3).
+  second.state,second.floor='ready',1
+  local v
+  for _,c in ipairs(intel.propose(w.s,other,300,w.rules)) do if c.kind=='lead' and c.contact_id==6001 then v=c end end
+  assert(v,'no lead for the second assault card')
+  equal(fronts.lead_capacity(w.s,v,300,w.offer(300),{}),0,'the ready assault lead counted units another assault claimed')
 end
 print('PASS concurrent assaults keep each other\'s booking credits and claimed units')
 

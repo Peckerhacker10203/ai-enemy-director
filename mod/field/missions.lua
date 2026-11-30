@@ -270,6 +270,8 @@ function missions.launch(s,spec,rules,tick)
     local local_rules={}
     for key,value in pairs(rules) do local_rules[key]=value end
     local_rules.recruit_limit=limit
+    -- An assault's lead leaves the units other assaults counted (R77f).
+    if spec.assault then local_rules.claimed=fronts.assault_claims(s,bases.of(s,spec.nest).id) end
     if rules.defense_only or not colonies.raid_allowed(spec.nest,tick,rules) then return end
     group,scout,count,front,requested_ranged=fronts.recruit(s,spec.nest,spec.report,tick,local_rules,spec.capacity,spec)
   elseif kinds.follows_trail(spec.kind) then

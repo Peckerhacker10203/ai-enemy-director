@@ -132,7 +132,11 @@ end
 -- units are claimed in turn. One update scans each nest once (the cache).
 local function free(s,a,tick,rules,claimed,cache)
   local count,units=fronts.capacity(s,a.nest,a.report,tick,counting_rules(rules,claimed),cache,a.front)
-  for _,u in ipairs(units) do claimed[u.unit_number]=true end
+  a.claims={}
+  for i,u in ipairs(units) do
+    claimed[u.unit_number]=true
+    a.claims[i]=u.unit_number
+  end
   return count,units
 end
 
