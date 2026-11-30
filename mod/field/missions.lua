@@ -494,9 +494,12 @@ function missions.update(s,tick,rules)
           if homeward(op) then walk(op,op.destination) else arrived=true end
         else lost=true end
       end
+      -- A large lead is home when three quarters stand at the home point, or
+      -- when its walk there finished with the group centre near it (a group
+      -- spread around its nest would otherwise stand until its deadline).
       if op.large_lead and op.field_notes.stage=='home' then
         local present,alive=battle.at_muster(op,op.destination)
-        arrived=arrived and present>=math.ceil(.75*alive)
+        arrived=arrived and (present>=math.ceil(.75*alive) or arrival.walked(op,op.destination))
       end
       if arrived or tick%60==0 then
         op.colony_report=colonies.observe(op.nest,unit,tick) or op.colony_report

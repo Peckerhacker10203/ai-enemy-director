@@ -479,10 +479,14 @@ function battle.begin_muster(op,tick)
   state(op).muster={point={x=p.x,y=p.y},deadline=tick+1200}
 end
 
+-- The engine gathers a muster group around its own centre, which can settle
+-- several tiles from where the group was formed (2.1 megabase: 9 tiles, so
+-- fewer than a third of 19 counted and the assault was recalled). Presence
+-- is counted around the group.
 function battle.muster_decision(op,tick,goal_available)
   local b=op.battle
   local m=b.muster
-  local count=battle.at_muster(op,m.point)
+  local count=battle.at_muster(op,op.group.valid and op.group.position or m.point)
   local key='muster:'..op.id
   local advance=count>=math.ceil(op.cost*.75) and tick>=(m.release_after or op.started+90)
   local recall=false

@@ -433,3 +433,50 @@ do
   equal(op.group.command.distraction,defines.distraction.by_enemy,'the launched assault walk distraction')
 end
 print('PASS the planner offers a ready assault within the host contract and launches it with the vanilla distraction')
+
+-- R81(c), the 2.1 megabase assault of 19 that stood at its nest until its
+-- deadline: its group gathered 9 tiles from where it formed, so fewer than a
+-- third counted at the muster point and it was recalled; at home, spread
+-- around the nest, it never met the three-quarter quorum. Presence counts
+-- around the group, and a finished walk home with the centre at the home
+-- point brings it home.
+do
+  local missions=require('field.missions')
+  require('inference.map_session').record=function() end
+  local w=world{credits=180,maturity=100,free=12}
+  storage.fed_assaults={bases={},next_after={[bases.of(w.s,w.nests[1]).id]=math.huge},log={},cancelled={}}
+  w.book.defenses={}
+  local function launch(tick)
+    local v=assert(w.lead(tick,5002),'no lead')
+    local offer=w.offer(tick)
+    v.capacity=fronts.lead_capacity(w.s,v,tick,offer,{})
+    v.limit=v.capacity
+    assert(v.capacity>6,'the scene needs a muster lead')
+    local id=assert(missions.launch(w.s,v,offer,tick),'the muster lead did not launch')
+    return w.s.missions[id],id
+  end
+  local op=launch(200)
+  local m=op.battle.muster.point
+  op.battle.muster.release_after=0
+  local centre=point(m.x+9,m.y)
+  op.group.position=centre
+  for _,u in ipairs(op.group.members) do u.position=point(centre.x,centre.y) end
+  local departed=counted('leads_departed')
+  missions.update(w.s,200+1200,w.rules)
+  assert(not op.battle.muster and op.field_notes.stage=='out','a group gathered 9 tiles from its formation point was recalled')
+  equal(counted('leads_departed'),departed+1,'departed')
+  -- Home, spread around the nest: the finished walk brings it home.
+  local id=op.id
+  op.deadline=20000
+  op.field_notes.stage='home'
+  op.destination=require('field.arrival').home_point(op.nest,op.scout)
+  op.command_point=point(op.destination.x,op.destination.y)
+  defines.group_state=defines.group_state or {moving=1,finished=4}
+  op.group.command,op.group.state,op.walk_completed=nil,defines.group_state.finished,true
+  op.group.position=point(op.destination.x,op.destination.y)
+  for _,u in ipairs(op.group.members) do u.position=point(op.destination.x+12,op.destination.y) end
+  op.scout.position=point(op.destination.x,op.destination.y)
+  missions.update(w.s,1600,w.rules)
+  assert(not w.s.missions[id],'a large lead spread around its nest after a finished walk home stood until its deadline')
+end
+print('PASS a muster counts around its group, and a finished walk home brings a spread large lead home')
