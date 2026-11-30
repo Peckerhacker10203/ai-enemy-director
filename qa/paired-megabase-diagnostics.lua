@@ -224,7 +224,7 @@ do
       pollution=state.local_pollution,active_fronts=state.active_fronts,committed=state.units_committed,
       paid_hits=state.combat and state.combat.paid_objective_hits,operations=state.operation_count,
       counts=state.decision_counts,observed_structures=state.combat and state.combat.observed_structures,
-      funnel=state.funnel}
+      funnel=state.funnel,assaults=state.assaults}
   end
   local function new_data() return {samples={},trace={},seen={},scouts={},menu_origins={},raid_reviews={},
     recruitment_flow={},census={},front_samples={},hit_groups={}} end
@@ -300,7 +300,7 @@ do
       hits=base.combat.enemy_structure_hits,damage=base.combat.enemy_structure_damage,
       buildings_destroyed=base.combat.player_structures_destroyed,enemy_units_killed=base.combat.enemy_units_killed_by_player}
     d.complete=e.tick==base.end_tick
-    if d.complete then d.seen=nil;d.end_funnel=state and state.funnel end
+    if d.complete then d.seen=nil;d.end_funnel,d.end_assaults=state and state.funnel,state and state.assaults end
     helpers.write_file("paired-megabase.json",helpers.table_to_json(d),false,0)
   end)
 end

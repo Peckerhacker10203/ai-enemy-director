@@ -37,6 +37,7 @@ local colonies=require('campaign.colonies')
 local funnel=require('field.funnel')
 local ordered=require('field.ordered')
 local deadlines=require('field.deadlines')
+local contacts=require('field.contact_map')
 local assault={}
 
 -- A large lead musters for up to 1,200 ticks before it marches (battle.begin_muster).
@@ -77,7 +78,7 @@ end
 local function note(a,row)
   local log=state().log
   if #log>=log_rows then table.remove(log,1) end
-  row.base,row.card,row.target,row.exposure,row.started=a.base,a.card,a.target_name,a.exposure,a.started
+  row.base,row.card,row.target,row.exposure,row.started,row.sector=a.base,a.card,a.target_name,a.exposure,a.started,a.sector
   log[#log+1]=row
 end
 
@@ -288,7 +289,7 @@ function assault.consider(s,tick,rules)
       local v,exposure=intel.weakest_approach(s,members[1],tick,rules)
       if v and exposure>0 and v.report and colonies.raid_allowed(v.nest,tick,rules) then
         root=state()
-        root.bases[id]={base=id,card=v.contact_id,target_name=v.report.name,nest=v.nest,report=v.report,front=v.front,
+        root.bases[id]={base=id,card=v.contact_id,target_name=v.report.name,sector=contacts.sector(v.report.position),nest=v.nest,report=v.report,front=v.front,
           exposure=exposure,floor=math.min(math.max(7,exposure),rules.saving_limit),started=tick,state='gathering',
           ranged=0,melee=0}
         funnel.count('assaults_started',1,'lead')
@@ -314,7 +315,7 @@ function assault.status()
   local active={}
   for _,id in ipairs(ordered.keys(a.bases)) do
     local row=a.bases[id]
-    active[#active+1]={base=id,state=row.state,card=row.card,target=row.target_name,exposure=row.exposure,floor=row.floor,
+    active[#active+1]={base=id,state=row.state,card=row.card,target=row.target_name,sector=row.sector,exposure=row.exposure,floor=row.floor,
       goal=row.goal,count=row.count,size=row.size,started=row.started}
   end
   return {active=active,log=a.log,cancelled=a.cancelled}
