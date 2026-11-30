@@ -892,6 +892,7 @@ function stock_starvation.update(q,tick)
     q.stage='starve'
     return
   end
+  if not q.stocked and stocked(q.nest)>=q.minimum then q.stocked=tick-q.start end
   local p=menu()
   local trail=p and options(p,'^trail:'..q.nest.unit_number..':')[1]
   if trail then
@@ -902,7 +903,6 @@ function stock_starvation.update(q,tick)
   end
   local id=pick('.',function(id) return kinds.is_recon(id:match('^[^:]+')) end)
   if id then q.launches[#q.launches+1]={id=id,tick=tick-q.start} end
-  if not q.stocked and stocked(q.nest)>=q.minimum then q.stocked=tick-q.start end
   check(q.stocked or tick-q.start<3*period,'the minimum scout stock did not hatch within three income periods',
     {stock=stocked(q.nest),jobs=storage.fed_brood and storage.fed_brood.scout_jobs,recon_credits=d.recon_credits,
       launches=q.launches})

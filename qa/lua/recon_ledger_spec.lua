@@ -231,6 +231,7 @@ do
   nth[15]{tick=1815}
   assert(state.booked[6]==1 and state.booked[5]==nil and state.recon_booked[5]==1,'live parties were not split by kind')
   assert(offered and offered.front_gate=='all_fronts_committed' and offered.free_recon==1,'the live recon count missed the offer')
+  assert(offered.recon_reserve==2,'control did not pass the clutch reserve to the offer')
   trips.missions[7],returning[7]=party(7,'trail'),true
   nth[15]{tick=1830}
   assert(offered==nil,'an unbooked live scout left a recon slot open')
