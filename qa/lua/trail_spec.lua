@@ -225,18 +225,46 @@ end
 print("PASS a trail blocked by terrain turns home")
 
 -- The budget: elapsed + trail / speed x 1.25 + 300 >= deadline - 600 turns the scout home.
+-- Two legs walked in 100 ticks each keep more than the scout's 0.30 tiles per tick.
 do
-  for _,row in ipairs{{820,"out"},{821,"back"}} do
+  for _,row in ipairs{{1380,"out"},{1379,"back"}} do
     local s,u,op=fixture()
-    op.deadline=2000
-    reach(s,op,u,1)
+    op.deadline=row[1]
+    reach(s,op,u,100)
     -- At the second leg end the trail home is 67 tiles: 67/0.3*1.25+300 = 579.2 ticks.
-    reach(s,op,u,row[1])
-    equal(op.field_notes.stage,row[2],"stage at tick "..row[1])
+    reach(s,op,u,200)
+    equal(op.field_notes.stage,row[2],"stage with deadline "..row[1])
     if row[2]=="back" then equal(op.field_notes.trail.ended,"budget","reason") end
   end
 end
 print("PASS the return budget turns the scout home")
+
+-- A group walk that makes less ground than the scout's speed, as around the
+-- megabase lakes, sets the pace of the walk home: two legs of 32 tiles in 214
+-- ticks each keep 0.1495 tiles per tick, so the trail home of 67 tiles takes
+-- 67/0.1495*1.25+300 = 860 ticks, not 579. A cancelled walk counts the ground
+-- it covered.
+do
+  for _,row in ipairs{{1889,"out"},{1888,"back"}} do
+    local s,u,op=fixture()
+    op.deadline=row[1]
+    reach(s,op,u,214)
+    reach(s,op,u,428)
+    equal(op.field_notes.stage,row[2],"stage at the slow pace with deadline "..row[1])
+  end
+  local s,u,op=fixture()
+  reach(s,op,u,214)
+  local t=op.field_notes.trail
+  equal(t.pace.tiles,32,"first walk tiles")
+  equal(t.pace.ticks,214,"first walk ticks")
+  -- Halfway along the second leg a turret seen at the leg's end cancels the walk.
+  u.position=point(51)
+  t.turrets[1]={id=1,position=point(70,0),reach=18}
+  step(s,op,u,300,false)
+  assert(t.goal.x<67 or t.goal.y~=0,"the turret did not cancel the walk")
+  assert(math.abs(t.pace.tiles-48)<1e-9 and t.pace.ticks==300,"a cancelled walk did not add the ground it covered")
+end
+print("PASS the walk home keeps the pace of the walks out")
 
 -- The first damage returns the scout at once, along its trail.
 do
