@@ -106,14 +106,11 @@ To send schematic maps, enable vision in the host profile and **Share observed s
 
 Setup downloads model and runtime files from their upstream publishers. The local models process game observations on the host. If the host enables Mother Brain, the selected endpoint receives a compact game report and, if separately enabled, a sketch of observed positions. Its operator can receive and retain this material. With **Use past experience** enabled, Mother Brain also keeps lessons from reported outcomes in a world-specific memory on the host, which the Profiles window manages. API credentials stay in Windows Credential Manager, and admins select approved profiles by alias.
 
-## Can I add a combat mod to an existing save?
+## Does the Director work with other mods?
 
-The Director works with base Factorio alone, including on Nauvis in Space Age. Run it as the only controller of enemy groups: combining it with another enemy AI mod such as **Enhanced Enemy AI**, **Rampant** or **Rampant, fixed** is unsupported, because two controllers can give the same group different orders. Back up the save and sync the mod list before adding combat content. The Director reads the active prototypes on load and drops outdated weapon knowledge when combat rules change.
+Built for clean vanilla Factorio. There is no support for other mods for now; other enemy-AI mods are incompatible. The Director runs on Nauvis with base Factorio or Space Age and gives the enemy groups their orders, and a second enemy AI would give the same group different orders. Both editions therefore declare 49 enemy-AI mods incompatible, among them **Rampant, fixed**, **Enemy Race Manager**, **Enemy AI Enhancement**, **Intelligent Enemy**, **More Enemies** and **Zombie Horde**. If one of them is active, Factorio turns the Director off and the other mod keeps running. The mod portal lists all 49 as conflicts on the Director's dependencies page.
 
-- **Rampant Arsenal (Fork)** is the recommended weapons integration. Scouts can tell artillery, support weapons and specialized defenses apart, and modded turrets count with their own reach.
-- **Combat mechanics overhaul** can block spitter fire at a wall, which makes an opening worth observing.
-- **Bob's Warfare** adds threats such as sniper fire and plasma splash. **Bob's Vehicle Equipment** lets a visible vehicle be linked to the hits it causes while its equipment grid stays private. Both require **Bob's Library**.
-- **Alien Loot Economy** adds ore drops and kill progression; Director brood inherits loot from its parent units. Requires **Quality**.
+Mods that only add enemy types, such as **Bob's Enemies** or **Armoured Biters**, are not blocked, and buildings from other mods can still be raid targets. Back up your save before you change its mod list.
 
 ## Why does the panel say "Waiting for host"?
 

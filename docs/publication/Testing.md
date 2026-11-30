@@ -65,13 +65,13 @@ The scout-loop case and the whole suite require `--previous-package`: its `save-
 | `assault` | With only a turret-covered target in sight, the base starts an assault at that approach, hatches its nests' own units beside the nests, gathers and gets ready; its lead launches and the assault follows it to the end of the fight. No scout is lost. |
 | `save-011` | A 0.11 save with a scout in flight and booked fronts loads and continues. |
 
-Other scenarios cover breaches, turret reactions, brood and counter-turret fairness, native pacing, recruitment, multi-front raids and settings. `qa/compat_mods_matrix.py` loads and reloads saves with every supported combat-mod combination, including the expected errors for missing dependencies.
+Other scenarios cover breaches, turret reactions, brood and counter-turret fairness, native pacing, recruitment, multi-front raids and settings.
 
 </details>
 
 ## 3. Live games with the two local models
 
-On Windows, [`qa/engine_model_run.py`](../../qa/engine_model_run.py) runs the release game ZIP against the packaged host and an installed model cache, with Liquid and Laya on a private headless server. Add `--model-mode compact` to repeat with one Laya worker. The server records every choice the game consumed, the group commands it issued, paid departures and hits on assigned objectives. `--normal-damage` uses ordinary combat damage and destructible targets, and `--combat-mods` adds the verified combat-mod archives.
+On Windows, [`qa/engine_model_run.py`](../../qa/engine_model_run.py) runs the release game ZIP against the packaged host and an installed model cache, with Liquid and Laya on a private headless server. Add `--model-mode compact` to repeat with one Laya worker. The server records every choice the game consumed, the group commands it issued, paid departures and hits on assigned objectives. `--normal-damage` uses ordinary combat damage and destructible targets.
 
 [`qa/megabase_live.py`](../../qa/megabase_live.py) runs the same host on a private copy of an existing world, where the model chooses freely. Keep those saves and their logs local.
 

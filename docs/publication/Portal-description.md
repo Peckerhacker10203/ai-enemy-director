@@ -4,12 +4,12 @@ Mod portal texts for upload. Two fields, limits checked on 2026-11-30:
   (edit_details request body: "summary: Short description of the mod. Max length 500"; title: 1 to 250 characters).
 - Description: Markdown. The same page documents no maximum length for "description"
   ("Long description of the mod in markdown format"), and https://wiki.factorio.com/Mod_portal_API lists no limit either.
-Paste the text between SUMMARY and DESCRIPTION into the portal's Summary field (464 characters),
-and everything after DESCRIPTION into the Description field (4,594 characters).
+Paste the text between SUMMARY and DESCRIPTION into the portal's Summary field (484 characters),
+and everything after DESCRIPTION into the Description field (4,764 characters).
 -->
 
 <!-- SUMMARY -->
-Enemy colonies on Nauvis scout before they strike. Pale scouts follow your pollution to the factory, search your turret line for gaps and carry what they saw home. The colony turns their reports into raids and sends mass assaults where your defense looks weakest. Two local AI models choose targets and react under fire, and Factorio checks every order. Joining players need only the mod; solo players and hosts run the models on Windows. For Factorio 2.0 and 2.1.
+Enemy colonies on Nauvis scout before they strike. Pale scouts follow your pollution to the factory, search your turret line for gaps and carry what they saw home. The colony turns their reports into raids and sends mass assaults where your defense looks weakest. Two local AI models choose targets and react under fire, and Factorio checks every order. Joining players need only the mod; solo players and hosts run the models on Windows. Built for clean vanilla Factorio 2.0 and 2.1.
 
 <!-- DESCRIPTION -->
 **The biters on Nauvis start scouting.** A pale scout follows your pollution to the factory, walks along your turret line looking for a hole and runs home with what it saw. Soon after, a full raid marches through that gap. Close the gap, catch the scout or keep the factory out of sight: each changes what the colony knows. Ordinary Factorio attacks continue alongside the Director.
@@ -41,6 +41,6 @@ In the default Dual mode, Liquid d1-2B chooses colony operations and Laya 421M r
 
 ## Compatibility
 
-Works on Nauvis with base Factorio or Space Age. Use the Director as your only enemy AI controller: combining it with **Rampant**, **Rampant, fixed** or **Enhanced Enemy AI** is unsupported. **Rampant Arsenal (Fork)** is the recommended weapons mod. **Combat mechanics overhaul**, **Bob's Warfare**, **Bob's Vehicle Equipment** and **Alien Loot Economy** are optional integrations. Buildings from other mods can be raid targets like any other infrastructure.
+Built for clean vanilla Factorio. There is no support for other mods for now; other enemy-AI mods are incompatible. The Director works on Nauvis with base Factorio or Space Age. Both editions declare 49 enemy-AI mods incompatible, among them **Rampant, fixed**, **Enemy Race Manager** and **Enemy AI Enhancement**, because two controllers would give the same group different orders. With one of them active, Factorio turns the Director off and the other mod keeps running. Mods that only add enemy types, such as **Bob's Enemies** or **Armoured Biters**, are not blocked, and buildings from other mods can still be raid targets.
 
 AI Enemy Director is a free, unofficial community mod. Its own code is supplied as is under MIT. Third-party terms and mandatory rights under applicable law remain in effect. [License](https://github.com/Peckerhacker10203/ai-enemy-director-WIP-/blob/main/LICENSE) · [Third-party notices](https://github.com/Peckerhacker10203/ai-enemy-director-WIP-/blob/main/packaging/legal/Third-party-components.txt)

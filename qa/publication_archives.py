@@ -12,6 +12,18 @@ ROOT = Path(__file__).resolve().parents[1]
 APPS = ("EnemyDirector.Host", "EnemyDirector.Setup")
 PAYLOAD = {f"{app}.{suffix}" for app in APPS for suffix in ("dll","deps.json","runtimeconfig.json")}
 NOTICES = {"Laya-Apache-2.0.txt","Liquid-d1-LFM-Open-License-1.0.txt","llama.cpp-MIT.txt","Third-party-components.txt"}
+# The enemy-AI mods both editions declare incompatible, in manifest order.
+# Mods that only add enemy types are not on the list.
+INCOMPATIBLE = (
+    "RampantFixed", "RampantFixedNoDeathLandfillUpdated", "RampantFixedNoDeathLandfill", "Rampant", "enemyracemanager",
+    "Pollution_is_the_Solution", "Pollution_is_the_Solution_21Compat", "intelligent-enemy", "ZombieHorde", "more-enemies",
+    "hardcorio", "smart-enemy-ai", "advanced-evolution", "compressed-biter-squads", "biter-factions-ng", "BREAM", "Zomtorio",
+    "tower-defense-evolution", "tower-defense-evolution-rewrite", "Pheromones", "they-be-biters", "swarmageddon_20",
+    "TheOtherInvaders", "EndlessEnemies", "Hive_Mind_Reworked", "corruption", "Nightfall-Continued", "Hive_Commander",
+    "real-bug-evolution", "night-raids", "Migration-Paths", "landing-party", "Nightfall", "biter_factions", "Swarmageddon",
+    "Hive_Mind", "biter_hunt_group", "sl-biters-rebuild-their-bases", "Hive_Mind_MitchPlay", "Skymageddon", "they-are-biters",
+    "heavy-waves", "extra_biter_control", "sl-biters-attack-radar", "territorial-biters", "Enhanced_Biters", "WildNight",
+    "Nightmare_Creatures", "Big-Monsters")
 
 
 def digest(path):
@@ -38,8 +50,8 @@ def game_archive(game, baseline=None, series="2.0"):
     assert manifest == {**shared, **target}, "Incorrect track metadata"
     assert manifest["version"].split(".")[-1] == series.replace(".", "")
     dependencies = manifest["dependencies"]
-    arsenal = "? RampantArsenalFork" if series == "2.0" else "+ RampantArsenalFork"
-    assert [dep for dep in dependencies if "RampantArsenalFork" in dep] == [arsenal]
+    assert dependencies[0].startswith(f"base >= {series}."), dependencies[0]
+    assert dependencies[1:] == [f"! {name}" for name in INCOMPATIBLE], "Incorrect incompatibilities"
     if series == "2.0":
         unsupported = [dep for dep in manifest["dependencies"] if dep.lstrip().startswith("+")]
         assert not unsupported, f"Mod Portal rejects recommended dependencies before Factorio 2.1: {unsupported}"

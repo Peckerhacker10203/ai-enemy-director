@@ -56,7 +56,8 @@ A scout sees 40 tiles. Base-game turret reach is 18 tiles for the gun turret, 24
 
 - **Every player** needs the game mod, on Windows or Linux. Multiplayer guests get it by syncing with the server.
 - **The host** (a solo player or the multiplayer host) runs the models on **Windows x64** with the **.NET 10 Desktop Runtime x64**. Setup downloads about 1.55 GB of model weights for the default **Dual** mode or 449 MB for **Compact**, plus the inference runtime. The models run on a supported GPU or on the CPU.
-- **The map** needs hostile nests on Nauvis and peaceful mode off. Base Factorio and Space Age both work. Run the Director as the only enemy AI controller; **Rampant**, **Rampant, fixed** and **Enhanced Enemy AI** are unsupported alongside it.
+- **The map** needs hostile nests on Nauvis and peaceful mode off. Base Factorio and Space Age both work.
+- **Other mods.** Built for clean vanilla Factorio. There is no support for other mods for now; other enemy-AI mods are incompatible. Both editions declare 49 of them incompatible, among them **Rampant, fixed**, **Enemy Race Manager** and **Enemy AI Enhancement**. With one of them active, Factorio turns the Director off and the other mod keeps running. Mods that only add enemy types, such as **Bob's Enemies** or **Armoured Biters**, are not blocked.
 - **Mother Brain** is optional and off by default. A host can connect an OpenAI-compatible endpoint that plans across fronts. That endpoint receives a compact game report and, only if enabled, a sketch of observed positions.
 
 ## Quick start
@@ -81,7 +82,7 @@ In **Dual** mode, Liquid d1-2B chooses colony operations (scout, raid, defend, b
 ## Learn more
 
 - [How the Director works](docs/How-the-director-works.md): the scouting loop, the budget, the models and what the colony remembers.
-- [FAQ](docs/publication/Portal-FAQ.md): downloads, difficulty, combat mods, Mother Brain, data and troubleshooting.
+- [FAQ](docs/publication/Portal-FAQ.md): downloads, difficulty, other mods, Mother Brain, data and troubleshooting.
 - [Testing](docs/publication/Testing.md): how every change is checked, from Lua specs to live games with the local models.
 - [Changelog](mod/changelog.txt)
 
