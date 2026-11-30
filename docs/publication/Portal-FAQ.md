@@ -84,7 +84,7 @@ No. Only the Windows host runs inference, on a supported GPU or the CPU. Neither
 
 ## How much control do the models have?
 
-In Dual mode **Liquid** chooses whether the colony scouts, raids, breeds scouts, defends or waits. **Laya** can direct a group under fire or at an opening to continue, change its approach or withdraw. Factorio supplies the list of feasible actions, owns budgets and movement and validates every choice again before applying it. Late answers expire. Individual biters still use Factorio's own movement and combat. The shipped model weights stay fixed. AI assistance was also used in developing, documenting and testing the mod.
+In Dual mode **Liquid** chooses whether the colony scouts, raids, defends, breeds scouts or waits. **Laya** can direct a group under fire or at an opening to continue, change its approach or withdraw. Factorio supplies the list of feasible actions, owns budgets and movement and validates every choice again before applying it. Late answers expire. Individual biters still use Factorio's own movement and combat. The shipped model weights stay fixed. AI assistance was also used in developing, documenting and testing the mod.
 
 ## How do I enable Mother Brain?
 

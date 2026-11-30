@@ -71,7 +71,7 @@ Joining someone else's game? Install **AI Enemy Director** from Factorio's Mods 
 
 ![Liquid d1-2B chooses colony operations and Laya 421M handles group tactics; in Compact mode one Laya worker takes both roles. Mother Brain is optional, and Factorio checks every order before it goes ahead.](docs/publication/gallery/decision-roles.png)
 
-In **Dual** mode, Liquid d1-2B chooses colony operations (scout, raid, breed or wait) and Laya 421M reacts for groups in the field. **Compact** runs Laya for both. Factorio builds every menu from what living units have actually seen, checks each choice again before applying it and handles movement and combat itself. The model weights stay fixed during play.
+In **Dual** mode, Liquid d1-2B chooses colony operations (scout, raid, defend, breed scouts or wait) and Laya 421M reacts for groups in the field. **Compact** runs Laya for both. Factorio builds every menu from what living units have actually seen, checks each choice again before applying it and handles movement and combat itself. The model weights stay fixed during play.
 
 </details>
 
