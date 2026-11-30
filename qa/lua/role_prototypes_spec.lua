@@ -19,6 +19,35 @@ local function color(hex,alpha)
   return {r=tonumber(hex:sub(2,3),16)/255,g=tonumber(hex:sub(4,5),16)/255,b=tonumber(hex:sub(6,7),16)/255,a=alpha}
 end
 local function alpha(tint) return tint.a or tint[4] or 1 end
+-- CIELAB (D65) of an sRGB color with channels from 0 to 1.
+local function lab(c)
+  local function linear(v) return v<=0.04045 and v/12.92 or ((v+0.055)/1.055)^2.4 end
+  local function f(t) return t>(6/29)^3 and t^(1/3) or t/(3*(6/29)^2)+4/29 end
+  local r,g,b=linear(c.r),linear(c.g),linear(c.b)
+  local x=f((0.4124564*r+0.3575761*g+0.1804375*b)/0.95047)
+  local y=f(0.2126729*r+0.7151522*g+0.0721750*b)
+  local z=f((0.0193339*r+0.1191920*g+0.9503041*b)/1.08883)
+  return 116*y-16,500*(x-y),200*(y-z)
+end
+-- An icon tint multiplies the whole picture, so it keeps at least the
+-- lightness of half luminance: a tinted icon has about half the brightness
+-- of the vanilla icon or more. Its source is the sprite's mask color, the
+-- accent at tier 5.
+local ICON_LIGHTNESS=116*0.5^(1/3)-16
+local function readable_icon(tint,row,tier,what)
+  local source=color(tier==5 and row.tint2 or row.tint1,1)
+  same(tint.a,1,what.." opacity")
+  local l,a,b=lab(tint)
+  local l0,a0,b0=lab(source)
+  assert(l>=ICON_LIGHTNESS-1e-9,what.." lightness "..l.." below "..ICON_LIGHTNESS)
+  if l0>=ICON_LIGHTNESS then equal(tint,source,what.." keeps a light palette color") return end
+  near(l,ICON_LIGHTNESS,what.." raised exactly to the floor")
+  -- Same hue: the chroma vector only shrinks.
+  assert(math.abs(a*b0-b*a0)<1e-6 and a*a0+b*b0>=0,what.." changes the hue")
+  -- As much chroma as sRGB allows: all of it, or a channel at its limit.
+  local edge=math.min(tint.r,tint.g,tint.b)<1e-6 or math.max(tint.r,tint.g,tint.b)>1-1e-6
+  assert(edge or math.abs(math.sqrt(a*a+b*b)-math.sqrt(a0*a0+b0*b0))<1e-6,what.." loses chroma inside the gamut")
+end
 
 -- The bite's damage: the sum of every damage effect in the ammo type.
 local function bite(node)
@@ -180,7 +209,10 @@ for _,engine in ipairs{"2.0","2.1"} do
         equal(u.collision_box,anchor.collision_box,what.." collision box")
         same(u.factoriopedia_simulation,nil,what.." factoriopedia simulation")
         same(u.icon,nil,what.." plain icon")
-        equal(u.icons,{{icon=anchor.icon,icon_size=64,tint=color(row.tint1,1)}},what.." icon")
+        same(#u.icons,1,what.." icon layers")
+        same(u.icons[1].icon,anchor.icon,what.." icon picture")
+        same(u.icons[1].icon_size,64,what.." icon size")
+        readable_icon(u.icons[1].tint,row,tier,what.." icon")
         -- Its own tinted corpse.
         local corpse=assert(raw.corpse[u.corpse],what.." corpse")
         corpses=corpses+1
@@ -189,7 +221,7 @@ for _,engine in ipairs{"2.0","2.1"} do
         looks(corpse.animation,old.animation,row,factor,what.." corpse")
         looks(corpse.decay_animation,old.decay_animation,row,factor,what.." corpse decay")
         near(corpse.ground_patch.sheet.scale,old.ground_patch.sheet.scale*factor,what.." blood puddle")
-        equal(corpse.icons,{{icon=old.icon,icon_size=64,tint=color(row.tint1,1)}},what.." corpse icon")
+        equal(corpse.icons,{{icon=old.icon,icon_size=64,tint=u.icons[1].tint}},what.." corpse icon")
         -- Name and description from the same table.
         local family=name:gsub("%-%d$","")
         equal(u.localised_name,{"entity-name."..family,{"fed-tier."..tier}},what.." name")

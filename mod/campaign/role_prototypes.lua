@@ -58,12 +58,81 @@ local function box(area,factor)
   return {scaled(area[1],factor),scaled(area[2],factor),area[3]}
 end
 
-local function tint_icons(prototype,row)
-  local tint=color(row.tint1,1)
+-- sRGB under D65: linear light, CIE XYZ and CIELAB, both ways. The way back
+-- inverts the same matrix, so a color survives the round trip.
+local TO_XYZ={{0.4124564,0.3575761,0.1804375},{0.2126729,0.7151522,0.0721750},{0.0193339,0.1191920,0.9503041}}
+local WHITE={0.95047,1,1.08883}
+local function inverse(m)
+  local cofactor={}
+  for row=1,3 do
+    cofactor[row]={}
+    local r1,r2=row%3+1,(row+1)%3+1
+    for column=1,3 do
+      local c1,c2=column%3+1,(column+1)%3+1
+      cofactor[row][column]=m[r1][c1]*m[r2][c2]-m[r1][c2]*m[r2][c1]
+    end
+  end
+  local determinant=m[1][1]*cofactor[1][1]+m[1][2]*cofactor[1][2]+m[1][3]*cofactor[1][3]
+  local result={}
+  for row=1,3 do
+    result[row]={}
+    for column=1,3 do result[row][column]=cofactor[column][row]/determinant end
+  end
+  return result
+end
+local TO_RGB=inverse(TO_XYZ)
+local function apply(m,x,y,z)
+  return m[1][1]*x+m[1][2]*y+m[1][3]*z,m[2][1]*x+m[2][2]*y+m[2][3]*z,m[3][1]*x+m[3][2]*y+m[3][3]*z
+end
+local function linear(c) return c<=0.04045 and c/12.92 or ((c+0.055)/1.055)^2.4 end
+local function encoded(c) return c<=0.0031308 and 12.92*c or 1.055*c^(1/2.4)-0.055 end
+local function lab_curve(t) return t>(6/29)^3 and t^(1/3) or t/(3*(6/29)^2)+4/29 end
+local function inverse_lab_curve(t) return t>6/29 and t^3 or 3*(6/29)^2*(t-4/29) end
+local function lab(c)
+  local x,y,z=apply(TO_XYZ,linear(c.r),linear(c.g),linear(c.b))
+  x,y,z=lab_curve(x/WHITE[1]),lab_curve(y/WHITE[2]),lab_curve(z/WHITE[3])
+  return 116*y-16,500*(x-y),200*(y-z)
+end
+-- Linear sRGB channels of a CIELAB color; outside 0..1 when out of gamut.
+local function from_lab(l,a,b)
+  local y=(l+16)/116
+  return apply(TO_RGB,inverse_lab_curve(y+a/500)*WHITE[1],inverse_lab_curve(y)*WHITE[2],
+    inverse_lab_curve(y-b/200)*WHITE[3])
+end
+
+-- An icon tint multiplies the whole picture, not a mask, so the dark end of
+-- the palette would leave a near-black icon. An icon takes its sprite's mask
+-- color (the accent at tier 5) with its CIELAB lightness raised to at least
+-- that of half luminance, about 76: the icon keeps about half the brightness
+-- of the vanilla icon or more. The hue stays, and the chroma shrinks only
+-- as far as sRGB needs.
+local ICON_LIGHTNESS=116*0.5^(1/3)-16
+local function icon_tint(hex)
+  local source=color(hex,1)
+  local l,a,b=lab(source)
+  if l>=ICON_LIGHTNESS then return source end
+  local function fits(share)
+    local r,g,bl=from_lab(ICON_LIGHTNESS,a*share,b*share)
+    return math.min(r,g,bl)>=0 and math.max(r,g,bl)<=1
+  end
+  local share=1
+  if not fits(share) then
+    local low,high=0,1
+    for _=1,40 do
+      local middle=(low+high)/2
+      if fits(middle) then low=middle else high=middle end
+    end
+    share=low
+  end
+  local r,g,bl=from_lab(ICON_LIGHTNESS,a*share,b*share)
+  return {r=encoded(r),g=encoded(g),b=encoded(bl),a=1}
+end
+
+local function tint_icons(prototype,hex)
   if prototype.icons then
-    for _,layer in ipairs(prototype.icons) do layer.tint=tint end
+    for _,layer in ipairs(prototype.icons) do layer.tint=icon_tint(hex) end
   elseif prototype.icon then
-    prototype.icons={{icon=prototype.icon,icon_size=prototype.icon_size or 64,tint=tint}}
+    prototype.icons={{icon=prototype.icon,icon_size=prototype.icon_size or 64,tint=icon_tint(hex)}}
     prototype.icon,prototype.icon_size=nil,nil
   end
 end
@@ -128,14 +197,14 @@ local function description(role,tier,row)
   return text
 end
 
-local function corpse(raw,anchor,unit,row,factor)
+local function corpse(raw,anchor,unit,row,factor,icon)
   local copy=table.deepcopy(assert(raw.corpse[anchor.corpse],"no corpse "..tostring(anchor.corpse)))
   copy.name=unit.name.."-corpse"
   copy.localised_name={"entity-name.fed-role-corpse",unit.localised_name}
   paint(copy.animation,row)
   paint(copy.decay_animation,row)
   resize({copy.animation,copy.decay_animation,copy.ground_patch},factor)
-  tint_icons(copy,row)
+  tint_icons(copy,icon)
   return copy
 end
 
@@ -177,8 +246,9 @@ local function build(raw,role,tier,index)
   -- box the engine uses that collision box.
   if unit.selection_box then unit.selection_box=box(unit.selection_box,factor) end
   if unit.sticker_box then unit.sticker_box=box(unit.sticker_box,factor) end
-  tint_icons(unit,row)
-  local body=corpse(raw,anchor,unit,row,factor)
+  local icon=tier==5 and row.tint2 or row.tint1
+  tint_icons(unit,icon)
+  local body=corpse(raw,anchor,unit,row,factor,icon)
   unit.corpse=body.name
   return unit,body
 end
