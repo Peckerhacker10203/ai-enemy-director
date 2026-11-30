@@ -106,7 +106,7 @@ dotnet run --project qa/ReflectionChecks/ReflectionChecks.csproj
 
 ## Results: scouting loop
 
-The release campaign measures the funnel on real maps with both engines and both local models: scouting missions launched, returned and lost, sightings per returning scout, leads offered, departed and confirmed, and hits by paid groups on their assigned objectives, along with the simulation cost of running the Director. The final runs used release builds of 0.20.20 and 0.20.21 whose Lua and host are those of the release, on an otherwise idle machine. The map runs played in Dual mode on the GPU with Mother Brain off; the cost rounds ran without the host.
+The release campaign measures the funnel on real maps with both engines and both local models: scouting missions launched, returned and lost, sightings per returning scout, leads offered, departed and confirmed, and hits by paid groups on their assigned objectives, along with the game mod's standing simulation cost. The final runs used release builds of 0.20.20 and 0.20.21 whose Lua and host are those of the release, on an otherwise idle machine. The map runs played in Dual mode on the GPU with Mother Brain off; the cost rounds ran without the host.
 
 ![Release measurements: paid objective hits on the Default map for 0.20 and 0.11 on Factorio 2.0.77 and 2.1.25, scouts and assaults on a fully defended megabase, and the game mod's standing cost per tick there without the host.](gallery/results.png)
 
