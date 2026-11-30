@@ -1,0 +1,214 @@
+-- Ruling R77, assaults: a base whose scouts saw only defended targets breeds
+-- a mass attack from the main bank and sends it at its weakest known
+-- approach, gathering like a vanilla attack group, and it keeps coming.
+local fixture=dofile('qa/lua/front_fixture.lua')
+local combat=require('field.engagements')
+local budget=require('campaign.wave_budget')
+local brood=require('campaign.brood')
+local intel=require('field.intelligence')
+local bases=require('field.bases')
+local fronts=require('campaign.front_recruits')
+local assault=require('campaign.assault')
+local funnel=require('field.funnel')
+local function point(x,y) return {x=x,y=y or 0} end
+local function equal(v,w,label) assert(v==w,label..' expected '..tostring(w)..' got '..tostring(v)) end
+local function counted(key) local f=storage.fed_funnel return f and f[key] or 0 end
+
+local SMALL={unit='small-biter',spawn_points={{evolution_factor=0,weight=.3},{evolution_factor=.6,weight=0}}}
+local BIG={unit='big-biter',spawn_points={{evolution_factor=.5,weight=0},{evolution_factor=1,weight=.4}}}
+local SPIT={unit='small-spitter',spawn_points={{evolution_factor=0,weight=.3},{evolution_factor=.6,weight=0}}}
+
+-- One base of the given nests (all within 32 tiles), the first with the
+-- given free units beyond its reserve, a bank of the given credits at the
+-- given maturity, and two delivered cards east and north of the base.
+local function world(o)
+  local f=fixture()
+  f.enemy.index=2
+  local evolution=o.evolution or 0
+  f.enemy.get_evolution_factor=function() return evolution end
+  prototypes={item={},get_entity_filtered=function() return {} end,entity={['small-biter']={collision_mask={layers={player=true}}}}}
+  storage.fed_compatibility=require('compat.rules').describe(script.active_mods,{})
+  settings=nil
+  game.map_settings={unit_group={min_group_gathering_time=3600,max_group_gathering_time=36000}}
+  f.map.create_entity=function(q)
+    local u=f.entity('unit',q.name,q.position.x,q.position.y,q.force)
+    u.ai_settings={join_attacks=true,allow_try_return_to_spawner=true}
+    u.commandable={set_command=function(c) u.commandable.command=c end}
+    u.destroy=function() u.valid=false end
+    return u
+  end
+  local nests={}
+  for i,kind in ipairs(o.nests or {'biter-spawner'}) do
+    local n=f.entity('unit-spawner',kind,(i-1)*10,0,f.enemy)
+    n.prototype.result_units=o.spawn or (kind=='spitter-spawner' and {SPIT} or {SMALL,BIG})
+    n.prototype.spawn_cooldown={min=150,max=360}
+    combat.on_spawned{spawner=n}
+    nests[i]=n
+  end
+  local opts={brain='off',difficulty='medium',experience=o.experience or false,
+    economy={start_credits=o.credits,credit_cap=180,recruit_max=o.recruit_max or 30,active_limit=180,max_fronts=3}}
+  local rules=budget.rules(opts)
+  rules.model_missions=true
+  local state=budget.new(0,rules)
+  state.credits,state.maturity,state.grace_until=o.credits,o.maturity or 0,0
+  storage.fed_director=state
+  local s=combat.state()
+  for _=1,(o.free or 0)+2 do f.guard(nests[1],'small-biter') end
+  local book=bases.book(s,nests[1])
+  local function card(id,x,y,risk)
+    return {id=id,kind='assembling-machine',name='assembling-machine-2',position=point(x,y),origin=nests[1].unit_number,
+      seen=100,delivered=100,hops=0,trail={},health=100,max_health=100,force_index=1,purpose_rank=5,
+      front='G1L0F0W0T0',risk=risk,guns=1}
+  end
+  local function sighting(id,x,y) return {id=id,name='gun-turret',type='ammo-turret',position=point(x,y),reach=18,seen=100} end
+  -- East: the better-ranked card behind three seen turrets. North: one turret.
+  book.cards={card(5001,150,0,1),card(5002,0,150,2)}
+  book.defenses={sighting(9001,60,4),sighting(9002,90,4),sighting(9003,120,4),sighting(9004,4,80)}
+  local w={f=f,s=s,nests=nests,rules=rules,state=state,book=book,opts=opts}
+  function w.offer(tick) return assert(budget.offer(state,rules,tick,0,false)) end
+  -- Trail scouts keep the cards current when asked: each step re-sights them.
+  function w.step(tick,resight)
+    if resight then for _,c in ipairs(book.cards) do c.seen=tick-60 end end
+    game.tick=tick
+    state.income_tick=tick
+    brood.update(tick,rules,nests[1])
+    local offer=w.offer(tick)
+    assault.update(s,tick,offer)
+    assault.consider(s,tick,offer)
+    return offer
+  end
+  function w.assault() return storage.fed_assaults and storage.fed_assaults.bases[bases.of(s,nests[1]).id] end
+  function w.lead(tick,id)
+    for _,v in ipairs(intel.propose(s,nests[1],tick,rules)) do if v.kind=='lead' and v.contact_id==id then return v end end
+  end
+  storage.fed_assaults=nil
+  return w
+end
+
+-- The weakest approach: the north card with one seen turret on its march,
+-- not the better-ranked east card behind three.
+do
+  local w=world{credits=20,free=4}
+  local v,exposure=intel.weakest_approach(w.s,w.nests[1],200,w.rules)
+  equal(v.contact_id,5002,'weakest approach card')
+  equal(exposure,1,'weakest approach exposure')
+  w.step(200)
+  local a=assert(w.assault(),'no assault started at a base whose leads walk into seen fire')
+  equal(a.card,5002,'assault card')
+  equal(counted('assaults_started'),1,'assaults started')
+end
+print('PASS an assault goes for the approach with the least seen fire, not the best-ranked card')
+
+-- Early game: a bank of 20 at maturity 0 fields at most six (the per-group
+-- maximum), so the floor is six, not seven. The base has four free units; it
+-- hatches two small biters, and the assault is ready only after the minimum
+-- gathering time, with six. While it gathers the base sends no lead.
+do
+  local w=world{credits=20,free=4}
+  w.step(200)
+  local a=w.assault()
+  equal(a.floor,6,'early floor bounded by the per-group maximum')
+  w.step(260)
+  equal(brood.assault_eggs(a.base),2,'early clutch')
+  equal(w.state.credits,18,'early clutch price')
+  local job=storage.fed_brood.assault_jobs[w.nests[1].unit_number]
+  equal(job.due,260+720,'two units at the evolution-0 spawn cooldown of 360')
+  local count,refusal=fronts.lead_capacity(w.s,assert(w.lead(300,5002)),300,w.offer(300),{})
+  assert(count==0 and refusal=='assault','a gathering base sent a lead')
+  w.step(1020)
+  equal(brood.assault_eggs(a.base),0,'the early clutch did not hatch')
+  for _,record in pairs(storage.fed_brood.stock) do equal(record.unit.name,'small-biter','early evolution spawn') end
+  w.step(3780)
+  equal(a.state,'gathering','an assault was ready before the minimum gathering time')
+  w.step(3840)
+  equal(a.state,'ready','a full early assault after the minimum gathering time')
+  equal(a.count,6,'early assault size')
+  local v=assert(w.lead(3840,5002),'the ready assault card yielded no lead')
+  equal(fronts.lead_capacity(w.s,v,3840,w.offer(3840),{}),6,'the ready assault lead')
+  equal(counted('assaults_ready'),1,'assaults ready')
+end
+print('PASS early: a small bank fields a small assault of six after the minimum gathering time')
+
+-- Late game: at maturity 100 a group may take 30. Ten free units, a bank of
+-- 180 and two nests: 16 big biters hatch at the first nest (its room) and 4
+-- at the second, and the assault is ready at the cap of 30.
+do
+  local w=world{credits=180,maturity=100,free=10,evolution=.9,nests={'biter-spawner','biter-spawner'}}
+  w.step(200)
+  local a=w.assault()
+  equal(a.floor,7,'late floor')
+  w.step(260)
+  equal(brood.assault_eggs(a.base),20,'late clutches')
+  equal(storage.fed_brood.assault_jobs[w.nests[1].unit_number].remaining,16,'first nest clutch')
+  equal(storage.fed_brood.assault_jobs[w.nests[2].unit_number].remaining,4,'second nest clutch')
+  -- Four units at the evolution-0.9 cooldown of 171 ticks are due at 944,
+  -- sixteen at 2,996.
+  w.step(1000)
+  w.step(3000)
+  for _,record in pairs(storage.fed_brood.stock) do equal(record.unit.name,'big-biter','late evolution spawn') end
+  -- The second nest's hatchlings guard their own nest, which also sends them.
+  w.step(6060)
+  equal(a.state,'ready','a late assault at the cap')
+  equal(a.count,30,'late assault size')
+end
+print('PASS late: a large bank breeds the assault up to the per-group maximum of 30')
+
+-- Gathering ends at the maximum gathering time: an assault that cannot grow
+-- further (its nest spawns nothing it can hatch) goes with what it has when it
+-- holds its floor, and is cancelled when it does not.
+do
+  local w=world{credits=180,maturity=100,free=10,spawn={}}
+  w.step(200)
+  local a=w.assault()
+  for tick=9000,36000,9000 do w.step(tick,true) end
+  equal(a.state,'gathering','an assault short of its target was ready before the maximum gathering time')
+  w.step(36200,true)
+  equal(a.state,'ready','an assault holding its floor did not go at the maximum gathering time')
+  equal(a.count,10,'assault size at the maximum gathering time')
+  w=world{credits=180,maturity=100,free=4,spawn={}}
+  w.step(200)
+  for tick=9000,36000,9000 do w.step(tick,true) end
+  w.step(36200,true)
+  assert(not w.assault(),'an assault below its floor outlived the maximum gathering time')
+  equal(storage.fed_assaults.cancelled.expired,1,'expired assault')
+end
+print('PASS gathering ends at the maximum gathering time: with the floor it goes, without it it is cancelled')
+
+-- The lead window stays open while the assault gathers; a card the base no
+-- longer holds cancels it; and the next assault comes 1,800 ticks after the
+-- previous one ended, however it went.
+do
+  local w=world{credits=180,maturity=100,free=10,spawn={}}
+  w.step(200)
+  local a=w.assault()
+  w.step(5000)
+  local v=assert(w.lead(5000,a.card),'an assault card lost its lead after the 3,600-tick window')
+  equal(v.fresh_until,100+9600,'the held window ends with the card current')
+  for tick=9000,36000,9000 do w.step(tick,true) end
+  w.step(36200,true)
+  equal(a.state,'ready','ready')
+  -- The lead launches and its party ends.
+  w.s.missions=w.s.missions or {}
+  w.s.missions[777]={id=777,spec={kind='lead'},base=a.base,group={valid=true,members={}}}
+  assault.launched(w.s,{kind='lead',nest=w.nests[1],contact_id=a.card},777,10)
+  equal(a.state,'launched','launched')
+  equal(counted('assaults_launched'),1,'assaults launched')
+  w.s.missions[777]=nil
+  w.step(36260)
+  assert(not w.assault(),'an ended assault was kept')
+  equal(counted('assaults_ended'),1,'assaults ended')
+  local row=storage.fed_assaults.log[#storage.fed_assaults.log]
+  assert(row.outcome=='repelled' and row.size==10 and row.exposure==1,'the outcome row')
+  for _,card in ipairs(w.book.cards) do card.seen,card.delivered=36000,36000 end
+  w.step(36260+1740)
+  assert(not w.assault(),'the next assault started before 1,800 ticks')
+  w.step(36260+1800)
+  assert(w.assault(),'the next assault did not come 1,800 ticks after the previous one ended')
+  -- A card the base no longer holds cancels it.
+  w.book.cards={}
+  w.step(36260+1860)
+  assert(not w.assault(),'an assault without its card was kept')
+  equal(storage.fed_assaults.cancelled.target,1,'cancelled for its target')
+end
+print('PASS an assault holds its lead window, ends with its card, and the next comes 1,800 ticks after the last')
+

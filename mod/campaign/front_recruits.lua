@@ -136,6 +136,10 @@ local function requested_mix(target,key,tick,rules)
   return .5
 end
 
+-- The ranged share a raid on the goal requests: learned from witnessed
+-- trials at that front when past experience is used, else balanced.
+function front.mix(target,key,tick,rules) return requested_mix(target,key,tick,rules) end
+
 function front.capacity(s,nest,target,tick,rules,cache,key)
   if not front.available(s,nest,rules.joint_id) then return 0,{} end
   if not key and target and rules.experience~=false and storage.fed_brood_trials then
@@ -156,13 +160,19 @@ end
 -- its card's delivery opened. Only a dated report can be confirmed after a
 -- muster, so a lead without one takes at most six. A lead that walks into
 -- seen fire musters first and needs at least one recruit for every seen
--- turret on its way; otherwise it is not sent ('exposed').
+-- turret on its way; otherwise it is not sent ('exposed'). While the base
+-- gathers an assault (R77) it sends no lead ('assault'); the ready assault's
+-- lead needs the assault's floor instead.
 function front.lead_capacity(s,spec,tick,rules,cache)
+  local base=bases.of(s,spec.nest)
+  local gathering=base and storage.fed_assaults and storage.fed_assaults.bases[base.id]
+  if gathering and not (gathering.state=='ready' and gathering.card==spec.contact_id) then return 0,'assault' end
   local count,units=front.capacity(s,spec.nest,spec.report,tick,rules,cache,spec.front)
   if not spec.report then count=math.min(6,count) end
   if count==0 then return 0 end
   local exposure=intel.lead_exposure(s,spec,tick)
-  if exposure>0 and (not spec.report or count<math.max(7,exposure)) then return 0,'exposed' end
+  local floor=gathering and gathering.floor or math.max(7,exposure)
+  if exposure>0 and (not spec.report or count<floor) then return 0,'exposed' end
   -- The group forms from the first selected units; only they march.
   local marching={}
   for i=1,math.min(count,#units) do marching[i]=units[i] end

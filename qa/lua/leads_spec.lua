@@ -225,8 +225,11 @@ do
   equal(intel.lead_exposure(s,spec,900),1,'exposure of a march past one current turret')
   local count,refusal=fronts.lead_capacity(s,spec,900,offer,{})
   assert(count==0 and refusal=='exposed','a lead of '..open..' was sized into seen fire')
+  -- The base's next assault (R77) is not due yet, so the draft shows R76 alone.
+  storage.fed_assaults={bases={},next_after={[bases.of(s,n).id]=math.huge},log={},cancelled={}}
   planner.model_operation(offer,900,opts)
   for _,v in ipairs(s.proposed or {}) do assert(v.kind~='lead','an exposed lead below a muster was offered') end
+  storage.fed_assaults=nil
   equal(s.raid_reviews[#s.raid_reviews].lead_exposed,1,'exposed lead review reason')
   -- The card's own guns at the goal count when the book has fewer sightings.
   book.defenses={}

@@ -429,7 +429,11 @@ end
 -- A delivered card supports a lead for a window after its delivery. Cards
 -- from older saves carry no delivery: their sighting counts as their delivery.
 local function lead_until(card)
-  return (card.delivered or card.seen)+lead_ticks
+  local window=(card.delivered or card.seen)+lead_ticks
+  -- An assault gathering for the card (R77) holds its window open while the
+  -- card is current.
+  if card.assault_until then window=math.max(window,math.min(card.assault_until,card.seen+report_ticks)) end
+  return window
 end
 
 -- A scouted card, or a hit that names its target, can be confirmed against
@@ -600,9 +604,55 @@ local function gap_approach(book,card)
   if w then return {position=point(w.position),goal=point(card.position),seen=w.seen,weak_point=w.id} end
 end
 
+-- The mission a card supports from the origin. A lead whose goal a trail
+-- scout saw through a weak point, or along a confirmed approach, marches via it.
+local function card_mission(book,origin,card,tick,learn)
+  local v=contact_mission(origin,card,tick)
+  local approach=v.kind=="lead" and (gap_approach(book,card) or learn and experience.approved(book,card.id,tick))
+  if approach and dist(approach.goal,card.position)<=1 then
+    v.approach=approach
+    v.final_position=v.position
+    v.position=point(approach.position)
+    v.label=(approach.weak_point and "Advance through the scouted gap to " or "Advance via the scout's confirmed approach to ")..card.name
+    v.id=v.id..":via:"..approach.seen
+  end
+  return v
+end
+
+-- The card an assault of the base (R77) is gathering for, if any.
+local function assault_card(base)
+  local a=storage and storage.fed_assaults and storage.fed_assaults.bases[base.id]
+  return a and a.card
+end
+
+-- The weakest known approach of the base (R77): among the leads its fresh
+-- cards support (a dated report, an open lead window, beyond the origin's own
+-- sight), the one with the least seen fire on its march and at its goal; ties
+-- keep the card ranking. Danger notes and route failures do not filter it:
+-- they may shape where an assault goes, never whether one comes.
+function intel.weakest_approach(s,n,tick,rules)
+  local book,base=bases.book(s,n)
+  if not book then return end
+  local learn,spare=learning(rules),{}
+  local best,least
+  for _,card in ipairs(ranked(book.cards,base.anchor)) do
+    if tick>=card.seen and tick-card.seen<=report_ticks and tick<=lead_until(card) and reportable(card)
+        and not pursued(s,base,"card:"..card.id) then
+      local origin=origin_for(s,base,card.position,rules,spare)
+      if origin and dist(origin.position,card.position)>36^2 then
+        local v=card_mission(book,origin,card,tick,learn)
+        local exposure=intel.lead_exposure(s,v,tick)
+        if not least or exposure<least then best,least=v,exposure end
+      end
+    end
+  end
+  return best,least
+end
+
 -- Every member offers what its base knows from the same origin and under the
 -- same identity, so a draft holds each base mission once. A goal the base
--- already pursues is not offered again.
+-- already pursues is not offered again. The card of the base's assault comes
+-- first and is not held back by danger notes or route failures.
 function intel.propose(s,n,tick,rules,memo)
   if not live(n) then return {} end
   local book,base=bases.book(s,n)
@@ -641,13 +691,19 @@ function intel.propose(s,n,tick,rules,memo)
     result[#result+1]=probe
   end
   local offered=0
-  for _,card in ipairs(ranked(book.cards,base.anchor)) do
+  local assaulted=assault_card(base)
+  local cards=ranked(book.cards,base.anchor)
+  for i,card in ipairs(cards) do
+    if card.id==assaulted then table.insert(cards,1,table.remove(cards,i)) break end
+  end
+  for _,card in ipairs(cards) do
     local age=tick-card.seen
     local recent=tick<=lead_until(card)
     local bias=learn and get(book.radars,key(card.position))
+    local assault=card.id==assaulted
     local origin
     if age>=0 and age<=report_ticks and (recent or rules.alternate_route)
-      and (not learn or not recent or not experience.problem(book,card.id,tick))
+      and (assault or not learn or not recent or not experience.problem(book,card.id,tick))
       and not (card.kind=="radar" and bias and bias.count>=2 and tick-bias.seen<=report_ticks)
       and not pursued(s,base,"card:"..card.id) then
       origin=origin_for(s,base,card.position,rules,spare)
@@ -655,16 +711,8 @@ function intel.propose(s,n,tick,rules,memo)
       -- objective raid, not a lead; a search for an old card stays.
       if origin and recent and dist(origin.position,card.position)<=36^2 then origin=nil end
     end
-    if origin and (not learn or not recent or experience.open_front(book,readings(s,origin),tick,rules)) then
-      local v=contact_mission(origin,card,tick)
-      local approach=v.kind=="lead" and (gap_approach(book,card) or learn and experience.approved(book,card.id,tick))
-      if approach and dist(approach.goal,card.position)<=1 then
-        v.approach=approach
-        v.final_position=v.position
-        v.position=point(approach.position)
-        v.label=(approach.weak_point and "Advance through the scouted gap to " or "Advance via the scout's confirmed approach to ")..card.name
-        v.id=v.id..":via:"..approach.seen
-      end
+    if origin and (assault or not learn or not recent or experience.open_front(book,readings(s,origin),tick,rules)) then
+      local v=card_mission(book,origin,card,tick,learn)
       result[#result+1]=v
       offered=offered+1
       if offered==leads_per_base then break end

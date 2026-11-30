@@ -9,6 +9,7 @@ local player_notice = require("interface.player_notice")
 local budget = require("campaign.wave_budget")
 local brood = require("campaign.brood")
 local planner = require("campaign.operation_planner")
+local assault = require("campaign.assault")
 local engagements = require("field.engagements")
 local session = require("inference.map_session")
 local intelligence = require("field.intelligence")
@@ -54,6 +55,7 @@ local function initialize()
   if not storage.fed_director then storage.fed_director = budget.new(game.tick,budget.rules(options)) end
   budget.migrate(storage.fed_director)
   brood.migrate()
+  assault.migrate()
   if not storage.fed_generation then storage.fed_generation = 1 end
   if technology.invalidate then technology.invalidate() end
   intelligence.migrate(storage.fed_combat)
@@ -398,6 +400,7 @@ remote.add_interface("factorio-enemy-director", {
     result.turret_reaction = turret_reaction.status()
     result.colonies=colonies.status()
     result.brood=brood.status(nil,nil,game.tick)
+    result.assaults=assault.status()
     local profile=storage.fed_compatibility
     if profile then
       result.compatibility={signature=profile.signature,integrations=profile.integrations,profiles=profile.profiles}

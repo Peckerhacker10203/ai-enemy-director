@@ -22,6 +22,7 @@ local target_purpose=require('field.target_purpose')
 local origin_reports=require('field.origin_reports')
 local bases=require('field.bases')
 local funnel=require('field.funnel')
+local assault=require('campaign.assault')
 
 -- Keep only aggregate counts. Targets, routes and entity references never enter this history.
 local function review_window(s,tick)
@@ -622,7 +623,11 @@ function planner.model_operation(offer,tick,options,gate)
           end
           if v.kind=='colony' then return dispatch(colonies.launch(v,offer,tick)) end
           offer.garrison=(offer.reserve and 3 or 2)+colonies.garrison(v.nest)
-          if v.source=='intel' then return dispatch(missions.launch(s,v,offer,tick)) end
+          if v.source=='intel' then
+            local id,count=missions.launch(s,v,offer,tick)
+            if id then assault.launched(s,v,id,count) end
+            return dispatch(id,count)
+          end
           local defense=v.kind=="defend"
           if v.capacity then
             offer.recruit_limit=math.min(offer.recruit_limit,v.capacity)
@@ -650,6 +655,12 @@ function planner.model_operation(offer,tick,options,gate)
       submit_wave(s,draft,link,tick,offer)
     end
     return
+  end
+  -- Assaults gather, get ready and are followed on the planner's minute;
+  -- a base may start one after the draft below has seen its leads.
+  if tick%60==0 and offer then
+    assault.update(s,tick,offer)
+    assault.consider(s,tick,offer)
   end
   if tick%60~=0 or not offer or not link.roles or link.roles.operation~="ready" then return end
   local pending=link.pending["operation:front"]
@@ -795,8 +806,13 @@ function planner.model_operation(offer,tick,options,gate)
               if spec.kind=='lead' and engagements.goal_available(s,spec.contact_id) then
                 local count,refusal=front_recruits.lead_capacity(s,spec,tick,offer,stock)
                 if count>0 then spec.capacity,spec.limit=count,count
-                else count_reason(review,refusal=='exposed' and 'lead_exposed' or 'lead_no_capacity') end
-                if spec.report and count>6 then
+                else count_reason(review,refusal and 'lead_'..refusal or 'lead_no_capacity') end
+                local gathered=count>0 and assault.of(s,spec.nest)
+                if gathered then
+                  spec.label=string.format("Assault with %d on reported %s (%s) at %d,%d, the weakest seen approach (%d seen guns); confirm on arrival",
+                    count,spec.report.name,spec.purpose or spec.report.type,math.floor(spec.report.position.x),
+                    math.floor(spec.report.position.y),gathered.exposure)
+                elseif spec.report and count>6 then
                   spec.label=string.format("Muster %d for reported %s (%s) at %d,%d; confirm on arrival",count,
                     spec.report.name,spec.purpose or spec.report.type,math.floor(spec.report.position.x),math.floor(spec.report.position.y))
                 end

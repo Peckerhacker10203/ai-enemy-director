@@ -1,0 +1,275 @@
+-- Assaults (R77, operator decision): a base whose scouts found only defended
+-- targets gathers a mass attack and sends it at its weakest known approach.
+--
+-- * Target: the base's fresh card whose lead walks into the least seen fire
+--   (intel.weakest_approach). Only a march into seen fire (R76) needs one;
+--   an unguarded lead goes as an ordinary lead.
+-- * Size: the largest group the colony can field right now, up to the mod's
+--   per-group maximum (the offer's saving_limit, the size a single front or
+--   mass-front leg may take): the base's free units plus what the main bank
+--   can still hatch at the base's nests (brood.start_assault: the nests' own
+--   spawn by evolution, one credit per unit) and then book (one credit per
+--   unit), within the brood room. Early in a game the bank and the per-group
+--   maximum are small and so is the assault; late in a game they are large.
+-- * Gathering, like a vanilla attack group (game.map_settings.unit_group,
+--   read at runtime so map settings and other mods apply): an assault gathers
+--   for at least min_group_gathering_time. It is ready once its hatching is
+--   done and nothing more can be funded or bred, or once
+--   max_group_gathering_time has passed, never with fewer than its floor:
+--   max(7, seen fire), but not more than the per-group maximum allows.
+-- * Ready, its card's lead is offered as a muster lead (R76 with the
+--   assault's floor), so the operation model still decides to launch it. While
+--   it gathers, the base sends no other lead and the card's lead window stays
+--   open (intel lead_until) while the card is current.
+-- * Unlike vanilla, assaults come on top of the native attacks, at the
+--   weakest known approach, and recur: a base may start the next one 1,800
+--   ticks after the previous one ended or was cancelled, however it went.
+--   Danger notes and route failures never stop one.
+-- * An assault is cancelled when its base is gone, its card is no longer in
+--   the base book (the target was found missing), the card grew older than
+--   report_ticks, or its gathering ended without reaching the floor. Hatched
+--   units stay in the brood stock.
+local intel=require('field.intelligence')
+local bases=require('field.bases')
+local brood=require('campaign.brood')
+local fronts=require('campaign.front_recruits')
+local colonies=require('campaign.colonies')
+local funnel=require('field.funnel')
+local ordered=require('field.ordered')
+local assault={}
+
+local recur_ticks,log_rows=1800,16
+assault.recur_ticks=recur_ticks
+
+local function state()
+  local a=storage.fed_assaults
+  if not a then
+    a={bases={},next_after={},log={},cancelled={}}
+    storage.fed_assaults=a
+  end
+  return a
+end
+
+-- Saves from before assaults start without them; the state is made on first use.
+function assault.migrate()
+  local a=storage.fed_assaults
+  if a then
+    a.bases,a.next_after,a.log,a.cancelled=a.bases or {},a.next_after or {},a.log or {},a.cancelled or {}
+  end
+end
+
+-- The base's assault, if any.
+function assault.of(s,nest)
+  local base=bases.of(s,nest)
+  local a=base and storage.fed_assaults
+  return a and a.bases[base.id]
+end
+
+local function card_of(s,a)
+  local base=bases.get(s,a.base)
+  for _,card in ipairs(base and base.book.cards or {}) do
+    if card.id==a.card then return card end
+  end
+end
+
+local function note(a,row)
+  local log=state().log
+  if #log>=log_rows then table.remove(log,1) end
+  row.base,row.card,row.target,row.exposure,row.started=a.base,a.card,a.target_name,a.exposure,a.started
+  log[#log+1]=row
+end
+
+local function close(s,a,tick)
+  local card=card_of(s,a)
+  if card then card.assault_until=nil end
+  local root=state()
+  root.bases[a.base]=nil
+  root.next_after[a.base]=tick+recur_ticks
+end
+
+local function cancel(s,a,tick,reason)
+  local root=state()
+  root.cancelled[reason]=(root.cancelled[reason] or 0)+1
+  funnel.count('assaults_cancelled',1,'lead')
+  note(a,{ended=tick,outcome='cancelled',reason=reason,size=a.count})
+  close(s,a,tick)
+end
+
+local function living_members(s,base)
+  local list={}
+  for _,e in ipairs(bases.members(s,base)) do
+    if e.nest.valid and e.nest.active then list[#list+1]=e.nest end
+  end
+  return list
+end
+
+-- A front from the base: an operation or a lead that left from one of its members.
+local function front_active(s,base)
+  local member={}
+  for _,e in ipairs(bases.members(s,base)) do member[e.nest.unit_number]=true end
+  for _,op in pairs(s.operations) do
+    if op.nest and op.nest.valid and member[op.nest.unit_number] then return true end
+  end
+  for _,trip in pairs(s.missions or {}) do
+    if trip.spec.kind=='lead' and trip.base==base.id then return true end
+  end
+  return false
+end
+
+local function counting_rules(rules)
+  local r={}
+  for k,v in pairs(rules) do r[k]=v end
+  r.recruit_limit=rules.saving_limit or rules.recruit_limit
+  return r
+end
+
+-- Free units the base can send now for the assault's goal, at most the per-group maximum.
+local function free(s,a,tick,rules)
+  return (fronts.capacity(s,a.nest,a.report,tick,counting_rules(rules),{},a.front))
+end
+
+-- Hatch toward the target: what the bank can still hatch and book, within the
+-- brood room, split by the learned mix of the goal over the nests whose own
+-- spawn has the wanted role, nearest the origin first.
+local function breed(s,a,tick,rules,count,eggs,cap)
+  local credits=storage.fed_director.credits
+  local want=math.min(cap-count-eggs,math.floor((credits-count-eggs)/2))
+  if want<=0 then return end
+  local members=living_members(s,bases.get(s,a.base))
+  local function d(n) return (n.position.x-a.nest.position.x)^2+(n.position.y-a.nest.position.y)^2 end
+  table.sort(members,function(x,y) return d(x)<d(y) or (d(x)==d(y) and x.unit_number<y.unit_number) end)
+  local mix=fronts.mix(a.report,a.front,tick,rules)
+  local used={}
+  while want>0 do
+    local role=a.ranged<mix*(a.ranged+a.melee+1) and 'ranged' or 'melee'
+    local pick
+    for pass=1,2 do
+      for _,n in ipairs(members) do
+        if not used[n.unit_number] and brood.assault_room(n)>0 and (pass==2 or brood.assault_role(n)==role) then pick=n break end
+      end
+      if pick then break end
+    end
+    if not pick then return end
+    used[pick.unit_number]=true
+    local started,due,list=brood.start_assault(pick,want,tick,rules,a.base)
+    if started>0 then
+      want=want-started
+      a.due=math.max(a.due or 0,due)
+      for _,name in ipairs(list) do
+        if brood.role(name)=='ranged' then a.ranged=a.ranged+1 else a.melee=a.melee+1 end
+      end
+    end
+  end
+end
+
+-- The largest group fundable now: free units, eggs, and what the bank can
+-- still hatch and book within the brood room, up to the per-group maximum.
+local function target_size(s,a,rules,count,eggs)
+  local cap=rules.saving_limit or 0
+  local room=0
+  for _,n in ipairs(living_members(s,bases.get(s,a.base))) do room=room+brood.assault_room(n) end
+  local fundable=math.max(0,math.floor((storage.fed_director.credits-count-eggs)/2))
+  return math.min(cap,count+eggs+math.min(room,fundable))
+end
+
+local function track(s,a,tick)
+  local op=(s.missions or {})[a.op] or s.operations[a.op]
+  if op then
+    a.hits=math.max(a.hits or 0,op.hits or 0)
+    a.damage=math.max(a.damage or 0,op.damage or 0)
+    a.destroyed=a.destroyed or op.lethal_hit==true
+    a.survivors=op.group and op.group.valid and #op.group.members or 0
+    a.adopted=a.adopted or s.operations[a.op]~=nil
+    return
+  end
+  funnel.count('assaults_ended',1,'lead')
+  note(a,{ended=tick,outcome=a.adopted and 'attacked' or 'repelled',size=a.size,hits=a.hits or 0,damage=a.damage or 0,
+    destroyed=a.destroyed or false,survivors=a.survivors or 0})
+  close(s,a,tick)
+end
+
+-- Once every 60 ticks with the current offer: gather, mark ready, follow
+-- launched assaults to their end, cancel what can no longer go.
+function assault.update(s,tick,rules)
+  local root=storage.fed_assaults
+  if not (root and next(root.bases)) then return end
+  local unit_group=game.map_settings.unit_group
+  for _,id in ipairs(ordered.keys(root.bases)) do
+    local a=root.bases[id]
+    local base=bases.get(s,id)
+    if a.state=='launched' then track(s,a,tick)
+    elseif not base or #living_members(s,base)==0 then cancel(s,a,tick,'base')
+    else
+      local card=card_of(s,a)
+      if not card then cancel(s,a,tick,'target')
+      elseif tick-card.seen>bases.report_ticks then cancel(s,a,tick,'stale')
+      else
+        if not (a.nest.valid and a.nest.active) then a.nest=living_members(s,base)[1] end
+        card.assault_until=a.started+unit_group.max_group_gathering_time+recur_ticks
+        local count=free(s,a,tick,rules)
+        local eggs=brood.assault_eggs(id)
+        if a.state=='gathering' then
+          breed(s,a,tick,rules,count,eggs,rules.saving_limit or 0)
+          eggs=brood.assault_eggs(id)
+          a.count,a.goal=count,target_size(s,a,rules,count,eggs)
+          local gathered=tick-a.started
+          local full=eggs==0 and count>=a.goal
+          if count>=a.floor and gathered>=unit_group.min_group_gathering_time
+              and (full or gathered>=unit_group.max_group_gathering_time) then
+            a.state,a.ready=('ready'),tick
+            funnel.count('assaults_ready',1,'lead')
+          elseif gathered>=unit_group.max_group_gathering_time and eggs==0 then cancel(s,a,tick,'expired')
+          end
+        elseif tick>a.started+unit_group.max_group_gathering_time+recur_ticks then cancel(s,a,tick,'expired')
+        else a.count=count end
+      end
+    end
+  end
+end
+
+-- After the draft's leads: a base without an assault, a front or a recent
+-- assault, whose weakest approach lies in seen fire, starts one.
+function assault.consider(s,tick,rules)
+  if not rules.model_missions or rules.defense_only or (rules.saving_limit or 0)<1 then return end
+  local root=storage.fed_assaults or {bases={},next_after={}}
+  for _,id in ipairs(ordered.keys(s.bases or {})) do
+    local base=s.bases[id]
+    local members=living_members(s,base)
+    if not root.bases[id] and tick>=(root.next_after[id] or 0) and #members>0 and #base.book.cards>0
+        and not front_active(s,base) then
+      local v,exposure=intel.weakest_approach(s,members[1],tick,rules)
+      if v and exposure>0 and v.report and colonies.raid_allowed(v.nest,tick,rules) then
+        root=state()
+        root.bases[id]={base=id,card=v.contact_id,target_name=v.report.name,nest=v.nest,report=v.report,front=v.front,
+          exposure=exposure,floor=math.min(math.max(7,exposure),rules.saving_limit),started=tick,state='gathering',
+          ranged=0,melee=0}
+        funnel.count('assaults_started',1,'lead')
+      end
+    end
+  end
+end
+
+-- A launched lead of the assault's card: the assault follows it to its end.
+function assault.launched(s,v,id,count)
+  local a=v.kind=='lead' and assault.of(s,v.nest)
+  if not (a and a.state=='ready' and a.card==v.contact_id) then return end
+  a.state,a.op,a.size=('launched'),id,count
+  local card=card_of(s,a)
+  if card then card.assault_until=nil end
+  funnel.count('assaults_launched',1,'lead')
+  note(a,{launched=id,size=count,gathered=a.ready-a.started})
+end
+
+function assault.status()
+  local a=storage.fed_assaults
+  if not a then return end
+  local active={}
+  for _,id in ipairs(ordered.keys(a.bases)) do
+    local row=a.bases[id]
+    active[#active+1]={base=id,state=row.state,card=row.card,target=row.target_name,exposure=row.exposure,floor=row.floor,
+      goal=row.goal,count=row.count,size=row.size,started=row.started}
+  end
+  return {active=active,log=a.log,cancelled=a.cancelled}
+end
+
+return assault
