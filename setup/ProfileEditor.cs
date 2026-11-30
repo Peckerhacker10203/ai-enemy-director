@@ -7,7 +7,7 @@ using EnemyDirector.Brain;
 namespace EnemyDirector.Setup;
 
 internal enum VaultChange { Keep, Replace, Remove }
-internal interface IProfileVault { void Write(string target,string secret); void Remove(string target); }
+internal interface IProfileVault { string? Read(string target); void Write(string target,string secret); void Remove(string target); }
 internal sealed class WindowsProfileVault : IProfileVault
 {
     [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
@@ -26,6 +26,7 @@ internal sealed class WindowsProfileVault : IProfileVault
     static extern bool CredWriteW(ref Credential credential, uint flags);
     [DllImport("advapi32.dll", CharSet=CharSet.Unicode, SetLastError=true, ExactSpelling=true)]
     static extern bool CredDeleteW(string target, uint type, uint flags);
+    public string? Read(string target) => CredentialReader.Read(target);
     public void Write(string target,string secret)
     {
         IntPtr blob = Marshal.StringToCoTaskMemUni(secret);
@@ -159,6 +160,46 @@ internal sealed class ProfileFile
         }
         catch { if (staged) vault.Remove(target!); throw; }
         if (change!=VaultChange.Keep && previous?.Credential is { } old) vault.Remove(old);
+    }
+    // Keys saved before the product rename use the legacy Credential Manager prefix. Each one is
+    // copied to a new target, read back, committed, and only then removed; a failure at any step
+    // restores the file and every saved key, so the next start tries again.
+    internal static int MigrateLegacyCredentials(string directory,IProfileVault vault)
+    {
+        static bool Legacy(JsonElement row) => Profile.Parse(row)?.Credential is { } target && Profile.IsLegacyCredential(target);
+        var file=Open(directory);
+        if (!file.rows.Any(Legacy)) return 0;
+        using var gate=file.Lock();
+        int migrated=0;
+        for (int i=0;i<file.rows.Count;i++)
+        {
+            if (Profile.Parse(file.rows[i]) is not { Credential: { } old } profile || !Profile.IsLegacyCredential(old) ||
+                vault.Read(old) is not { } secret) continue;
+            var previous=file.rows;
+            string target=Profile.NewCredentialTarget(profile.Id);
+            var row=JsonNode.Parse(previous[i].GetRawText())!.AsObject();
+            row["credentialTarget"]=target;
+            var next=new List<JsonElement>(previous);
+            next[i]=JsonSerializer.SerializeToElement(row);
+            bool staged=false, committed=false;
+            try
+            {
+                vault.Write(target,secret);
+                staged=true;
+                if (vault.Read(target)!=secret) throw new IOException("Windows could not verify the migrated API key.");
+                file.Commit(next);
+                committed=true;
+                vault.Remove(old);
+            }
+            catch
+            {
+                if (committed) file.Commit(previous);
+                if (staged) vault.Remove(target);
+                throw;
+            }
+            migrated++;
+        }
+        return migrated;
     }
     internal void Delete(string id,IProfileVault vault)
     {

@@ -312,7 +312,7 @@ public sealed class Installation(string root)
         return legacy ? new ProcessStartInfo(entry) : ManagedApplication.Launch(entry);
     }
 
-    public GameLaunch StartHost(bool? legacyRcon=null,int? hostPort=null,string? series=null,string? modDirectory=null)
+    public GameLaunch StartHost(bool? legacyRcon=null,int? hostPort=null,string? series=null,string? modDirectory=null,Action? beforeLaunch=null)
     {
         using var setupLock = Lock();
         string modeFile = Path.Combine(Root,"host-start.json");
@@ -344,6 +344,7 @@ public sealed class Installation(string root)
             return game;
         }
         StopHost(); // Switch only this installation's previous background host.
+        beforeLaunch?.Invoke(); // The host reads its profiles once, so prepare them while none is running.
         info.UseShellExecute=false;
         info.CreateNoWindow=true;
         info.WorkingDirectory=dir;

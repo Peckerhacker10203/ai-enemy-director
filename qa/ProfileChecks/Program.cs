@@ -6,12 +6,25 @@ internal sealed class FakeVault : IProfileVault
 {
     public readonly Dictionary<string,string> Secrets = new();
     public bool FailWrites;
+    public Func<string,bool> CorruptRead = _ => false, FailRemove = _ => false;
+    public int Calls;
+    public string? Read(string target)
+    {
+        Calls++;
+        return !Secrets.TryGetValue(target,out var secret) ? null : CorruptRead(target) ? secret+"-altered" : secret;
+    }
     public void Write(string target,string secret)
     {
+        Calls++;
         if (FailWrites) throw new IOException("Fixture vault refuses the write.");
         Secrets.Add(target,secret);
     }
-    public void Remove(string target) => Secrets.Remove(target);
+    public void Remove(string target)
+    {
+        Calls++;
+        if (FailRemove(target)) throw new IOException("Fixture vault refuses the removal.");
+        Secrets.Remove(target);
+    }
 }
 static class Program
 {
@@ -65,7 +78,8 @@ static class Program
             editor.Delete("one",vault);
             Check(JsonDocument.Parse(File.ReadAllText(path)).RootElement.GetArrayLength() == 1, "delete only selected record");
             LegacyCredentials(dir);
-            Console.WriteLine("Profile checks passed (malformed input, concurrent edit, validation, credential rotation/removal, legacy credential targets, host compatibility).");
+            LegacyMigration(dir);
+            Console.WriteLine("Profile checks passed (malformed input, concurrent edit, validation, credential rotation/removal, legacy credential targets and their migration, host compatibility).");
         }
         finally { Directory.Delete(dir,true); }
     }
@@ -100,5 +114,55 @@ static class Program
         string replaced = vault.Secrets.Keys.Single();
         Check(replaced.StartsWith("AI Enemy Director/saved/",StringComparison.Ordinal) && vault.Secrets[replaced]=="replacement-fixture-only-token" &&
             Profile.Load(dir)["saved"].Credential==replaced, "replacing a legacy key moves it to the product prefix and removes the old entry");
+    }
+    static string Canonical(string path) => JsonSerializer.Serialize(JsonDocument.Parse(File.ReadAllText(path)).RootElement);
+    // Setup moves keys saved under the legacy prefix before each host launch. Every failed step
+    // must leave the profile file and all saved keys as they were, so the next start retries.
+    static void LegacyMigration(string dir)
+    {
+        string path = Path.Combine(dir,"profiles.json");
+        string legacyTarget = $"GegnerKI/saved/{Guid.NewGuid():N}", currentTarget = $"AI Enemy Director/current/{Guid.NewGuid():N}";
+        File.WriteAllText(path,JsonSerializer.Serialize(new object[]{
+            new Dictionary<string,object>{ ["id"]="saved", ["baseUrl"]="https://endpoint.invalid/v1", ["model"]="fixture",
+                ["vision"]=true, ["credentialTarget"]=legacyTarget },
+            new Dictionary<string,object>{ ["id"]="current", ["baseUrl"]="https://other.invalid/v1", ["model"]="fixture", ["credentialTarget"]=currentTarget },
+            new Dictionary<string,object>{ ["id"]="unrecognized", ["unknownField"]=42 } }));
+        var original = new Dictionary<string,string>{ [legacyTarget]="legacy-fixture-only-token", [currentTarget]="current-fixture-only-token" };
+        var vault = new FakeVault();
+        foreach (var pair in original) vault.Secrets.Add(pair.Key,pair.Value);
+        string before = Canonical(path);
+        void Intact(string step) => Check(Canonical(path)==before && vault.Secrets.Count==2 && original.All(p => vault.Secrets[p.Key]==p.Value) &&
+            Profile.Load(dir)["saved"].Credential==legacyTarget, $"a migration failure at {step} leaves the profiles and every key intact");
+        vault.FailWrites = true;
+        Refuses(() => ProfileFile.MigrateLegacyCredentials(dir,vault));
+        Intact("the new key write");
+        vault.FailWrites = false;
+        vault.CorruptRead = target => target!=legacyTarget;
+        Refuses(() => ProfileFile.MigrateLegacyCredentials(dir,vault));
+        Intact("the read-back check");
+        vault.CorruptRead = _ => false;
+        File.SetAttributes(path,FileAttributes.ReadOnly);
+        try { Refuses(() => ProfileFile.MigrateLegacyCredentials(dir,vault)); }
+        finally { File.SetAttributes(path,FileAttributes.Normal); }
+        Intact("the profile commit");
+        vault.FailRemove = target => target==legacyTarget;
+        Refuses(() => ProfileFile.MigrateLegacyCredentials(dir,vault));
+        Intact("the old key removal");
+        vault.FailRemove = _ => false;
+        vault.Secrets.Remove(legacyTarget);
+        Check(ProfileFile.MigrateLegacyCredentials(dir,vault)==0 && Canonical(path)==before && vault.Secrets.Count==1,
+            "an unreadable legacy key is left for the next start");
+        vault.Secrets.Add(legacyTarget,original[legacyTarget]);
+        Check(ProfileFile.MigrateLegacyCredentials(dir,vault)==1, "the legacy key is migrated on start");
+        var loaded = Profile.Load(dir);
+        string migrated = loaded["saved"].Credential!;
+        Check(migrated.StartsWith("AI Enemy Director/saved/",StringComparison.Ordinal) && !vault.Secrets.ContainsKey(legacyTarget) &&
+            vault.Secrets[migrated]==original[legacyTarget] && vault.Secrets[currentTarget]==original[currentTarget] && vault.Secrets.Count==2 &&
+            loaded["saved"].Vision && loaded["current"].Credential==currentTarget && File.ReadAllText(path).Contains("unknownField") &&
+            !File.ReadAllText(path).Contains("GegnerKI"), "migration moves only the legacy key and keeps every other field and row");
+        string after = File.ReadAllText(path);
+        int calls = vault.Calls;
+        Check(ProfileFile.MigrateLegacyCredentials(dir,vault)==0 && vault.Calls==calls && File.ReadAllText(path)==after,
+            "a second start finds nothing to migrate and touches neither the file nor the vault");
     }
 }

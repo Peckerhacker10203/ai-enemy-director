@@ -114,10 +114,10 @@ internal static class Program
                     if (series==null || modDirectory==null) throw new ArgumentException("Select the game series and mod directory.");
                     install.RememberLaunch(legacy!.Value,hostPort ?? 61344,series,modDirectory);
                     return Success();
-                case "--start-host": install.StartHost(legacy,hostPort,series,modDirectory); return Success();
+                case "--start-host": install.StartHost(legacy,hostPort,series,modDirectory,()=>MigrateCredentials(install.Data)); return Success();
                 case "--stop-host": Console.WriteLine(install.StopHost() ? "Stopped the model host." : "The model host is already stopped."); return Success();
                 case "--play":
-                    var game=install.StartHost(legacy,series==null ? null : 61344,series,modDirectory);
+                    var game=install.StartHost(legacy,series==null ? null : 61344,series,modDirectory,()=>MigrateCredentials(install.Data));
                     Installation.LaunchSteam(game.ModDirectory,game.Config); return Success();
                 case "--probe":
                 case "--install":
@@ -158,5 +158,17 @@ internal static class Program
             Console.Error.WriteLine(error.Message);
             return 1;
         }
+    }
+
+    // A failed migration leaves profiles and keys as they were and must not block the game;
+    // the next start retries it. Only fixed text reaches the log, never a target or secret.
+    static void MigrateCredentials(string data)
+    {
+        try
+        {
+            if (ProfileFile.MigrateLegacyCredentials(data,new WindowsProfileVault())>0) HostSupport.Record(data,"credential-migration","completed");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        { HostSupport.Record(data,"credential-migration","failed",ex); }
     }
 }

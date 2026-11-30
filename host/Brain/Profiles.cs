@@ -45,11 +45,12 @@ sealed record Profile(string Id, Uri Endpoint, string Model, int ContextTokens, 
         return new Profile(id, endpoint, model, context, timeout, vision, credential.Length == 0 ? null : credential);
     }
     // profiles.json stores each Credential Manager target by its full name. New keys use the
-    // product prefix; keys saved by earlier releases keep their original prefix and stay valid
-    // until the player replaces or removes them in the profile editor.
+    // product prefix; setup moves keys saved by earlier releases to it before the host starts.
     const string CredentialPrefix = "AI Enemy Director";
+    // Only recognizes Credential Manager targets written by releases before the product rename.
     const string LegacyCredentialPrefix = "GegnerKI";
     internal static string NewCredentialTarget(string id) => $"{CredentialPrefix}/{id}/{Guid.NewGuid():N}";
+    internal static bool IsLegacyCredential(string target) => target.StartsWith(LegacyCredentialPrefix + "/", StringComparison.Ordinal);
     internal static bool OwnsCredential(string id, string target) =>
         OwnsCredential(CredentialPrefix, id, target) || OwnsCredential(LegacyCredentialPrefix, id, target);
     static bool OwnsCredential(string product, string id, string target)

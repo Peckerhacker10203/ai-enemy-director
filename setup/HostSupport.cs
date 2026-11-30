@@ -6,7 +6,7 @@ namespace EnemyDirector.Setup;
 public static class HostSupport
 {
     private static readonly object Gate = new();
-    private static readonly Regex SetupEntry = new(@"^\d{4}-\d\d-\d\dT[0-9:.]+\+00:00 (install|rollback|probe|start-host|stop-host|play|driver) (started|completed|failed|canceled)( [A-Za-z]{1,64})?$");
+    private static readonly Regex SetupEntry = new(@"^\d{4}-\d\d-\d\dT[0-9:.]+\+00:00 (install|rollback|probe|start-host|stop-host|play|driver|credential-migration) (started|completed|failed|canceled)( [A-Za-z]{1,64})?$");
     private static readonly Regex Choice = new(@"^choice role=(operation|tactic|plan) latency_ms=(\d{1,8})$");
     private static readonly Regex Metric = new(@"^decision metric session=([a-f0-9]{1,12}) mode=(dual|compact) backend=(cpu|cuda|vulkan|rocm|unknown) role=(operation|tactic|plan) result=(sent|capacity|not-ready|closed|superseded|expired|invalid|unavailable) ms=([0-9]{1,8})\z");
     private sealed class RoleSample

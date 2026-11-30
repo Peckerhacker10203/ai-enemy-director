@@ -83,7 +83,8 @@ static class Program
         File.WriteAllText(Path.Combine(kit.Root,"active.json"),JsonSerializer.Serialize(new InstallationState(new(relative,"cpu","cpu"),null)));
         var pid=Path.Combine(kit.Data,"fixture.pid");
         if (nativeUdp) kit.RememberLaunch(false,61344,"2.1",Path.Combine(temp,"fresh 2.1 mods"));
-        var first=kit.StartHost();
+        int prepared=0;
+        var first=kit.StartHost(beforeLaunch:()=>prepared++);
         Check(SpinWait.SpinUntil(()=>File.Exists(pid),TimeSpan.FromSeconds(15)),"managed fixture started");
         var readiness=File.ReadAllLines(pid);
         using var process=System.Diagnostics.Process.GetProcessById(int.Parse(readiness[0]));
@@ -95,13 +96,15 @@ static class Program
             Check(nativeUdp ? first.Config==null && readiness[2]=="udp" : File.Exists(first.Config) && readiness[2]=="rcon",
                 "fresh shortcut launches the transport selected at installation");
             string mods=Path.Combine(temp,"custom mod profile");
-            kit.StartHost(modDirectory:mods);
-            var next=new Installation(kit.Root).StartHost();
+            kit.StartHost(modDirectory:mods,beforeLaunch:()=>prepared++);
+            var next=new Installation(kit.Root).StartHost(beforeLaunch:()=>prepared++);
+            Check(prepared==1,"profiles are prepared before a host launch and never under a running host");
             Check(next.ModDirectory==mods && next.Config==first.Config &&
                 !process.HasExited && Installation.SteamStart("steam.exe",next.ModDirectory,next.Config).ArgumentList.Contains(mods),
                 "shortcut reuses the selected Steam mod directory and host without restarting its process");
             kit.RememberLaunch(nativeUdp,61344,nativeUdp ? "2.0" : "2.1",mods);
-            var switched=new Installation(kit.Root).StartHost();
+            var switched=new Installation(kit.Root).StartHost(beforeLaunch:()=>prepared++);
+            Check(prepared==2,"a replacement host launch prepares its profiles again");
             Check(process.WaitForExit(15000) && (switched.Config!=null)==nativeUdp &&
                 SpinWait.SpinUntil(()=>File.ReadAllLines(pid)[2]==(nativeUdp ? "rcon" : "udp"),TimeSpan.FromSeconds(15)),
                 "after switching series the shortcut replaces the previous host with the selected transport");
