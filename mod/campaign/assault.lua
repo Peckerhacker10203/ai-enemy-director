@@ -38,6 +38,11 @@
 --   (the target was found missing) it turns to the freshest card of the same
 --   sector, or else to the weakest approach into seen fire, keeping its units,
 --   eggs, clock and accounting; a ready assault gathers again on its new card.
+--   When its origin nest dies or goes dormant, it estimates its card again
+--   from the new origin (N-4); a ready assault gathers again there too, and
+--   if its card no longer holds the muster and the march and no other card
+--   of its sector does, it ends 'expired', where before it would have stayed
+--   ready and sent a lead too late for its card.
 -- * Unlike vanilla, assaults come on top of the native attacks, at the
 --   weakest known approach, and recur: a base may start the next one 1,800
 --   ticks after the previous one ended or was cancelled, however it went.
@@ -317,8 +322,11 @@ end
 
 -- When its origin nest dies or goes dormant, the assault takes its card's
 -- approach from the origin the base now sends it from, and the card is
--- estimated again from there (N-4). A card that yields no approach from a
--- member that may raid keeps its estimate; it ends as any card does.
+-- estimated again from there (N-4). A ready assault gathers again, so the
+-- last-update rules judge it against the new estimate: when the card's last
+-- tick has passed and no card of its sector holds, it ends 'expired'. A card
+-- that yields no approach from a member that may raid keeps its estimate; it
+-- ends as any card does.
 local function reorigin(s,a,base,tick,rules,claimed,cache,count,units)
   local v,exposure=intel.sector_approach(s,living_members(s,base)[1],tick,rules,a.sector,
     function(_,_,card) return card.id==a.card end)
