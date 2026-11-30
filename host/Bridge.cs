@@ -4,7 +4,7 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using GegnerKI.Brain;
+using EnemyDirector.Brain;
 
 namespace EnemyDirector.Host;
 

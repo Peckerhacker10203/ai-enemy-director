@@ -79,6 +79,11 @@ try
         "2026-01-01T00:00:03Z arbitrary secret https://example.invalid/bearer-key"]);
     HostSupport.Record(install.Data,"install","started");
     HostSupport.Record(install.Data,"install","failed",new IOException("access-token-value"));
+    HostSupport.Record(install.Data,"credential-migration","failed",new IOException("private-target-value"));
+    HostSupport.Record(install.Data,"credential-migration","completed");
+    var migrationLog=File.ReadAllLines(Path.Combine(install.Data,"setup.log")).TakeLast(2).Select(line=>line[(line.IndexOf(' ')+1)..]).ToArray();
+    Check(migrationLog.SequenceEqual(["credential-migration failed IOException","credential-migration completed"]),
+        "credential migration logs only its fixed outcome");
     var report=HostSupport.Export(install);
     var reportRoot=System.Text.Json.JsonDocument.Parse(report).RootElement;
     Check(reportRoot.GetProperty("decisions").GetProperty("tactic").GetProperty("p95_ms").GetInt32()==27,"support statistics");

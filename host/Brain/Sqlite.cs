@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using EnemyDirector.Host;
 
-namespace GegnerKI.Brain;
+namespace EnemyDirector.Brain;
 
 // The Windows system SQLite ABI uses UTF-8 paths/values and cdecl. Bound values are
 // copied by SQLite before the managed marshaler releases the temporary UTF-8 buffer.

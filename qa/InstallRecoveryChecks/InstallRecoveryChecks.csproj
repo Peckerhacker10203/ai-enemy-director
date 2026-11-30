@@ -12,4 +12,6 @@
     <Compile Include="../../setup/ArtifactCache.cs" />
     <EmbeddedResource Include="fixture-host.sha256" LogicalName="EnemyDirector.Host.sha256" />
   </ItemGroup>
+  <!-- The fixture stands in for a host that reads the product Credential Manager prefix. -->
+  <ItemGroup><AssemblyMetadata Include="EnemyDirector.CredentialPrefix" Value="AI Enemy Director" /></ItemGroup>
 </Project>

@@ -5,7 +5,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
 using EnemyDirector.Host;
-using GegnerKI.Brain;
+using EnemyDirector.Brain;
 
 static class Checks
 {
@@ -27,7 +27,7 @@ static class Checks
 
     static async Task Main()
     {
-        var path = Directory.CreateTempSubdirectory("gegnerki-brain-checks-").FullName;
+        var path = Directory.CreateTempSubdirectory("enemy-director-brain-checks-").FullName;
         try
         {
             var seen = new Episode("e","node","root","nauvis/0,0","failure",120,"Witnessed trial. Front: 3 railguns.");
