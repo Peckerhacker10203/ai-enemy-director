@@ -41,7 +41,7 @@ internal record Settings(string Assets, string Server, string Weights, string De
             throw new ArgumentException("Set the local RCON port and password file together.");
         return new(assets, server, Path.GetFullPath(values.GetValueOrDefault("--weights", Path.Combine(assets, "weights"))),
             device, Path.GetFullPath(values.GetValueOrDefault("--data",
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GegnerKI"))),
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FactorioEnemyDirector", "data"))),
             Number("--port", 61344, 65535), Number("--lease-seconds", 120, 3600),
             rconPort, keyFile == null ? null : Path.GetFullPath(keyFile), modelMode);
     }
@@ -109,7 +109,7 @@ internal static class Program
         catch (OperationCanceledException) { return 0; }
         catch (Exception e)
         {
-            Console.Error.WriteLine($"Host startup failed: {e.Message}");
+            Console.Error.WriteLine($"Host startup failed: {LogReason.Of(e)}");
             return 1;
         }
     }

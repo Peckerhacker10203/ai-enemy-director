@@ -6,6 +6,8 @@ local foot_search=require('field.foot_search')
 local groups = require("field.recruitment")
 local flow=require('field.recruitment_flow')
 local bridge = require("inference.map_session")
+local arrival=require('field.arrival')
+local deadlines=require('field.deadlines')
 local battle = {}
 local corridor=require('field.breach_corridor')
 local tactics=require("campaign.brood_manoeuvres")
@@ -36,7 +38,7 @@ local function option(phase,label,entity,point)
 end
 
 local function home(op,phase,label)
-  if observations.is_nest(op.nest) and op.nest.active then return option(phase,label,nil,op.origin) end
+  if observations.is_nest(op.nest) and op.nest.active then return option(phase,label,nil,arrival.home(op)) end
 end
 
 -- A reserve is split from the paid members of this operation. Other mods'
@@ -186,11 +188,12 @@ function battle.damage(op,event)
   end
 end
 
-function battle.deliver_danger(entry,op,tick)
+-- Survivors who reach home file where they were hurt in their base's notebook.
+function battle.deliver_danger(book,op,tick)
   local b=op.battle
-  if not entry or not b or b.finished~="survivors returned" or not b.danger_at or
-    tick-b.last_hurt>1800 or not op.group.valid or not battle.arrived(op,op.origin) then return false end
-  entry.danger={position=b.danger_at,seen=b.last_hurt,turret_seen=b.turret_seen,source_class=b.source_class,
+  if not book or not b or b.finished~="survivors returned" or not b.danger_at or
+    tick-b.last_hurt>1800 or not op.group.valid or not battle.arrived(op,arrival.home(op),true) then return false end
+  book.danger={position=b.danger_at,seen=b.last_hurt,turret_seen=b.turret_seen,source_class=b.source_class,
     damage_kind=b.damage_kind}
   return true
 end
@@ -268,37 +271,38 @@ function battle.reindex_escorts(s)
   end
 end
 
--- Factorio clears the group's command before firing its completion event.
--- A deleted or failed home order cannot be credited by a later command.
-function battle.command_completed(event)
-  local s=storage.fed_combat
-  if not s or event.was_distracted then return end
-  local id=event.unit_number
-  local op=s.operations[id]
-  local party=op
-  if op then
-    if op.phase~="evacuate" and op.phase~="retreat" and op.phase~="probe_retreat" then return end
-  else
-    op=s.escort_parents and s.operations[s.escort_parents[id]]
-    party=op and op.battle and op.battle.rescue
-  end
-  if not party or party.id~=id or not party.command_point or
-      distance(party.command_point,op.origin)>.01^2 then return end
-  if event.result==defines.behavior_result.success then
-    if not party.home_interrupted and groups.owned(party) then party.home_completed=true end
-  elseif event.result==defines.behavior_result.fail or event.result==defines.behavior_result.deleted then
-    party.home_interrupted,party.home_completed=true,nil
-  end
+-- Recalls and escorts saved by 0.11 walk to the spawner centre and record a
+-- successful home walk as home_completed. Current saves choose the home tile
+-- before any of these states begins, so a recall without one is from 0.11: it
+-- keeps the point it walks to, and no home tile is chosen from a scout that
+-- may have died since.
+-- A recall is judged by its own return window, set when it starts: the walk
+-- from where the group stands to its home tile. Without a living nest there
+-- is no home, and the recall ends as a failed return.
+function battle.recall_window(op,tick)
+  local b=op.battle
+  b.return_by=observations.is_nest(op.nest) and op.group.valid and deadlines.recall(op.group,arrival.home(op),tick) or nil
 end
 
-local function arrival_radius(party,point)
-  -- A successful native group walk can park its centre eight tiles from
-  -- the spawner and leave its rear fighters thirteen tiles from the centre.
-  -- The group and each real animal must be inside the nest's guard area.
-  local g=party.group
-  if party.home_completed and not g.command and g.state==defines.group_state.finished and
-      distance(g.position,point)<=10^2 then return 14 end
-  return 7
+-- A recall walks home under its own return window, never under the attack window.
+function battle.returning(op)
+  local b=op.battle
+  return op.phase=="evacuate" or op.phase=="retreat" or op.phase=="probe_retreat" or (b and b.recall) or false
+end
+
+function battle.migrate(s)
+  for _,op in pairs(s and s.operations or {}) do
+    local b=op.battle
+    local recall=op.phase=="evacuate" or op.phase=="retreat" or op.phase=="probe_retreat" or
+      (b and (b.recall or b.finished or b.rescue or b.rescue_all))
+    if recall and not op.home_tile then op.home_tile=op.origin end
+    -- A 0.11 raid already on an attack order keeps its window from its start.
+    if not op.command_point and not (b and b.muster) then op.attack_started=op.attack_started or op.started end
+    for _,party in ipairs{op,b and b.rescue} do
+      if party.home_completed then party.walk_completed=true end
+      party.home_completed=nil
+    end
+  end
 end
 
 -- Transfer only paid members. Two fit units must be able to carry on
@@ -321,20 +325,22 @@ local function detach_wounded(op,tick)
   table.sort(fit,function(a,b) return a.unit_number<b.unit_number end)
   local group=op.nest.surface.create_unit_group{position=injured[1].position,force=op.nest.force}
   if not group then return false end
-  local payload={id=group.unique_id,group=group,command_point=op.origin,deadline=tick+900,
+  local home=arrival.home(op)
+  local payload={id=group.unique_id,group=group,command_point=home,
     members={},sent=#injured+1,injured=#injured,deaths=0}
   for _,u in ipairs(injured) do payload.members[u.unit_number]="injured" end
   injured[#injured+1]=fit[1]
   payload.members[fit[1].unit_number]="escort"
   for _,u in ipairs(injured) do group.add_member(u) end
   if not group.valid then return false end
+  payload.deadline=deadlines.recall(group,home,tick)
   if #group.members~=payload.sent then
     local partial=group.members
     for i=#partial,1,-1 do op.group.add_member(partial[i]) end
     if group.valid then group.destroy() end
     return false
   end
-  group.set_command{type=defines.command.go_to_location,destination=op.origin,radius=3,distraction=defines.distraction.none}
+  group.set_command{type=defines.command.go_to_location,destination=home,radius=3,distraction=defines.distraction.none}
   group.start_moving()
   op.battle.rescue=payload
   index_escort(storage.fed_combat,op,payload)
@@ -353,11 +359,13 @@ function battle.update_rescue(op,tick,stop_reason)
   local home_exists=observations.is_nest(op.nest) and op.nest.active
   local present,returned,injured_returned=0,0,0
   if owned then
-    local radius=arrival_radius(r,op.origin)
+    -- The escort is judged at the point it was sent home to.
+    local home=r.command_point
+    local radius=arrival.radius(r,home,true)
     for _,u in ipairs(r.group.members) do
       if u.valid and u.commandable and u.commandable.parent_group==r.group and r.members[u.unit_number] then
         present=present+1
-        if home_exists and distance(u.position,op.origin)<=radius^2 then
+        if home_exists and distance(u.position,home)<=radius^2 then
           returned=returned+1
           if r.members[u.unit_number]=="injured" then injured_returned=injured_returned+1 end
         end
@@ -390,9 +398,10 @@ function battle.finish_whole_escort(op,reason)
   if not r then return end
   local returned,injured=0,0
   if observations.is_nest(op.nest) and groups.owned(op) then
-    local radius=arrival_radius(op,op.origin)
+    local home=arrival.home(op)
+    local radius=arrival.radius(op,home,true)
     for _,u in ipairs(op.group.members) do
-      if u.valid and r.members[u.unit_number] and distance(u.position,op.origin)<=radius^2 then
+      if u.valid and r.members[u.unit_number] and distance(u.position,home)<=radius^2 then
         returned=returned+1
         if r.members[u.unit_number]=="injured" then injured=injured+1 end
       end
@@ -435,10 +444,11 @@ function battle.condition(op,tick)
   return text
 end
 
-local function arrived(op,point)
+-- Each real animal must arrive, not only the scout.
+local function arrived(op,point,near_nest)
   local members=op.group.members
   if #members==0 then return false end
-  local radius=arrival_radius(op,point)
+  local radius=arrival.radius(op,point,near_nest)
   for _,member in ipairs(members) do
     if not member.valid or distance(member.position,point)>radius^2 then return false end
   end
@@ -447,9 +457,15 @@ end
 battle.arrived=arrived
 
 -- A large group occupies a formation. Count the paid animals at the point,
--- independently of the virtual group position and of detached reserves.
+-- independently of the virtual group position and of detached reserves. The
+-- radius is at least 7 tiles, as for every muster before R82, and the map's
+-- min_group_radius; for a large group it grows with the square root of its
+-- size, as the members of a gathered group spread on both engines
+-- (measured: 30 within 8.5, 41 and 43 within 9), up to the map's
+-- max_group_radius (R82, R91).
 function battle.at_muster(op,point)
-  local radius=math.max(7,math.min(16,math.ceil(math.sqrt(op.cost or 1)*1.5)))
+  local limits=game.map_settings.unit_group
+  local radius=math.min(limits.max_group_radius,math.max(7,limits.min_group_radius,math.ceil(math.sqrt(op.cost or 1)*1.5)))
   local present,alive,injured=0,0,0
   for _,u in ipairs(op.group.members) do
     if u.valid and u.commandable.parent_group==op.group and
@@ -464,34 +480,47 @@ function battle.at_muster(op,point)
   return present,alive,injured
 end
 
+-- A muster lasts 1,200 ticks, or as long as its farthest recruit needs to
+-- walk to the point at the group pace (R82).
 function battle.begin_muster(op,tick)
   local p=op.group.position
-  state(op).muster={point={x=p.x,y=p.y},deadline=tick+1200}
+  state(op).muster={point={x=p.x,y=p.y},deadline=tick+deadlines.muster(op.group.members,p)}
 end
 
+-- The engine gathers a muster group around its own centre, which can settle
+-- several tiles from where the group was formed (2.1 megabase: 9 tiles, so
+-- fewer than a third of 19 counted and the assault was recalled). Presence
+-- is counted around the group.
 function battle.muster_decision(op,tick,goal_available)
   local b=op.battle
   local m=b.muster
-  local count=battle.at_muster(op,m.point)
+  local count=battle.at_muster(op,op.group.valid and op.group.position or m.point)
   local key='muster:'..op.id
   local advance=count>=math.ceil(op.cost*.75) and tick>=(m.release_after or op.started+90)
   local recall=false
   if not observations.is_nest(op.nest) or not goal_available then recall=true
   elseif not advance and tick>=m.deadline then
+    -- An unanswered question, or one the host cannot take, resolves as an
+    -- advance would: on with a third of the paid animals present, else home.
+    -- Only an explicit recall brings a group home that could advance.
+    local quorum=count>=math.ceil(op.cost/3)
     if m.asked then
       local choice=bridge.take("operation",key,tick)
-      advance=choice=='advance' and count>=math.ceil(op.cost/3)
-      if advance or choice=='recall' then bridge.applied("operation") end
-      recall=choice=='recall' or (choice=='advance' and not advance) or tick>=m.asked+150
-    elseif count>=math.ceil(op.cost/3) and bridge.request("operation",key,storage.fed_generation,tick,150,
+      local go=choice=='advance' or (not choice and tick>=m.asked+150)
+      advance=go and quorum
+      if advance and choice=='advance' or choice=='recall' then bridge.applied("operation") end
+      recall=choice=='recall' or (go and not quorum)
+    elseif not quorum then recall=true
+    elseif not bridge.request("operation",key,storage.fed_generation,tick,150,
       string.format("Muster deadline. %d/%d paid animals physically present. Advance with this strength or recall?",count,op.cost),
       {{id="advance",label="Advance with the present group"},{id="recall",label="Return to the origin"}},op.sector) then
-      m.asked=tick
-    else recall=true end
+      advance=true
+    else m.asked=tick end
   end
   if not advance and not recall then return "gather" end
   bridge.cancel("operation",key)
   b.muster,b.muster_arrived,b.recall=nil,count,recall
+  if recall then battle.recall_window(op,tick) end
   return recall and "recall" or "advance"
 end
 
@@ -587,8 +616,12 @@ function battle.candidates(op,scout,tick,rules)
   if b.rally_point then return {option("rally","Meet the other paid squad",nil,b.rally_point)},true end
   if b.recall or op.phase=="evacuate" or op.phase=="retreat" or op.phase=="probe_retreat" then
     local has_nest=observations.is_nest(op.nest)
-    local homeward=has_nest and arrived(op,op.origin)
-    if homeward or not has_nest or tick>=(b.return_by or tick+900) then
+    local homeward=has_nest and arrived(op,arrival.home(op),true)
+    -- A recall started without a window (an evacuation that detached an
+    -- escort, a recall after a configuration change, or a save from 0.11) is
+    -- timed from here.
+    if has_nest and not b.return_by then battle.recall_window(op,tick) end
+    if homeward or not has_nest or tick>=b.return_by then
       b.finished=homeward and "survivors returned" or "return failed"
       return {},true
     end
@@ -636,9 +669,10 @@ function battle.candidates(op,scout,tick,rules)
       reserve.group.set_command{type=defines.command.go_to_location,destination=stage.right,radius=2,
         distraction=defines.distraction.none}
       reserve.group.start_moving()
-      reserve.command_point,stage.sent=stage.right,true
+      -- A new walk for the reserve: no completion and no failures yet.
+      reserve.command_point,stage.sent,reserve.walk_completed,reserve.retry=stage.right,true,nil,nil
     end
-    if stage.sent and arrived(op,stage.left) and arrived(reserve,stage.right) then
+    if stage.sent and arrived(op,stage.left,false) and arrived(reserve,stage.right,false) then
       b.stagger=nil
       battle.release(op,true)
     else
@@ -801,7 +835,8 @@ function battle.selected(op,choice,tick)
       local result=detach_wounded(op,tick)
       if result~="together" then return result end
     end
-    b.recall,b.return_by=nil,tick+900
+    b.recall=nil
+    battle.recall_window(op,tick)
   end
   return true
 end

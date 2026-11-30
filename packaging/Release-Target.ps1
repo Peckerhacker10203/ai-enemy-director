@@ -44,3 +44,18 @@ function Get-DirectorGameText([string]$Root, $Target) {
     }
     return @{'info.json'=$manifestText; 'changelog.txt'=$history}
 }
+
+# The game ZIP carries only Lua sources, the English locale files and six
+# named files. Any other file under the source directory stops the build.
+function Get-DirectorGameFiles([string]$Source) {
+    $named = @('info.json','thumbnail.png','LICENSE.txt','Player-notice.txt','credits.txt','changelog.txt')
+    foreach ($file in (Get-ChildItem -LiteralPath $Source -Recurse -File | Sort-Object FullName)) {
+        $name = $file.FullName.Substring($Source.Length + 1).Replace('\','/')
+        if ($name -cnotmatch '^([a-z0-9_-]+/)*[a-z0-9_-]+\.lua$' -and
+            $name -cnotmatch '^locale/en/[a-z0-9_-]+\.cfg$' -and
+            $name -cnotin $named) {
+            throw "Unexpected game source file: $name"
+        }
+        [pscustomobject]@{ Name = $name; FullName = $file.FullName }
+    }
+}

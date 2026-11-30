@@ -125,8 +125,8 @@ internal sealed class DecisionWorkers : IAsyncDisposable
                 catch (Exception e)
                 {
                     status = "error";
-                    // Only local, fixed runtime errors are logged. No prompts or profile credentials.
-                    log.Write($"{role} error {e.GetType().Name}: {e.Message}; retry in {retry}s");
+                    // Only fixed runtime text is logged: no paths, prompts or profile credentials.
+                    log.Write($"{role} error {LogReason.Of(e)}; retry in {retry}s");
                 }
                 try { await Task.Delay(TimeSpan.FromSeconds(retry), token); }
                 catch (OperationCanceledException) { break; }
@@ -189,7 +189,7 @@ internal sealed class DecisionWorkers : IAsyncDisposable
                 startup.CancelAfter(TimeSpan.FromMinutes(3));
                 while (true)
                 {
-                    if (process.HasExited) throw new IOException($"Worker exited during startup ({process.ExitCode}).");
+                    if (process.HasExited) throw new HostFault($"Worker exited during startup ({process.ExitCode}).");
                     using var probe = CancellationTokenSource.CreateLinkedTokenSource(startup.Token);
                     probe.CancelAfter(TimeSpan.FromSeconds(1));
                     try
@@ -227,7 +227,7 @@ internal sealed class DecisionWorkers : IAsyncDisposable
                     status = healthy ? "ready" : "error";
                     log.Write($"{role} health={status}");
                 }, token);
-                throw new IOException($"Worker exited ({process.ExitCode}).");
+                throw new HostFault($"Worker exited ({process.ExitCode}).");
             }
             finally
             {

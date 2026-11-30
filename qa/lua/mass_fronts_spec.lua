@@ -121,8 +121,12 @@ local sector=contacts.sector(target.position)
 game.tick=deadline+30
 target.health=95
 assert(combat.hit(op.scout,target,5,target.health),'paid attack on the original radar did not register')
-game.tick=s.operations[ids[3]].started+3615
-budget.release_missing(state,combat.update(game.tick,rules))
+-- Each attack window counts from its own attack command, so the fronts end
+-- at different ticks.
+repeat
+  game.tick=game.tick+15
+  budget.release_missing(state,combat.update(game.tick,rules))
+until not next(s.operations)
 local report
 for _,event in ipairs(storage.fed_recent_decisions or {}) do
   if event.event=='outcome' and event.summary:find('Mix 30 melee/30 ranged',1,true) then report=event.summary end
@@ -131,7 +135,7 @@ assert(report and report:find('cost 60',1,true),'Mother Brain did not receive re
 assert(not next(state.booked) and brood.mix(sector,key,game.tick,target)==.75,'actual completed 30/30 trial did not trigger comparison')
 game.forces.player=player
 player.recipes={["gun-turret"]={enabled=true},["laser-turret"]={enabled=true}}
-prototypes={entity={["gun-turret"]={attack_parameters={range=18}},["laser-turret"]={attack_parameters={range=24}},
+prototypes={entity={['small-biter']={collision_mask={layers={player=true}}},["gun-turret"]={attack_parameters={range=18}},["laser-turret"]={attack_parameters={range=24}},
   ["fed-siege-spitter"]={attack_parameters={range=20}}}}
 for _,n in ipairs(nests) do
   if math.abs(n.position.x-target.position.x)<64 then

@@ -6,8 +6,11 @@ local function dist(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 local enemy={get_friend=function() return false end,get_cease_fire=function() return false end}
 local player={index=1}
 game={forces={enemy=enemy,neutral={}}}
+storage={}
+prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
 defines={entity_status={working=1},command={attack=1,go_to_location=2}}
-local surface={name="nauvis",is_chunk_generated=function() return true end,get_pollution=function() return 10 end}
+local surface={name="nauvis",index=1,is_chunk_generated=function() return true end,get_pollution=function() return 10 end,
+  get_tile=function() return {collides_with=function() return false end} end}
 surface.find_entities_filtered=function(q)
   if observer then
     assert(q.position and dist(q.position,observer.position)==0,"Scout queried a location it does not occupy")
@@ -27,6 +30,7 @@ local n={name="biter-spawner",type="unit-spawner",unit_number=40,surface=surface
 local rules={difficulty="medium",alternate_route=true,experience=true}
 local function fixture()
   local s={nests={{id=40,nest=n}},index={[40]=1}}
+  require("field.bases").migrate(s)
   local u={type="unit",name="small-biter",surface=surface,force=enemy,unit_number=60,position=point(0),
     valid=true,active=true,prototype={vision_distance=28},health=15}
   local machine={type="assembling-machine",name="assembling-machine-1",surface=surface,force=player,unit_number=82,
@@ -35,7 +39,7 @@ local function fixture()
   local spec
   for _,v in ipairs(intel.propose(s,n,0,rules)) do if v.kind=="scout" then spec=v end end
   assert(spec and spec.position.x==48 and spec.position.y==0,"Expected an outbound scout waypoint at x=48")
-  local op={id=1,nest=n,spec=spec,origin=n.position,started=0,cost=1}
+  local op={id=1,nest=n,spec=spec,origin=n.position,started=0,cost=1,scout=u}
   intel.begin(s,op,0)
   return s,u,op,machine
 end
@@ -51,14 +55,15 @@ end
 
 for _,survives in ipairs{false,true} do
   local s,u,op,machine=fixture()
-  assert(not step(s,op,u,60,false) and not op.field_notes.card,"An unseen machine became a report")
+  assert(not step(s,op,u,60,false) and #op.field_notes.cards==0,"An unseen machine became a report")
   u.position=point(19) -- The path ends here. The distant waypoint remains unreachable.
   local home,queries=step(s,op,u,120,false)
   assert(home and home.position and dist(home.position,n.position)==0,
     "A living scout that sees the machine en route should turn home with the contact")
-  assert(queries>0 and op.field_notes.card.id==machine.unit_number and not lead(s,121),
+  assert(queries>0 and op.field_notes.cards[1].id==machine.unit_number and not lead(s,121),
     "A field observation must stay with its scout")
   if survives then
+    op.destination=home.position
     u.position=point(0)
     assert(step(s,op,u,180,true).outcome=="success")
     assert(lead(s,181).contact_id==machine.unit_number,"A surviving return failed to deliver the sighting")
@@ -73,5 +78,5 @@ for tick=61,119 do
   local result,queries=step(s,op,u,tick,false)
   assert(not result and queries==0,"An ordinary scout scanned between bounded sampling ticks")
 end
-assert(not step(s,op,u,120,false) and not op.field_notes.card and not lead(s,121),"Outside-sight contact leaked")
+assert(not step(s,op,u,120,false) and #op.field_notes.cards==0 and not lead(s,121),"Outside-sight contact leaked")
 print("PASS personal sight, bounded outbound sampling, dead carrier and physical return")

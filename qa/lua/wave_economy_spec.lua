@@ -32,7 +32,9 @@ game={forces={enemy=enemy}}
 local registry={nests={},index={}}
 local guards={}
 local calls=0
-local surface={name='nauvis',get_pollution=function() return pollute end}
+local surface={name='nauvis',index=1,get_pollution=function() return pollute end,is_chunk_generated=function() return true end,
+  get_tile=function() return {name='grass-1',collides_with=function() return false end} end}
+prototypes={entity={['fed-scout-biter']={collision_mask={layers={player=true}}}}}
 surface.find_entities_filtered=function(query)
   assert(query.radius==20 and query.type=='unit' and query.limit<=48,'census must stay local and bounded')
   calls=calls+1
@@ -72,12 +74,12 @@ assert(state.credits==180 and state.maturity==100,'72 full seven-animal nests ca
 -- sample contains only empty sites, so any continued strength needs evidence.
 local function small_network(overlap)
   local map={name='nauvis'}
-  local sites={nests={}}
+  local sites={nests={},index={}}
   local local_guards={}
   for i=1,24 do
     local x=overlap and i==9 and 30 or i*30
     local n={valid=true,active=true,name='biter-spawner',unit_number=i,force=enemy,surface=map,position={x=x,y=0}}
-    sites.nests[i]={nest=n}
+    sites.nests[i],sites.index[i]={id=i,nest=n},i
     if (i==1 or i==9) and not local_guards[x] then
       local_guards[x]={}
       for j=1,7 do
@@ -121,7 +123,8 @@ budget.release_missing(state,{[101]=60,[102]=60,[103]=59})
 assert(budget.active_units(state)==179,'lost animal still consumes a slot')
 budget.release_missing(state,{[101]=60,[102]=60})
 assert(budget.active_units(state)==120 and state.spent==180,'closing a front refunded or retained its animals')
-assert(not budget.offer(state,poor,74000,2,true),'lowered map limits admitted an additional front')
+local lowered=assert(budget.offer(state,poor,74000,2,true),'an open recon slot no longer kept the offer')
+assert(lowered.front_gate=='all_fronts_committed' and lowered.free_fronts==0,'lowered map limits admitted an additional front')
 assert(state.credits<=20)
 
 local constrained=budget.new(0,poor)
@@ -141,11 +144,11 @@ assert(constrained.spent==2 and budget.active_units(constrained)==2,'unhatched b
 -- One hot registered nest must contribute whichever census slot it occupies.
 do
   local function peak(hot)
-    local indexed={nests={}}
+    local indexed={nests={},index={}}
     local map={name='nauvis',find_entities_filtered=function() return {} end,
-      get_pollution=function(p) return p.x==hot and 100 or 0 end}
-    for id=1,120 do indexed.nests[id]={nest={valid=true,active=true,name='biter-spawner',unit_number=id,
-      force=enemy,surface=map,position={x=id,y=0}}} end
+      get_pollution=function(p) return p.x==hot and 100 or 0 end,is_chunk_generated=surface.is_chunk_generated,get_tile=surface.get_tile}
+    for id=1,120 do indexed.nests[id],indexed.index[id]={nest={valid=true,active=true,name='biter-spawner',unit_number=id,
+      force=enemy,surface=map,position={x=id,y=0}}},id end
     local s=budget.new(0,rules)
     for t=15,18000,15 do budget.advance(s,rules,t,indexed) end
     return s.last_income
@@ -217,7 +220,7 @@ local function died(n) callbacks.on_entity_died{entity=n,tick=game.tick} end
 game.tick=10
 died(spawner1);died(spawner1)
 assert(api.status().recent_nest_losses==1 and api.status().credits==3)
-spawner2.surface={name='gleba'}
+spawner2.surface={name='gleba',index=2}
 died(spawner2)
 assert(api.status().recent_nest_losses==1,'off-world event changed Nauvis funding')
 print('PASS evolving wave bank, bounded local evidence, three funded fronts, real unit cap and old saves')

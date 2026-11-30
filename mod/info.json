@@ -1,6 +1,6 @@
 {
   "name": "factorio-enemy-director",
-  "version": "0.11.20",
+  "version": "0.20.20",
   "title": "AI Enemy Director (WIP)",
   "homepage": "https://github.com/Peckerhacker10203/ai-enemy-director-WIP-",
   "author": "Enemy Director contributors",
@@ -13,5 +13,5 @@
     "? bobvehicleequipment",
     "? alien-module"
   ],
-  "description": "On Nauvis, a returning scout can reveal a gap in your defenses. Local AI can send a group through to raid an exposed factory and use the outcome to change its next attack. Adds specialist biters and spitters. Joining players need only the mod. Solo players and Windows hosts also need the matching companion from GitHub Releases. Back up your save before updating."
+  "description": "On Nauvis, long-range scouts follow your pollution to the factory and probe your defenses for gaps. A sighting they carry home can become a full raid or a mass assault, so your best counter is to deny them information. Adds specialist biters and spitters. Joining players need only the mod. Solo players and Windows hosts also need the matching companion from GitHub Releases. Back up your save before updating."
 }

@@ -3,6 +3,7 @@ local contacts=require('field.contact_map')
 local industry=require('field.industry_survey')
 local intelligence=require('field.intelligence')
 local compatibility=require('compat.rules')
+local bases=require('field.bases')
 local brief={}
 
 -- The host reads history by observed origin and layout, matching bridge.record.
@@ -134,8 +135,7 @@ function brief.compare(reps,s,tick,learn,images)
   for i,v in ipairs(reps) do
     local target=v.target and v.target.valid and v.target or v.report or (v.lead and v.lead.report)
     local position=target and target.position or v.position or v.destination
-    local entry=v.nest and s.nests[s.index[v.nest.unit_number]]
-    local book=entry and entry.notebook
+    local book=bases.book(s,v.nest)
     local local_facts=brief.for_nest(book,tick,learn)
     local opening=learn and intelligence.opening_history(book,position,tick)
     if opening then table.insert(local_facts,1,opening) end

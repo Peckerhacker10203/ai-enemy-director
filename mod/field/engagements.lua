@@ -10,9 +10,15 @@ local brood = require("campaign.brood")
 local intelligence = require("field.intelligence")
 local origin_reports=require('field.origin_reports')
 local flow=require("field.recruitment_flow")
+local funnel=require("field.funnel")
+local retry=require("field.command_retry")
+local deadlines=require("field.deadlines")
+local bases=require("field.bases")
+local registry=require("field.nest_registry")
+local units=require("campaign.brood_units")
+local ordered=require("field.ordered")
 local engagements = {}
 
-local MAX_NESTS = 512
 local ALARM_TICKS = 360
 local OPERATION_TICKS = 3600
 
@@ -23,19 +29,9 @@ function engagements.state()
   return storage.fed_combat
 end
 
-local function remember(s, nest)
-  local id = nest.unit_number
-  if s.index[id] then return s.nests[s.index[id]] end
-  local slot = #s.nests+1
-  if slot > MAX_NESTS then
-    slot = s.replace
-    s.replace = slot%MAX_NESTS+1
-    s.index[s.nests[slot].id] = nil
-  end
-  local entry = {id=id, nest=nest, targets={}}
-  s.nests[slot], s.index[id] = entry, slot
-  return entry
-end
+local remember=registry.remember
+engagements.touch=registry.touch
+engagements.migrate=registry.migrate
 
 function engagements.on_spawned(event)
   local nest = event.spawner or event.entity
@@ -43,8 +39,8 @@ function engagements.on_spawned(event)
     local s=engagements.state()
     if event.spawner then flow.birth(s,event.entity,nest,event.tick or game.tick) end
     local fresh=not s.index[nest.unit_number]
-    local entry=remember(s,nest)
-    if fresh and not event.spawner then s.new_origin=entry.id end
+    local entry=remember(s,nest,event.tick or game.tick)
+    if fresh and entry and not event.spawner then s.new_origin=entry.id end
   end
 end
 
@@ -62,7 +58,7 @@ function engagements.report_contact(event)
   local sight=math.min(36,scout.prototype.vision_distance or 30)
   if dx*dx+dy*dy>sight*sight or observations.at_nest(nest,target) then return end
   local s=engagements.state()
-  remember(s,nest)
+  if not remember(s,nest,event.tick) then return end
   intelligence.impact(s,nest,target,event.tick,scout)
 end
 
@@ -73,7 +69,8 @@ function engagements.on_damage(event)
     return false
   end
   local s = engagements.state()
-  local entry=remember(s,n)
+  local entry=remember(s,n,event.tick)
+  if not entry then return false end
   local burst=entry.damage_burst
   if not burst or event.tick-burst.started>ALARM_TICKS then
     burst={started=event.tick,hits=0,damage=0}
@@ -128,8 +125,8 @@ local function start(s,rules,tick,nest,target,kind,model,group,first,count,trip,
     model=model, cost=count, sector=observations.sector(nest.position), damage=0, hits=0,nest_hit=kind=="defend",
     legacy_profile=trip and trip.legacy_profile
   }
-  local nest_entry=s.index and s.nests[s.index[nest.unit_number]]
-  local note=nest_entry and nest_entry.danger
+  local book=bases.book(s,nest)
+  local note=book and book.danger
   if note and tick-note.seen<=1800 then op.known_danger=note end
   op.recruits,op.deaths=trip and trip.recruits or {},trip and trip.deaths or 0
   if not trip then
@@ -162,6 +159,8 @@ local function start(s,rules,tick,nest,target,kind,model,group,first,count,trip,
   if not first_order or not orders.apply_order(op,1,options,first_order.id,tick) then return end
   intelligence.observe_industry(op,tick)
   s.operations[op.id] = op
+  funnel.count("raids_launched",1,op.kind)
+  engagements.touch(s,nest.unit_number)
   return op.id, count
 end
 
@@ -192,11 +191,12 @@ function engagements.adopt(s,rules,tick,trip,target)
     not trip.recruits[scout.unit_number] or not observations.is_objective(target) or
     not observations.hostile(scout,target) or not engagements.goal_available(s,target.unit_number,trip) then return end
   local dx,dy=scout.position.x-target.position.x,scout.position.y-target.position.y
-  if dx*dx+dy*dy>math.min(36,scout.prototype.vision_distance or 30)^2 then return end
+  if dx*dx+dy*dy>units.sight(scout)^2 then return end
   for _,member in ipairs(trip.group.members) do
     if not trip.recruits[member.unit_number] then return end
   end
   local id=start(s,rules,tick,trip.nest,target,"objective",true,trip.group,scout,trip.cost,trip)
+  if id then s.operations[id].source_kind=trip.spec.kind end
   return id
 end
 
@@ -219,8 +219,13 @@ function engagements.hit(cause,target,damage,remaining)
   if op.model and command and command.type==defines.command.attack and command.target==target
     and op.target_id==op.objective_id then
     if damage>0 and op.recruits and op.recruits[cause.unit_number] then
+      -- Both counters cover director-chosen (model) operations only, so live runs
+      -- stay comparable with the measured 0.11 baseline of 139 hits. The combat
+      -- counter is the session's (cleared when the mode suspends); the funnel
+      -- keeps the lifetime count by kind.
       local s=storage.fed_combat
       s.paid_objective_hits=(s.paid_objective_hits or 0)+1
+      funnel.count("paid_objective_hits",1,op.source_kind or op.kind)
       if op.phase=='interior_attack' then intelligence.report_opening(s,op,cause,target,game.tick) end
     end
     op.hits=op.hits+1
@@ -347,7 +352,7 @@ local function observe_nest(s,tick,model_missions)
       for _, nest in ipairs(surface.find_entities_filtered{
         area={{x,y},{x+32,y+32}},type="unit-spawner",force="enemy",limit=4
       }) do
-        if observations.is_nest(nest) then remember(s,nest) end
+        if observations.is_nest(nest) then remember(s,nest,tick) end
       end
     end
   end
@@ -451,6 +456,7 @@ local function model_order(op, options, tick)
 end
 
 local function finish(s,op,tick,reason)
+  funnel.count("raids_ended",1,op.kind)
   if not op.model then return end
   if reason=='ownership changed' and op.battle and op.battle.corridor and s.corridors then
     local counters=s.corridors.counts
@@ -489,7 +495,7 @@ local function finish(s,op,tick,reason)
   end
   intelligence.outcome(s,op,tick,outcome)
   intelligence.deliver_opening(s,op,tick)
-  if op.nest.valid then battle.deliver_danger(s.nests[s.index[op.nest.unit_number]],op,tick) end
+  if op.nest.valid then battle.deliver_danger(bases.book(s,op.nest),op,tick) end
   local note=string.format("%s damage goal. %d units committed, %d observed recruit deaths. %d observed objective hits, %.1f damage, %s. End: %s.",
     op.kind,op.cost,op.deaths or 0,op.hits,op.damage,op.lethal_hit and "lethal hit" or "no confirmed kill",reason)
   local counts=op.tactical_counts or {}
@@ -525,17 +531,59 @@ local function paid_strength(op)
   return count
 end
 
+-- A stagger reserve and an escort repeat the walk to their own point.
+local function walk_again(part,radius)
+  if not groups.owned(part) then return false end
+  part.walk_completed=nil
+  part.group.set_command{type=defines.command.go_to_location,destination=part.command_point,radius=radius,
+    distraction=defines.distraction.none}
+  part.group.start_moving()
+  return true
+end
+local function reserve_walk(part) return walk_again(part,2) end
+local function escort_walk(part) return walk_again(part,3) end
+
+-- A reserve that exhausts its re-issues keeps its own stagger deadline. An
+-- operation that exhausts them ends with path_failed.
+local function recover(op,tick)
+  local reserve=op.battle and op.battle.reserve
+  if reserve then retry.update(reserve,tick,reserve_walk) end
+  return retry.update(op,tick,orders.reissue)
+end
+
+-- OPERATION_TICKS count from the attack command. Before it, the walk to the
+-- objective has a travel window like a mission's outbound leg; it opens once
+-- the group leaves its muster, which keeps its own deadline. A recall keeps
+-- its own return window (battle.recall_window). Walks and attacks can
+-- alternate, but no operation outlasts 18,000 ticks from its start.
+local function within_window(op,tick)
+  if tick>=op.started+deadlines.cap then return false end
+  if battle.returning(op) then return true end
+  if op.attack_started then return tick-op.attack_started<=OPERATION_TICKS end
+  if op.battle and op.battle.muster then return true end
+  op.travel_deadline=op.travel_deadline or deadlines.at(deadlines.length{op.group.position,op.destination},
+    deadlines.pace(op.group.members),tick)
+  return tick<=op.travel_deadline
+end
+
 function engagements.update(tick, rules)
   local s = engagements.state()
   observe_nest(s,tick,rules.model_missions)
   rally.update(s,tick,rules)
   local active = {}
-  for id, op in pairs(s.operations) do
+  -- Operations can compete for one goal or slot in one tick: they move by id.
+  for _,id in ipairs(ordered.keys(s.operations)) do
+    local op=s.operations[id]
     local escort_pending=battle.update_rescue(op,tick)
+    -- An escort walks home on its own, also after its parent ended, and
+    -- keeps its own deadline when its re-issues are exhausted.
+    if escort_pending then retry.update(op.battle.rescue,tick,escort_walk) end
     local owned = not op.primary_end and groups.owned(op)
     local scout = owned and groups.scout(op)
+    local path_failed = scout and recover(op,tick)=="exhausted"
+    local expired = scout and not path_failed and not within_window(op,tick)
     local options
-    if scout and not scout.surface.peaceful_mode and not scout.surface.no_enemies_mode and tick-op.started <= OPERATION_TICKS then
+    if scout and not path_failed and not expired and not scout.surface.peaceful_mode and not scout.surface.no_enemies_mode then
       if op.trial and not op.trial.uncertain and op.objective.valid and tick>=(op.next_front_check or op.started+120) then
         op.trial.uncertain=changed_front(op,op.field_observer and op.scout or op.nest,op.objective)
         op.next_front_check=tick+120
@@ -564,7 +612,8 @@ function engagements.update(tick, rules)
     else
       if op.model and not op.primary_end and not owned then flow.command_lost(s,tick,op.group,op.recruits) end
       local reason=not op.group.valid and "group lost" or (not owned and "ownership changed" or
-        (not scout and "no surviving scout" or (tick-op.started>OPERATION_TICKS and "deadline reached" or "objective no longer eligible")))
+        (not scout and "no surviving scout" or (path_failed and "path_failed" or
+        (expired and "deadline reached" or "objective no longer eligible"))))
       reason=op.primary_end or (op.battle and op.battle.finished) or reason
       if escort_pending then
         if not op.primary_end then

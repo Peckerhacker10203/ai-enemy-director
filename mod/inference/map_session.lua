@@ -4,6 +4,7 @@ local bridge = {}
 local compatibility=require('compat.rules')
 local directives=require('campaign.directives')
 local world=require("campaign.map_rules")
+local kinds=require("campaign.mission_kinds")
 local opening, local_boot, last_open = true, nil, nil
 -- Keep only recent game observations. Endpoint credentials and chat content
 -- never participate in a simulation trace.
@@ -35,6 +36,12 @@ local function assigned(group)
     local row=rows[i]
     if row.group==tostring(group) and not row.finished then return row end
   end
+end
+
+-- A party re-formed under a new group keeps its campaign order.
+function bridge.regroup(old,new)
+  local row=assigned(old)
+  if row then row.group=tostring(new) end
 end
 
 function bridge.booked(group,count,tick)
@@ -338,6 +345,8 @@ function bridge.request(role, group, generation, tick, lifetime, state, options,
   local p=s.pending[key]
   if p and p.expires>=tick then count(role,'pending_collision') return end
   if p then s.pending[key]=nil count(role,'expired') end
+  -- The host drops a whole question with more than eight options, unanswered.
+  if #options>8 then count(role,'too_many') return end
   local allowed, public={},{}
   for i,o in ipairs(options) do
     allowed[o.id]=true
@@ -443,8 +452,11 @@ function bridge.record(sector,outcome,tick,summary,front,scope,group,mission,con
   end
   s.seq=s.seq+1
   local key=s.episode_namespace..":"..s.seq
+  -- The host reviews scouting episodes by the mission name 'scout'; a trail
+  -- or an escort is a scout's trip to it. The game keeps the trip's own kind.
   s.outbox[#s.outbox+1]={id=key,checkpoint=key,parent=tail and tail.checkpoint or s.checkpoint,
-    sector=compatibility.memory_sector(sector,front,scope),outcome=outcome,tick=tick,summary=summary,mission=mission,order=order}
+    sector=compatibility.memory_sector(sector,front,scope),outcome=outcome,tick=tick,summary=summary,
+    mission=kinds.follows_trail(mission) and 'scout' or mission,order=order}
   if #s.outbox==1 then bridge.flush() end
 end
 

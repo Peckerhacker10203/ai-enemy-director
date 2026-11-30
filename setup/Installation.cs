@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.IO.Compression;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -271,6 +273,36 @@ public sealed class Installation(string root)
 
     public bool StopHost() => EnemyDirector.Shared.HostControl.RequestStop(Data);
 
+    // Hosts released before the product rename read only legacy Credential Manager targets. Later
+    // host builds declare the product prefix as assembly metadata; a slot without it predates it.
+    const string CredentialPrefixKey = "EnemyDirector.CredentialPrefix", ProductCredentialPrefix = "AI Enemy Director";
+    internal bool KeptHostsAcceptProductCredentials() =>
+        Read() is { } state && new[]{state.Current,state.Previous}.OfType<Slot>().All(slot=>AcceptsProductCredentials(Child(Root,slot.Directory)));
+    internal static bool AcceptsProductCredentials(string dir)
+    {
+        try
+        {
+            using var stream = File.OpenRead(Path.Combine(dir, ManagedApplication.Host + ".dll"));
+            using var image = new PEReader(stream);
+            if (!image.HasMetadata) return false;
+            var reader = image.GetMetadataReader();
+            if (!reader.IsAssembly) return false;
+            foreach (var handle in reader.GetAssemblyDefinition().GetCustomAttributes())
+            {
+                var attribute = reader.GetCustomAttribute(handle);
+                if (attribute.Constructor.Kind != HandleKind.MemberReference) continue;
+                var constructor = reader.GetMemberReference((MemberReferenceHandle)attribute.Constructor);
+                if (constructor.Parent.Kind != HandleKind.TypeReference) continue;
+                var type = reader.GetTypeReference((TypeReferenceHandle)constructor.Parent);
+                if (!reader.StringComparer.Equals(type.Name, "AssemblyMetadataAttribute") || !reader.StringComparer.Equals(type.Namespace, "System.Reflection")) continue;
+                var value = reader.GetBlobReader(attribute.Value);
+                if (value.ReadUInt16() == 1 && value.ReadSerializedString() == CredentialPrefixKey && value.ReadSerializedString() == ProductCredentialPrefix) return true;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BadImageFormatException or InvalidOperationException) { }
+        return false;
+    }
+
     internal sealed record LaunchMode(bool LegacyRcon,int Port,string? LegacySeries=null,string? ModDirectory=null);
 
     private string PreferencePath => Path.Combine(Root,"host-preference.json");
@@ -312,7 +344,7 @@ public sealed class Installation(string root)
         return legacy ? new ProcessStartInfo(entry) : ManagedApplication.Launch(entry);
     }
 
-    public GameLaunch StartHost(bool? legacyRcon=null,int? hostPort=null,string? series=null,string? modDirectory=null)
+    public GameLaunch StartHost(bool? legacyRcon=null,int? hostPort=null,string? series=null,string? modDirectory=null,Action? beforeLaunch=null)
     {
         using var setupLock = Lock();
         string modeFile = Path.Combine(Root,"host-start.json");
@@ -344,6 +376,7 @@ public sealed class Installation(string root)
             return game;
         }
         StopHost(); // Switch only this installation's previous background host.
+        beforeLaunch?.Invoke(); // The host reads its profiles once, so prepare them while none is running.
         info.UseShellExecute=false;
         info.CreateNoWindow=true;
         info.WorkingDirectory=dir;

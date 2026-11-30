@@ -21,7 +21,11 @@ local rules={difficulty="hard",recruit_limit=4}
 local function world()
   storage={}
   game={forces={enemy=force,neutral={}},map_settings={enemy_expansion={enabled=true,max_expansion_distance=7,min_expansion_cooldown=14400}}}
+  prototypes={entity={["small-biter"]={collision_mask={layers={player=true}}}}}
   local w={name="nauvis",index=1,no_enemies_mode=false,peaceful_mode=false,things={}, pollution=0,serial=20}
+  function w.get_tile() return {collides_with=function() return false end} end
+  -- The free tile next to a spawner lies three tiles east of its centre.
+  function w.find_non_colliding_position(_,p) return {x=p.x+3,y=p.y} end
   function w.entity(name,type,x,y,owner)
     w.serial=w.serial+1
     local e={valid=true,active=true,force=owner or force,unit_number=w.serial,position={x=x,y=y},name=name,type=type,surface=w}
@@ -265,7 +269,7 @@ do
   colonies.update(115,rules)
   assert(#requests==1 and requests[1][1]=="tactic" and #requests[1][7]==2,"loss en route offers Laya a real choice")
   answer="return-home";colonies.update(130,rules)
-  assert(g.command.destination.x==n.position.x)
+  assert(g.command.destination.x==n.position.x+3,'the return does not walk to the free tile next to the spawner')
   move(g,n.position);colonies.update(145,rules)
   assert(not colonies.raid_allowed(child,145))
   assert(#reports>0 and reports[#reports][2]=="failure","returned but failed delivery supplies Mother Brain evidence")
@@ -311,13 +315,14 @@ do
   assert(not colonies.raid_allowed(child,120,rules))
   local supply=assert(job(mother,120,"supply"))
   storage.fed_link={roles={operation="ready"},session="test",outbox={},pending={}}
+  storage.fed_director=require("campaign.wave_budget").new(0)
   requests={}
   local offer={difficulty="hard",model_missions=true,recruit_limit=4,reserve=true}
   planner.model_operation(offer,180,{difficulty="hard",brain="off"})
   local offered=false
   for _,r in ipairs(requests) do for _,c in ipairs(r[7]) do if c.id==supply.id then offered=true end end end
   assert(offered,"parent outside the 512 combat observers never reaches the real Liquid planner")
-  storage.fed_link=nil
+  storage.fed_link,storage.fed_director=nil,nil
   assert(colonies.launch(supply,rules,240));local convoy=colonies.active_groups()[1]
   for i=1,530 do notice(w.nest(4000+i,0)) end
   assert(not colonies.raid_allowed(child,250,rules))
@@ -403,6 +408,18 @@ do
   injured=false;colonies.update(345,rules)
   injured=true;colonies.update(360,rules)
   assert(#requests==2,'a new wound after recovery needs a fresh tactical choice')
+end
+do
+  -- A front-gated offer funds no colony job: propose, validate and launch all refuse it.
+  local w=world();local n=w.nest(0,0);w.units(n,9);w.native(n,45,0,100)
+  local gated={}
+  for k,v in pairs(rules) do gated[k]=v end
+  gated.front_gate='wave_cooldown'
+  assert(#colonies.propose({},n,300,gated)==0,'a gated offer proposed a colony job')
+  local spec=assert(job(n,300,'supply'))
+  assert(not colonies.valid(spec,300,gated),'a gated offer validated a colony job')
+  assert(not colonies.launch(spec,gated,300) and #colonies.active_groups()==0,'a gated offer recruited a colony party')
+  assert(colonies.launch(spec,rules,300),'the open offer still launches the job')
 end
 print("PASS colony settlement, live supplies, alternate supplier, map rules, warnings, guards, rail crossings, competition, roles, model-directed retreat and large maps")
 return true

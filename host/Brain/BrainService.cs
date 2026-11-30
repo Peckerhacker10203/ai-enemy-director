@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace GegnerKI.Brain;
+namespace EnemyDirector.Brain;
 
 /// Each confirmed connection owns its branch cursor and at most one strategic call.
 /// Only the host's profiles.json at service construction may authorize network destinations.

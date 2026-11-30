@@ -44,12 +44,15 @@ local colony={id=51,origin=3,sector='nauvis/1,1',cost=2,spec={job='lookout'},gro
 local plasma='G0L0F0W0|plasma=3'
 local radar={name='radar',kind='radar',id=12,seen=23,position={x=55,y=2},front=plasma}
 local gone={name='removed-gun',kind='electric-turret',front=plasma}
-local book={cards={radar,gone},routes={{shape='old'}},approved={shape='old'}}
+local book={cards={radar,gone},routes={{shape='old'}},approved={shape='old'},
+  weak_points={{id='1,1',position={x=1,y=1},span=30,seen=20}},defenses={{id=5,reach=18,seen=20}},
+  lost_routes={{heading=30,seen=20}},danger={position={x=2,y=2},seen=20,turret_seen=true,source_class='gun'}}
 book.opening={seen=23,facility='old-machine'}
 storage.fed_combat.origin_reports={{id=1,seen=23}}
-storage.fed_combat.nests={{notebook=book}}
+storage.fed_combat.bases={{id=1,anchor={x=0,y=0},surface=1,members={},book=book}}
 local trip={id=52,spec={kind='scout',payload=gone,front=plasma},sector=colony.sector,cost=1,group={valid=false},
-  field_notes={stage='home',card={id=21,seen=30,name='radar',kind='radar',front=plasma},approach={shape='old'}}}
+  field_notes={stage='home',cards={{id=21,seen=30,name='radar',kind='radar',front=plasma,risk=0,guns=0,approach_guns=0}},
+    approach={shape='old'}}}
 prototypes={entity={radar={}}}
 storage.fed_colonies={sites={},claims={},protected={},missions={[51]=colony}}
 storage.fed_combat.missions[52]=trip
@@ -60,8 +63,13 @@ assert(rules.install(a))
 assert(#book.cards==1 and radar.id==12 and radar.seen==23 and radar.position.x==55 and not radar.front,
   'dated radar stays but its removed plasma cover must be scouted again')
 assert(not book.routes and not book.approved and not trip.field_notes.approach)
+assert(not book.weak_points and #book.defenses==0 and #book.lost_routes==1,
+  'a weapons change kept reach-based weak points or defense sightings, or dropped lost routes')
+assert(book.danger and not book.danger.turret_seen and not book.danger.source_class,'a weapons change kept a shooter identity')
 assert(not book.opening and not op.battle.opening_hit and not storage.fed_combat.origin_reports)
-assert(trip.field_notes.card.id==21 and not trip.field_notes.card.front and not trip.spec.payload and trip.spec.front=='unknown',
+local carried=trip.field_notes.cards
+assert(#carried==1 and carried[1].id==21 and not carried[1].front and not carried[1].risk and not carried[1].guns
+  and not trip.spec.payload and trip.spec.front=='unknown',
   'a returning scout or a relay cannot republish the old weapon layout')
 assert(colony.legacy_profile==changed.signature and trip.legacy_profile==changed.signature,'all active missions retain their own ruleset')
 assert(not op.battle.field_effects and not op.battle.last_effect and not op.battle.blocked_hit and not trial.effects)

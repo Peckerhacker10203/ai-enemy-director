@@ -1,4 +1,5 @@
 -- Profile keys isolate observations and host lessons across mod/setting changes.
+local bases=require('field.bases')
 local rules={}
 -- 0.7.3 saves already use this value in their combat and Mother Brain memory keys.
 -- Advance it when Director changes the rules that interpret those observations.
@@ -42,7 +43,7 @@ end
 local function retained_card(card)
   if not card or card.alarm then return card end
   if card.name and card.kind~='unknown' and prototypes and prototypes.entity and not prototypes.entity[card.name] then return end
-  card.front=nil
+  card.front,card.risk,card.guns,card.approach_guns=nil,nil,nil,nil
   return card
 end
 
@@ -79,7 +80,9 @@ function rules.install(next_profile,existing)
         op.terrain_note=nil
         local notes,spec=op.field_notes,op.spec
         if notes then
-          notes.card=retained_card(notes.card)
+          local kept={}
+          for _,card in ipairs(notes.cards) do kept[#kept+1]=retained_card(card) end
+          notes.cards=kept
           notes.approach,notes.invalidated,notes.changes=nil,nil,nil
         end
         if spec then
@@ -90,14 +93,14 @@ function rules.install(next_profile,existing)
       end
     end
     -- Preserve the sighting and its age. A removed prototype cannot be a target.
-    for _,entry in ipairs(combat.nests or {}) do
-      forget_shooter(entry.danger)
-      local book=entry.notebook
-      if book then book.routes,book.approved,book.industry,book.opening=nil,nil,nil,nil end
-      if book and book.cards then
-        for i=#book.cards,1,-1 do
-          if not retained_card(book.cards[i]) then table.remove(book.cards,i) end
-        end
+    -- Weak points and dated defense sightings were measured with the old
+    -- weapon reaches; lost routes are only headings and stay.
+    for _,book in ipairs(bases.books(combat)) do
+      forget_shooter(book.danger)
+      book.routes,book.approved,book.industry,book.opening=nil,nil,nil,nil
+      book.weak_points,book.defenses=nil,{}
+      for i=#book.cards,1,-1 do
+        if not retained_card(book.cards[i]) then table.remove(book.cards,i) end
       end
     end
   end

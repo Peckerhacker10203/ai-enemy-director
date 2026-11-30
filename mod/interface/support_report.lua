@@ -22,7 +22,7 @@ function diagnostics.export(player)
       local row=status.decision_counts and status.decision_counts[role] or {}
       local counts={}
       for _,field in ipairs{'requested','received','taken','applied','expired','cancelled','rejected_reply',
-          'not_ready','pending_collision','too_large','short_labels','omitted_sketch'} do
+          'not_ready','pending_collision','too_many','too_large','short_labels','omitted_sketch'} do
         counts[field]=row[field] or 0
       end
       counts.round_trip_ticks={}
@@ -41,7 +41,9 @@ function diagnostics.export(player)
       paid_objective_hits=status.combat and status.combat.paid_objective_hits or 0}
     report.turret_reaction=status.turret_reaction
     report.economy={credits=status.credits,capacity=status.credit_cap,recent_income=status.last_income,
-      local_pollution=status.local_pollution,witnessed_losses=status.recent_nest_losses}
+      local_pollution=status.local_pollution,witnessed_losses=status.recent_nest_losses,
+      recon_credits=status.recon_credits,recon_cap=status.recon_cap,recon_limit=status.recon_limit,
+      active_recon=status.active_recon,scent_origins=status.scent_origins}
     report.brood=status.brood
     report.campaign_orders=storage.fed_campaign_orders
     report.compatibility=status.compatibility
@@ -49,6 +51,7 @@ function diagnostics.export(player)
     report.raid_reviews=status.raid_reviews
     report.recruitment_flow=status.recruitment_flow
     report.corridor_counts=status.corridor_counts
+    report.funnel=status.funnel
     report.colonies=status.colonies
   end
   helpers.write_file(filename, helpers.table_to_json(report), false, player.index)

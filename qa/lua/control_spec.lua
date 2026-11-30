@@ -1,4 +1,4 @@
--- Run with ordinary Lua from GegnerKI. Only engine services are simulated.
+-- Run with ordinary Lua from the repository root. Only engine services are simulated.
 package.path = 'mod/?.lua;' .. package.path
 local handlers, nth, init, configure = {}, {}, nil, nil
 commands={add_command=function() end}
@@ -19,7 +19,10 @@ settings={global={}}
 data={extend=function(_,entries) for _,v in ipairs(entries) do settings.global[v.name]={value=v.default_value} end end}
 dofile('mod/settings.lua')
 local enemy = {get_friend=function() return false end,get_cease_fire=function() return false end}
-local surface = {name='nauvis',get_random_chunk=function() end,peaceful_mode=false}
+local surface = {name='nauvis',index=1,get_random_chunk=function() end,peaceful_mode=false,
+  get_tile=function() return {collides_with=function() return false end} end,
+  find_non_colliding_position=function(_,p) return {x=p.x,y=p.y} end}
+prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
 local player = {index=1,valid=true,admin=true,force={index=1},gui={screen=gui(nil,{})}}
 local mp = false
 game={tick=0,forces={enemy=enemy,neutral={}},surfaces={nauvis=surface},is_multiplayer=function() return mp end,
@@ -161,7 +164,7 @@ end
 local targets={radar(101,21),radar(102,29)}
 local units={}
 for i=1,12 do units[i]={valid=true,type='unit',name='small-biter',unit_number=i+10,force=enemy,active=true,
-  commandable={spawner=nest},ai_settings={join_attacks=true},surface=surface,position={x=2,y=0},
+  commandable={spawner=nest,set_command=function() end},ai_settings={join_attacks=true},surface=surface,position={x=2,y=0},
   prototype={speed=0.2,vision_distance=30}} end
 local cars={}
 surface.find_entities_filtered=function(q)
@@ -221,6 +224,8 @@ assert(group.command.target==targets[2],'escaped contact was not released immedi
 handlers.on_entity_died{tick=game.tick,entity=units[2]}
 handlers.on_entity_damaged{tick=game.tick,cause=units[1],entity=targets[2],final_damage_amount=7,final_health=243}
 assert(iface.status().combat.paid_objective_hits==1,'confirmed paid hit missing from campaign ledger')
+assert(iface.status().funnel.paid_objective_hits==1,'confirmed paid hit missing from the funnel')
+assert(iface.status().funnel.by_kind.paid_objective_hits.objective==1,'a nest-visible raid hit did not count as objective')
 targets[2].valid=false
 step(750)
 local ep=assert(latest('episode'),'missing observed group outcome')
@@ -375,6 +380,8 @@ setup()
 step(1)
 deliver(ready(prove(latest('hello'))))
 handlers.on_entity_spawned{tick=1,spawner=nest}
+-- The empty scout stock keeps the clutch price in reserve (ruling R64); the scout pays the credit above it.
+storage.fed_director.recon_credits=3
 step(600)
 local survey=latest('observe','operation')
 deliver(choose(survey,find(survey,'scout:')))
@@ -394,12 +401,35 @@ end
 trip.scout.position={x=field.x,y=field.y}
 handlers.on_entity_damaged{cause=trip.scout,entity=miner,tick=615,final_damage_amount=2,final_health=248}
 step(630)
-local book=storage.fed_combat.nests[1].notebook
+local book=require('field.bases').book(storage.fed_combat,storage.fed_combat.nests[1].nest)
 assert(#book.cards==0 and not storage.fed_combat.nests[1].contacts,'scout report delivered without returning')
 trip.scout.position={x=0,y=0}
 step(645)
 assert(#book.cards==1 and book.cards[1].id==401)
-assert(iface.status().active_fronts==0 and iface.status().units_committed==1)
+assert(iface.status().active_fronts==0 and iface.status().units_committed==0,'a scout was booked as a front')
+assert(storage.fed_director.recon_credits==2 and iface.status().funnel.recon_launched==1,'the scout did not pay a recon credit')
+local status=iface.status()
+assert(status.recon_credits==2 and status.recon_cap>0 and status.recon_limit>0 and status.active_recon==0
+  and type(status.scent_origins)=='number','the status lacks the reconnaissance ledger')
 assert(latest('episode').outcome=='success')
 assert(iface.status().recent_decisions and #iface.status().recent_decisions>0,'no action history for support')
 print('PASS paid scout through the normal planner, physical homecoming and support history')
+
+-- A front the ledger refuses to book after its launch keeps running: the
+-- refusal is counted by the front's class, and a booked front is not.
+do
+  local planner,budget,session=require('campaign.operation_planner'),require('campaign.wave_budget'),require('inference.map_session')
+  local plan,book,booked=planner.model_operation,budget.book,session.booked
+  local accept=false
+  planner.model_operation=function() return 'front:refused',3,'front' end
+  budget.book=function() return accept end
+  session.booked=function() end
+  step(game.tick+15-game.tick%15)
+  local funnel=iface.status().funnel
+  assert(funnel.bookings_refused==1 and funnel.by_kind.bookings_refused.front==1,'a refused front booking was not counted')
+  accept=true
+  step(game.tick+15)
+  assert(iface.status().funnel.bookings_refused==1,'a booked front was counted as refused')
+  planner.model_operation,budget.book,session.booked=plan,book,booked
+end
+print('PASS a front booking refused after launch is counted by its class')

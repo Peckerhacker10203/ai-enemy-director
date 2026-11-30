@@ -23,14 +23,8 @@ try {
     $folder = [IO.Path]::GetFileNameWithoutExtension($modFile)
     $source = Join-Path $root 'mod'
     $allowed = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
-    foreach ($file in Get-ChildItem -Recurse -File -LiteralPath $source) {
-        $name = [IO.Path]::GetRelativePath($source,$file.FullName).Replace('\','/')
-        if ($name -cnotmatch '^([a-z0-9_-]+/)*[a-z0-9_-]+\.lua$' -and
-            $name -cnotmatch '^locale/en/[a-z0-9_-]+\.cfg$' -and
-            $name -cnotin @('info.json','thumbnail.png','LICENSE.txt','Player-notice.txt','credits.txt','changelog.txt')) {
-            throw "Unexpected game source file: $name"
-        }
-        $allowed.Add("$folder/$name",$file.FullName)
+    foreach ($file in Get-DirectorGameFiles $source) {
+        $allowed.Add("$folder/$($file.Name)",$file.FullName)
     }
     foreach ($entry in $mod.Entries) {
         $original = $null

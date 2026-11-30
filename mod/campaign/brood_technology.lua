@@ -67,8 +67,9 @@ local function reach(name)
   return prototype and prototype.attack_parameters and prototype.attack_parameters.range
 end
 
+-- Scouts deal no damage, so they need no human counter and stay allowed.
 function tech.allowed(enemy,refresh)
-  local stages={ranged=true,runner=true,armored=true,siege=true,["siege-ii"]=true,stagger=true,["breach-reserve"]=true}
+  local stages={scout=true,ranged=true,runner=true,armored=true,siege=true,["siege-ii"]=true,stagger=true,["breach-reserve"]=true}
   for _,worm in ipairs(units.fortifications) do stages[worm.name]=true end
   local reserve,siege=reach(units.nodes.ranged.name),reach(units.nodes.siege.name)
   local gun,laser,flame=reach("gun-turret"),reach("laser-turret"),reach("flamethrower-turret")
@@ -106,7 +107,7 @@ function tech.allowed(enemy,refresh)
     end
     if not has_players then consider(game.forces.player) end
   end
-  return hostile and stages or {}
+  return hostile and stages or {scout=true}
 end
 
 return tech

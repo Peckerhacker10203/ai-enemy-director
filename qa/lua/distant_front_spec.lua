@@ -33,9 +33,10 @@ local function scenario(change,preferred)
   local courier=s.missions[id]
   courier.scout.position=p
   trips.update(s,630,rules)
-  assert(courier.field_notes.card and courier.field_notes.card.id==target.unit_number)
+  local carried=courier.field_notes.cards[1]
+  assert(carried and carried.id==target.unit_number)
   if preferred then
-    local key=courier.field_notes.card.front
+    local key=carried.front
     local sector=require('field.contact_map').sector(target.position)
     local trials=require('campaign.brood_trials')
     for i=1,4 do
@@ -53,14 +54,14 @@ local function scenario(change,preferred)
     f.enemy.get_evolution_factor=function() return .95 end
     game.forces.player=f.player
     f.player.recipes={['gun-turret']={enabled=true},['laser-turret']={enabled=true}}
-    prototypes={entity={['gun-turret']={attack_parameters={range=18}},['laser-turret']={attack_parameters={range=24}},
+    prototypes={entity={['small-biter']={collision_mask={layers={player=true}}},['gun-turret']={attack_parameters={range=18}},['laser-turret']={attack_parameters={range=24}},
       ['fed-siege-spitter']={attack_parameters={range=20}},['fed-reserve-spitter']={attack_parameters={range=14}}}}
     local actions=require('campaign.strategy_actions')
     local candidates=actions.brood_candidates(intel.propose(s,n,645,rules),645,rules)
     local choice
     for _,v in ipairs(candidates) do if v.id=='incubate-ranged' then choice=v end end
     assert(choice and not choice.target and actions.current(choice,645,rules),'returned report cannot propose remote research')
-    local card=s.nests[s.index[n.unit_number]].notebook.cards[1]
+    local card=require('field.bases').book(s,n).cards[1]
     card.health=card.health-25
     assert(not actions.purchase(choice,646,rules),'delayed research used an outdated scout report')
     card.health=card.health+25
@@ -96,6 +97,9 @@ local function scenario(change,preferred)
   if change=='joined' then trip.group.add_member(f.guard(n,'small-biter')) end
   for _,u in ipairs(trip.group.members) do u.position={x=old_position.x,y=old_position.y-12} end
   if change=='expired' then
+    -- The window the card's delivery opened ends during the march, before
+    -- the march deadline does.
+    spec.fresh_until=1100
     trips.update(s,spec.fresh_until+15,rules)
   else trips.update(s,1140,rules) end
   if change=='present' then

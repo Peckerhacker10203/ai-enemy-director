@@ -48,7 +48,7 @@ end
 
 function joint.ready(s,legs,offer,tick,id)
   if not funded(legs,offer) or combat.has_alarm(tick) or
-      directives.hold(storage.fed_link,nil,'objective',storage.fed_director.credits,tick,storage.fed_generation) then return false end
+      directives.hold(storage.fed_link,'objective',tick,storage.fed_generation) then return false end
   if legs[1].concentrated then return mobilization.confirm_concentration(legs,s,tick,offer,id) end
   return mobilization.confirm(legs,s,tick,offer)
 end
@@ -89,7 +89,7 @@ function joint.advance(s,offer,tick)
   local id,count=combat.launch(s,rules,tick,leg.nest,leg.target,"objective",true,leg.count)
   if not id then release(s,order,nil) return end
   local op=s.operations[id]
-  op.joint_order=order.id
+  op.joint_order,op.source_kind=order.id,'joint'
   session.assign(id,order.campaign,tick,leg.front)
   order.issued[#order.issued+1]=id
   table.remove(order.legs,1)

@@ -87,8 +87,16 @@ script.on_nth_tick(1,function(e)
   if tick%15~=1 then return end
   for id,trip in pairs(s.missions or {}) do
     if trip.spec.kind=="scout" then
-      if trip.field_notes.card and not qa.carried then
-        assert(trip.field_notes.card.id==qa.target.unit_number and dist(qa.nest.position,trip.scout.position)>36)
+      local carried=trip.field_notes.cards[1]
+      if carried and not qa.carried then
+        -- The card is a remote sighting: its target lies beyond the nest's own
+        -- 36 tiles. Hatchlings start in their nest's spawning area, a few
+        -- tiles out, so the scout itself may still stand inside them when it
+        -- sees the target.
+        assert(carried.id==qa.target.unit_number and dist(qa.nest.position,qa.target.position)>36)
+        -- The scout is reconnaissance: one recon credit, outside the front ledger.
+        local ledger=storage.fed_director
+        assert(ledger.recon_booked[id]==1 and not ledger.booked[id])
         qa.carried=tick
       end
     elseif trip.large_lead then
@@ -120,7 +128,8 @@ script.on_nth_tick(1,function(e)
       assert(dist(op.scout.position,qa.target.position)<=math.min(36,op.scout.prototype.vision_distance or 30)+1)
     end
     if op.hits>0 then
-      assert(storage.fed_director.spent==61 and storage.fed_director.operations==2)
+      -- The lead is the only front: 60 recruits from the main bank, one operation.
+      assert(storage.fed_director.spent==60 and storage.fed_director.operations==1)
       log("DISTANT-FRONT "..helpers.table_to_json{distance=dist(qa.nest.position,qa.target.position),
         recruits=table_size(qa.ids),sources=table_size(qa.sources),paid=storage.fed_director.spent,
         carried=qa.carried,offered=qa.offered,departed=qa.marched,reacquired=qa.seen,hit=tick,group=qa.group})

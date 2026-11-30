@@ -28,8 +28,7 @@ local function scene(covered,brain,without_radar)
   local targets=contacts.model_targets(nest,tick)
   local safer=covered=='factory' and radar or factory
   assert(targets[1].entity==safer,'weaker observed side must lead regardless of facility type')
-  local stale={id=hidden.unit_number,entity=hidden,seen=0,x=100,y=0}
-  for _,v in ipairs(contacts.model_targets(nest,901,{stale})) do
+  for _,v in ipairs(contacts.model_targets(nest,901)) do
     assert(v.entity~=hidden and v.entity.force==f.player,'stale or friendly target offered')
   end
   local options={brain=brain and 'fixture' or 'off',difficulty='nightmare',experience=true,
@@ -69,7 +68,7 @@ do
   local nest=f.entity('unit-spawner','biter-spawner',0,0,f.enemy)
   local belt=f.entity('transport-belt','transport-belt',5,0,f.player)
   local modded=f.entity('simple-entity-with-owner','test-mod-process-vessel',8,0,f.player)
-  prototypes={get_entity_filtered=function() return {belt.prototype,modded.prototype} end}
+  prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}},get_entity_filtered=function() return {belt.prototype,modded.prototype} end}
   for _,e in ipairs{belt,modded} do e.prototype.type=e.type;e.prototype.is_building=true end
   local counts={}
   for _,v in ipairs(contacts.model_targets(nest,600)) do counts[v.id]=true end
@@ -127,7 +126,8 @@ do
   local drill=f.entity('mining-drill','electric-mining-drill',22,0,f.player)
   drill.status=defines.entity_status.working
   defines.entity_status.no_power=2
-  local s={nests={{nest=n}},index={[n.unit_number]=1}}
+  local s={nests={{id=n.unit_number,nest=n}},index={[n.unit_number]=1}}
+  require("field.bases").migrate(s)
   local function offer(kind,t)
     for _,v in ipairs(i.propose(s,n,t,{experience=true,alternate_route=true})) do if v.kind==kind then return v end end
   end
@@ -137,7 +137,7 @@ do
   i.outcome(s,attack,50,'success')
   local v=assert(offer('survey',60))
   assert(v.contact_id==drill.unit_number)
-  local trip={nest=n,spec=v,origin=n.position}
+  local trip={nest=n,spec=v,origin=n.position,scout=scout,destination=n.position}
   i.begin(s,trip,65)
   scout.position=v.position;drill.status=defines.entity_status.no_power
   assert(i.step(s,trip,scout,75,true).position)
@@ -146,8 +146,12 @@ do
   local result=i.step(s,trip,scout,105,true)
   assert(result.outcome=='success' and trip.confirmed_supply_goal==drill.unit_number)
   assert(not offer('survey',110))
-  assert(offer('lead',110).contact_id==drill.unit_number,'confirmed machine did not become a target')
-  local book=s.nests[1].notebook
+  local book=require("field.bases").book(s,s.nests[1].nest)
+  local confirmed
+  for _,card in ipairs(book.cards) do if card.id==drill.unit_number then confirmed=card end end
+  assert(confirmed and confirmed.delivered==105,'confirmed machine did not become a target')
+  -- Within the nest's own sight it is the nest's own objective raid, not a lead.
+  assert(not offer('lead',110),'a card within the nest sight became a lead')
   assert(require('field.industry_survey').brief(book,110):find('no power'))
 end
 
@@ -195,16 +199,17 @@ do
   local f=fixture()
   local i=require('field.intelligence')
   local n=f.entity('unit-spawner','biter-spawner',0,0,f.enemy)
-  local s={nests={{nest=n}},index={[n.unit_number]=1}}
+  local s={nests={{id=n.unit_number,nest=n}},index={[n.unit_number]=1}}
+  require("field.bases").migrate(s)
   local rules={experience=true,alternate_route=true}
   local function exploration(t)
     for _,v in ipairs(i.propose(s,n,t,rules)) do if v.kind=='scout' then return v.position end end
   end
   local first=exploration(100)
   local dx,dy=0-first.x,0-first.y
-  local book=s.nests[1].notebook
-  book.rising,book.pollution=true,2
-  book.visits={{id=math.floor(dx/32)..','..math.floor(dy/32),seen=100,pollution=15,position={x=dx,y=dy}}}
+  -- The nest's own pollution readings stay with the nest; visits belong to its base.
+  s.nests[1].readings={rising=true,pollution=2}
+  require("field.bases").book(s,n).visits={{id=math.floor(dx/32)..','..math.floor(dy/32),seen=100,pollution=15,position={x=dx,y=dy}}}
   local next_point=exploration(250)
   assert(next_point.x*dx+next_point.y*dy>0,'field-measured plume did not steer the next scout')
   assert(next_point.x~=dx or next_point.y~=dy,'scout immediately revisited known plume site')

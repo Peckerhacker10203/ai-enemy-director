@@ -25,10 +25,17 @@ do
   local function group_event(e,kind)
     local d=storage.paired_extended
     local g=e.group
-    if not d or d.complete or not (g and g.valid and g.surface.name=="nauvis" and g.force.name=="enemy") then return end
+    if not d or d.complete then return end
+    -- A native group the engine dissolves as it finishes gathering arrives
+    -- already invalid: it does not attack. Its finish is recorded all the same.
+    if kind=="finished_gathering" and not (g and g.valid) then
+      d.group_events[#d.group_events+1]={tick=e.tick,event=kind,valid=false}
+      return
+    end
+    if not (g and g.valid and g.surface.name=="nauvis" and g.force.name=="enemy") then return end
     local dist=near(g.position,d.position)
     if dist>128 then return end
-    d.group_events[#d.group_events+1]={tick=e.tick,event=kind,id=g.unique_id,members=#g.members,
+    d.group_events[#d.group_events+1]={tick=e.tick,event=kind,valid=true,id=g.unique_id,members=#g.members,
       distance_to_gun=dist,script_driven=g.is_script_driven,state=label(defines.group_state,g.state)}
   end
   hook(defines.events.on_unit_group_created,function(e) group_event(e,"created") end)
@@ -97,7 +104,8 @@ do
       local state=remote.call("factorio-enemy-director","status")
       r.director={status=state.status,credits=state.credits,roles=state.host and state.host.roles,
         operations=state.operation_count,committed=state.units_committed,active_fronts=state.active_fronts,
-        paid_hits=state.combat and state.combat.paid_objective_hits,decisions=state.decision_counts}
+        paid_hits=state.combat and state.combat.paid_objective_hits,decisions=state.decision_counts,funnel=state.funnel,
+        assaults=state.assaults}
       for _,entry in ipairs(state.recent_decisions or {}) do
         local key=table.concat({entry.tick,entry.event,tostring(entry.order),tostring(entry.group),tostring(entry.chosen)},"/")
         if not d.seen_trace[key] then
@@ -129,7 +137,10 @@ do
     if d.complete or (e.tick~=d.end_tick and (e.tick-d.start_tick)%600~=0) then return end
     scan(d,e)
     d.complete=e.tick==d.end_tick
-    if d.complete then d.seen_trace=nil end
+    if d.complete then
+      local last=d.samples[#d.samples]
+      d.seen_trace=nil;d.end_funnel,d.end_assaults=last.director and last.director.funnel,last.director and last.director.assaults
+    end
     helpers.write_file("paired-standard.json",helpers.table_to_json(d),false,0)
   end)
 end

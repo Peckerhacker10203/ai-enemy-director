@@ -2,7 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 
-namespace GegnerKI.Brain;
+namespace EnemyDirector.Brain;
 
 sealed record ActionOption(string id, string label);
 sealed record ChatResult(string? Id, string Status, string? Detail = null);

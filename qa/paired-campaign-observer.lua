@@ -122,7 +122,7 @@ do
     return {status=state.status,difficulty=state.difficulty,roles=state.host and state.host.roles,
       credits=state.credits,operations=state.operation_count,units_committed=state.units_committed,
       decisions=state.decision_counts,reference=state.reference,
-      paid_objective_hits=state.combat and state.combat.paid_objective_hits}
+      paid_objective_hits=state.combat and state.combat.paid_objective_hits,funnel=state.funnel,assaults=state.assaults}
   end
 
   local function recording(e)
@@ -190,7 +190,10 @@ do
     r.tick=e.tick
     if paired_performance then r.game_speed=game.speed end
     r.director=director()
-    if r.complete then r.end_inventory=inventory(s) end
+    if r.complete then
+      r.end_inventory=inventory(s)
+      r.end_funnel,r.end_assaults=r.director and r.director.funnel,r.director and r.director.assaults
+    end
     helpers.write_file("paired-campaign.json",helpers.table_to_json(r),false,0)
   end)
 end

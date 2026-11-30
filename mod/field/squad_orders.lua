@@ -3,6 +3,7 @@ local observations = require("field.contact_map")
 local battle = require("field.battle")
 local foot_search=require('field.foot_search')
 local intelligence = require("field.intelligence")
+local retry = require("field.command_retry")
 local orders = {}
 
 -- Preserve both continuity and the legal default when a busy encounter has
@@ -97,6 +98,29 @@ function orders.candidates(op, scout, tick, rules)
   return extra
 end
 
+-- A new command starts a new walk: forget the last one's completion.
+local function command(op, phase, point, entity)
+  op.walk_completed=nil
+  if point then
+    local crossing=phase=='cross_opening'
+    op.group.set_command{type=defines.command.go_to_location,destination=point,
+      radius=crossing and .35 or 1.5,distraction=defines.distraction.none,
+      pathfind_flags=crossing and {cache=false,allow_paths_through_own_entities=true} or nil}
+  else
+    op.group.set_command{type=defines.command.attack,target=entity,distraction=defines.distraction.none}
+  end
+  op.group.start_moving()
+end
+
+-- Repeat the current order after its command failed. Unlike a model choice,
+-- the same order may be given again.
+function orders.reissue(op)
+  if op.phase=="muster" or not groups.owned(op) then return false end
+  if not op.command_point and not observations.hostile(op.group,op.target) then return false end
+  command(op,op.phase,op.command_point,op.target)
+  return true
+end
+
 function orders.apply_order(op, generation, options, id, tick)
   if generation ~= op.generation+1 or not groups.owned(op) then return false end
   for _, choice in ipairs(options) do
@@ -120,16 +144,11 @@ function orders.apply_order(op, generation, options, id, tick)
       -- A group created at its assembly point must remain in Factorio's
       -- gathering state while its recruits approach from different nests.
       if choice.phase~="muster" then
-        op.home_completed,op.home_interrupted=nil,nil
-        if choice.point then
-          local crossing=choice.phase=='cross_opening'
-          op.group.set_command{type=defines.command.go_to_location,destination=choice.point,
-            radius=crossing and .35 or 1.5,distraction=defines.distraction.none,
-            pathfind_flags=crossing and {cache=false,allow_paths_through_own_entities=true} or nil}
-        else
-          op.group.set_command{type=defines.command.attack,target=choice.entity,distraction=defines.distraction.none}
-        end
-        op.group.start_moving()
+        retry.forget(op)
+        command(op,choice.phase,choice.point,choice.entity)
+        -- The attack window opens when the group turns to attacking. A switch
+        -- from one attack target to another keeps the open window.
+        if not choice.point and (op.command_point or not op.attack_started) then op.attack_started=tick end
       end
       if op.model and (choice.phase=="intercept" or choice.phase=="detour" or choice.phase=="feint") then
         op.tactical_counts=op.tactical_counts or {}

@@ -174,3 +174,19 @@ joint.accept(registry,{legs=legs},offer,13101,{})
 joint.advance=old_advance
 assert(#legs==3 and #registry.joint.legs==2,'issuing one group must preserve the strategic offer')
 registry.joint=nil
+-- An issued joint leg is an objective operation whose paid hits count as joint.
+do
+  local session=require('inference.map_session')
+  local launch,ready,assign=engagement.launch,joint.ready,session.assign
+  goal.valid=true
+  storage.fed_link={session='orders',roles={operation='ready'}}
+  engagement.launch=function(s) s.operations[77]={id=77,kind='objective',battle={muster={}}} return 77,legs[1].count end
+  joint.ready=function() return true end
+  session.assign=function() end
+  registry.joint={legs={legs[1],legs[2]},issued={},id='joint:1:13200',session='orders',generation=storage.fed_generation,deadline=14100}
+  assert(joint.advance(registry,offer,13200)==77,'the joint leg was not issued')
+  local op=registry.operations[77]
+  assert(op.kind=='objective' and op.joint_order=='joint:1:13200' and op.source_kind=='joint','a joint leg does not count as joint')
+  engagement.launch,joint.ready,session.assign=launch,ready,assign
+  registry.joint,registry.operations[77]=nil,nil
+end

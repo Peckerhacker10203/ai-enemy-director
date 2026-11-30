@@ -70,7 +70,7 @@ internal sealed class LoopbackRcon : IAsyncDisposable
                     if (!stopping.IsCancellationRequested && now - lastError >= 10000)
                     {
                         lastError = now;
-                        log.Write($"local game console unavailable ({e.GetType().Name})");
+                        log.Write($"local game console unavailable {LogReason.Of(e)}");
                     }
                 }
             }

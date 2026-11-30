@@ -106,4 +106,4 @@ choice,opts=search(op,30)
 assert(orders.apply_order(op,2,opts,choice.id,30))
 op.scout.position={x=1,y=16}
 assert(not search(op,31),'reaching the last firing position kept the search active')
-print('foot search passed')
+print('PASS foot search follows the shot, keeps its deadline per difficulty and ends at the last firing position')

@@ -25,8 +25,8 @@ $fixedTimestamp = [DateTimeOffset]::new(2000, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
 try {
     $archive = [IO.Compression.ZipFile]::Open($temporaryPath, [IO.Compression.ZipArchiveMode]::Create)
     try {
-        Get-ChildItem -LiteralPath $source -Recurse -File | Sort-Object FullName | ForEach-Object {
-            $relativePath = $_.FullName.Substring($source.Length + 1).Replace('\', '/')
+        Get-DirectorGameFiles $source | ForEach-Object {
+            $relativePath = $_.Name
             $entry = $archive.CreateEntry("$archiveName/$relativePath", [IO.Compression.CompressionLevel]::Optimal)
             $entry.LastWriteTime = $fixedTimestamp
             $entryStream = $entry.Open()

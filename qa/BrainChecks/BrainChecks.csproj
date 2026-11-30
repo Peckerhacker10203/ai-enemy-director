@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../host/Brain/*.cs" Link="Brain/%(Filename)%(Extension)" />
+    <Compile Include="../../host/HostFault.cs" Link="HostFault.cs" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,37 @@
+{
+  "models": "Default and megabase runs: Dual mode on the GPU, Liquid d1-2B for operations, Laya 421M for tactics; Mother Brain off. The performance rounds ran without models.",
+  "default": {
+    "map": "Default outpost test, seed 113811, 108,000 ticks at speed 8",
+    "measure": "paid objective hits: hits by groups the colony paid for on the objective they were sent against",
+    "engines": [
+      {"engine": "2.0.77", "director": {"release": "0.20.20", "runs": [173, 173, 173]},
+       "baseline": {"release": "0.11.20", "runs": [139],
+                    "source": "one earlier reference run, not repeated for this release"}},
+      {"engine": "2.1.25", "director": {"release": "0.20.21", "runs": [32, 67]},
+       "baseline": {"release": "0.11.21", "runs": [0],
+                    "source": "published 2.1.25 long replay, not repeated for this release"},
+       "native_group_attack_tick": 18875}
+    ]
+  },
+  "megabase": {
+    "map": "a fully defended megabase",
+    "ticks": 30000,
+    "engines": [
+      {"engine": "2.0.77", "release": "0.20.20", "scouts": {"launched": 14, "home": 13, "still_out": 1, "lost": 0},
+       "sightings_delivered": 59, "paid_objective_hits": 0,
+       "assaults": [{"units": 37, "outcome": "under way at the end"}]},
+      {"engine": "2.1.25", "release": "0.20.21", "scouts": {"launched": 14, "home": 13, "still_out": 1, "lost": 0},
+       "sightings_delivered": 84, "paid_objective_hits": 0,
+       "assaults": [{"units": 21, "outcome": "repelled"}, {"units": 43, "outcome": "repelled"}]}
+    ]
+  },
+  "performance": {
+    "engine": "2.1.25",
+    "map": "the megabase",
+    "measure": "whole update per tick in benchmark mode, Director arm minus vanilla arm, four rounds of 1,200 ticks, game mod only without the host (no model decisions)",
+    "releases": [
+      {"release": "0.20.21", "vanilla_mean_ms": 22.514, "director_minus_vanilla_ms": [0.746, 0.28, -0.031, -1.419]},
+      {"release": "0.11.21", "vanilla_mean_ms": 22.063, "director_minus_vanilla_ms": [0.202, 0.298, 0.107, -0.121]}
+    ]
+  }
+}

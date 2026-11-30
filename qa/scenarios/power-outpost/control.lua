@@ -2,6 +2,9 @@
 -- A second, independent supply path must prevent a false outage report.
 local intel=require('field.intelligence')
 local survey=require('field.industry_survey')
+local arrival=require('field.arrival')
+local bases=require('field.bases')
+local registry=require('field.nest_registry')
 local rules={experience=true,alternate_route=true}
 
 script.on_nth_tick(30,function(event)
@@ -31,7 +34,9 @@ script.on_nth_tick(30,function(event)
     local source=place('electric-energy-interface',16,-4)
     source.power_production=10000000
     if script.test_arg=='redundant-supply' then place('substation',17,2) end
-    local s={nests={{nest=n}},index={[n.unit_number]=1}}
+    -- A registered nest belongs to a base; the base holds the notebook.
+    local s={nests={},index={}}
+    assert(registry.remember(s,n,tick))
     storage.qa_power_outpost={campaign=s,nest=n,scout=u,pole=pole,plant=plant,stage='working',start=tick}
     return
   end
@@ -51,16 +56,18 @@ script.on_nth_tick(30,function(event)
   elseif state.stage=='cut' and tick-state.since>=180 then
     local candidate
     for _,v in ipairs(intel.propose(state.campaign,n,tick,rules)) do if v.kind=='survey' then candidate=v end end
-    local trip={id=8,nest=n,origin=n.position,spec=assert(candidate,'missing physical verification')}
+    local trip={id=8,nest=n,origin=n.position,scout=u,spec=assert(candidate,'missing physical verification')}
     intel.begin(state.campaign,trip,tick)
     assert(u.teleport{plant.position.x+3,plant.position.y})
     local returning=intel.step(state.campaign,trip,u,tick,true,rules)
     assert(returning and returning.position and not trip.confirmed_supply_goal)
-    assert(not survey.brief(state.campaign.nests[1].notebook,tick),'survey reached home early')
+    local book=assert(bases.book(state.campaign,n),'registered nest has no base notebook')
+    assert(not survey.brief(book,tick),'survey reached home early')
+    trip.destination=arrival.home_point(n,u)
     local verdict=trip.field_notes.verdict
     local expected=script.test_arg=='single-supply' and 'interrupted' or 'working'
     assert(verdict==expected,'machine status '..plant.status..' survey '..verdict..' expected '..expected)
-    assert(u.teleport{n.position.x+1,n.position.y+4})
+    assert(u.teleport(trip.destination))
     local delivered=intel.step(state.campaign,trip,u,tick+1,true,rules)
     assert(delivered and delivered.outcome=='success')
     assert((trip.confirmed_supply_goal==plant.unit_number)==(expected=='interrupted'))

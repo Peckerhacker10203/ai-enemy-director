@@ -42,7 +42,7 @@ internal sealed class WorkerWatchdog(TimeSpan interval, TimeSpan probeTimeout)
             {
                 missed++;
                 if (missed == 2) { available = false; report(false); }
-                if (missed >= 3) throw new IOException("Worker stopped responding to bounded health checks.");
+                if (missed >= 3) throw new HostFault("Worker stopped responding to bounded health checks.");
             }
         }
         await exited;

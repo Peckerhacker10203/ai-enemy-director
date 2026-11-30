@@ -2,12 +2,17 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using GegnerKI.Brain;
+using EnemyDirector.Brain;
 
 namespace EnemyDirector.Setup;
 
 internal enum VaultChange { Keep, Replace, Remove }
-internal interface IProfileVault { void Write(string target,string secret); void Remove(string target); }
+internal interface IProfileVault
+{
+    string? Read(string target);
+    void Write(string target,string secret);
+    void Remove(string target);
+}
 internal sealed class WindowsProfileVault : IProfileVault
 {
     [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
@@ -26,6 +31,7 @@ internal sealed class WindowsProfileVault : IProfileVault
     static extern bool CredWriteW(ref Credential credential, uint flags);
     [DllImport("advapi32.dll", CharSet=CharSet.Unicode, SetLastError=true, ExactSpelling=true)]
     static extern bool CredDeleteW(string target, uint type, uint flags);
+    public string? Read(string target) => CredentialReader.Read(target);
     public void Write(string target,string secret)
     {
         IntPtr blob = Marshal.StringToCoTaskMemUni(secret);
@@ -138,7 +144,7 @@ internal sealed class ProfileFile
         if ((existing==null && Find(draft.Id)>=0) || (existing!=null && draft.Id!=existing))
             throw new InvalidDataException("That profile name is already in use or has changed.");
         string? target=change switch { VaultChange.Keep=>previous?.Credential, VaultChange.Remove=>null,
-            VaultChange.Replace=>$"GegnerKI/{draft.Id}/{Guid.NewGuid():N}", _=>throw new ArgumentOutOfRangeException(nameof(change)) };
+            VaultChange.Replace=>Profile.NewCredentialTarget(draft.Id), _=>throw new ArgumentOutOfRangeException(nameof(change)) };
         var entry=JsonSerializer.SerializeToElement(draft.AsJson(target));
         var parsed=Profile.Parse(entry) ?? throw new InvalidDataException("Check the profile name, model ID, context size and time limit. Enter an HTTP or HTTPS base URL without credentials, a query string or a fragment.");
         if (draft.Id.Length>48) throw new InvalidDataException("Use up to 48 characters for the in-game profile name.");
@@ -159,6 +165,123 @@ internal sealed class ProfileFile
         }
         catch { if (staged) vault.Remove(target!); throw; }
         if (change!=VaultChange.Keep && previous?.Credential is { } old) vault.Remove(old);
+    }
+    // Keys saved before the product rename use the legacy Credential Manager prefix. A start copies
+    // each one to a new target, reads it back and commits profiles.json, but never deletes in the
+    // same run. Credential Manager is shared by every installation of this Windows user, so the
+    // journal records each target this installation creates, and only journaled targets are ever
+    // removed: the legacy entry once profiles.json, read fresh from disk and unchanged for a minute,
+    // references the new key, and a staged copy that an interrupted run never committed. A failed
+    // removal stays journaled for the next start; a verified, committed key is never rolled back.
+    internal static int MigrateLegacyCredentials(string directory,IProfileVault vault)
+    {
+        var file=Open(directory);
+        string journalPath=Path.Combine(directory,JournalName);
+        if (!File.Exists(journalPath) && !file.Profiles.Any(p=>p.Credential is { } target && Profile.IsLegacyCredential(target))) return 0;
+        using var gate=file.Lock();
+        var journal=ReadJournal(journalPath);
+        var referenced=file.rows.Select(row=>Field.Text(row,"credentialTarget")).Where(t=>t.Length>0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        bool settled=File.GetLastWriteTimeUtc(file.path)<=DateTime.UtcNow-SettleTime;
+        int changed=0;
+        bool deferred=false;
+        var pending=new List<MigrationEntry>();
+        foreach (var entry in journal)
+        {
+            bool keep=false;
+            foreach (string target in new[]{entry.Target,entry.Legacy})
+            {
+                if (referenced.Contains(target)) continue;
+                if (target==entry.Legacy && !settled) { keep=true; continue; }
+                try { vault.Remove(target); changed++; }
+                catch (IOException) { keep=deferred=true; }
+            }
+            if (keep) pending.Add(entry);
+        }
+        if (pending.Count!=journal.Count) WriteJournal(journalPath,journal=pending);
+        for (int i=0;i<file.rows.Count;i++)
+        {
+            // A row whose legacy key still has a pending entry waits until that entry is settled, so a
+            // removal Windows keeps refusing never stages another copy or grows the journal.
+            if (Profile.Parse(file.rows[i]) is not { Credential: { } old } profile || !Profile.IsLegacyCredential(old) ||
+                journal.Any(e=>string.Equals(e.Legacy,old,StringComparison.OrdinalIgnoreCase)) || vault.Read(old) is not { } secret) continue;
+            var entry=new MigrationEntry(profile.Id,old,Profile.NewCredentialTarget(profile.Id));
+            var row=JsonNode.Parse(file.rows[i].GetRawText())!.AsObject();
+            row["credentialTarget"]=entry.Target;
+            var next=new List<JsonElement>(file.rows);
+            next[i]=JsonSerializer.SerializeToElement(row);
+            bool staged=false;
+            try
+            {
+                journal.Add(entry);
+                WriteJournal(journalPath,journal);
+                vault.Write(entry.Target,secret);
+                staged=true;
+                if (vault.Read(entry.Target)!=secret) throw new IOException("Windows could not verify the migrated API key.");
+                file.Commit(next);
+            }
+            catch
+            {
+                // A copy that cannot be removed now stays journaled and goes on a later start.
+                try
+                {
+                    if (staged) vault.Remove(entry.Target);
+                    journal.Remove(entry);
+                    WriteJournal(journalPath,journal);
+                }
+                catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
+                throw;
+            }
+            changed++;
+        }
+        if (deferred) throw new IOException("Setup could not remove a replaced API key and retries on the next start.");
+        return changed;
+    }
+    const string JournalName="credential-migration.json";
+    static readonly TimeSpan SettleTime=TimeSpan.FromSeconds(60);
+    const int JournalEntryLimit=64, JournalByteLimit=32768;
+    static readonly JsonSerializerOptions JournalJson=new(){ PropertyNamingPolicy=JsonNamingPolicy.CamelCase, WriteIndented=true };
+    internal sealed record MigrationEntry(string Id,string Legacy,string Target);
+    static List<MigrationEntry> ReadJournal(string path)
+    {
+        if (!File.Exists(path)) return [];
+        try
+        {
+            if (new FileInfo(path).Length>JournalByteLimit) throw new InvalidDataException("The credential migration journal exceeds 32 KiB.");
+            var entries=JsonSerializer.Deserialize<List<MigrationEntry>>(File.ReadAllBytes(path),JournalJson);
+            if (entries==null || entries.Count>JournalEntryLimit || entries.Any(e=>e is not { Id: { } id, Legacy: { } legacy, Target: { } target } ||
+                !Profile.IsLegacyCredential(legacy) || !Profile.OwnsCredential(id,legacy) || Profile.IsLegacyCredential(target) || !Profile.OwnsCredential(id,target)))
+                throw new InvalidDataException("The credential migration journal is invalid.");
+            return entries;
+        }
+        catch (JsonException) { throw new InvalidDataException("The credential migration journal is invalid."); }
+    }
+    static void WriteJournal(string path,List<MigrationEntry> entries)
+    {
+        if (entries.Count==0) { File.Delete(path); return; }
+        byte[] bytes=JsonSerializer.SerializeToUtf8Bytes(entries,JournalJson);
+        if (entries.Count>JournalEntryLimit || bytes.Length>JournalByteLimit)
+            throw new InvalidDataException("The credential migration journal has reached its size or entry limit.");
+        string temporary=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try
+        {
+            using(var output=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+            { output.Write(bytes); output.Flush(true); }
+            File.Move(temporary,path,true);
+        }
+        finally { if(File.Exists(temporary)) File.Delete(temporary); }
+    }
+    // Runs before each host launch, and only while every host this installation keeps, including
+    // the rollback slot, reads the product prefix. A failure leaves every referenced key in place
+    // and never blocks the start; only fixed text reaches the setup log, never a target or a secret.
+    internal static void MigrateOnStart(string directory,IProfileVault vault,Func<bool> keptHostsAcceptProductCredentials,
+        Action<string,string,Exception?> record)
+    {
+        try
+        {
+            if (keptHostsAcceptProductCredentials() && MigrateLegacyCredentials(directory,vault)>0) record("credential-migration","completed",null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        { record("credential-migration","failed",ex); }
     }
     internal void Delete(string id,IProfileVault vault)
     {

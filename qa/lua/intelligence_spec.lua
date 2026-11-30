@@ -4,12 +4,15 @@ assert(loaded and type(intel.propose)=='function', 'paid field intelligence is m
 local enemy = {get_friend=function() return false end, get_cease_fire=function() return false end}
 local player = {}
 game = {forces={enemy=enemy,neutral={}}}
+storage = {}
+prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
 defines = {entity_status={working=1},command={attack=1,go_to_location=2}}
-local surface = {name='nauvis',peaceful_mode=false,no_enemies_mode=false}
+local surface = {name='nauvis',index=1,peaceful_mode=false,no_enemies_mode=false}
 local entities, pollution = {}, {}
 local function point(x,y) return {x=x,y=y or 0} end
 local function distance(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 surface.is_chunk_generated=function() return true end
+surface.get_tile=function() return {collides_with=function() return false end} end
 surface.get_pollution=function(p) return pollution[math.floor(p.x/32)..','..math.floor(p.y/32)] or 1 end
 surface.find_entities_filtered=function(q)
   local result, types={},{}
@@ -34,8 +37,11 @@ end
 local a,b,c,d=nest(10,0),nest(11,96),nest(12,192),nest(13,640)
 local unit=entity(30,'unit',point(0)); unit.force=enemy
 local rules={reserve=true,alternate_route=true,feint=true,difficulty='nightmare'}
+local bases=require('field.bases')
 local function state()
-  return {nests={{id=10,nest=a},{id=11,nest=b},{id=12,nest=c},{id=13,nest=d}},index={[10]=1,[11]=2,[12]=3,[13]=4}}
+  local s={nests={{id=10,nest=a},{id=11,nest=b},{id=12,nest=c},{id=13,nest=d}},index={[10]=1,[11]=2,[12]=3,[13]=4}}
+  bases.migrate(s)
+  return s
 end
 do
   local reports=require('field.origin_reports')
@@ -87,7 +93,7 @@ do
       assert(seen[home.unit_number],'industry sampler skipped nest '..home.unit_number..' in a registry of '..size)
     end
   end
-  storage=nil
+  storage={}
   game.surfaces,surface.get_random_chunk=saved_surfaces,saved_random_chunk
 end
 do
@@ -100,7 +106,7 @@ do
   local raid={id=80,group=group,nest=a,battle={corridor={gap=point(64)}},phase='interior_attack',
     paid_only=true,target=goal,target_id=goal.unit_number,recruits={[990]=true}}
   intel.report_opening(campaign,raid,fighter,goal,90)
-  local book=campaign.nests[1].notebook
+  local book=bases.book(campaign,a)
   intel.deliver_opening(campaign,raid,100)
   assert(not book.opening,'a distant hit reached a planner without a messenger')
   fighter.position=point(6)
@@ -132,18 +138,18 @@ do
 end
 do
   local campaign=state()
-  local receiver=campaign.nests[1]
+  local receiver=bases.book(campaign,a)
   storage={fed_compatibility={signature='p1-test',integrations={bobwarfare='2.1.0'}}}
   local bearer=entity(973,'unit',point(70));bearer.force=enemy
   local target=entity(974,'radar',point(71))
   intel.impact(campaign,a,target,90,bearer)
-  assert(#receiver.notebook.cards==0,'a distant field hit reached the nest before its witness')
+  assert(#receiver.cards==0,'a distant field hit reached the nest before its witness')
   target.valid=false
   bearer.position=point(2)
   intel.observe(campaign,a,110,{experience=false})
-  assert(#receiver.notebook.cards==1 and receiver.notebook.cards[1].id==974 and receiver.notebook.cards[1].seen==90)
+  assert(#receiver.cards==1 and receiver.cards[1].id==974 and receiver.cards[1].seen==90)
   bearer.valid=false
-  storage=nil
+  storage={}
 end
 local function proposal(s,n,tick,kind)
   for _,v in ipairs(intel.propose(s,n,tick,rules)) do if v.kind==kind then return v end end
@@ -151,7 +157,9 @@ end
 local serial=0
 local function start(s,n,spec,tick)
   serial=serial+1
-  local op={id=serial,nest=n,spec=spec,origin=n.position,started=tick,cost=1}
+  -- Intelligence reads the mission's destination on the home leg only. This
+  -- surface is free everywhere, so the walked home tile is the nest position.
+  local op={id=serial,nest=n,spec=spec,origin=n.position,started=tick,cost=1,scout=unit,destination=n.position}
   assert(intel.eligible(s,spec,tick,rules),'fresh mission invalid')
   intel.begin(s,op,tick)
   return op
@@ -162,9 +170,10 @@ assert(scout.id:match('^[%w_.:%-]+$'),'frontier ID cannot travel over the model 
 s.missions={[17]={spec=scout}}
 assert(not intel.eligible(s,scout,2,rules),'duplicate live scout was offered to Liquid')
 s.missions={}
-intel.scout_timeout(s,scout,3601)
-assert(proposal(s,a,3602,'scout').id~=scout.id,'timeout immediately offered the same waypoint')
-assert(proposal(s,a,7201,'scout').id==scout.id,'waypoint never reopened after a timeout')
+-- A lost scout marks the waypoint it went to as overdue.
+intel.record_loss(s,{spec=scout,scout={valid=false},group={valid=false},base=bases.of(s,a).id,origin=a.position},3601)
+assert(proposal(s,a,3602,'scout').id~=scout.id,'the waypoint of a lost scout was offered again at once')
+assert(proposal(s,a,7201,'scout').id==scout.id,'the waypoint never reopened after the loss')
 s=state()
 local op=start(s,a,scout,1)
 unit.position=point(scout.position.x,scout.position.y)
@@ -193,17 +202,17 @@ assert(lead.position.x==drill.position.x and not lead.target,'lead leaks a live 
 local raid=start(s,a,lead,500)
 unit.position=lead.position
 assert(intel.step(s,raid,unit,550,true).attack==drill,'confirmed nearby target not acquired')
-local old=assert(proposal(s,a,2600,'search'))
+local old=assert(proposal(s,a,4100,'search'))
 local oldId=old.id
 drill.valid=false
-assert(proposal(s,a,2601,'search').id==oldId and intel.eligible(s,old,2601,rules),'unobserved removal leaked')
-local survey=start(s,a,old,2601)
+assert(proposal(s,a,4101,'search').id==oldId and intel.eligible(s,old,4101,rules),'unobserved removal leaked')
+local survey=start(s,a,old,4101)
 unit.position=old.position
-assert(intel.step(s,survey,unit,2650,true).position,'empty site must be reported physically')
-assert(proposal(s,a,2660,'search') or not intel.eligible(s,old,2660,rules))
+assert(intel.step(s,survey,unit,4150,true).position,'empty site must be reported physically')
+assert(proposal(s,a,4160,'search') or not intel.eligible(s,old,4160,rules))
 unit.position=a.position
-assert(intel.step(s,survey,unit,2700,true).outcome=='success')
-assert(not proposal(s,a,2701,'search'),'searched empty contact persisted')
+assert(intel.step(s,survey,unit,4200,true).outcome=='success')
+assert(not proposal(s,a,4201,'search'),'searched empty contact persisted')
 
 s=state()
 drill.valid=true
@@ -219,7 +228,7 @@ assert(chain.position.x==c.position.x,'report echo sent back to origin')
 local second=start(s,b,chain,3351)
 unit.position=c.position
 assert(intel.step(s,second,unit,3500,true).outcome=='success')
-assert(not proposal(s,c,3501,'relay') and proposal(s,c,5500,'search'),'chain rejuvenated or echoed the report')
+assert(not proposal(s,c,3501,'relay') and proposal(s,c,7101,'search'),'chain echoed the report or outlived its delivery window')
 assert(not proposal(s,d,3501,'search') and not proposal(s,d,3501,'lead'))
 print('PASS scout custody, real homecoming, stale positions, local reacquisition and bounded relay')
 
@@ -228,27 +237,27 @@ s=state()
 drill.valid=false
 local radar=entity(41,'radar',point(0))
 report(s,a,radar,4000)
-local inspect_old=assert(proposal(s,a,6100,'search'))
-local revisit=start(s,a,inspect_old,6100)
+local inspect_old=assert(proposal(s,a,7800,'search'))
+local revisit=start(s,a,inspect_old,7800)
 unit.position=inspect_old.position
-assert(intel.step(s,revisit,unit,6150,true).position)
+assert(intel.step(s,revisit,unit,7850,true).position)
 unit.position=a.position
-assert(intel.step(s,revisit,unit,6250,true).outcome=='success')
-assert(not intel.raid_allowed(s,a,radar,6251),'repeated empty radar did not reduce local interest')
-assert(intel.raid_allowed(s,a,radar,6251,{difficulty='nightmare',experience=false}),'learning switch did not disable decoy bias')
-assert(intel.raid_allowed(s,b,radar,6251),'one nest silently instructed its neighbor')
+assert(intel.step(s,revisit,unit,7950,true).outcome=='success')
+assert(not intel.raid_allowed(s,a,radar,7951),'repeated empty radar did not reduce local interest')
+assert(intel.raid_allowed(s,a,radar,7951,{difficulty='nightmare',experience=false}),'learning switch did not disable decoy bias')
+assert(intel.raid_allowed(s,b,radar,7951),'one nest silently instructed its neighbor')
 -- Physically arrange two independent survey runs at this site with unchanged coordinates.
 drill.valid=true; drill.position=point(radar.position.x+1,radar.position.y)
-intel.observe(s,a,6300)
-local newScout=assert(proposal(s,a,7000,'scout'))
+intel.observe(s,a,8000)
+local newScout=assert(proposal(s,a,8700,'scout'))
 -- Carry the scout to a survey point coincident with the real industrial site.
 drill.position=point(newScout.position.x+1,newScout.position.y)
-local resolved=start(s,a,newScout,7000)
+local resolved=start(s,a,newScout,8700)
 unit.position=newScout.position
-assert(intel.step(s,resolved,unit,7060,true).position)
+assert(intel.step(s,resolved,unit,8760,true).position)
 unit.position=a.position
-assert(intel.step(s,resolved,unit,7100,true).outcome=='success')
-assert(proposal(s,a,7110,'lead').contact_id==drill.unit_number,'productive site suppressed')
+assert(intel.step(s,resolved,unit,8800,true).outcome=='success')
+assert(proposal(s,a,8810,'lead').contact_id==drill.unit_number,'productive site suppressed')
 drill.valid,radar.valid=false,false
 
 -- Pollution is read only at the nest or at places the scout actually occupies.
@@ -356,7 +365,7 @@ do
   assert(intel.step(s,denied,unit,9075,true,rules).outcome=='success')
   assert(not intel.raid_allowed(s,a,goal,9080),"disproved and delivered route still releases a direct raid")
   wall.valid=false
-  storage=nil
+  storage={}
 end
 goal.valid=false
 

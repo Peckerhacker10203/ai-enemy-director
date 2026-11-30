@@ -6,7 +6,7 @@ local groups=require('field.recruitment')
 defines={command={attack=1,go_to_location=2},distraction={none=0}}
 local foe={get_friend=function() return false end,get_cease_fire=function() return false end}
 local player={}
-game={forces={enemy=foe,neutral={}},tick=0}
+game={forces={enemy=foe,neutral={}},tick=0,map_settings={unit_group={min_group_radius=5,max_group_radius=30}}}
 local map={name='nauvis'}
 local entities={}
 function map.find_entities_filtered(q)
@@ -20,6 +20,8 @@ function map.find_entities_filtered(q)
   return found
 end
 function map.entity_prototype_collides(_,p) return map.blocked and (p.x>9 and p.x<12) or false end
+-- A spawner fills its centre; the nearest free tile lies three tiles east.
+function map.find_non_colliding_position(_,p) return {x=p.x+3,y=p.y} end
 local function entity(id,kind,x,force)
   local e={unit_number=id,name=kind,type=kind,surface=map,position={x=x,y=0},health=100,max_health=100,
     destructible=true,active=true,valid=true,force=force or player,prototype={vision_distance=30,speed=.2}}
@@ -27,9 +29,9 @@ local function entity(id,kind,x,force)
   return e
 end
 local sequence=10
-function map.create_unit_group()
+function map.create_unit_group(q)
   sequence=sequence+1
-  local g={unique_id=sequence,surface=map,force=foe,valid=true,is_script_driven=true,members={}}
+  local g={unique_id=sequence,surface=map,force=foe,valid=true,is_script_driven=true,members={},position=q and q.position or {x=0,y=0}}
   function g.set_command(c) g.command=c end
   function g.start_moving() end
   function g.destroy() g.valid=false end
@@ -140,10 +142,12 @@ op.scout.health=15
 op.scout.position={x=16,y=0}
 take(op,'evacuate',300)
 assert(groups.owned(op) and not op.battle.finished)
+assert(op.group.command.destination.x==op.origin.x+3,'a recall walks to the free tile next to the spawner, not its centre')
 for _,u in ipairs(op.group.members) do u.position={x=18,y=0} end
 choice(op,'evacuate',315)
 assert(not op.battle.finished,'command treated as arrival')
-for _,u in ipairs(op.group.members) do u.position={x=2,y=0} end
+-- Home is judged at the free tile: 6.5 tiles from it, 9.5 from the spawner centre.
+for _,u in ipairs(op.group.members) do u.position={x=9.5,y=0} end
 choice(op,'evacuate',330)
 assert(op.battle.finished,'actual return ignored')
 battle.finish_whole_escort(op,'home')
@@ -220,7 +224,53 @@ rally.update(registry,1590,rules)
 assert(registry.rally and asked==before+1,'late front prevented a decision on two physically ready fronts')
 reply='advance'
 rally.update(registry,1605,rules)
-assert(not registry.rally and not a.battle.recall and not b.battle.recall and c.battle.recall)
+assert(not registry.rally and not a.battle.recall and not b.battle.recall and c.battle.recall and c.battle.return_by,
+  'a recalled rally group has no return window of its own')
+-- Without an answer a rally resolves as an advance would: a release question
+-- that expires sends ready groups on, and a lost operation role while the
+-- groups gather sends the ready one on and recalls the other.
+local function gathered(tick)
+  local x,y=operation(radar),operation(turret,8)
+  for _,v in ipairs{x,y} do take(v,'objective',tick) end
+  registry={operations={[x.id]=x,[y.id]=y}}
+  rally.update(registry,tick+60,rules)
+  reply='gather'
+  rally.update(registry,tick+75,rules)
+  for _,v in ipairs{x,y} do take(v,'rally',tick+75) end
+  for _,u in ipairs(x.group.members) do u.position=x.battle.rally_point end
+  return x,y
+end
+local x,y=gathered(2100)
+for _,u in ipairs(y.group.members) do u.position=y.battle.rally_point end
+rally.update(registry,2190,rules)
+assert(registry.rally and registry.rally.release,'two ready groups were not asked to advance')
+rally.update(registry,2339,rules)
+assert(registry.rally,'the release question ended before it expired')
+rally.update(registry,2340,rules)
+assert(not registry.rally and not x.battle.recall and not y.battle.recall,'an unanswered release recalled ready groups')
+x,y=gathered(2460)
+storage.fed_link.roles.operation='lost'
+rally.update(registry,2550,rules)
+assert(not registry.rally and not x.battle.recall and y.battle.recall,
+  'a lost operation role did not send the ready group on and recall the other')
+storage.fed_link.roles.operation='ready'
+-- A rally records its paid costs when it begins: a role lost on the first
+-- update after that, or a rally saved without its costs and loaded while the
+-- role is not ready, resolves unanswered. Not yet gathered, nothing is recalled.
+for _,saved in ipairs{false,true} do
+  local p,q=operation(radar),operation(turret,8)
+  for _,v in ipairs{p,q} do take(v,'objective',2700) end
+  registry={operations={[p.id]=p,[q.id]=q}}
+  rally.update(registry,2760,rules)
+  assert(registry.rally and registry.rally.costs[p.id]==p.cost and registry.rally.costs[q.id]==q.cost,
+    'a new rally did not record its paid costs')
+  if saved then registry.rally.costs=nil end
+  storage.fed_link.roles.operation='lost'
+  rally.update(registry,2775,rules)
+  assert(not registry.rally and not p.battle.recall and not q.battle.recall,
+    'a rally that lost its role before gathering did not resolve unanswered')
+  storage.fed_link.roles.operation='ready'
+end
 local combat=require('field.engagements')
 local trip=operation(radar)
 trip.destination=trip.scout.position
@@ -228,6 +278,7 @@ trip.group.set_command{type=defines.command.go_to_location,destination=trip.dest
 trip.recruits={}
 for _,member in ipairs(trip.group.members) do trip.recruits[member.unit_number]=true end
 trip.cost,trip.deaths=5,1
+trip.spec={kind='lead'}
 storage.fed_combat={operations={},missions={[trip.id]=trip},index={},nests={}}
 local old_command=trip.group.command
 local original=trip.recruits[trip.scout.unit_number]
@@ -238,6 +289,7 @@ trip.recruits[trip.scout.unit_number]=original
 assert(combat.adopt(storage.fed_combat,rules,1015,trip,radar)==trip.id)
 local adopted=storage.fed_combat.operations[trip.id]
 assert(adopted.group==trip.group and adopted.cost==5 and adopted.deaths==1)
+assert(adopted.kind=='objective' and adopted.source_kind=='lead','the adopted lead lost its source kind')
 local outsider=entity(99990,'unit',2,foe)
 outsider.commandable={parent_group=trip.group}
 assert(not combat.owns_attacker(outsider,radar),'unpaid outsider gained credit')
@@ -247,7 +299,8 @@ local reporting=operation(radar)
 battle.damage(reporting,{entity=reporting.scout,damage_type={name='physical'},tick=1200})
 assert(not battle.deliver_danger(nest_entry,reporting,1215),'distant damage became shared knowledge')
 reporting.battle.finished='survivors returned'
-assert(battle.deliver_danger(nest_entry,reporting,1230))
+for _,u in ipairs(reporting.group.members) do u.position={x=9.5,y=0} end
+assert(battle.deliver_danger(nest_entry,reporting,1230),'survivors at the free tile, 9.5 tiles from the centre, are home')
 assert(nest_entry.danger and not nest_entry.danger.turret_seen,'unseen shooter gained a turret identity')
 reporting.battle.finished=nil
 assert(not battle.deliver_danger(nest_entry,reporting,1300))
@@ -265,7 +318,7 @@ local function evacuation(now)
   local escort=assert(raid.battle.rescue,'wounded and one paid escort must form a physical group')
   assert(#raid.group.members==2 and #escort.group.members==2 and raid.cost==5)
   assert(raid.phase=='objective' and raid.group.command.target==enemy_target,'remaining fit units lost their order')
-  assert(escort.group.command.destination.x==raid.origin.x)
+  assert(escort.group.command.destination.x==raid.origin.x+3,'the wounded walk to the free tile next to the spawner')
   storage.fed_combat={nests={},index={},operations={[raid.id]=raid}}
   game.surfaces={}
   return raid,escort,enemy_target
@@ -276,7 +329,8 @@ assert(escort.sent==2 and escort.injured==1)
 lost.valid=false
 local live=combat.update(1530,{front_limit=1})
 assert(live[raid.id] and not live[escort.id] and raid.battle.rescue,'main objective loss abandoned return or double-booked it')
-for _,u in ipairs(escort.group.members) do u.position={x=0,y=0} end
+-- Within 7 tiles of the free tile, 9.5 tiles from the spawner centre.
+for _,u in ipairs(escort.group.members) do u.position={x=9.5,y=0} end
 live=combat.update(1545,{front_limit=1})
 assert(not live[raid.id] and not storage.fed_combat.operations[raid.id])
 local result=raid.battle.rescue_result
@@ -338,12 +392,13 @@ local function park(when)
 end
 local main,party=park(1900)
 assert(battle.update_rescue(main,1930),"a silent/cancelled walk claimed an arrival")
+local retry=require('field.command_retry')
 local function complete(p,result)
-  battle.command_completed{unit_number=p.id,result=result,was_distracted=false}
+  retry.on_completed{unit_number=p.id,result=result,was_distracted=false,tick=1940}
 end
+-- A cancelled home walk is no arrival; only a later walk's success counts.
 complete(party,defines.behavior_result.deleted)
-complete(party,defines.behavior_result.success)
-assert(battle.update_rescue(main,1945),"a different command completed after the home order was cancelled")
+assert(battle.update_rescue(main,1945),"a cancelled home walk claimed an arrival")
 main,party=park(2000)
 storage.fed_combat.escort_parents=nil
 battle.reindex_escorts(storage.fed_combat)
@@ -379,6 +434,13 @@ do
   for _,u in ipairs(op.group.members) do u.position={x=v.point.x,y=v.point.y} end
   choice(op,'stagger',140)
   assert(reserve.command_point.y~=0 and reserve.command_point.y*v.point.y<0,'second wave must use the other sighted leg')
+  local right=reserve.command_point
+  for _,u in ipairs(reserve.group.members) do u.position={x=right.x,y=right.y} end
+  op.group.members[1].position={x=v.point.x+5,y=v.point.y}
+  assert(choice(op,'stagger',145),'a front five tiles from its waypoint has not arrived')
+  op.group.members[1].position={x=v.point.x,y=v.point.y}
+  reserve.group.members[1].position={x=right.x+5,y=right.y}
+  assert(choice(op,'stagger',150),'a reserve five tiles from its waypoint has not arrived')
   for _,u in ipairs(reserve.group.members) do u.position=reserve.command_point end
   choice(op,'objective',155)
   assert(not op.battle.reserve and #op.group.members==4,'paid group reunited after physical arrival')

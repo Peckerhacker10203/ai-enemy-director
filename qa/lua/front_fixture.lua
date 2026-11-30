@@ -2,9 +2,17 @@
 return function()
   local enemy={get_friend=function() return false end,get_cease_fire=function() return false end}
   local player={index=1}
-  local map={name='nauvis',index=1,entity_prototype_collides=function() return false end,get_random_chunk=function() end}
-  game={forces={enemy=enemy,neutral={},player=player},tick=0,surfaces={nauvis=map},connected_players={player},is_multiplayer=function() return false end}
-  defines={command={attack=1,go_to_location=2,wander=3},distraction={none=0},entity_status={working=1}}
+  local map={name='nauvis',index=1,entity_prototype_collides=function() return false end,get_random_chunk=function() end,
+    is_chunk_generated=function() return true end,
+    get_tile=function() return {name='grass-1',collides_with=function() return false end} end,
+    find_non_colliding_position=function(_,p) return {x=p.x,y=p.y} end}
+  -- The vanilla unit group settings (data/base/prototypes/map-settings.lua).
+  game={forces={enemy=enemy,neutral={},player=player},tick=0,surfaces={nauvis=map},connected_players={player},is_multiplayer=function() return false end,
+    map_settings={unit_group={min_group_radius=5,max_group_radius=30,min_group_gathering_time=3600,max_group_gathering_time=36000}}}
+  prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
+  -- The values Factorio 2.0.77 and 2.1.25 report.
+  defines={command={attack=1,go_to_location=2,compound=3,group=4,attack_area=5,wander=6,build_base=7,flee=8,stop=9},
+    distraction={none=0,by_enemy=1,by_anything=3,by_damage=4},entity_status={working=1}}
   storage={fed_generation=1,fed_link={roles={operation='ready',tactic='ready',brain='off'},session='s',world='w',
     seq=0,pending={},outbox={},host_port=10}}
   local packets={}
@@ -16,6 +24,9 @@ return function()
     sequence=sequence+1
     local u={unit_number=sequence,name=name,type=kind,valid=true,active=true,health=100,max_health=100,
       surface=map,position={x=x,y=y},force=force,prototype={vision_distance=32,speed=.2},destructible=true}
+    -- Spawners carry the spawning area and radius base-game spawners report
+    -- on 2.1.25 (data/base/prototypes/entity/enemies.lua).
+    if kind=='unit-spawner' then u.prototype.spawning_radius,u.prototype.spawning_spacing,u.prototype.radius=2,1,3.11 end
     world[#world+1]=u
     return u
   end
@@ -51,8 +62,12 @@ return function()
       u.commandable.parent_group=g
       g.members[#g.members+1]=u
     end
+    -- As the engine does, a destroyed group leaves each member wandering.
     function g.destroy()
-      for _,u in ipairs(g.members) do u.commandable.parent_group=nil end
+      for _,u in ipairs(g.members) do
+        u.commandable.parent_group=nil
+        u.commandable.command={type=defines.command.wander,radius=10,distraction=defines.distraction.by_enemy}
+      end
       g.members={}
       g.valid=false
     end
@@ -60,7 +75,7 @@ return function()
   end
   local function guard(nest,name)
     local u=entity('unit',name,nest.position.x+1,nest.position.y,enemy)
-    u.commandable={spawner=nest}
+    u.commandable={spawner=nest,set_command=function(c) u.commandable.command=c end}
     u.ai_settings={join_attacks=true,allow_try_return_to_spawner=true}
     return u
   end

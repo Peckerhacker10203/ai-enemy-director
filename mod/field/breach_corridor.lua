@@ -4,6 +4,7 @@ local purpose=require('field.target_purpose')
 local groups=require('field.recruitment')
 local bridge=require('inference.map_session')
 local approaches=require('field.facility_approaches')
+local arrival=require('field.arrival')
 local corridor={}
 
 local function distance(a,b)
@@ -437,7 +438,11 @@ local function abandon(s,op,why)
   b.corridor=nil
   if b.crossing_used then
     b.recall=true
-    return {phase='retreat',id='retreat',point=op.origin,label='Return after losing the factory approach'},true
+    -- Without a living nest the recall ends as a failed return.
+    if not contacts.is_nest(op.nest) then return nil,true end
+    -- The retreat it returns is timed from where the group stands.
+    b.return_by=nil
+    return {phase='retreat',id='retreat',point=arrival.home(op),label='Return after losing the factory approach'},true
   end
 end
 
@@ -565,7 +570,8 @@ function corridor.reconfigure(s)
   for _,op in pairs(s.operations) do
     local b=op.battle
     if b then
-      if b.corridor and b.corridor.committed then b.recall=true end
+      -- The recall's return window is timed from its first update.
+      if b.corridor and b.corridor.committed then b.recall,b.return_by=true,nil end
       b.corridor,b.wall_loss,b.rejected_openings,b.corridor_scan,b.saw_factory=nil,nil,nil,nil,nil
     end
   end

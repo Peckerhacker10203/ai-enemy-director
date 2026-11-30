@@ -26,7 +26,10 @@ local function stop(s,tick,recall)
     if op and op.battle then
       op.battle.rally_point=nil
       op.battle.rally_retry=tick+1200
-      if r.gather and (recall==true or (type(recall)=="table" and recall[id])) then op.battle.recall=true end
+      if r.gather and (recall==true or (type(recall)=="table" and recall[id])) then
+        op.battle.recall=true
+        battle.recall_window(op,tick)
+      end
     end
   end
   bridge.cancel("operation","rally")
@@ -73,7 +76,9 @@ local function begin(s,tick,rules,link)
       if #ids_in_rally>=2 and bridge.request("operation","rally",storage.fed_generation,tick,150,
           #ids_in_rally.." paid groups from distinct nests approach the same outpost. Coordinate their arrival?",
           {{id="gather",label="Gather before a joint advance"},{id="separate",label="Continue independently"}},lead.sector) then
-        s.rally={ids=ids_in_rally,points=points,expires=tick+150,session=link.session,generation=storage.fed_generation}
+        local costs={}
+        for _,id in ipairs(ids_in_rally) do costs[id]=s.operations[id].cost end
+        s.rally={ids=ids_in_rally,points=points,costs=costs,expires=tick+150,session=link.session,generation=storage.fed_generation}
         return
       end
     end
@@ -109,6 +114,16 @@ local function ready_groups(s,r,tick)
   return ready,#rows,sector,message
 end
 
+-- Without an answer, after a lost operation role or a new host session, the
+-- rally resolves as an advance would: combat-ready groups go on and the
+-- others are recalled. Only an explicit recall brings every group home.
+local function unanswered(s,r,tick)
+  local ready=ready_groups(s,r,tick)
+  local recall={}
+  for _,id in ipairs(r.ids) do recall[id]=not ready[id] or (r.offered~=nil and not r.offered[id]) end
+  return recall
+end
+
 function rally.update(s,tick,rules)
   local link=storage.fed_link
   local r=s.rally
@@ -118,16 +133,17 @@ function rally.update(s,tick,rules)
     r.points={[r.a]=r.pa,[r.b]=r.pb}
     if r.release then r.offered={[r.a]=true,[r.b]=true} end
   end
-  if not link or not link.roles or link.roles.operation~="ready" then
-    if r then stop(s,tick,true) end
-    return
-  end
-  if not r then return begin(s,tick,rules,link) end
-  if not r.costs then
+  if r and not r.costs then
+    -- Preserve a rendezvous saved before it recorded its paid costs.
     r.costs={}
     for _,id in ipairs(r.ids) do r.costs[id]=s.operations[id] and s.operations[id].cost or 0 end
   end
-  if link.session~=r.session then stop(s,tick,true) return end
+  if not link or not link.roles or link.roles.operation~="ready" then
+    if r then stop(s,tick,unanswered(s,r,tick)) end
+    return
+  end
+  if not r then return begin(s,tick,rules,link) end
+  if link.session~=r.session then stop(s,tick,unanswered(s,r,tick)) return end
   if storage.fed_generation~=r.generation then
     if not r.gather then stop(s,tick,false) return end
     bridge.cancel("operation","rally")
@@ -156,20 +172,18 @@ function rally.update(s,tick,rules)
   if r.release then
     if choice=="advance" then
       bridge.applied("operation")
-      local recall={}
-      for _,id in ipairs(r.ids) do recall[id]=not ready[id] or not r.offered or not r.offered[id] end
-      stop(s,tick,recall)
-    elseif choice=="recall" or tick>=r.expires then
-      if choice=="recall" then bridge.applied("operation") end
+      stop(s,tick,unanswered(s,r,tick))
+    elseif choice=="recall" then
+      bridge.applied("operation")
       stop(s,tick,true)
-    end
+    elseif tick>=r.expires then stop(s,tick,unanswered(s,r,tick)) end
   elseif count==#r.ids or tick>=r.expires then
     if count==0 then stop(s,tick,true) return end
     if bridge.request("operation","rally",r.generation,tick,150,message,
         {{id="advance",label="Advance with combat-ready groups to the objective"},
          {id="recall",label="Recall weakened groups to avoid further losses"}},sector) then
       r.release,r.offered,r.expires=true,ready,tick+150
-    elseif tick>=r.expires then stop(s,tick,true) end
+    elseif tick>=r.expires then stop(s,tick,unanswered(s,r,tick)) end
   end
 end
 

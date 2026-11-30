@@ -137,14 +137,19 @@ if __name__ == "__main__":
             parser.error("--expect-changed-lua requires --baseline")
         assert result["modified_lua"] == sorted(args.expect_changed_lua), result["modified_lua"]
     result.update(windows_archive(host, game))
-    pictures = (ROOT/"docs/publication/gallery").glob("*.png")
-    result["gallery"] = {p.name: png_size(p.read_bytes()) for p in pictures}
-    expected_panels = {"decision-roles.png", "reserve-order.png", "learning-from-a-front.png", "megabase-waves.png"}
-    assert set(result["gallery"]) == expected_panels, result["gallery"]
+    gallery = ROOT/"docs/publication/gallery"
+    result["gallery"] = {p.name: png_size(p.read_bytes()) for p in gallery.glob("*.png")}
+    # Each panel and the page that shows it.
+    expected_panels = {"decision-roles.png": ROOT/"README.md", "scouting-loop.png": ROOT/"README.md",
+                       "results.png": ROOT/"docs/publication/Testing.md",
+                       "assault.png": ROOT/"docs/How-the-director-works.md",
+                       "scout-way-home.png": ROOT/"docs/How-the-director-works.md",
+                       "megabase-timeline.png": ROOT/"docs/publication/Testing.md"}
+    assert set(result["gallery"]) == set(expected_panels), result["gallery"]
     assert all(size == (1280, 720) for size in result["gallery"].values()), result["gallery"]
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    for panel in expected_panels:
-        assert f"](docs/publication/gallery/{panel})" in readme, panel
+    for panel, page in expected_panels.items():
+        link = (gallery/panel).relative_to(page.parent).as_posix()
+        assert f"]({link})" in page.read_text(encoding="utf-8"), (panel, page.name)
     output = json.dumps(result, indent=2)
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)

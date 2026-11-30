@@ -15,8 +15,9 @@ package.preload['mod-gui']=function() return {get_button_flow=function() return 
 settings={global={}}
 data={extend=function(_,rows) for _,r in ipairs(rows) do settings.global[r.name]={value=r.default_value} end end}
 dofile(module_dir..'/settings.lua')
-game={tick=0,connected_players={player},get_player=function(i) return i==1 and player or guest end,
+game={tick=0,map_settings={unit_group={min_group_radius=5,max_group_radius=30}},connected_players={player},get_player=function(i) return i==1 and player or guest end,
   is_multiplayer=function() return multiplayer==true end,surfaces={}}
+prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
 remote={add_interface=function() end}
 local function routes(i)
   if i==nil then return true end

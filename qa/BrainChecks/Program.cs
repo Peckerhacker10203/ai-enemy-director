@@ -4,7 +4,8 @@ using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
-using GegnerKI.Brain;
+using EnemyDirector.Host;
+using EnemyDirector.Brain;
 
 static class Checks
 {
@@ -26,7 +27,7 @@ static class Checks
 
     static async Task Main()
     {
-        var path = Directory.CreateTempSubdirectory("gegnerki-brain-checks-").FullName;
+        var path = Directory.CreateTempSubdirectory("enemy-director-brain-checks-").FullName;
         try
         {
             var seen = new Episode("e","node","root","nauvis/0,0","failure",120,"Witnessed trial. Front: 3 railguns.");
@@ -82,6 +83,11 @@ static class Checks
             using var brain=new BrainService(directory);
             brain.Begin("w","s","n999","off",true);
             Check(!brain.Record(Episode("new","node","n999",500,"Refused write")), "read-only SQLite degrades without acknowledging writes");
+            string reason="";
+            using (var db=new Sqlite(file))
+                try { _=db.Rows("CREATE TABLE refused(x)").ToList(); }
+                catch(IOException e) { reason=LogReason.Of(e); }
+            Check(reason=="HostFault: SQLite error 8", "a refused SQLite write keeps its fixed log text");
         }
         finally { File.SetAttributes(file,FileAttributes.Normal); }
     }

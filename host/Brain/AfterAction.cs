@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace GegnerKI.Brain;
+namespace EnemyDirector.Brain;
 
 // Only these conditional hints can enter future planning context. They never
 // change the mod's action mask, resources or an existing command.

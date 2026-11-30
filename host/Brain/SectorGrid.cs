@@ -3,7 +3,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 
-namespace GegnerKI.Brain;
+namespace EnemyDirector.Brain;
 
 // A six-color palette conveys only cells supplied by the game's observer.
 static class SectorGrid

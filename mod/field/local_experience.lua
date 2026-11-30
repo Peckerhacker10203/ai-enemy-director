@@ -1,11 +1,14 @@
 local contacts=require("field.contact_map")
 local weapons=require("compat.weapons")
+local units=require("campaign.brood_units")
+local bases=require("field.bases")
 local experience={}
 local age=9600
+local routes_kept,connections_kept=12,4
 
 local function point(p) return {x=p.x,y=p.y} end
 local function dist(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
-local function sight(e) return math.min(36,(e.prototype and e.prototype.vision_distance) or 30) end
+local sight=units.sight
 local function signature(witness,p)
   if dist(witness.position,p)>(sight(witness)-8)^2 then return end
   local nearby=witness.surface.find_entities_filtered{position=p,radius=8,type={"wall","gate","cliff"},limit=13}
@@ -83,7 +86,7 @@ function experience.outcome(book,op,tick,outcome)
   end
   note.failures=outcome=="failure" and math.min(3,failures+1) or 0
   table.insert(book.routes,1,note)
-  if #book.routes>12 then table.remove(book.routes) end
+  if #book.routes>routes_kept then table.remove(book.routes) end
 end
 
 function experience.resight(book,unit,tick)
@@ -127,31 +130,33 @@ function experience.probe(book,tick)
   end
 end
 
-local function match_reactions(book)
+-- Routes, alarms and connections belong to the base's notebook. The cars a
+-- nest sees and their departures are its own readings.
+local function match_reactions(book,own)
   for _,alarm in ipairs(book.alarms) do
-    for _,departure in ipairs(book.departures or {}) do
-      if not alarm.matched and alarm.foreign and departure>=(book.last_match or -1)+1
+    for _,departure in ipairs(own.departures or {}) do
+      if not alarm.matched and alarm.foreign and departure>=(own.last_match or -1)+1
         and departure>=alarm.seen and departure-alarm.seen<=600 then
         local connection
         for _,c in ipairs(book.connections) do if c.origin==alarm.origin then connection=c break end end
         if not connection then
           connection={origin=alarm.origin,count=0}
           table.insert(book.connections,1,connection)
-          if #book.connections>4 then table.remove(book.connections) end
+          if #book.connections>connections_kept then table.remove(book.connections) end
         end
         connection.count=connection.last and departure-connection.last>age and 1 or math.min(4,connection.count+1)
         connection.last=departure
         alarm.matched=true
-        book.last_match=departure
+        own.last_match=departure
         break
       end
     end
   end
 end
 
-function experience.observe(book,n,tick)
+function experience.observe(book,own,n,tick)
   experience.accept_changes(book,experience.resight(book,n,tick))
-  local before=book.cars or {}
+  local before=own.cars or {}
   local samples={}
   local inner=false
   local departed=false
@@ -165,29 +170,37 @@ function experience.observe(book,n,tick)
       samples[id]={d=d,tick=tick}
     end
   end
-  book.cars,book.inner=samples,inner
-  if departed and not inner and (not book.last_departure or tick-book.last_departure>=180) then
-    book.last_departure=tick
-    book.departures=book.departures or {}
-    table.insert(book.departures,1,tick)
-    if #book.departures>4 then table.remove(book.departures) end
+  own.cars,own.inner=samples,inner
+  if departed and not inner and (not own.last_departure or tick-own.last_departure>=180) then
+    own.last_departure=tick
+    own.departures=own.departures or {}
+    table.insert(own.departures,1,tick)
+    if #own.departures>4 then table.remove(own.departures) end
   end
-  match_reactions(book)
+  match_reactions(book,own)
 end
 
-function experience.open_front(book,tick,rules)
+function experience.open_front(book,own,tick,rules)
   if not rules or rules.difficulty~="nightmare" then return true end
   for _,connection in ipairs(book.connections) do
     if connection.count>=2 and tick-connection.last<=age then
       for _,alarm in ipairs(book.alarms) do
         if alarm.foreign and alarm.origin==connection.origin and tick>=alarm.seen and tick-alarm.seen<=900 then
-          return not book.inner and book.last_departure and book.last_departure>=alarm.seen
-            and tick-book.last_departure<=600 or false
+          return not own.inner and own.last_departure and own.last_departure>=alarm.seen
+            and tick-own.last_departure<=600 or false
         end
       end
     end
   end
   return true
+end
+
+-- A base's notebook takes over a member's routes and connections, newest first.
+function experience.merge(book,old)
+  if book.routes or old.routes then
+    book.routes=bases.merge(book.routes,old.routes,routes_kept,'seen',function(row) return row.target..':'..row.side end)
+  end
+  book.connections=bases.merge(book.connections,old.connections,connections_kept,'last',function(row) return row.origin end)
 end
 
 return experience

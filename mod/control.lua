@@ -9,17 +9,23 @@ local player_notice = require("interface.player_notice")
 local budget = require("campaign.wave_budget")
 local brood = require("campaign.brood")
 local planner = require("campaign.operation_planner")
+local assault = require("campaign.assault")
 local engagements = require("field.engagements")
 local session = require("inference.map_session")
 local intelligence = require("field.intelligence")
+local bases = require("field.bases")
 local missions = require("field.missions")
+local kinds = require("campaign.mission_kinds")
+local funnel = require("field.funnel")
 local colonies = require("campaign.colonies")
 local recovery = require("campaign.local_recovery")
 local watch = require("interface.front_watch")
 local recruitment = require("field.recruitment")
 local battle = require("field.battle")
+local retry = require("field.command_retry")
 local corridor=require('field.breach_corridor')
 local turret_reaction = require("field.turret_reaction")
+local ordered = require("field.ordered")
 
 local function mode(world_options)
   if not world_options.enabled then return "disabled" end
@@ -42,10 +48,17 @@ local function initialize()
   native_economy.sync(options)
   session.init()
   battle.reindex_escorts(storage.fed_combat)
+  missions.migrate(storage.fed_combat)
+  battle.migrate(storage.fed_combat)
+  engagements.migrate(storage.fed_combat)
   if existing then corridor.reconfigure(storage.fed_combat) end
   if not storage.fed_director then storage.fed_director = budget.new(game.tick,budget.rules(options)) end
+  budget.migrate(storage.fed_director)
+  brood.migrate()
+  assault.migrate()
   if not storage.fed_generation then storage.fed_generation = 1 end
   if technology.invalidate then technology.invalidate() end
+  intelligence.migrate(storage.fed_combat)
   local profile=compatibility.describe(script.active_mods,settings.startup)
   profile.profiles=weapons.summary()
   if compatibility.install(profile,existing) then session.reset(false) end
@@ -213,6 +226,7 @@ script.on_event(defines.events.on_entity_damaged, function(event)
     observed = engagements.on_damage(event)
     if observed and not o.reference then intelligence.alarm(engagements.state(),event.entity,event.tick,o) end
   else
+    if event.entity.type=='unit' then missions.wounded(s,event.entity) end
     local trip=missions.attacker(s,event.cause)
     if not trip then
       if not o.reference then engagements.report_contact(event) end
@@ -230,6 +244,7 @@ end, damage_filters)
 
 script.on_event(defines.events.on_entity_died,function(event)
   if event.entity.type=="unit-spawner" then
+    bases.remove(storage.fed_combat,event.entity.unit_number)
     local o=map_rules.get()
     if o and o.enabled and o.recruitment=="free-units" and not game.simulation then
       budget.nest_lost(storage.fed_director,storage.fed_combat,event.entity,event.tick,budget.rules(o))
@@ -237,7 +252,10 @@ script.on_event(defines.events.on_entity_died,function(event)
   else engagements.death(event.entity,event.cause) end
 end,{{filter="type",type="unit"},{filter="type",type="unit-spawner"}})
 
-script.on_event(defines.events.on_ai_command_completed,battle.command_completed)
+script.on_event(defines.events.on_ai_command_completed,function(event)
+  retry.on_completed(event)
+  brood.command_completed(event)
+end)
 script.on_event(defines.events.on_script_path_request_finished,corridor.path_finished)
 
 local function paid_party_size(job,roster)
@@ -276,15 +294,21 @@ script.on_nth_tick(15, function(event)
   elseif options.reference and event.tick%60==0 then watch.tick(event.tick,{},false) end
   local rules = budget.rules(options)
   rules.model_missions=not options.reference
-  if event.tick%60==0 and (rules.model_missions or storage.fed_brood) then brood.update(event.tick,rules) end
-  if not options.reference and not storage.fed_link.roles and next(state.booked)==nil then return end
-  local live = engagements.update(event.tick, rules)
+  if event.tick%60==0 and (rules.model_missions or storage.fed_brood) then
+    brood.update(event.tick,rules,planner.scout_nursery(event.tick))
+  end
+  if not options.reference and not storage.fed_link.roles and next(state.booked)==nil and next(state.recon_booked)==nil then
+    return
+  end
+  local live,live_recon = engagements.update(event.tick, rules),{}
   if rules.model_missions then
     local s=engagements.state()
     for id in pairs(missions.update(s,event.tick,rules)) do
       -- A returning lead can be adopted under the same paid group ID this tick.
-      local job=s.missions[id] or s.operations[id]
-      live[id]=paid_party_size(job,job.recruits)
+      local trip=s.missions[id]
+      local job=trip or s.operations[id]
+      local parties=trip and kinds.is_recon(trip.spec.kind) and live_recon or live
+      parties[id]=paid_party_size(job,job.recruits)
     end
     for id in pairs(colonies.update(event.tick,rules)) do
       local job=storage.fed_colonies.missions[id]
@@ -297,17 +321,20 @@ script.on_nth_tick(15, function(event)
           intelligence.observe(s,nest,event.tick,rules)
           colonies.sample(nest,event.tick)
           local slot=s.index[nest.unit_number]
-          local book=slot and s.nests[slot].notebook
-          if book and (next(book.cars or {}) or (book.last_alarm and event.tick-book.last_alarm<=900)) then
+          local own=slot and s.nests[slot].readings
+          if own and (next(own.cars or {}) or (own.last_alarm and event.tick-own.last_alarm<=900)) then
             s.watch_nests[nest.unit_number]=event.tick
           end
         end
       end
       -- Prioritize the few currently observed fronts. Even with 96 quiet nests
       -- the background cursor revisits a nest within 180 simulation ticks.
+      -- Base members share alarms, so the order of the looks decides which
+      -- member claims one: nests are looked at by unit number.
       if event.tick%60==0 then
-        for _,op in pairs(s.operations) do see(op.nest) end
-        for id,seen in pairs(s.watch_nests) do
+        for _,id in ipairs(ordered.keys(s.operations)) do see(s.operations[id].nest) end
+        for _,id in ipairs(ordered.keys(s.watch_nests)) do
+          local seen=s.watch_nests[id]
           if event.tick-seen>600 or not s.index[id] then s.watch_nests[id]=nil
           else see(s.nests[s.index[id]].nest) end
         end
@@ -319,16 +346,29 @@ script.on_nth_tick(15, function(event)
       end
     end
   end
-  budget.release_missing(state, live)
+  budget.release_missing(state, live, live_recon)
   if options.reference and event.tick % 60 ~= 0 then return end
-  local offer, gate = budget.offer(state, rules, event.tick, table_size(live), engagements.has_alarm(event.tick))
-  local id,count
+  local offer, gate = budget.offer(state, rules, event.tick, table_size(live), engagements.has_alarm(event.tick),
+    table_size(live_recon), brood.scout_reserve(rules,planner.scout_nursery(event.tick)))
+  local id,count,class
   if options.reference then
-    if offer then id,count=planner.try_operation(offer,event.tick) end
+    -- Reference play has no reconnaissance. It plans fronts only.
+    if offer and not offer.front_gate then id,count=planner.try_operation(offer,event.tick) class="front" end
   else
-    id,count=planner.model_operation(offer,event.tick,options,gate)
+    id,count,class=planner.model_operation(offer,event.tick,options,gate)
   end
-  if id and budget.book(state,id,count,event.tick,offer) and not options.reference then session.booked(id,count,event.tick) end
+  if not id then return end
+  local booked
+  if class=="recon" then
+    -- The scout pays from recon credits; the rest of the party are escorts paid from the bank.
+    booked=budget.book_recon(state,id,1,offer,count-1)
+    if booked then missions.booked(engagements.state(),id) else missions.refused(engagements.state(),id,event.tick) end
+  else
+    -- A front the ledger refuses after launch keeps running; the refusal is counted.
+    booked=budget.book(state,id,count,event.tick,offer)
+    if not booked then funnel.count("bookings_refused",1,class) end
+  end
+  if booked and not options.reference then session.booked(id,count,event.tick) end
 end)
 
 remote.add_interface("factorio-enemy-director", {
@@ -348,11 +388,19 @@ remote.add_interface("factorio-enemy-director", {
     result.recent_nest_losses = state.recent_losses
     result.brood_spent = state.brood_spent or 0
     result.credits = state.credits
+    -- Reconnaissance waits for its own credits and slots.
+    local rules = budget.rules(result)
+    result.recon_credits = state.recon_credits
+    result.recon_cap = rules.recon_cap
+    result.recon_limit = rules.recon_limit
+    result.active_recon = table_size(state.recon_booked)
+    result.scent_origins = #state.scent
     result.pacing = budget.phase(state, budget.rules(result), game.tick)
     result.combat = engagements.status()
     result.turret_reaction = turret_reaction.status()
     result.colonies=colonies.status()
     result.brood=brood.status(nil,nil,game.tick)
+    result.assaults=assault.status()
     local profile=storage.fed_compatibility
     if profile then
       result.compatibility={signature=profile.signature,integrations=profile.integrations,profiles=profile.profiles}
@@ -363,6 +411,7 @@ remote.add_interface("factorio-enemy-director", {
     local corridors=storage.fed_combat and storage.fed_combat.corridors
     result.corridor_counts=corridors and corridors.counts
     result.decision_counts=storage.fed_decision_counts
+    result.funnel=funnel.status()
     local link=storage.fed_link
     if link and link.roles then
       result.host={roles=link.roles,brain_status=link.brainStatus,brain_detail=link.brainDetail,last_reply=link.last_reply,

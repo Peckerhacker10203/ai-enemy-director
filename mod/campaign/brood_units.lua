@@ -2,6 +2,7 @@
 -- wave-budget census. It has no dependency on the production or funding code.
 local units={}
 units.nodes={
+  scout={name="fed-scout-biter",role="recon",evolution=0,batch=2,price=1,delay=600},
   ranged={name="fed-reserve-spitter",role="ranged",evolution=0.30,batch=4,price=1,delay=900},
   runner={name="fed-runner-biter",role="melee",evolution=0.55,batch=3,price=2,delay=1200,research=4,study=1800},
   armored={name="fed-armored-biter",role="melee",evolution=0.60,batch=3,price=2,delay=1500,research=6,study=2400},
@@ -29,6 +30,12 @@ function units.is_siege(name)
   return branch=="siege" or branch=="siege-ii"
 end
 function units.siege_limit(total) return math.floor(total/8) end
+function units.is_scout(name) return branches[name]=="scout" end
+-- A scout scans its full vision. Every other observer scans at most 36 tiles.
+function units.sight(observer)
+  local vision=(observer.prototype and observer.prototype.vision_distance) or 30
+  return units.is_scout(observer.name) and vision or math.min(36,vision)
+end
 function units.origin(unit)
   local s=storage and storage.fed_brood
   local record=s and unit.unit_number and s.stock[unit.unit_number]

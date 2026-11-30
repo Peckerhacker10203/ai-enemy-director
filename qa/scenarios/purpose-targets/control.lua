@@ -2,6 +2,9 @@
 local contacts=require('field.contact_map')
 local intel=require('field.intelligence')
 local survey=require('field.industry_survey')
+local arrival=require('field.arrival')
+local bases=require('field.bases')
+local registry=require('field.nest_registry')
 local combat=require('field.engagements')
 local planner=require('campaign.operation_planner')
 local budget=require('campaign.wave_budget')
@@ -67,7 +70,9 @@ local function setup(map,tick)
     -- The sampling animal is protected from the fixture's supplied gun while
     -- the scenario drives its position through the real inspection/return path.
     s.scout.destructible=false
-    s.state={nests={{nest=s.nest}},index={[s.nest.unit_number]=1}}
+    -- A registered nest belongs to a base; the base holds the notebook.
+    s.state={nests={},index={}}
+    assert(registry.remember(s.state,s.nest,tick))
     s.nights=0
   end
   return s
@@ -79,14 +84,14 @@ local function production(map,s,tick)
   for i,v in ipairs(contacts.model_targets(nest,tick)) do rows[v.id]=v;positions[v.id]=i end
   local function row(e) return assert(rows[e.unit_number],e.name) end
   assert(not rows[s.hidden.unit_number])
-  assert(row(s.source).purpose_rank==5 and row(s.sub).purpose_rank==5)
+  assert(row(s.source).purpose_rank==5 and row(s.sub).purpose_rank==2)
   for _,pair in ipairs{{s.ammo,'ammunition'},{s.gun,'weapon'},{s.turret,'turret'},{s.pump,'fuel extraction'},
       {s.refinery,'turret fuel'}} do
     local e,label=pair[1],pair[2]
     assert(row(e).purpose_rank==4 and row(e).purpose:find(label,1,true),e.name..' '..tostring(e.status)..' '..row(e).purpose)
-    assert(positions[s.sub.unit_number]<positions[e.unit_number] and positions[e.unit_number]<positions[s.civil.unit_number])
+    assert(positions[s.source.unit_number]<positions[e.unit_number] and positions[e.unit_number]<positions[s.civil.unit_number])
   end
-  assert(row(s.idle).purpose_rank<4 and row(s.civil).purpose_rank<4)
+  assert(row(s.idle).purpose_rank<4 and row(s.civil).purpose_rank<4 and positions[s.civil.unit_number]<positions[s.sub.unit_number])
   storage.fed_combat=nil
   combat.on_spawned{spawner=nest}
   for i=1,12 do place(map,'small-biter',i%4-2,5+math.floor(i/4),'enemy') end
@@ -114,20 +119,21 @@ local function production(map,s,tick)
 end
 local function observe(s,e,tick)
   local u,n=s.scout,s.nest
-  local trip={nest=n,spec={kind='scout',position=e.position},origin=n.position}
+  local trip={nest=n,spec={kind='scout',position=e.position},origin=n.position,scout=u}
   intel.begin(s.state,trip,tick)
   assert(u.teleport{e.position.x+2,e.position.y})
   local result=intel.step(s.state,trip,u,tick,true,rules)
   assert(result and result.position and trip.field_notes.shift and trip.field_notes.shift.id==e.unit_number,'missing local power sighting')
   local note=trip.field_notes.shift
-  assert(u.teleport{n.position.x,n.position.y+4})
+  trip.destination=arrival.home_point(n,u)
+  assert(u.teleport(trip.destination))
   assert(intel.step(s.state,trip,u,tick,true,rules).outcome=='success')
   return note.state
 end
 local function window(map,s,tick)
   local night=map.daytime>=.48 and map.daytime<=.53
   local day=map.daytime>=.01 and map.daytime<=.06
-  local book=s.state.nests[1].notebook
+  local book=bases.book(s.state,s.nest)
   for _,plant in ipairs(s.sites) do plant.remove_item{name='copper-cable',count=100} end
   if (not night and not day) or s.last and tick-s.last<300 then return end
   if night and s.nights==2 then
@@ -148,7 +154,7 @@ local function window(map,s,tick)
   else
     assert(a=='outage','solar-only site still running at midnight')
     s.nights=s.nights+1
-    assert(not survey.shift_prediction(book or s.state.nests[1].notebook,map,tick),'paid repeat scout offered in same window')
+    assert(not survey.shift_prediction(book,map,tick),'paid repeat scout offered in same window')
   end
   log('ED-WINDOW '..helpers.table_to_json{tick=tick,daytime=map.daytime,solar=a,backup=b})
 end
@@ -164,7 +170,7 @@ script.on_nth_tick(30,function(event)
     done=production(map,s,event.tick)
   elseif s.recheck and event.tick>=s.recheck then
     assert(observe(s,s.sites[1],event.tick)=='working','night supply counterexample missing')
-    local book=s.state.nests[1].notebook
+    local book=bases.book(s.state,s.nest)
     assert(not survey.shift_prediction(book,map,event.tick+1200),'repaired site retained its hypothesis')
     done=true
   else done=window(map,s,event.tick) end
