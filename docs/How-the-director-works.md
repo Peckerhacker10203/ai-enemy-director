@@ -8,7 +8,7 @@ Every attack the Director plans starts with something a living enemy saw. A scou
 
 ## The scouting loop
 
-**1. A stock of scouts.** The pale scout biter is built for reconnaissance: 15 health, 40 tiles of vision, fast, no damage, and it never joins native attacks. Each colony keeps a minimum stock and hatches a clutch of two automatically, for two recon credits, when it drops below. Liquid can breed extra scouts up to six. [Scout unit](../mod/data.lua) · [Scout stock](../mod/campaign/brood.lua)
+**1. A stock of scouts.** The pale scout biter is built for reconnaissance: 15 health, 40 tiles of vision, fast, no damage, and it never joins native attacks. Each colony keeps a minimum stock and hatches a clutch of two automatically, for two recon credits, when it drops below. While the stock, eggs included, is below six, Liquid can also choose to breed another clutch of two. [Scout unit](../mod/data.lua) · [Scout stock](../mod/campaign/brood.lua)
 
 **2. Following the pollution.** On Medium and above, nests that measure pollution can send a trail scout. It walks in 32-tile legs, measures pollution at its position and at five probe points ahead and turns toward the strongest rise, for up to 12 legs (about 380 tiles). Easy keeps short scouting trips. [Trail scouting](../mod/field/trail.lua)
 
