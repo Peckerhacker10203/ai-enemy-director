@@ -1,49 +1,80 @@
 # How the Director works
 
-A gun turret covers the road to your factory. A paid biter sees a hole in the wall and an assembler behind it. The colony has already committed animals to this raid. Does the group keep fighting at the wall, or try to reach the machine while the gun is still firing? That question belongs to the tactical model. Choosing whether the raid was worth launching belonged to the operations model.
+Every attack the Director plans starts with something a living enemy saw. A scout spots a building and carries the sighting home. The colony decides whether a raid on it is worth the animals, and Factorio checks the choice again before a group leaves. Nothing is read from the map that no unit has seen, and a nest only measures pollution at its own position.
 
-## From sightings to orders
+**The loop:** sighting → report delivered at the base → raid offered and chosen → the paid group hits its objective.
+
+<!-- FIGURE: the scouting loop on a real map (trail, weak point, raid), rendered from the Task 18 measurements -->
+
+## The scouting loop
+
+**1. A stock of scouts.** The pale scout biter is built for reconnaissance: 15 health, 40 tiles of vision, fast, no damage, and it never joins native attacks. Each colony keeps a minimum stock and, paid from recon credits, hatches two more automatically when it drops below. Liquid can breed extra scouts up to six. [Scout unit](../mod/data.lua) · [Scout stock](../mod/campaign/brood.lua)
+
+**2. Following the pollution.** On Medium and above, nests that measure pollution can send a trail scout. It walks in 32-tile legs, measures pollution at its position and at five probe points ahead and turns toward the strongest rise, for up to 12 legs (about 380 tiles). Easy keeps short scouting trips. [Trail scouting](../mod/field/trail.lua)
+
+**3. Searching a defended line.** Every leg keeps at least 8 tiles beyond the reach of each turret the scout has seen. When no heading forward is safe, the scout has found a defended line: it follows the line outside turret reach and looks for a weak point, a stretch of at least 24 tiles that no seen turret's reach comes within 8 tiles of, or a building no seen turret covers.
+
+**4. Bringing the report home.** A scout keeps every target it sees, up to 24 per trip, ranked by the turrets it saw covering each one, then by purpose and distance. It turns home when it sees an unguarded building worth attacking, when its time runs short or when its route ends, and delivers at the nearest living nest of its base. [Scout reports](../mod/field/intelligence.lua)
+
+**5. From sighting to raid.** A delivered sighting supports a full-size raid, a *lead*, for 60 seconds after delivery. The group musters and marches, through the weak point if the target was seen through one. It confirms the target on arrival and only then attacks. If the target changed or a turret now covers the gap, the lead ends and the base updates its notebook. [Raid recruitment](../mod/campaign/front_recruits.lua)
+
+**6. Learning from losses.** A base that loses a scout records the heading it sent the scout on, not where or how it died. For five minutes, new trails avoid headings within 45 degrees of it. After two losses within 45 degrees of each other, the colony can send a scout with up to four ordinary units that absorb fire but do not fight. Only the scout carries the report.
+
+<details>
+<summary>Trail scouting in detail</summary>
+
+- **Origin.** The wave census already reads pollution at each nest's own position. The most polluted nests with a scout in stock take turns as trail origins, so no single nest holds the place.
+- **Legs.** At each leg end the scout compares the pollution where it stands with five probe points 32 tiles out, from 60 degrees left to 60 degrees right, all within its vision. It never turns more than 90 degrees from its mean outbound heading. Two legs without a rise end the outbound trip.
+- **Caution.** A leg is acceptable only if its path stays at least reach + 8 tiles from every turret seen on this trip. A newly visible turret cancels the current leg on the spot. When every heading has a recent loss, the margin grows to 16 tiles. Targets are observed from where they become visible; the scout does not approach them, and it turns home the first time it is hit.
+- **Probing.** Along a defended line the scout moves in 16-tile steps, up to eight per side, toward the side with more pollution first. It records every turret it sees and delivers weak points and turret positions as dated observations.
+- **Budget and return.** The scout turns home when its elapsed time plus the walk back would exceed the mission budget, and returns along its own leg endpoints.
+
+</details>
+
+## Bases share what they learn
+
+Knowledge belongs to an enemy base, not to a single nest. A new nest joins the base whose first nest lies within 32 tiles, up to 16 nests per base. Its members share one notebook: the best 12 sightings, up to 128 dated turret sightings, weak points and lost routes. A returning scout delivers at whichever living member is nearest, so a report survives the loss of the nest that sent it. A raid recruits from the base's own nests first. [Bases](../mod/field/bases.lua)
+
+## Reconnaissance has its own budget
+
+Scouting never takes a raid front and never delays the next raid. A scout costs one recon credit, and the colony gains one recon credit every 30 seconds of game time. Only escorts are paid from wave credits, like any raid unit.
+
+| | Easy | Medium | Hard | Nightmare |
+| --- | ---: | ---: | ---: | ---: |
+| Raid fronts at once | 1 | 1 | 2 | 3 |
+| Scouting missions at once | 1 | 2 | 2 | 3 |
+| Recon credits held at most | 4 | 6 | 8 | 10 |
+| Minimum scout stock | 1 | 2 | 2 | 3 |
+| Trail scouts | no | yes | yes | yes |
+
+Scout stock, trails and lost routes work whether or not **Use past experience** is enabled. If every scout dies, native attacks continue as in the base game. [Wave budget](../mod/campaign/wave_budget.lua)
+
+## Who decides
 
 ![Factorio offers observed, affordable choices. Optional Mother Brain strategy can constrain Liquid's mission choices. Factorio checks a raid and recruits a group. Later, Laya can choose a move for that group, which Factorio checks again.](publication/diagrams/decision-path.svg)
 
-**Liquid d1-2B runs colony operations in Dual mode.** Factorio puts together a menu from what nests can see or have learned from scouts. It checks wave credits, eligible recruits, the guards each nest retains and the number of fronts already committed. Liquid can fund a raid, scout an uncertain approach or wait. It can also coordinate several groups when the map supports them. The colony pays for the animals the game actually books. A visible, destructible modded warehouse can be a target even when the Director has no special rule for what the building does. [Wave budget](../mod/campaign/wave_budget.lua) · [Mission offers and dispatch](../mod/campaign/operation_planner.lua) · [Recruit selection](../mod/campaign/front_recruits.lua)
+- **Liquid d1-2B** chooses colony operations in Dual mode. Factorio builds its menu from what the base has seen and checks wave credits, eligible recruits, the guards each nest keeps and the fronts already committed. Liquid can fund a raid or a lead, send a scout, breed scouts or wait, and on harder settings coordinate several groups. [Mission offers](../mod/campaign/operation_planner.lua)
+- **Laya 421M** handles the field. A witnessed event, such as turret fire or an opening in a wall, gives a group a short list of moves. In Compact mode one Laya worker answers both kinds of question. [Turret reactions](../mod/field/turret_reaction.lua)
+- **Factorio** owns budgets, pathfinding, movement and combat. It rejects expired replies and checks the current group, order and target before issuing a command. The colony pays for the animals the game actually books. [Reply checks](../mod/inference/map_session.lua)
+- **Mother Brain** is an optional strategic planner on a host-selected endpoint. An accepted strategy can give one target priority, concentrate several groups or hold credits for later. Liquid still chooses within that allowance, and the local models carry on if the planner is off or unreachable. [Planning conditions](../mod/campaign/directives.lua)
 
-**Laya 421M handles decisions in the field.** A witnessed event can give a group a fresh set of moves. For example, a group under turret fire may keep going or withdraw. The host returns an option ID with its request and session identifiers. Factorio rejects expired replies and checks the current group, order and target before issuing a command. The engine handles pathfinding, movement and combat between decisions. In Compact mode one local Laya worker answers both kinds of question. If the operations worker goes offline, new model-chosen raids wait for it to return. Factorio keeps simulating the animals already on the map. [Worker selection and inference](../host/DecisionWorkers.cs) · [Map session and reply checks](../mod/inference/map_session.lua) · [Turret reactions](../mod/field/turret_reaction.lua)
+<details>
+<summary>When a wall opens</summary>
 
-**Mother Brain is an optional strategic planner.** A funded opportunity, a changed front or the colony reaching a savings goal can trigger a compact report to the host-selected endpoint. An accepted strategy can give one target priority, concentrate several groups there or temporarily protect credits. Liquid still chooses an operation within the resulting allowance. Emergency defense can draw on reserved funds. With Mother Brain off or unavailable, the local workers can continue. [Planning conditions](../mod/campaign/directives.lua) · [Strategic brief](../mod/campaign/strategy_brief.lua)
+From Medium difficulty, a paid group that sees a gap between wall sections and a building beyond it can be offered the crossing. The game checks a path through the opening first. On Hard and Nightmare a second paid group can leave its own mission to reinforce, which needs its own operations decision. Rebuild the wall, add crossfire or remove the target before the answer arrives, and the game drops the move. A recruit earns credit only for an actual hit on the interior objective. [Crossing checks](../mod/field/breach_corridor.lua)
 
-In one recorded Factorio 2.0.77 campaign, Qwen chose **reserve**. The game protected 75 credits and capped two raid options at six animals each. Liquid picked one and four animals departed while the reserve was active. Their first hit came after it expired. The mission recorded a partial result. [Order, ticks and outcome](publication/gallery/reserve-trace.json)
+</details>
 
-## When a wall opens
+<details>
+<summary>What the colony remembers between raids</summary>
 
-From Medium difficulty onward, a paid raiding group can see a gap between wall sections and a building beyond it. The game checks a path through the opening and offers Laya the crossing. On Hard and Nightmare, a second paid group also needs an operations decision before it can leave its own mission to reinforce. Rebuild the wall, add crossfire, or take the target away before the answer arrives, and the game can drop the move. A paid recruit must actually cross and hit the interior objective to earn credit for that hit. [Crossing and ownership checks](../mod/field/breach_corridor.lua)
+With **Use past experience** enabled, the save keeps up to 16 trials per front across up to 64 fronts. It compares recent, witnessed raids with similar objectives, starting health, group size and cost, scored by damage, survival and time. Repeated results can shift the ratio of biters to spitters the colony requests at that front, and periodic trials revisit other mixes. Which animals actually leave still depends on what the nests can spare. The model weights stay fixed during play. [Trial scoring](../mod/campaign/brood_trials.lua)
 
-In a controlled live-fire test on 2.1.25, a paid attacker hit the assembler with the defending gun turret still at 333.22 of 400 HP. The group had taken fire six ticks earlier. The fixture selected the response deliberately to test what could happen after the crossing was ordered. [Engine scenario and assertions](../qa/scenarios/factory-opening/control.lua) · [Test conditions and results](publication/Testing.md#reproduce-a-factory-breach-and-verify-its-witnesses)
+</details>
 
-An unfamiliar warehouse can qualify as ordinary infrastructure when it is visible and vulnerable. In a test on both 0.10 editions, six paid biters attacked a warehouse holding 100 magazines. Its contents gave it no extra priority. An identical warehouse outside sight, plus allied, neutral and indestructible copies, stayed off the raid menu. [Warehouse test and compatibility](publication/Portal-FAQ.md#can-the-colony-attack-a-building-from-an-unfamiliar-mod)
+<details>
+<summary>Where the models run and what is shared</summary>
 
-## What the colony remembers
+One Windows host runs both models and returns choices to the shared simulation, so every player in a multiplayer game sees the same groups and orders. Local models process game observations on the host only. Enabling Mother Brain sends the selected endpoint a compact report of observations, and an observed-sector sketch only if both the host profile and the map allow it. For an admin, **Save support report** records the scouting funnel: missions launched, returned and lost, sightings delivered, leads offered, departed and confirmed, and hits by paid groups on their assigned objectives. [FAQ: privacy and diagnostics](publication/Portal-FAQ.md)
 
-In 0.11, an ordinary outbound scout on Medium or higher checks its own sight once per simulated second while traveling. A new or changed building beyond its nest's 36-tile view can prompt it to turn home early. Factorio keeps the report on that specific animal until it returns. An obstructed waypoint can still yield a sighting, and killing the messenger prevents delivery. [Native sighting tests](publication/scout-follow-up.json)
-
-Knowledge belongs to an enemy base, not to a single nest. A new nest joins the base whose first nest lies within 32 tiles, up to 16 nests per base. Its members share one notebook: sightings, turrets seen, weak points and lost routes. A returning scout delivers at whichever living member is nearest, and a raid recruits from the base's own nests first. [Bases](../mod/field/bases.lua)
-
-Reconnaissance has its own slots and its own credits. Easy allows one scouting mission at a time, Medium and Hard two and Nightmare three, besides the raid fronts. A scout costs one recon credit. The colony gains one every 30 seconds of game time and holds at most 4, 6, 8 or 10, from Easy to Nightmare. A scouting mission takes no raid front and does not delay the next raid; only escorts pay from wave credits. The colony keeps a minimum stock of 1, 2, 2 or 3 scouts and Liquid can breed more, up to six. Stock, trails and lost routes work whether or not **Use past experience** is enabled. [Wave budget](../mod/campaign/wave_budget.lua) · [Scout stock](../mod/campaign/brood.lua)
-
-A scout brings home the targets it saw, up to 24 per trip, ranked by the turrets it saw covering each one, then by purpose and distance. The base keeps the best 12. A delivered sighting supports a full-size raid for 60 seconds after delivery. The group marches to the reported building and attacks only if it confirms the target on arrival. [Scout reports](../mod/field/intelligence.lua) · [Raid recruitment](../mod/campaign/front_recruits.lua)
-
-A base that loses a scout records the heading it sent the scout on, not where or how the scout died. For five minutes, new trails from that base avoid headings within 45 degrees of it. After two losses within 45 degrees of each other, the colony can offer escorted reconnaissance: a scout with up to four ordinary units that do not fight. Only the scout carries the report. [Trails and lost routes](../mod/field/trail.lua)
-
-A sighting has a witness and a date. A scout can carry a report back to its nest. A distant hit beyond a wall can likewise reach the nest if a paid witness survives the return. A fresh report of that hit gives the planner a reason to check the area again. A lost scout cannot deliver new observations, and a previous opening can close. [Scout reports and opening history](../mod/field/intelligence.lua)
-
-![Eight-unit radar trials. Six spitters dealt 72 damage from the water bank while six biters dealt 192 on open ground. The save compares observed results within each front to guide later recruitment.](publication/diagrams/front-memory.svg)
-
-With **Use past experience** enabled, the save retains up to 16 trials per front across up to 64 fronts. It compares recent, witnessed raids with similar objectives, starting health, group size and cost. Damage, survival and time affect the score. Repeated results can change the requested ratio of biters to spitters at that front. Periodic trials revisit other mixes. Which animals actually leave still depends on local supply. The model weights stay fixed during play. [Trial scoring and retention](../mod/campaign/brood_trials.lua) · [Recruitment by observed mix](../mod/campaign/front_recruits.lua)
-
-The diagram uses one reference layout. Each of the three mixes attacked twice per radar in a prescribed order. Separate runs let the colony choose the mix. Across five layouts, seven of ten fronts met the test's threshold for a repeatable preference. The other three had insufficient evidence. [Reference trials](publication/gallery/front-trials.json) · [Five-layout method and results](publication/Testing.md#test-what-the-brood-learns)
-
-## Running it on your map
-
-Solo players and multiplayer hosts on Windows x64 extract the matching host package and run `Start.cmd` with Factorio closed. Guests install the matching game mod. One host runs inference and returns choices to the shared simulation, so a Linux guest sees the same group and orders. Open **AI Enemy Director** and look for **Decision models ready**. A CPU backend is available. Leave **Combat test without models** off for model-driven play. Dual downloads about 1.55 GB of weights and Compact 449 MB, plus the runtime. [Downloads and quick start](../README.md) · [Windows host guide](../packaging/Windows-Host-Guide.txt) · [Multiplayer reconnect test](publication/Testing.md#check-campaign-behavior-and-timing)
-
-Local workers process game observations on the host. Enabling Mother Brain sends the selected endpoint a compact report. Sector sketches require permission in both the profile and the map settings. With experience enabled, Mother Brain can also retain lessons from reported outcomes in the host's world-specific history. For a surprising raid, **Save support report** lets the host compare a choice received, an order applied, animals committed and damage credited. [Profiles, privacy and diagnostics](publication/Portal-FAQ.md) · [Host world memory](../host/Brain/WorldMemory.cs)
+</details>
