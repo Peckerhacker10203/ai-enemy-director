@@ -258,9 +258,11 @@ end
 -- leaves the base book (the target was found missing), it turns to the
 -- freshest card the base holds in the same sector, or else to the base's
 -- weakest approach into seen fire. It keeps its units, eggs, gathering clock
--- and accounting; the last-update rule then follows the new card. Nil when
--- neither exists: the assault is cancelled.
-local function retarget(s,a,base,tick,rules,units)
+-- and accounting; the last-update rule then follows the new card. Its free
+-- units are counted again for the new card, before the card is estimated
+-- and the update decides on it. Nil when neither exists: the assault is
+-- cancelled.
+local function retarget(s,a,base,tick,rules,claimed,cache)
   local n=living_members(s,base)[1]
   local v,exposure=intel.sector_approach(s,n,tick,rules,a.sector)
   if not (v and v.report) then
@@ -268,12 +270,15 @@ local function retarget(s,a,base,tick,rules,units)
     if not (v and v.report and exposure>0) then return end
   end
   if not colonies.raid_allowed(v.nest,tick,rules) then return end
-  aim(s,a,v,exposure,rules,estimate_for(s,a,v,tick,rules,units))
+  aim(s,a,v,exposure,rules)
+  for _,u in ipairs(a.claims or {}) do claimed[u]=nil end
+  local count,units=free(s,a,tick,rules,claimed,cache)
+  a.muster,a.march=estimate(s,a,tick,rules,units)
   -- A ready assault gathers again, so the last-update rules judge it against
   -- its new card and floor (I-1); it was counted ready once.
   if a.state=='ready' then a.state,a.ready='gathering',nil end
   a.retargets=(a.retargets or 0)+1
-  return card_of(s,a)
+  return card_of(s,a),count,units
 end
 
 -- The last tick the card's window still takes the muster and the march: the
@@ -343,7 +348,8 @@ function assault.update(s,tick,rules,nursery)
     else
       if not (a.nest.valid and a.nest.active) then a.nest=living_members(s,base)[1] end
       local count,units=free(s,a,tick,rules,claimed,cache)
-      local card=card_of(s,a) or retarget(s,a,base,tick,rules,units)
+      local card=card_of(s,a)
+      if not card then card,count,units=retarget(s,a,base,tick,rules,claimed,cache) end
       if not card then cancel(s,a,tick,'target')
       elseif tick-card.seen>bases.report_ticks then cancel(s,a,tick,'stale')
       else
@@ -395,10 +401,10 @@ function assault.update(s,tick,rules,nursery)
           end
         elseif tick>card.assault_until then cancel(s,a,tick,'expired')
         else a.count=count end
-        -- An assault cancelled in this pass reserves nothing and claims no unit.
-        if root.bases[id]==a then reserved=reserved+count+eggs
-        else for _,n in ipairs(a.claims or {}) do claimed[n]=nil end end
+        if root.bases[id]==a then reserved=reserved+count+eggs end
       end
+      -- An assault cancelled in this pass reserves nothing and claims no unit.
+      if root.bases[id]~=a then for _,n in ipairs(a.claims or {}) do claimed[n]=nil end end
     end
   end
 end

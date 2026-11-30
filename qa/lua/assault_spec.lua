@@ -1073,3 +1073,60 @@ do
   equal(counted('assaults_ready'),1,'assaults counted ready')
 end
 print('PASS a full assault past its card\'s last tick re-aims at a card of its sector that holds')
+
+-- Fix round 4, N-2: an assault cancelled in a pass for its target or for a
+-- stale card claims no unit for the rest of that pass, as one cancelled
+-- later in the pass does (review M4). Two bases as in the I3 scene: the
+-- second assault counts the first base's units once the first is cancelled.
+local function two_bases()
+  local w=world{credits=30,free=4,maturity=100}
+  local other=w.f.entity('unit-spawner','biter-spawner',70,0,w.f.enemy)
+  other.prototype.result_units={SMALL}
+  other.prototype.spawn_cooldown={min=360,max=150}
+  combat.on_spawned{spawner=other}
+  local book=bases.book(w.s,other)
+  book.cards={{id=6001,kind='assembling-machine',name='assembling-machine-2',position=point(70,150),origin=other.unit_number,
+    seen=100,delivered=100,hops=0,trail={},health=100,max_health=100,force_index=1,purpose_rank=5,front='G1L0F0W0T0',risk=1,guns=1}}
+  book.defenses={{id=9101,name='gun-turret',type='ammo-turret',position=point(74,80),reach=18,seen=100}}
+  w.step(200)
+  w.step(260)
+  local root=storage.fed_assaults
+  local first,second=root.bases[bases.of(w.s,w.nests[1]).id],root.bases[bases.of(w.s,other).id]
+  assert(first and second and second.count==0,'the scene needs two gathering assaults, the first claiming its units')
+  return w,first,second
+end
+for _,case in ipairs{'target','stale'} do
+  local w,first,second=two_bases()
+  if case=='target' then w.book.cards={}
+  else for _,c in ipairs(w.book.cards) do c.seen=320-9600-1 end end
+  w.step(320)
+  assert(not storage.fed_assaults.bases[first.base],'the scene needs the first assault cancelled ('..case..')')
+  equal(storage.fed_assaults.cancelled[case],1,'cancelled ('..case..')')
+  assert(second.count>0,'an assault cancelled ('..case..') kept its units from the next one in the same pass')
+end
+print('PASS an assault cancelled for its target or a stale card claims no unit for the rest of the pass')
+
+-- Fix round 4, N-2: a retarget counts the free units for the new card before
+-- the update decides on it. A sibling nest 10 tiles from the origin holds
+-- two free units; with experience on, its units count for a goal only while
+-- that goal has no route problem. The target 5002 has one (two failures), so
+-- the assault counts the origin's four. It is destroyed at 360 and the
+-- assault turns to 5003 of the same sector, with no problem: in that same
+-- update it counts the sibling's two as well.
+do
+  local w=world{credits=20,free=4,experience=true,nests={'biter-spawner','biter-spawner'}}
+  for _=1,4 do w.f.guard(w.nests[2],'small-biter') end
+  w.step(240)
+  local a=w.assault()
+  equal(a.card,5002,'the first target')
+  w.book.routes={{target=5002,failures=2,seen=240,side='north'}}
+  w.step(300)
+  equal(a.count,4,'the units counted for a goal with a route problem')
+  table.insert(w.book.cards,w.card(5003,6,152,2))
+  for i=#w.book.cards,1,-1 do if w.book.cards[i].id==5002 then table.remove(w.book.cards,i) end end
+  w.step(360)
+  equal(a.card,5003,'the retargeted card')
+  equal(a.count,6,'the units counted in the retarget\'s update')
+  equal(#a.claims,6,'the units claimed in the retarget\'s update')
+end
+print('PASS a retarget counts its free units for the new card in the same update')
