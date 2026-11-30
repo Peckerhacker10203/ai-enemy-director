@@ -331,7 +331,7 @@ def results(data):
     note = ("The 0.11 bars are single earlier runs, not repeated, that did not record whether the engine's own "
             f'pollution group attacked. On {native["engine"]} that group attacks the outpost at tick '
             f'{native["native_group_attack_tick"]:,} in both {native["director"]["release"]} runs. '
-            "Variation between runs there follows model reply timing.")
+            "Runs there differ with model reply timing.")
     y = rows[-1][0] + 48
     for line in wrap(note, 19, 610):
         text(d, 50, y, line, 19, color=SUBTLE)
