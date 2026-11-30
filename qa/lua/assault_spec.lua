@@ -65,7 +65,7 @@ local function world(o)
   -- East: the better-ranked card behind three seen turrets. North: one turret.
   book.cards={card(5001,150,0,1),card(5002,0,150,2)}
   book.defenses={sighting(9001,60,4),sighting(9002,90,4),sighting(9003,120,4),sighting(9004,4,80)}
-  local w={f=f,s=s,nests=nests,rules=rules,state=state,book=book,opts=opts}
+  local w={f=f,s=s,nests=nests,rules=rules,state=state,book=book,opts=opts,card=card}
   function w.offer(tick) return assert(budget.offer(state,rules,tick,0,false)) end
   -- Trail scouts keep the cards current when asked: each step re-sights them.
   function w.step(tick,resight)
@@ -576,6 +576,46 @@ do
   equal(card.assault_until,240+36000+1200+4100+1800,'the window of an assault through a gap')
 end
 print('PASS an assault times the march through its gap')
+
+-- R90: an assault aims at its sector, not at one entity. Its target (the
+-- north card 5002) is destroyed while it gathers: it turns to the freshest
+-- card the base holds in the same 32-tile sector (5004, seen at 900, over
+-- 5003 seen at 100) and keeps its units, eggs, clock and accounting. With
+-- the sector empty it turns to the base's weakest approach into seen fire
+-- (east, 5001); with no card left at all it is cancelled for its target.
+do
+  local w=world{credits=20,free=4}
+  w.step(200)
+  local a=w.assault()
+  equal(a.card,5002,'the first target')
+  w.step(260)
+  local eggs,started=brood.assault_eggs(a.base),a.started
+  assert(eggs>0,'the scene needs eggs due')
+  local north=a.sector
+  table.insert(w.book.cards,w.card(5003,6,152,2))
+  table.insert(w.book.cards,w.card(5004,20,140,2))
+  w.book.cards[#w.book.cards].seen=900
+  for i=#w.book.cards,1,-1 do if w.book.cards[i].id==5002 then table.remove(w.book.cards,i) end end
+  w.step(1080)
+  assert(storage.fed_assaults.bases[a.base]==a,'the assault ended with its target')
+  equal(a.card,5004,'the freshest card of the sector')
+  equal(a.sector,north,'the sector')
+  equal(a.started,started,'the gathering clock')
+  equal(a.state,'gathering','the state')
+  equal(a.retargets,1,'retargets')
+  equal(storage.fed_brood.born+brood.assault_eggs(a.base),eggs,'the eggs and hatchlings of the clutch')
+  for i=#w.book.cards,1,-1 do if w.book.cards[i].id~=5001 then table.remove(w.book.cards,i) end end
+  w.step(1140)
+  assert(storage.fed_assaults.bases[a.base]==a,'the assault ended with its sector')
+  equal(a.card,5001,'the weakest approach')
+  equal(a.exposure,3,'its seen fire')
+  equal(a.retargets,2,'retargets')
+  w.book.cards={}
+  w.step(1200)
+  assert(not storage.fed_assaults.bases[a.base],'an assault without any card went on')
+  equal(storage.fed_assaults.cancelled.target,1,'cancelled for its target')
+end
+print('PASS an assault turns to the freshest card of its sector, then to the weakest approach, and ends with neither')
 
 -- R82: a muster counts members within the map's group radius for its size
 -- (1.5 * sqrt(size), between min_group_radius 5 and max_group_radius 30),

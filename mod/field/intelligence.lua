@@ -625,28 +625,52 @@ local function assault_card(base)
   return a and a.card
 end
 
+-- The leads the base's current cards support, in card ranking order: a
+-- card seen no longer than report_ticks ago that can be confirmed, not
+-- already pursued, beyond the origin's own sight; with open, only while its
+-- lead window is open. Each comes with its seen fire and its card.
+local function approaches(s,n,tick,rules,open)
+  local book,base=bases.book(s,n)
+  if not book then return {} end
+  local learn,spare,list=learning(rules),{},{}
+  for _,card in ipairs(ranked(book.cards,base.anchor)) do
+    if tick>=card.seen and tick-card.seen<=report_ticks and (not open or tick<=lead_until(card)) and reportable(card)
+        and not pursued(s,base,"card:"..card.id) then
+      local origin=origin_for(s,base,card.position,rules,spare)
+      if origin and dist(origin.position,card.position)>36^2 then
+        local v=card_mission(book,origin,card,tick,learn)
+        list[#list+1]={v=v,exposure=intel.lead_exposure(s,v,tick),card=card}
+      end
+    end
+  end
+  return list
+end
+
 -- The weakest known approach of the base (R77): among the leads its fresh
 -- cards support (a dated report, an open lead window, beyond the origin's own
 -- sight), the one with the least seen fire on its march and at its goal; ties
 -- keep the card ranking. Danger notes and route failures do not filter it:
 -- they may shape where an assault goes, never whether one comes.
 function intel.weakest_approach(s,n,tick,rules)
-  local book,base=bases.book(s,n)
-  if not book then return end
-  local learn,spare=learning(rules),{}
   local best,least
-  for _,card in ipairs(ranked(book.cards,base.anchor)) do
-    if tick>=card.seen and tick-card.seen<=report_ticks and tick<=lead_until(card) and reportable(card)
-        and not pursued(s,base,"card:"..card.id) then
-      local origin=origin_for(s,base,card.position,rules,spare)
-      if origin and dist(origin.position,card.position)>36^2 then
-        local v=card_mission(book,origin,card,tick,learn)
-        local exposure=intel.lead_exposure(s,v,tick)
-        if not least or exposure<least then best,least=v,exposure end
-      end
-    end
+  for _,row in ipairs(approaches(s,n,tick,rules,true)) do
+    if not least or row.exposure<least then best,least=row.v,row.exposure end
   end
   return best,least
+end
+
+-- The approach an assault turns to when its target is gone (R90): the
+-- freshest current card the base holds in the given sector; ties keep the
+-- card ranking. The assault holds the card's lead window itself, so a card
+-- past its own window counts while it is current.
+function intel.sector_approach(s,n,tick,rules,sector)
+  local best,exposure,seen
+  for _,row in ipairs(approaches(s,n,tick,rules,false)) do
+    if contacts.sector(row.card.position)==sector and (not seen or row.card.seen>seen) then
+      best,exposure,seen=row.v,row.exposure,row.card.seen
+    end
+  end
+  return best,exposure
 end
 
 -- Every member offers what its base knows from the same origin and under the

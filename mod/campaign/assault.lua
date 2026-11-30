@@ -196,6 +196,33 @@ local function target_size(s,a,tick,rules,count,eggs,nursery,credits)
   return math.min(cap,count+eggs+math.min(room,fundable))
 end
 
+-- The assault takes the approach v (R77 at its start, R90 on a retarget):
+-- its card, target, sector, origin, route and the floor its seen fire sets.
+local function aim(a,v,exposure,rules)
+  a.card,a.target_name,a.sector,a.nest,a.report,a.front=v.contact_id,v.report.name,contacts.sector(v.report.position),v.nest,v.report,v.front
+  a.via=v.final_position and {x=v.position.x,y=v.position.y}
+  a.exposure,a.floor=exposure,math.min(math.max(7,exposure),rules.saving_limit)
+end
+
+-- An assault aims at its sector, not at one entity (R90). When its card
+-- leaves the base book (the target was found missing), it turns to the
+-- freshest card the base holds in the same sector, or else to the base's
+-- weakest approach into seen fire. It keeps its units, eggs, gathering clock
+-- and accounting; the last-update rule then follows the new card. Nil when
+-- neither exists: the assault is cancelled.
+local function retarget(s,a,base,tick,rules)
+  local n=living_members(s,base)[1]
+  local v,exposure=intel.sector_approach(s,n,tick,rules,a.sector)
+  if not (v and v.report) then
+    v,exposure=intel.weakest_approach(s,n,tick,rules)
+    if not (v and v.report and exposure>0) then return end
+  end
+  if not colonies.raid_allowed(v.nest,tick,rules) then return end
+  aim(a,v,exposure,rules)
+  a.retargets=(a.retargets or 0)+1
+  return card_of(s,a)
+end
+
 -- The march the assault's lead walks: from the origin through the gap or
 -- approach its card is tied to, to the target.
 local function route_length(a)
@@ -243,7 +270,7 @@ function assault.update(s,tick,rules,nursery)
     if a.state=='launched' then track(s,a,tick)
     elseif not base or #living_members(s,base)==0 then cancel(s,a,tick,'base')
     else
-      local card=card_of(s,a)
+      local card=card_of(s,a) or retarget(s,a,base,tick,rules)
       if not card then cancel(s,a,tick,'target')
       elseif tick-card.seen>bases.report_ticks then cancel(s,a,tick,'stale')
       else
@@ -315,9 +342,9 @@ function assault.consider(s,tick,rules)
       local v,exposure=intel.weakest_approach(s,members[1],tick,rules)
       if v and exposure>0 and v.report and colonies.raid_allowed(v.nest,tick,rules) then
         root=state()
-        root.bases[id]={base=id,card=v.contact_id,target_name=v.report.name,sector=contacts.sector(v.report.position),nest=v.nest,report=v.report,front=v.front,
-          via=v.final_position and {x=v.position.x,y=v.position.y},exposure=exposure,floor=math.min(math.max(7,exposure),rules.saving_limit),started=tick,state='gathering',
-          ranged=0,melee=0}
+        local a={base=id,started=tick,state='gathering',ranged=0,melee=0}
+        aim(a,v,exposure,rules)
+        root.bases[id]=a
         funnel.count('assaults_started',1,'lead')
       end
     end
