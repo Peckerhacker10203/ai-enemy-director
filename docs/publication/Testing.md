@@ -62,6 +62,7 @@ The scout-loop case and the whole suite require `--previous-package`: its `save-
 | `end-to-end` | A chosen lead musters, departs, confirms its target and scores paid hits on it. |
 | `stock-starvation` | With no scouts in stock and every reconnaissance taken, the minimum stock still hatches and a trail follows. |
 | `hatch-ground` | A scout clutch hatches in its nest's spawning area, never across a water channel beside the nest. |
+| `assault` | With only a turret-covered target in sight, the base starts an assault at that approach, hatches its nests' own units beside the nests, gathers and gets ready; its lead launches and the assault follows it to the end of the fight. No scout is lost. |
 | `save-011` | A 0.11 save with a scout in flight and booked fronts loads and continues. |
 
 Other scenarios cover breaches, turret reactions, brood and counter-turret fairness, native pacing, recruitment, multi-front raids and settings. `qa/compat_mods_matrix.py` loads and reloads saves with every supported combat-mod combination, including the expected errors for missing dependencies.

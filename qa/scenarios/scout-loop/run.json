@@ -11,6 +11,7 @@
   {"name":"end-to-end","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"medium","fed-dynamic-pauses":false}},
   {"name":"stock-starvation","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"medium","fed-dynamic-pauses":false}},
   {"name":"hatch-ground","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"medium","fed-dynamic-pauses":false}},
+  {"name":"assault","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"medium","fed-dynamic-pauses":false}},
   {"name":"save-011","inMod":true,"phases":["save-011-old","save-011"],"previousPackage":true,
     "runtimeGlobalSettings":{"fed-difficulty":"nightmare","fed-dynamic-pauses":false}}
 ]

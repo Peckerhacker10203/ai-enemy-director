@@ -1264,6 +1264,118 @@ function hatch_ground.update(q,tick)
     spacing=q.nest.prototype.spawning_spacing,nest_radius=q.nest.prototype.radius},ticks=tick-q.start}
 end
 
+-- 10. An assault (R77, R84, R93): the base's only sighting is a solar panel
+-- under two gun turrets. The trail scout delivers it, and the base starts an
+-- assault at that approach, hatches its nests' own units from the bank in
+-- the nests' spawning areas, gathers and gets ready. A fixture controller
+-- launches the assault's muster lead, and the assault follows the lead to
+-- its end. No scout is lost.
+local assault_run={}
+function assault_run.setup(tick)
+  local o={x=2864,y=2832}
+  local s=prepare(o,-64,-64,160,64)
+  local nest,cluster=nest_with(s,o,3)
+  -- Just behind the guns: a scout sees them first and still sees the
+  -- panel from outside their reach + 8.
+  local target=build(s,'solar-panel',at(o,90,0))
+  for _,dy in ipairs{-6,6} do
+    build(s,'gun-turret',at(o,88,dy)).insert{name='firearm-magazine',count=50}
+  end
+  stock_scouts(nest,2)
+  local d=director(40,3)
+  d.maturity=100
+  return {nest=nest,cluster=cluster,target=target,target_id=target.unit_number,stage='recon',
+    cells=line_plume(o,1,0,2,20,20,0),hatched={},seen_units={}}
+end
+-- The base's assault and its queued eggs.
+local function base_assault(s,nest)
+  local base=bases.of(s,nest)
+  local root=storage.fed_assaults
+  local eggs=0
+  for _,j in pairs(storage.fed_brood.assault_jobs or {}) do
+    if base and j.assault==base.id then eggs=eggs+j.remaining end
+  end
+  return base and root and root.bases[base.id],eggs,base
+end
+-- Units the base's assault clutches hatched: brood stock of the base that
+-- is no scout, each within its nest's spawning area (R88).
+local function new_hatchlings(q,base,tick)
+  for id,record in pairs(storage.fed_brood.stock) do
+    local u=record.unit
+    if not q.seen_units[id] and u.valid and record.base==base.id and not units.is_scout(u.name) then
+      q.seen_units[id]=true
+      local home=record.home
+      local outer=home.prototype.radius+math.max(1,home.prototype.spawning_radius)
+      local d=distance(u.position,home.position)
+      check(d<=outer+1/128,'an assault unit hatched outside its nest\'s spawning area',{distance=d,outer=outer})
+      q.hatched[#q.hatched+1]={tick=tick-q.start,name=u.name,distance=d,outer=outer}
+    end
+  end
+end
+function assault_run.update(q,tick)
+  local s=engagements.state()
+  plume(game.surfaces.nauvis,q.cells)
+  local a,eggs,base=base_assault(s,q.nest)
+  if q.stage=='recon' then
+    local id=pick('^trail:'..q.nest.unit_number..':')
+    if id then q.trail,q.stage=id,'out' end
+  elseif q.stage=='out' then
+    local op,mid=mission(q.trail)
+    if op then q.op,q.mid,q.scout,q.stage=op,mid,op.scout,'trip' end
+  elseif q.stage=='trip' then
+    if follow(q) then return end
+    check(kind_count(counts(),'recon_returned','trail')==1 and q.scout.valid,'the trail scout did not return home',counts())
+    local book=bases.book(s,q.nest)
+    local c=card(book,q.target_id)
+    check(c and c.delivered and (c.guns or 0)>=1,'the defended sighting was not delivered',book.cards)
+    q.card,q.stage={seen=c.seen-q.start,delivered=c.delivered-q.start,guns=c.guns},'start'
+  elseif q.stage=='start' then
+    check(tick-q.start-q.card.delivered<=1800,'no assault started on the defended sighting',counts())
+    if not a then return end
+    check(a.card==q.target_id,'the assault aims at another card',{card=a.card,target=a.target_name})
+    q.started,q.stage={tick=a.started-q.start,exposure=a.exposure,floor=a.floor},'gather'
+  elseif q.stage=='gather' then
+    check(a,'the assault ended before it was ready',storage.fed_assaults.log)
+    new_hatchlings(q,base,tick)
+    q.eggs=math.max(q.eggs or 0,eggs)
+    if a.state=='ready' then
+      check(#q.hatched>0 and q.eggs>0,'the assault hatched no units from the bank',{eggs=q.eggs,hatched=#q.hatched})
+      q.ready={tick=a.ready-q.start,count=a.count,goal=a.goal,floor=a.floor,gathered=a.ready-a.started,
+        min_gathering=game.map_settings.unit_group.min_group_gathering_time}
+      q.stage='lead'
+    end
+  elseif q.stage=='lead' then
+    check(a and a.state=='ready','the ready assault ended before its lead launched',a and a.state)
+    local target=q.target_id
+    local id=pick('^lead:',function(id) return tonumber(id:match('^lead:%d+:(%d+):'))==target end)
+    if id then q.lead,q.stage=id,'launch' end
+  elseif q.stage=='launch' then
+    local op,mid=mission(q.lead)
+    check(op or (a and a.state=='ready'),'the chosen assault lead did not launch',a and a.state)
+    if op then
+      check(a and a.state=='launched' and a.op==mid,'the launched lead is not the assault\'s',a and a.state)
+      q.launched={tick=tick-q.start,size=a.size,mustered=op.large_lead==true}
+      q.stage='march'
+    end
+  elseif q.stage=='march' then
+    if a then return end
+    local row
+    for _,r in ipairs(storage.fed_assaults.log) do
+      if r.base==base.id and r.ended and r.card==q.target_id then row=r end
+    end
+    check(row and row.outcome~='cancelled','the launched assault did not end in a fight',row)
+    local status=counts()
+    check(status.assaults_started==1 and status.assaults_ready==1 and status.assaults_launched==1 and status.assaults_ended==1,
+      'the funnel did not count one assault through its end',status)
+    local lost=0
+    for _,n in pairs(status.by_kind.recon_lost or {}) do lost=lost+n end
+    check(lost==0 and q.scout.valid,'a scout was lost',status.by_kind.recon_lost)
+    pass{card=q.card,started=q.started,eggs=q.eggs,hatched=q.hatched,ready=q.ready,lead=q.lead,launched=q.launched,
+      ended={tick=row.ended-q.start,outcome=row.outcome,size=row.size,hits=row.hits,damage=row.damage,survivors=row.survivors},
+      target_destroyed=not q.target.valid,paid_objective_hits=status.paid_objective_hits,ticks=tick-q.start}
+  end
+end
+
 -- 8. A 0.11 save with an in-flight scout and booked fronts loads and continues.
 -- Phase save-011-old runs on the 0.11 game package and writes the checkpoint.
 local save_old={}
@@ -1378,6 +1490,7 @@ local variants={
   ['end-to-end']={end_to_end,16000},
   ['stock-starvation']={stock_starvation,16000},
   ['hatch-ground']={hatch_ground,8000},
+  ['assault']={assault_run,24000},
   ['save-011-old']={save_old,6000},
   ['save-011']={save_new,8000},
 }
