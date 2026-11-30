@@ -7,7 +7,13 @@ using EnemyDirector.Brain;
 namespace EnemyDirector.Setup;
 
 internal enum VaultChange { Keep, Replace, Remove }
-internal interface IProfileVault { string? Read(string target); void Write(string target,string secret); void Remove(string target); }
+internal interface IProfileVault
+{
+    string? Read(string target);
+    IReadOnlyList<string> List(string prefix);
+    void Write(string target,string secret);
+    void Remove(string target);
+}
 internal sealed class WindowsProfileVault : IProfileVault
 {
     [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
@@ -26,7 +32,32 @@ internal sealed class WindowsProfileVault : IProfileVault
     static extern bool CredWriteW(ref Credential credential, uint flags);
     [DllImport("advapi32.dll", CharSet=CharSet.Unicode, SetLastError=true, ExactSpelling=true)]
     static extern bool CredDeleteW(string target, uint type, uint flags);
+    [DllImport("advapi32.dll", CharSet=CharSet.Unicode, SetLastError=true, ExactSpelling=true)]
+    static extern bool CredEnumerateW(string filter, uint flags, out uint count, out IntPtr credentials);
+    [DllImport("advapi32.dll")] static extern void CredFree(IntPtr buffer);
+    [StructLayout(LayoutKind.Sequential)]
+    struct Entry { public uint Flags, Type; public IntPtr TargetName; }
     public string? Read(string target) => CredentialReader.Read(target);
+    public IReadOnlyList<string> List(string prefix)
+    {
+        if (!CredEnumerateW(prefix+"*", 0, out uint count, out var credentials))
+        {
+            if (Marshal.GetLastWin32Error()==1168) return [];
+            throw new IOException("Windows could not list the saved API keys.");
+        }
+        try
+        {
+            var targets=new List<string>((int)count);
+            for (int i=0;i<count;i++)
+            {
+                var entry=Marshal.PtrToStructure<Entry>(Marshal.ReadIntPtr(credentials,i*IntPtr.Size));
+                if (entry.Type==1 && Marshal.PtrToStringUni(entry.TargetName) is { } target &&
+                    target.StartsWith(prefix,StringComparison.OrdinalIgnoreCase)) targets.Add(target);
+            }
+            return targets;
+        }
+        finally { CredFree(credentials); }
+    }
     public void Write(string target,string secret)
     {
         IntPtr blob = Marshal.StringToCoTaskMemUni(secret);
@@ -161,45 +192,65 @@ internal sealed class ProfileFile
         catch { if (staged) vault.Remove(target!); throw; }
         if (change!=VaultChange.Keep && previous?.Credential is { } old) vault.Remove(old);
     }
-    // Keys saved before the product rename use the legacy Credential Manager prefix. Each one is
-    // copied to a new target, read back, committed, and only then removed; a failure at any step
-    // restores the file and every saved key, so the next start tries again.
+    // Keys saved before the product rename use the legacy Credential Manager prefix. A start copies
+    // each one to a new target, reads it back and commits profiles.json, but never deletes in the
+    // same run: the legacy entry goes on a later start, once profiles.json read fresh from disk
+    // references the new key. Unreferenced copies left by an interrupted run go the same way. A
+    // failed removal waits for the next start; a verified, committed key is never rolled back.
     internal static int MigrateLegacyCredentials(string directory,IProfileVault vault)
     {
-        static bool Legacy(JsonElement row) => Profile.Parse(row)?.Credential is { } target && Profile.IsLegacyCredential(target);
         var file=Open(directory);
-        if (!file.rows.Any(Legacy)) return 0;
+        var profiles=file.Profiles.ToList();
+        if (profiles.Count==0) return 0;
         using var gate=file.Lock();
-        int migrated=0;
+        int changed=0;
+        bool deferred=false;
+        var referenced=file.rows.Select(row=>Field.Text(row,"credentialTarget")).Where(t=>t.Length>0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        bool Unused(string target) => !referenced.Contains(target) && profiles.Any(p=>Profile.OwnsCredential(p.Id,target) &&
+            (!Profile.IsLegacyCredential(target) || p.Credential is { } current && !Profile.IsLegacyCredential(current)));
+        foreach (string target in Profile.CredentialScopes.SelectMany(vault.List).Distinct(StringComparer.OrdinalIgnoreCase).Where(Unused).ToList())
+        {
+            try { vault.Remove(target); changed++; }
+            catch (IOException) { deferred=true; }
+        }
         for (int i=0;i<file.rows.Count;i++)
         {
             if (Profile.Parse(file.rows[i]) is not { Credential: { } old } profile || !Profile.IsLegacyCredential(old) ||
                 vault.Read(old) is not { } secret) continue;
-            var previous=file.rows;
             string target=Profile.NewCredentialTarget(profile.Id);
-            var row=JsonNode.Parse(previous[i].GetRawText())!.AsObject();
+            var row=JsonNode.Parse(file.rows[i].GetRawText())!.AsObject();
             row["credentialTarget"]=target;
-            var next=new List<JsonElement>(previous);
+            var next=new List<JsonElement>(file.rows);
             next[i]=JsonSerializer.SerializeToElement(row);
-            bool staged=false, committed=false;
+            bool staged=false;
             try
             {
                 vault.Write(target,secret);
                 staged=true;
                 if (vault.Read(target)!=secret) throw new IOException("Windows could not verify the migrated API key.");
                 file.Commit(next);
-                committed=true;
-                vault.Remove(old);
             }
             catch
             {
-                if (committed) file.Commit(previous);
-                if (staged) vault.Remove(target);
+                // An unreferenced copy that cannot be removed now is found and removed on a later start.
+                if (staged) try { vault.Remove(target); } catch (IOException) { }
                 throw;
             }
-            migrated++;
+            changed++;
         }
-        return migrated;
+        if (deferred) throw new IOException("Setup could not remove an unused API key and retries on the next start.");
+        return changed;
+    }
+    // Runs before each host launch. A failure leaves every referenced key in place and never blocks
+    // the start; only fixed text reaches the setup log, never a target or a secret.
+    internal static void MigrateOnStart(string directory,IProfileVault vault,Action<string,string,Exception?> record)
+    {
+        try
+        {
+            if (MigrateLegacyCredentials(directory,vault)>0) record("credential-migration","completed",null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        { record("credential-migration","failed",ex); }
     }
     internal void Delete(string id,IProfileVault vault)
     {

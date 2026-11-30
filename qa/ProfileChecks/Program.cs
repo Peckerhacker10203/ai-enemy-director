@@ -4,26 +4,24 @@ using EnemyDirector.Brain;
 
 internal sealed class FakeVault : IProfileVault
 {
-    public readonly Dictionary<string,string> Secrets = new();
+    public readonly Dictionary<string,string> Secrets = new(StringComparer.OrdinalIgnoreCase);
     public bool FailWrites;
-    public Func<string,bool> CorruptRead = _ => false, FailRemove = _ => false;
-    public int Calls;
-    public string? Read(string target)
-    {
-        Calls++;
-        return !Secrets.TryGetValue(target,out var secret) ? null : CorruptRead(target) ? secret+"-altered" : secret;
-    }
+    public Func<string,bool> CorruptRead = _ => false, FailWrite = _ => false, FailRemove = _ => false;
+    public int Changes;
+    public string? Read(string target) =>
+        !Secrets.TryGetValue(target,out var secret) ? null : CorruptRead(target) ? secret+"-altered" : secret;
+    public IReadOnlyList<string> List(string prefix) =>
+        Secrets.Keys.Where(k => k.StartsWith(prefix,StringComparison.OrdinalIgnoreCase)).ToList();
     public void Write(string target,string secret)
     {
-        Calls++;
-        if (FailWrites) throw new IOException("Fixture vault refuses the write.");
+        if (FailWrites || FailWrite(target)) throw new IOException("Fixture vault refuses the write.");
         Secrets.Add(target,secret);
+        Changes++;
     }
     public void Remove(string target)
     {
-        Calls++;
         if (FailRemove(target)) throw new IOException("Fixture vault refuses the removal.");
-        Secrets.Remove(target);
+        if (Secrets.Remove(target)) Changes++;
     }
 }
 static class Program
@@ -84,7 +82,7 @@ static class Program
         finally { Directory.Delete(dir,true); }
     }
     // Releases before the product rename saved keys under the code-name prefix. profiles.json
-    // keeps the full target, so those keys must stay readable until the player replaces them.
+    // keeps the full target, so the host and the editor accept those keys until setup migrates them.
     static void LegacyCredentials(string dir)
     {
         string path = Path.Combine(dir,"profiles.json");
@@ -116,28 +114,39 @@ static class Program
             Profile.Load(dir)["saved"].Credential==replaced, "replacing a legacy key moves it to the product prefix and removes the old entry");
     }
     static string Canonical(string path) => JsonSerializer.Serialize(JsonDocument.Parse(File.ReadAllText(path)).RootElement);
-    // Setup moves keys saved under the legacy prefix before each host launch. Every failed step
-    // must leave the profile file and all saved keys as they were, so the next start retries.
+    static Dictionary<string,object> Row(string id,string? target,string url="https://endpoint.invalid/v1")
+    {
+        var row = new Dictionary<string,object>{ ["id"]=id, ["baseUrl"]=url, ["model"]="fixture" };
+        if (target != null) row["credentialTarget"]=target;
+        return row;
+    }
+    static string Target(string prefix,string id) => $"{prefix}/{id}/{Guid.NewGuid():N}";
+    // Setup copies keys saved under the legacy prefix before each host launch and removes the legacy
+    // entry only on a later start, once profiles.json read fresh from disk references the new key.
     static void LegacyMigration(string dir)
     {
+        const string Legacy = "GegnerKI", Current = "AI Enemy Director";
         string path = Path.Combine(dir,"profiles.json");
-        string legacyTarget = $"GegnerKI/saved/{Guid.NewGuid():N}", currentTarget = $"AI Enemy Director/current/{Guid.NewGuid():N}";
-        File.WriteAllText(path,JsonSerializer.Serialize(new object[]{
-            new Dictionary<string,object>{ ["id"]="saved", ["baseUrl"]="https://endpoint.invalid/v1", ["model"]="fixture",
-                ["vision"]=true, ["credentialTarget"]=legacyTarget },
-            new Dictionary<string,object>{ ["id"]="current", ["baseUrl"]="https://other.invalid/v1", ["model"]="fixture", ["credentialTarget"]=currentTarget },
+        string savedOld = Target(Legacy,"saved"), secondOld = Target(Legacy,"second"), currentKey = Target(Current,"current");
+        string ghost = Target(Legacy,"ghost"), foreign = "Other/saved/fixture", secondSpare = Target(Legacy,"second");
+        var savedRow = Row("saved",savedOld);
+        savedRow["vision"]=true;
+        File.WriteAllText(path,JsonSerializer.Serialize(new object[]{ savedRow, Row("second",secondOld), Row("current",currentKey,"https://other.invalid/v1"),
             new Dictionary<string,object>{ ["id"]="unrecognized", ["unknownField"]=42 } }));
-        var original = new Dictionary<string,string>{ [legacyTarget]="legacy-fixture-only-token", [currentTarget]="current-fixture-only-token" };
+        var original = new Dictionary<string,string>{ [savedOld]="saved-fixture-only-token", [secondOld]="second-fixture-only-token",
+            [currentKey]="current-fixture-only-token", [ghost]="ghost-fixture-only-token", [foreign]="foreign-fixture-only-token",
+            [secondSpare]="spare-fixture-only-token" };
         var vault = new FakeVault();
         foreach (var pair in original) vault.Secrets.Add(pair.Key,pair.Value);
         string before = Canonical(path);
-        void Intact(string step) => Check(Canonical(path)==before && vault.Secrets.Count==2 && original.All(p => vault.Secrets[p.Key]==p.Value) &&
-            Profile.Load(dir)["saved"].Credential==legacyTarget, $"a migration failure at {step} leaves the profiles and every key intact");
+        void Intact(string step) => Check(Canonical(path)==before && vault.Secrets.Count==original.Count &&
+            original.All(p => vault.Secrets.TryGetValue(p.Key,out var v) && v==p.Value) && Profile.Load(dir)["saved"].Credential==savedOld,
+            $"a migration failure at {step} leaves the profiles and every key intact");
         vault.FailWrites = true;
         Refuses(() => ProfileFile.MigrateLegacyCredentials(dir,vault));
         Intact("the new key write");
         vault.FailWrites = false;
-        vault.CorruptRead = target => target!=legacyTarget;
+        vault.CorruptRead = target => target.StartsWith(Current,StringComparison.Ordinal);
         Refuses(() => ProfileFile.MigrateLegacyCredentials(dir,vault));
         Intact("the read-back check");
         vault.CorruptRead = _ => false;
@@ -145,24 +154,69 @@ static class Program
         try { Refuses(() => ProfileFile.MigrateLegacyCredentials(dir,vault)); }
         finally { File.SetAttributes(path,FileAttributes.Normal); }
         Intact("the profile commit");
-        vault.FailRemove = target => target==legacyTarget;
+        using (new FileStream(path+".lock",FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None))
+            Refuses(() => ProfileFile.MigrateLegacyCredentials(dir,vault));
+        Intact("a profile lock held by another process");
+        vault.Secrets.Remove(savedOld);
+        vault.Secrets.Remove(secondOld);
+        Check(ProfileFile.MigrateLegacyCredentials(dir,vault)==0 && Canonical(path)==before, "unreadable legacy keys are left for the next start");
+        vault.Secrets.Add(savedOld,original[savedOld]);
+        vault.Secrets.Add(secondOld,original[secondOld]);
+
+        var stale = ProfileFile.Open(dir);
+        vault.FailWrite = target => target.StartsWith(Current+"/second/",StringComparison.Ordinal);
         Refuses(() => ProfileFile.MigrateLegacyCredentials(dir,vault));
-        Intact("the old key removal");
-        vault.FailRemove = _ => false;
-        vault.Secrets.Remove(legacyTarget);
-        Check(ProfileFile.MigrateLegacyCredentials(dir,vault)==0 && Canonical(path)==before && vault.Secrets.Count==1,
-            "an unreadable legacy key is left for the next start");
-        vault.Secrets.Add(legacyTarget,original[legacyTarget]);
-        Check(ProfileFile.MigrateLegacyCredentials(dir,vault)==1, "the legacy key is migrated on start");
+        vault.FailWrite = _ => false;
         var loaded = Profile.Load(dir);
-        string migrated = loaded["saved"].Credential!;
-        Check(migrated.StartsWith("AI Enemy Director/saved/",StringComparison.Ordinal) && !vault.Secrets.ContainsKey(legacyTarget) &&
-            vault.Secrets[migrated]==original[legacyTarget] && vault.Secrets[currentTarget]==original[currentTarget] && vault.Secrets.Count==2 &&
-            loaded["saved"].Vision && loaded["current"].Credential==currentTarget && File.ReadAllText(path).Contains("unknownField") &&
-            !File.ReadAllText(path).Contains("GegnerKI"), "migration moves only the legacy key and keeps every other field and row");
+        string savedNew = loaded["saved"].Credential!;
+        Check(savedNew.StartsWith(Current+"/saved/",StringComparison.Ordinal) && vault.Secrets[savedNew]==original[savedOld] &&
+            vault.Secrets.ContainsKey(savedOld) && loaded["second"].Credential==secondOld && vault.Secrets[secondOld]==original[secondOld] &&
+            vault.Secrets.Count==original.Count+1, "when the second legacy profile fails, the first stays migrated and the second keeps its row and key");
+        Refuses(() => stale.Save(new ProfileDraft("second","https://endpoint.invalid/v1","fixture",4096,7,false),"second",VaultChange.Keep,"",vault));
+        Refuses(() => stale.Delete("second",vault));
+        Check(Profile.Load(dir)["second"].Credential==secondOld, "an editor opened before the migration refuses to save or delete");
+
+        Check(ProfileFile.MigrateLegacyCredentials(dir,vault)==2, "the next start removes one legacy key and migrates the other");
+        loaded = Profile.Load(dir);
+        string secondNew = loaded["second"].Credential!;
+        Check(!vault.Secrets.ContainsKey(savedOld) && vault.Secrets.ContainsKey(secondOld) && vault.Secrets[secondNew]==original[secondOld] &&
+            loaded["saved"].Credential==savedNew && loaded["saved"].Vision && loaded["current"].Credential==currentKey &&
+            vault.Secrets.ContainsKey(ghost) && vault.Secrets.ContainsKey(foreign) && vault.Secrets.ContainsKey(secondSpare) &&
+            File.ReadAllText(path).Contains("unknownField"),
+            "a legacy key is removed only after a fresh profile file references its new key; other rows and foreign keys stay");
+        Check(ProfileFile.MigrateLegacyCredentials(dir,vault)==2 && !vault.Secrets.ContainsKey(secondOld) && !vault.Secrets.ContainsKey(secondSpare) &&
+            !File.ReadAllText(path).Contains(Legacy), "the following start removes the legacy keys of the profile that now references its new key");
         string after = File.ReadAllText(path);
-        int calls = vault.Calls;
-        Check(ProfileFile.MigrateLegacyCredentials(dir,vault)==0 && vault.Calls==calls && File.ReadAllText(path)==after,
-            "a second start finds nothing to migrate and touches neither the file nor the vault");
+        int changes = vault.Changes;
+        Check(ProfileFile.MigrateLegacyCredentials(dir,vault)==0 && vault.Changes==changes && File.ReadAllText(path)==after &&
+            vault.Secrets.Count==5, "a finished migration changes neither the file nor the vault");
+
+        // A crash after the new write leaves an unreferenced copy; one after the commit leaves the legacy entry.
+        string orphanCopy = Target(Current,"saved"), crashedOld = Target(Legacy,"current");
+        vault.Secrets.Add(orphanCopy,"interrupted-fixture-only-token");
+        vault.Secrets.Add(crashedOld,original[currentKey]);
+        Check(ProfileFile.MigrateLegacyCredentials(dir,vault)==2 && !vault.Secrets.ContainsKey(orphanCopy) && !vault.Secrets.ContainsKey(crashedOld) &&
+            vault.Secrets[savedNew]==original[savedOld] && vault.Secrets[currentKey]==original[currentKey] && File.ReadAllText(path)==after,
+            "a later start removes copies and legacy entries left by an interrupted run");
+        string pendingOld = Target(Legacy,"saved");
+        vault.Secrets.Add(pendingOld,original[savedOld]);
+        vault.FailRemove = target => target==pendingOld;
+        Refuses(() => ProfileFile.MigrateLegacyCredentials(dir,vault));
+        Check(vault.Secrets.ContainsKey(pendingOld) && vault.Secrets[savedNew]==original[savedOld] && Profile.Load(dir)["saved"].Credential==savedNew,
+            "a failed removal keeps the verified new key and is deferred");
+        vault.FailRemove = _ => false;
+        Check(ProfileFile.MigrateLegacyCredentials(dir,vault)==1 && !vault.Secrets.ContainsKey(pendingOld), "the next start completes the deferred removal");
+
+        var records = new List<(string Operation,string Result,Exception? Failure)>();
+        void Record(string operation,string result,Exception? failure) => records.Add((operation,result,failure));
+        ProfileFile.MigrateOnStart(dir,vault,Record);
+        Check(records.Count==0, "a start with nothing to migrate writes no log line");
+        vault.Secrets.Add(pendingOld,original[savedOld]);
+        vault.FailRemove = target => target==pendingOld;
+        ProfileFile.MigrateOnStart(dir,vault,Record);
+        vault.FailRemove = _ => false;
+        ProfileFile.MigrateOnStart(dir,vault,Record);
+        Check(records.Count==2 && records[0] is ("credential-migration","failed",IOException) && records[1] is ("credential-migration","completed",null),
+            "the start wrapper records only fixed outcomes and never blocks the start");
     }
 }

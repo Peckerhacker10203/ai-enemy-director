@@ -160,15 +160,6 @@ internal static class Program
         }
     }
 
-    // A failed migration leaves profiles and keys as they were and must not block the game;
-    // the next start retries it. Only fixed text reaches the log, never a target or secret.
-    static void MigrateCredentials(string data)
-    {
-        try
-        {
-            if (ProfileFile.MigrateLegacyCredentials(data,new WindowsProfileVault())>0) HostSupport.Record(data,"credential-migration","completed");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
-        { HostSupport.Record(data,"credential-migration","failed",ex); }
-    }
+    static void MigrateCredentials(string data) =>
+        ProfileFile.MigrateOnStart(data,new WindowsProfileVault(),(operation,result,failure)=>HostSupport.Record(data,operation,result,failure));
 }
