@@ -17,7 +17,7 @@ Load a map with hostile nests on Nauvis. Open **AI Enemy Director** and look for
 
 The **scout biter** is the colony's eyes: fast, fragile, harmless and able to see 40 tiles. It never joins native attacks. Each colony keeps a small stock of scouts.
 
-On Medium and above, a nest that measures your pollution can send a scout up the rising trail, up to about 380 tiles out. At a defended line, the scout walks along it outside turret reach and looks for a weak point. Back home, a building it saw can become a full-size raid for 60 seconds after delivery. The raid marches through the reported gap, if there is one, and confirms its target on arrival. Scouting has its own slots and recon credits, so it never delays a raid. [The scouting loop in detail](https://github.com/Peckerhacker10203/ai-enemy-director-WIP-/blob/main/docs/How-the-director-works.md#the-scouting-loop)
+On Medium and above, a nest that measures your pollution can send a scout up the rising trail, up to about 380 tiles out. At a defended line, the scout walks along it outside turret reach and looks for a weak point. Back home, a building it saw can draw a full-size raid if the group can reach it within 60 seconds of the delivery. The raid marches through the reported gap, if there is one, and confirms its target on arrival. Scouting has its own slots and recon credits, so it never delays a raid. [The scouting loop in detail](https://github.com/Peckerhacker10203/ai-enemy-director-WIP-/blob/main/docs/How-the-director-works.md#the-scouting-loop)
 
 ## How do I stop enemy scouts?
 

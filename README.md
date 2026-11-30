@@ -10,7 +10,7 @@ Factorio 2.0 and 2.1 · Nauvis, with or without Space Age · models run locally 
 
 - **Scouts find the factory.** On Medium and above, a nest that measures your pollution can send a scout up the rising trail, up to about 380 tiles out. It sees 40 tiles, keeps clear of every turret it has seen and walks home along its own trail.
 - **Walls get searched.** A scout that reaches a defended line follows it outside turret reach and reports weak points: a stretch of at least 24 tiles that no seen turret covers, or a building no seen turret protects.
-- **Sightings become raids.** A delivered sighting supports a full-size raid for 60 seconds. The group marches through the reported gap, if there is one, and confirms the target on arrival before it attacks. If a turret covers the gap by then, it turns back.
+- **Sightings become raids.** A delivered sighting can draw a full-size raid if the group can reach the target within 60 seconds of the delivery. The group marches through the reported gap, if there is one, and confirms the target on arrival before it attacks. If a turret covers the gap by then, it turns back.
 - **Losses teach the colony.** A base that loses a scout avoids that heading for five minutes. After two losses on similar headings, the next scout can come with up to four escorts that absorb fire.
 - **Nests work as a base.** Nests close together share one notebook of sightings, turrets and weak points, and raid together.
 - **Scouting never blocks a raid.** Reconnaissance has its own slots and its own recon credits, so the colony can look and attack at the same time.
