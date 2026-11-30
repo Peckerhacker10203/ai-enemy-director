@@ -28,7 +28,7 @@ Deny them information. A scout on the pollution trail keeps at least 8 tiles bey
 - about 2 tiles behind flamethrower turrets,
 - nothing behind rocket turrets.
 
-Stretches of at least 24 tiles that no turret covers, and buildings no turret covers, are exactly what scouts report. Close those gaps and keep outposts inside coverage. Combat robots, vehicles, spidertrons and you can still catch a scout, and a killed scout reports nothing. Its base avoids that heading for five minutes, and after two losses on similar headings the next scout may come with up to four ordinary units that absorb fire but do not fight.
+Stretches of at least 24 tiles that lie more than 8 tiles outside every seen turret's reach, and buildings no seen turret covers, are exactly what scouts report. Close those gaps and keep outposts inside coverage. Combat robots, vehicles, spidertrons and you can still catch a scout, and a killed scout reports nothing. Its base avoids that heading for five minutes, and after two losses on similar headings the next scout may come with up to four ordinary units that absorb fire but do not fight.
 
 ## What should I expect on Standard or Deathworld?
 
