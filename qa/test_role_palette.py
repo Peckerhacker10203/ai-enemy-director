@@ -94,6 +94,15 @@ class RolePaletteTests(unittest.TestCase):
         clash = [line for line in found if line.startswith("FAIL icons sharing __base__/graphics/icons/big-biter.png:")]
         self.assertTrue(any("fed-scout-biter-3 #" in line and "fed-tank-biter-3 #" in line for line in clash), found)
 
+    def test_a_unit_the_role_table_does_not_know(self):
+        roles = self.path / "roles.lua"
+        old = "local owner=owners[name]"
+        self.assertEqual(TABLE.count(old), 1)
+        roles.write_text(TABLE.replace(old, 'local owner=name~="fed-scout-biter-2" and owners[name]'), encoding="utf-8")
+        names = [icon[0] for icon in palette.built_icons(roles)]
+        self.assertNotIn("fed-scout-biter-2", names)
+        self.assertIn("fed-scout-biter-3", names)
+
     def test_a_fixture_that_misses_a_vanilla_unit(self):
         fixture = json.loads(palette.FIXTURE.read_text(encoding="utf-8"))
         del fixture["tints"]["behemoth-spitter"]

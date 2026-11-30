@@ -179,7 +179,7 @@ def built_icons(roles_path):
     icons = []
     for name, unit in sorted(raw.unit.items()):
         owner = roles.of(name)
-        if owner[0] is None:
+        if owner is None:
             continue
         layer = unit.icons[1] if unit.icons is not None else None
         picture = unit.icon if layer is None else layer.icon
