@@ -1,4 +1,76 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.20.21
+Date: 2026-11-30
+  Major Features:
+    - Enemy bases on Nauvis now scout before they raid. Pale scouts follow your pollution to the factory, probe your defenses for gaps and carry what they saw home, and every delivered sighting can become a full-size raid. Your only counter is to deny them information.
+    - Added the pale scout biter. It is fast and fragile, sees 40 tiles, deals no damage and never joins native attacks.
+  Features:
+    - On Medium and above, nests that measure your pollution can send long-range scouts up the rising pollution trail, up to about 380 tiles out. A trail scout keeps at least 8 tiles beyond the reach of every turret it has seen, turns home the first time it is hit and walks back along its own trail. Easy keeps short scouting trips.
+    - A scout that meets a defended line follows it outside turret reach and looks for weak points: a stretch of 24 tiles or more between two seen turrets that lies at least 8 tiles outside every seen turret's reach, or a building no seen turret covers. A scout whose time runs out while it has a clear way to look through a gap it found gets one extension to take that look.
+    - A delivered sighting can draw a full-size raid if the group can reach the target within 60 seconds of the delivery. A target the scout saw behind a gap is tied to that gap, so the raid marches through it. The group confirms its target on arrival and turns back if a turret now covers the gap.
+    - Nests close together form an enemy base. Its nests share one notebook of sightings, turrets, weak points and lost routes, a returning scout reports at whichever living nest is nearest, and the base raids together.
+    - A base that loses a scout avoids that heading for five minutes. After two losses on similar headings, the next scout can come with up to four ordinary escorts that absorb fire but do not fight. When every heading has a recent loss, trail scouts keep 16 tiles beyond turret reach instead of 8.
+    - Each colony keeps a minimum scout stock (Easy 1, Medium 2, Hard 2, Nightmare 3) and hatches a clutch of two when it drops below. While the stock is below six, Liquid can choose to breed another clutch.
+    - Admin support reports show the recon budget and the scouting funnel: missions launched, returned and lost, sightings delivered, leads offered, departed and confirmed, and hits by paid groups on their assigned objectives.
+  Changes:
+    - Reconnaissance has its own slots (Easy 1, Medium 2, Hard 2, Nightmare 3) and its own recon credits: one every 30 seconds, up to 4, 6, 8 or 10. A scouting trip costs one credit and a clutch of two scouts costs two. Scouting no longer takes a raid front, counts as a raid in progress or delays the next raid.
+    - While the scout stock is below its minimum, the price of the next clutch is held back, so steady scouting can no longer starve the stock.
+    - Long-range scouts start only from nests whose ground leads away from them. A polluted nest on an island no longer spends its scouts on trails that cannot leave it.
+    - A scout brings home every building it saw, up to 24 per trip, ranked by the turrets it saw covering each one. It no longer turns back at its first sighting: it turns home when it sees an unguarded building worth attacking, when its time runs short or when its route ends. Walls and turrets are no longer reported as raid targets.
+    - Scouting parties, escorts included, no longer stop to fight on their walks.
+    - When your combat mods change, a base forgets the weak points and turret sightings it measured under the old weapons.
+    - The Windows host and setup now use the AI Enemy Director name.
+    - The host log records failures as fixed messages and never contains file paths or user data.
+  Bugfixes:
+    - Fixed scouts and groups stopping a few tiles short of home or a waypoint and never delivering. Every party now walks home to a free tile next to its spawner.
+    - Fixed groups standing still after a failed or interrupted walk. Orders are re-issued up to twice. A mission then observes from where it stands or turns home, and an operation ends.
+    - Fixed scouts being lost when a blocked path broke up their group. A blocked scout now regroups with the escorts in sight and turns home with its report.
+    - Fixed missions and raids being cut short by time spent mustering or travelling. Missions get a deadline from their planned route, and a raid's attack time starts with its attack order.
+    - Fixed long trips running out of time on the way home. Timing windows now use the pace enemy groups actually keep, not their top speed.
+    - Fixed nests forgetting what their scouts had reported on maps with many nests. Nests with active missions or fresh reports are never forgotten.
+    - Fixed brood animals whose home nest died staying in the colony's stock for good, which slowly filled it in long games. They now move to the nearest living nest of their base.
+  Info:
+    - This is the Factorio 2.1 edition of the 0.20 update, for Factorio 2.1.25 and later 2.1 patches.
+    - Solo players and multiplayer hosts must download the new Windows host ZIP 0.20.21 from GitHub Releases and run its Start.cmd. The 0.11 host does not work with 0.20. Joining players need only the game mod.
+    - Back up your save before updating. Saves from 0.11 keep their scouts in flight, recalls, bookings, credits and sightings. Walls and turrets that 0.11 kept as raid targets are dropped.
+    - Mother Brain stays optional and off by default. Saved Mother Brain API keys keep working. They move to the new name automatically from the next host update on, once both host versions the setup keeps carry it. If you copied a host data folder into a second installation, enter the API key again in that copy after its first start.
+---------------------------------------------------------------------------------------------------
+Version: 0.20.20
+Date: 2026-11-30
+  Major Features:
+    - Enemy bases on Nauvis now scout before they raid. Pale scouts follow your pollution to the factory, probe your defenses for gaps and carry what they saw home, and every delivered sighting can become a full-size raid. Your only counter is to deny them information.
+    - Added the pale scout biter. It is fast and fragile, sees 40 tiles, deals no damage and never joins native attacks.
+  Features:
+    - On Medium and above, nests that measure your pollution can send long-range scouts up the rising pollution trail, up to about 380 tiles out. A trail scout keeps at least 8 tiles beyond the reach of every turret it has seen, turns home the first time it is hit and walks back along its own trail. Easy keeps short scouting trips.
+    - A scout that meets a defended line follows it outside turret reach and looks for weak points: a stretch of 24 tiles or more between two seen turrets that lies at least 8 tiles outside every seen turret's reach, or a building no seen turret covers. A scout whose time runs out while it has a clear way to look through a gap it found gets one extension to take that look.
+    - A delivered sighting can draw a full-size raid if the group can reach the target within 60 seconds of the delivery. A target the scout saw behind a gap is tied to that gap, so the raid marches through it. The group confirms its target on arrival and turns back if a turret now covers the gap.
+    - Nests close together form an enemy base. Its nests share one notebook of sightings, turrets, weak points and lost routes, a returning scout reports at whichever living nest is nearest, and the base raids together.
+    - A base that loses a scout avoids that heading for five minutes. After two losses on similar headings, the next scout can come with up to four ordinary escorts that absorb fire but do not fight. When every heading has a recent loss, trail scouts keep 16 tiles beyond turret reach instead of 8.
+    - Each colony keeps a minimum scout stock (Easy 1, Medium 2, Hard 2, Nightmare 3) and hatches a clutch of two when it drops below. While the stock is below six, Liquid can choose to breed another clutch.
+    - Admin support reports show the recon budget and the scouting funnel: missions launched, returned and lost, sightings delivered, leads offered, departed and confirmed, and hits by paid groups on their assigned objectives.
+  Changes:
+    - Reconnaissance has its own slots (Easy 1, Medium 2, Hard 2, Nightmare 3) and its own recon credits: one every 30 seconds, up to 4, 6, 8 or 10. A scouting trip costs one credit and a clutch of two scouts costs two. Scouting no longer takes a raid front, counts as a raid in progress or delays the next raid.
+    - While the scout stock is below its minimum, the price of the next clutch is held back, so steady scouting can no longer starve the stock.
+    - Long-range scouts start only from nests whose ground leads away from them. A polluted nest on an island no longer spends its scouts on trails that cannot leave it.
+    - A scout brings home every building it saw, up to 24 per trip, ranked by the turrets it saw covering each one. It no longer turns back at its first sighting: it turns home when it sees an unguarded building worth attacking, when its time runs short or when its route ends. Walls and turrets are no longer reported as raid targets.
+    - Scouting parties, escorts included, no longer stop to fight on their walks.
+    - When your combat mods change, a base forgets the weak points and turret sightings it measured under the old weapons.
+    - The Windows host and setup now use the AI Enemy Director name.
+    - The host log records failures as fixed messages and never contains file paths or user data.
+  Bugfixes:
+    - Fixed scouts and groups stopping a few tiles short of home or a waypoint and never delivering. Every party now walks home to a free tile next to its spawner.
+    - Fixed groups standing still after a failed or interrupted walk. Orders are re-issued up to twice. A mission then observes from where it stands or turns home, and an operation ends.
+    - Fixed scouts being lost when a blocked path broke up their group. A blocked scout now regroups with the escorts in sight and turns home with its report.
+    - Fixed missions and raids being cut short by time spent mustering or travelling. Missions get a deadline from their planned route, and a raid's attack time starts with its attack order.
+    - Fixed long trips running out of time on the way home. Timing windows now use the pace enemy groups actually keep, not their top speed.
+    - Fixed nests forgetting what their scouts had reported on maps with many nests. Nests with active missions or fresh reports are never forgotten.
+    - Fixed brood animals whose home nest died staying in the colony's stock for good, which slowly filled it in long games. They now move to the nearest living nest of their base.
+  Info:
+    - This is the Factorio 2.0 edition of the 0.20 update, for Factorio 2.0.77.
+    - Solo players and multiplayer hosts must download the new Windows host ZIP 0.20.20 from GitHub Releases and run its Start.cmd. The 0.11 host does not work with 0.20. Joining players need only the game mod.
+    - Back up your save before updating. Saves from 0.11 keep their scouts in flight, recalls, bookings, credits and sightings. Walls and turrets that 0.11 kept as raid targets are dropped.
+    - Mother Brain stays optional and off by default. Saved Mother Brain API keys keep working. They move to the new name automatically from the next host update on, once both host versions the setup keeps carry it. If you copied a host data folder into a second installation, enter the API key again in that copy after its first start.
+---------------------------------------------------------------------------------------------------
 Version: 0.11.21
 Date: 2026-11-29
   Changes:
