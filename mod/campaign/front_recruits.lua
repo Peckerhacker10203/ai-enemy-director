@@ -154,14 +154,19 @@ end
 
 -- A lead is a raid of normal capacity that must arrive within the window
 -- its card's delivery opened. Only a dated report can be confirmed after a
--- muster, so a lead without one takes at most six.
+-- muster, so a lead without one takes at most six. A lead that walks into
+-- seen fire musters first and needs at least one recruit for every seen
+-- turret on its way; otherwise it is not sent ('exposed').
 function front.lead_capacity(s,spec,tick,rules,cache)
   local count,units=front.capacity(s,spec.nest,spec.report,tick,rules,cache,spec.front)
   if not spec.report then count=math.min(6,count) end
+  if count==0 then return 0 end
+  local exposure=intel.lead_exposure(s,spec,tick)
+  if exposure>0 and (not spec.report or count<math.max(7,exposure)) then return 0,'exposed' end
   -- The group forms from the first selected units; only they march.
   local marching={}
   for i=1,math.min(count,#units) do marching[i]=units[i] end
-  if count>0 and tick+90+travel_ticks(spec,marching)<=spec.fresh_until then return count end
+  if tick+90+travel_ticks(spec,marching)<=spec.fresh_until then return count end
   return 0
 end
 

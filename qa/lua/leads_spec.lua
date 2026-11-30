@@ -199,6 +199,54 @@ lead_raid(true)
 lead_raid('carrier')
 print('PASS a lead takes the normal raid capacity, launches 5 without a muster, outlives its carrier and confirms its goal on arrival')
 
+-- The 2.1 megabase: every lead marched one to four recruits through 20 or
+-- more seen turrets to a goal seen under 4 to 10 guns and died at the first
+-- turret's reach. A lead counts the base's current defense sightings whose
+-- reach covers its straight march, and never fewer than the card's own guns
+-- at the goal; walking into seen fire it musters at least seven and one
+-- recruit for every such turret, or it is not offered.
+do
+  local function equal(v,w,label) assert(v==w,label..' expected '..tostring(w)..' got '..tostring(v)) end
+  local function sighting(id,x,y,seen) return {id=id,name='gun-turret',type='ammo-turret',position=point(x,y),reach=18,seen=seen} end
+  local f,s,n,target,rules,opts,state=world(8)
+  local garrison=(rules.reserve and 3 or 2)+require('campaign.colonies').garrison(n)
+  for _=1,5+garrison-8 do f.guard(n,'small-biter') end
+  local function lead_at(tick)
+    for _,v in ipairs(intel.propose(s,n,tick,rules)) do if v.kind=='lead' and v.contact_id==target.unit_number then return v end end
+  end
+  local spec=assert(lead_at(900),'the delivered assembler yielded no lead')
+  local offer=budget.offer(state,rules,900,0,false)
+  local open=fronts.lead_capacity(s,spec,900,offer,{})
+  assert(open>0 and open<7,'the scene needs an open lead below a muster, got '..open)
+  local book=bases.book(s,n)
+  equal(intel.lead_exposure(s,spec,900),0,'exposure of an unguarded march')
+  -- Off the march, out of date, or on it: only the current sighting on the march counts.
+  book.defenses={sighting(9001,80,40,800),sighting(9002,80,5,900-9601),sighting(9003,80,5,800)}
+  equal(intel.lead_exposure(s,spec,900),1,'exposure of a march past one current turret')
+  local count,refusal=fronts.lead_capacity(s,spec,900,offer,{})
+  assert(count==0 and refusal=='exposed','a lead of '..open..' was sized into seen fire')
+  planner.model_operation(offer,900,opts)
+  for _,v in ipairs(s.proposed or {}) do assert(v.kind~='lead','an exposed lead below a muster was offered') end
+  equal(s.raid_reviews[#s.raid_reviews].lead_exposed,1,'exposed lead review reason')
+  -- The card's own guns at the goal count when the book has fewer sightings.
+  book.defenses={}
+  local card
+  for _,c in ipairs(book.cards) do if c.id==target.unit_number then card=c end end
+  card.guns=3
+  equal(intel.lead_exposure(s,spec,900),3,'exposure from the guns the card saw at its goal')
+  card.guns=0
+  -- Enough recruits for a muster and every turret on the way: the lead is sized.
+  for _=1,8 do f.guard(n,'small-biter') end
+  book.defenses={sighting(9003,80,5,800)}
+  count=fronts.lead_capacity(s,spec,900,offer,{})
+  assert(count>=7,'a muster-sized lead into one seen turret was refused, got '..count)
+  for i=1,count do book.defenses[i]=sighting(9100+i,i*150/(count+1),2,800) end
+  equal(intel.lead_exposure(s,spec,900),count,'exposure of a march past every placed turret')
+  assert(fronts.lead_capacity(s,spec,900,offer,{})==count,'a lead with one recruit per seen turret was refused')
+  book.defenses[count+1]=sighting(9200,140,3,800)
+  assert(fronts.lead_capacity(s,spec,900,offer,{})==0,'a lead with fewer recruits than seen turrets was sized')
+end
+print('PASS a lead into seen fire musters at least seven and one recruit for every seen turret on its march, or is not offered')
 
 -- Every launched party ends in exactly one counted outcome: a scout that
 -- returns, a lead handed over to an operation, a second scout and the

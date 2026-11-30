@@ -793,9 +793,9 @@ function planner.model_operation(offer,tick,options,gate)
               -- A lead is a full raid: it takes the normal raid capacity, and
               -- more than six gather at a muster point first.
               if spec.kind=='lead' and engagements.goal_available(s,spec.contact_id) then
-                local count=front_recruits.lead_capacity(s,spec,tick,offer,stock)
+                local count,refusal=front_recruits.lead_capacity(s,spec,tick,offer,stock)
                 if count>0 then spec.capacity,spec.limit=count,count
-                else count_reason(review,'lead_no_capacity') end
+                else count_reason(review,refusal=='exposed' and 'lead_exposed' or 'lead_no_capacity') end
                 if spec.report and count>6 then
                   spec.label=string.format("Muster %d for reported %s (%s) at %d,%d; confirm on arrival",count,
                     spec.report.name,spec.purpose or spec.report.type,math.floor(spec.report.position.x),math.floor(spec.report.position.y))

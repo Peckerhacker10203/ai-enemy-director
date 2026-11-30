@@ -112,6 +112,19 @@ end
 function trail.covered(defenses,p) return covers(defenses,p,weak_margin) end
 -- A point lies within a seen turret's reach.
 function trail.in_reach(turrets,p) return covers(turrets,p,0) end
+-- The seen turrets whose reach a straight walk along the path enters.
+function trail.exposure(turrets,path)
+  local count=0
+  for _,turret in ipairs(turrets) do
+    for i=1,#path-1 do
+      if segment_gap2(path[i],path[i+1],turret.position)<turret.reach^2-slack then
+        count=count+1
+        break
+      end
+    end
+  end
+  return count
+end
 
 -- The lost routes still recent at the tick, newest first as the notebook keeps them.
 function trail.recent_losses(routes,tick)

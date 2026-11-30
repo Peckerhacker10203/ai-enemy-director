@@ -474,6 +474,23 @@ function intel.current_report(s,v,tick)
       and dist(current.position,old.position)==0 then return current end
 end
 
+-- The fire a lead knows it walks into: the base's current defense sightings
+-- whose reach covers its straight march from the origin through its via
+-- point to the goal, and never fewer guns than the card's own sighting saw
+-- at the goal.
+function intel.lead_exposure(s,v,tick)
+  local book=bases.book(s,v.nest)
+  if not book then return 0 end
+  local seen={}
+  for _,sighting in ipairs(book.defenses) do
+    if tick-sighting.seen<=report_ticks then seen[#seen+1]=sighting end
+  end
+  local path={v.nest.position,v.position}
+  if v.final_position then path[#path+1]=v.final_position end
+  local card=get(book.cards,v.contact_id)
+  return math.max(trail.exposure(seen,path),card and card.guns or 0)
+end
+
 local function visited(report,id)
   for _,nest in ipairs(report.trail) do if nest==id then return true end end
   return false
