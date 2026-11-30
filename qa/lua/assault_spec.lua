@@ -614,6 +614,8 @@ do
   w.step(1200)
   assert(not storage.fed_assaults.bases[a.base],'an assault without any card went on')
   equal(storage.fed_assaults.cancelled.target,1,'cancelled for its target')
+  local log=storage.fed_assaults.log
+  equal(log[#log].retargets,2,'the logged retargets')
 end
 print('PASS an assault turns to the freshest card of its sector, then to the weakest approach, and ends with neither')
 
@@ -634,6 +636,7 @@ do
   equal(a.state,'gathering','an assault went on its old card while a fresher card of its sector held')
   equal(a.card,5003,'the fresher card of the sector')
   equal(a.reaims,1,'re-aims')
+  equal(assault.status().active[1].reaims,1,'the reported re-aims')
   equal(a.started,240,'the gathering clock')
   for tick=5820,10500,60 do w.step(tick) end
   equal(a.state,'gathering','an assault went before its new card ran short')

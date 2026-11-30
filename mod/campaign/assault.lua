@@ -78,6 +78,7 @@ local function note(a,row)
   local log=state().log
   if #log>=log_rows then table.remove(log,1) end
   row.base,row.card,row.target,row.exposure,row.started,row.sector=a.base,a.card,a.target_name,a.exposure,a.started,a.sector
+  row.retargets,row.reaims=a.retargets,a.reaims
   log[#log+1]=row
 end
 
@@ -407,7 +408,7 @@ function assault.status()
   for _,id in ipairs(ordered.keys(a.bases)) do
     local row=a.bases[id]
     active[#active+1]={base=id,state=row.state,card=row.card,target=row.target_name,sector=row.sector,exposure=row.exposure,floor=row.floor,
-      goal=row.goal,count=row.count,size=row.size,started=row.started}
+      goal=row.goal,count=row.count,size=row.size,started=row.started,retargets=row.retargets,reaims=row.reaims}
   end
   return {active=active,log=a.log,cancelled=a.cancelled}
 end
