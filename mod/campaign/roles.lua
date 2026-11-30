@@ -128,7 +128,7 @@ local TIERS={
 -- the overlay darkens the edge the way vanilla's tint2 does. The vanilla biter
 -- and the normal spitter's tiers 1-4 keep their vanilla tints.
 local TINTS={
-  scout={"#e3f0f4","#ccdadd","#b6c3c7","#a1adb1","#1d2527",accent="#ccdadd"},
+  scout={"#e4f1f5","#ccdadd","#b6c3c7","#a1adb1","#1d2527",accent="#ccdadd"},
   tank={"#5c6a76","#4a5661","#3b464f","#2d363d","#1f2429",accent="#4a5661"},
   runner={"#c79135","#ad7e2d","#936b26","#7a581f","#27231e",accent="#ad7e2d"},
   swarm={"#d96b56","#b65946","#954738","#76362a","#292220",accent="#b65946"},
