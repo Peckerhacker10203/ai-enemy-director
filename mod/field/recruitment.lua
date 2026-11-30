@@ -14,6 +14,12 @@ function groups.pledged(id)
   for _,m in pairs(colonies and colonies.missions or {}) do if m.members and m.members[id] then return m end end
 end
 
+-- The unit leaves the party it was pledged to.
+function groups.unpledge(party,id)
+  if party.recruits then party.recruits[id]=nil end
+  if party.members then party.members[id]=nil end
+end
+
 -- Scouts serve reconnaissance only: raids, leads, defense and colony jobs never take them.
 function groups.eligible(unit, nest, defending_against, allowed)
   if not (unit.valid and brood.role(unit.name) and unit.force == nest.force and unit.active)

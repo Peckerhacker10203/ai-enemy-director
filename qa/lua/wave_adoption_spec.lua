@@ -182,6 +182,13 @@ do
     'an orphaned recruit was not freed')
   assert(not scout.commandable.parent_group and scout.commandable.command.type==defines.command.stop,
     'an orphaned scout was not released to its nest')
+  -- The freed recruit is no longer pledged to the vanished party: the next
+  -- gathering group takes it as an ordinary unit.
+  local recruitment=require('field.recruitment')
+  assert(not recruitment.pledged(orphan.unit_number) and not recruitment.pledged(scout.unit_number),
+    'a freed recruit stayed pledged to its vanished party')
+  local next_wave=gathered(vanilla{orphan,unit(home)},35)
+  assert(next_wave and next_wave.members[orphan.unit_number],'a freed recruit was freed again at the next gathering')
   s.missions={}
 end
 print('PASS a recruit whose party is gone leaves the gathered group as a free unit')

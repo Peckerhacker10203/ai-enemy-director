@@ -61,17 +61,20 @@ end
 
 -- A unit that belongs to reconnaissance or another Director party is kept out
 -- of waves: one with a script-driven party group stays with it; one pledged
--- to a party is given a group command back to that party's group, or leaves
--- as a free unit when that group is gone; a scout pledged to no party leaves
--- as a free unit. True when the unit was kept out. is_wave(group) names the
--- commanded waves, whose script flag is never read.
+-- to a party is given a group command back to that party's group, or, when
+-- that group is gone, leaves the party and goes as a free unit; a scout
+-- pledged to no party leaves as a free unit. True when the unit was kept
+-- out. is_wave(group) names the commanded waves, whose script flag is never
+-- read.
 function adoption.guard(unit,tick,is_wave)
   local parent=unit.commandable.parent_group
   if parent and parent.valid and not is_wave(parent) and parent.is_script_driven then return true end
   local party=groups.pledged(unit.unit_number)
   if party then
     local home=party.group
-    if not (home and home.valid) then free(unit,tick)
+    if not (home and home.valid) then
+      groups.unpledge(party,unit.unit_number)
+      free(unit,tick)
     elseif home~=parent then
       unit.commandable.set_command{type=defines.command.group,group=home,use_group_distraction=true}
     end
