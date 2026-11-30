@@ -364,7 +364,7 @@ function assault.update(s,tick,rules,nursery)
           -- witness window outranks vanilla's minimum gathering.
           local maxed=gathered>=unit_group.max_group_gathering_time
           local last_update=tick+60>last
-          if last_update and not maxed and reaim(s,a,base,tick,rules,unit_group,units) then
+          if last_update and not maxed and not (full and count>=a.floor) and reaim(s,a,base,tick,rules,unit_group,units) then
             a.count=count
           else
             local late=maxed or last_update

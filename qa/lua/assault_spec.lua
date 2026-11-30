@@ -1007,3 +1007,30 @@ do
   equal(brood.assault_eggs(a.base),0,'a clutch due after the last update')
 end
 print('PASS no clutch starts that would hatch after the last update')
+
+-- Fix round 3, M-3: an assault full at its floor on its last update goes,
+-- even before the minimum gathering time, instead of re-aiming at a fresher
+-- card of its sector. Early bank of 20: floor 6, full with six. Its target is
+-- destroyed at 1,080 and it turns to 5003 (seen -2,000, last update 3,660);
+-- 5004, delivered at 3,000, would hold longer.
+do
+  local w=world{credits=20,free=4}
+  w.step(240)
+  local a=w.assault()
+  local old=w.card(5003,6,152,2)
+  old.seen,old.delivered=-2000,-2000
+  table.insert(w.book.cards,old)
+  for i=#w.book.cards,1,-1 do if w.book.cards[i].id==5002 then table.remove(w.book.cards,i) end end
+  for tick=300,2940,60 do w.step(tick) end
+  local fresh=w.card(5004,20,140,2)
+  fresh.seen,fresh.delivered=3000,3000
+  table.insert(w.book.cards,fresh)
+  for tick=3000,3600,60 do w.step(tick) end
+  equal(a.card,5003,'the sector card')
+  equal(a.count,6,'the full assault')
+  w.step(3660)
+  equal(a.state,'ready','a full assault re-aimed instead of going')
+  equal(a.card,5003,'the card it goes for')
+  equal(a.reaims,nil,'re-aims')
+end
+print('PASS a full assault goes on its last update instead of re-aiming')
