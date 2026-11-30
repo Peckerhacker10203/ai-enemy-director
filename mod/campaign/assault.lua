@@ -11,24 +11,37 @@
 --   spawn by evolution, one credit per unit) and then book (one credit per
 --   unit), within the brood room. Early in a game the bank and the per-group
 --   maximum are small and so is the assault; late in a game they are large.
+-- * Start (R93): only on a card whose window still holds the minimum
+--   gathering time, the muster and the march; in the weakest approach's
+--   sector the freshest such card. The muster and march are estimated once
+--   per card, at the slowest unit any member may hatch or send and its
+--   farthest member, so the card's last tick never moves earlier.
 -- * Gathering, like a vanilla attack group (game.map_settings.unit_group,
 --   read at runtime so map settings and other mods apply): an assault gathers
---   for at least min_group_gathering_time. It is ready once its hatching is
---   done and nothing more can be funded or bred, or once
---   max_group_gathering_time has passed, never with fewer than its floor:
---   max(7, seen fire), but not more than the per-group maximum allows.
+--   for at least min_group_gathering_time and is ready once its hatching is
+--   done and nothing more can be funded or bred at its floor, max(7, seen
+--   fire) within the per-group maximum, or at max_group_gathering_time with
+--   the floor it can reach. Gathering ends on the last update the card's
+--   window still takes the muster and the march (R84): there an assault that
+--   cannot go full re-aims at the freshest card of its sector that holds
+--   longer (R93), or else goes with the units present, even before the
+--   minimum gathering time. No clutch starts that cannot hatch by then.
 -- * Ready, its card's lead is offered as a muster lead (R76 with the
 --   assault's floor), so the operation model still decides to launch it. While
---   it gathers, the base sends no other lead and the card's lead window stays
---   open (intel lead_until) while the card is current.
+--   it gathers, the base sends no other lead into seen fire and the card's
+--   lead window stays open (intel lead_until) while the card is current.
+-- * An assault aims at its sector (R90): when its card leaves the base book
+--   (the target was found missing) it turns to the freshest card of the same
+--   sector, or else to the weakest approach into seen fire, keeping its units,
+--   eggs, clock and accounting; a ready assault gathers again on its new card.
 -- * Unlike vanilla, assaults come on top of the native attacks, at the
 --   weakest known approach, and recur: a base may start the next one 1,800
 --   ticks after the previous one ended or was cancelled, however it went.
 --   Danger notes and route failures never stop one.
--- * An assault is cancelled when its base is gone, its card is no longer in
---   the base book (the target was found missing), the card grew older than
---   report_ticks, or its gathering ended without reaching the floor. Hatched
---   units stay in the brood stock.
+-- * An assault is cancelled when its base is gone, no card of its sector or
+--   approach into seen fire remains, its card grew older than report_ticks,
+--   or its gathering ended without a unit to send. Hatched units stay in the
+--   brood stock.
 local intel=require('field.intelligence')
 local bases=require('field.bases')
 local brood=require('campaign.brood')
