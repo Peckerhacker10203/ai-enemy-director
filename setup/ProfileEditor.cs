@@ -200,8 +200,10 @@ internal sealed class ProfileFile
         if (pending.Count!=journal.Count) WriteJournal(journalPath,journal=pending);
         for (int i=0;i<file.rows.Count;i++)
         {
+            // A row whose legacy key still has a pending entry waits until that entry is settled, so a
+            // removal Windows keeps refusing never stages another copy or grows the journal.
             if (Profile.Parse(file.rows[i]) is not { Credential: { } old } profile || !Profile.IsLegacyCredential(old) ||
-                vault.Read(old) is not { } secret) continue;
+                journal.Any(e=>string.Equals(e.Legacy,old,StringComparison.OrdinalIgnoreCase)) || vault.Read(old) is not { } secret) continue;
             var entry=new MigrationEntry(profile.Id,old,Profile.NewCredentialTarget(profile.Id));
             var row=JsonNode.Parse(file.rows[i].GetRawText())!.AsObject();
             row["credentialTarget"]=entry.Target;
@@ -236,6 +238,7 @@ internal sealed class ProfileFile
     }
     const string JournalName="credential-migration.json";
     static readonly TimeSpan SettleTime=TimeSpan.FromSeconds(60);
+    const int JournalEntryLimit=64, JournalByteLimit=32768;
     static readonly JsonSerializerOptions JournalJson=new(){ PropertyNamingPolicy=JsonNamingPolicy.CamelCase, WriteIndented=true };
     internal sealed record MigrationEntry(string Id,string Legacy,string Target);
     static List<MigrationEntry> ReadJournal(string path)
@@ -243,9 +246,9 @@ internal sealed class ProfileFile
         if (!File.Exists(path)) return [];
         try
         {
-            if (new FileInfo(path).Length>32768) throw new InvalidDataException("The credential migration journal exceeds 32 KiB.");
+            if (new FileInfo(path).Length>JournalByteLimit) throw new InvalidDataException("The credential migration journal exceeds 32 KiB.");
             var entries=JsonSerializer.Deserialize<List<MigrationEntry>>(File.ReadAllBytes(path),JournalJson);
-            if (entries==null || entries.Count>64 || entries.Any(e=>e is not { Id: { } id, Legacy: { } legacy, Target: { } target } ||
+            if (entries==null || entries.Count>JournalEntryLimit || entries.Any(e=>e is not { Id: { } id, Legacy: { } legacy, Target: { } target } ||
                 !Profile.IsLegacyCredential(legacy) || !Profile.OwnsCredential(id,legacy) || Profile.IsLegacyCredential(target) || !Profile.OwnsCredential(id,target)))
                 throw new InvalidDataException("The credential migration journal is invalid.");
             return entries;
@@ -255,11 +258,14 @@ internal sealed class ProfileFile
     static void WriteJournal(string path,List<MigrationEntry> entries)
     {
         if (entries.Count==0) { File.Delete(path); return; }
+        byte[] bytes=JsonSerializer.SerializeToUtf8Bytes(entries,JournalJson);
+        if (entries.Count>JournalEntryLimit || bytes.Length>JournalByteLimit)
+            throw new InvalidDataException("The credential migration journal has reached its size or entry limit.");
         string temporary=path+"."+Guid.NewGuid().ToString("N")+".tmp";
         try
         {
             using(var output=new FileStream(temporary,FileMode.CreateNew,FileAccess.Write,FileShare.None))
-            { JsonSerializer.Serialize(output,entries,JournalJson); output.Flush(true); }
+            { output.Write(bytes); output.Flush(true); }
             File.Move(temporary,path,true);
         }
         finally { if(File.Exists(temporary)) File.Delete(temporary); }

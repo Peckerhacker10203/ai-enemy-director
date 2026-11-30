@@ -78,7 +78,8 @@ static class Program
             LegacyCredentials(dir);
             LegacyMigration(dir);
             SharedVault(dir);
-            Console.WriteLine("Profile checks passed (malformed input, concurrent edit, validation, credential rotation/removal, legacy credential targets, journaled migration, shared vault, host compatibility).");
+            RefusedRemoval(dir);
+            Console.WriteLine("Profile checks passed (malformed input, concurrent edit, validation, credential rotation/removal, legacy credential targets, journaled migration, shared vault, refused removal, host compatibility).");
         }
         finally { Directory.Delete(dir,true); }
     }
@@ -246,6 +247,31 @@ static class Program
         Check(records.Count==3 && records[2] is ("credential-migration","failed",IOException), "a failing host check never blocks the start");
     }
 
+    // If Windows keeps refusing to remove a staged copy, later starts must neither stage more copies
+    // nor grow the journal past what ReadJournal accepts, and the legacy key must keep working.
+    static void RefusedRemoval(string root)
+    {
+        string dir = Directory.CreateDirectory(Path.Combine(root,"refused-removal")).FullName;
+        string legacy = Target(Legacy,"stuck");
+        File.WriteAllText(Path.Combine(dir,"profiles.json"),JsonSerializer.Serialize(new object[]{ Row("stuck",legacy) }));
+        string before = Canonical(Path.Combine(dir,"profiles.json"));
+        var vault = new FakeVault();
+        vault.Secrets.Add(legacy,"stuck-fixture-only-token");
+        vault.CorruptRead = target => target.StartsWith(Current,StringComparison.Ordinal);
+        vault.FailRemove = _ => true;
+        for (int start = 0; start < 80; start++) Refuses(() => Start(dir,vault));
+        var journal = JsonDocument.Parse(File.ReadAllText(Journal(dir))).RootElement;
+        Check(vault.Secrets.Count==2 && journal.GetArrayLength()==1 && journal[0].GetProperty("legacy").GetString()==legacy &&
+            vault.Secrets.ContainsKey(journal[0].GetProperty("target").GetString()!),
+            "a removal Windows keeps refusing leaves one staged copy and one journal entry");
+        Check(Canonical(Path.Combine(dir,"profiles.json"))==before && Profile.Load(dir)["stuck"].Credential==legacy && vault.Read(legacy)=="stuck-fixture-only-token",
+            "the legacy key keeps working while the removal is refused");
+        vault.CorruptRead = _ => false;
+        vault.FailRemove = _ => false;
+        Check(Start(dir,vault)==2 && vault.Secrets.Count==2 && Profile.Load(dir)["stuck"].Credential!.StartsWith(Current,StringComparison.Ordinal),
+            "once removals succeed again the staged copy goes and the migration proceeds");
+        Check(Start(dir,vault)==1 && vault.Secrets.Count==1 && !File.Exists(Journal(dir)), "the following start completes the migration");
+    }
     // Credential Manager is shared by every installation of a Windows user, and the same profile id
     // in two data folders is a documented setup. Neither installation may remove the other's keys.
     static void SharedVault(string root)
