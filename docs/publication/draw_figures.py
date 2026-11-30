@@ -391,14 +391,163 @@ def results(data):
     image.save(GALLERY / "results.png", optimize=True)
 
 
+# A supersampled test-map view of the given tile bounds, centred in a box.
+class TileView:
+    def __init__(self, box, west, north, east, south):
+        self.box = box
+        size = (box[2] - box[0], box[3] - box[1])
+        self.scale = min(size[0] / (east - west), size[1] / (south - north))
+        self.west = (west + east) / 2 - size[0] / self.scale / 2
+        self.north = (north + south) / 2 - size[1] / self.scale / 2
+        self.layer = Image.new("RGB", (size[0] * SUPER, size[1] * SUPER), RECESS)
+        self.draw = ImageDraw.Draw(self.layer)
+
+    def at(self, x, y):
+        return (x - self.west) * self.scale * SUPER, (y - self.north) * self.scale * SUPER
+
+    def px(self, x, y):
+        # Panel pixels, for labels drawn after the map is pasted.
+        return self.box[0] + (x - self.west) * self.scale, self.box[1] + (y - self.north) * self.scale
+
+    def disc(self, centre, radius, fill=None, outline=None, width=1):
+        (x0, y0), (x1, y1) = self.at(centre[0] - radius, centre[1] - radius), self.at(centre[0] + radius, centre[1] + radius)
+        self.draw.ellipse((x0, y0, x1, y1), fill=fill, outline=outline, width=width * SUPER)
+
+    def shade(self, discs, color, share=0.24):
+        # The union of the discs, tinted, with its true outline.
+        cover = Image.new("L", self.layer.size, 0)
+        shape = ImageDraw.Draw(cover)
+        for centre, radius in discs:
+            (x0, y0), (x1, y1) = self.at(centre[0] - radius, centre[1] - radius), self.at(centre[0] + radius, centre[1] + radius)
+            shape.ellipse((x0, y0, x1, y1), fill=round(255 * share))
+        self.layer = Image.composite(Image.new("RGB", self.layer.size, color), self.layer, cover)
+        self.draw = ImageDraw.Draw(self.layer)
+        reach_edge(self.draw, discs, color, self.at)
+
+    def square(self, centre, half, fill):
+        x, y = self.at(*centre)
+        h = half * SUPER
+        self.draw.rectangle((x - h, y - h, x + h, y + h), fill=fill, outline=EDGE, width=SUPER)
+
+    def paste(self, image):
+        size = (self.box[2] - self.box[0], self.box[3] - self.box[1])
+        image.paste(self.layer.resize(size, Image.LANCZOS), self.box[:2])
+
+
+def steps(d, box, title, rows):
+    # A numbered list of what happened, with each step's tick at the right.
+    plate(d, box, PANEL)
+    text(d, box[0] + 16, box[1] + 24, title, 21, weight="SemiBold", color=AMBER)
+    y = box[1] + 60
+    for number, (what, when) in enumerate(rows, 1):
+        marker(d, box[0] + 28, y, number)
+        text(d, box[0] + 50, y, what, 19)
+        text(d, box[2] - 14, y, when, 19, color=SUBTLE, anchor="rm")
+        y += 30
+
+
+def assault_panel(trace):
+    s, guns, nests, target = trace["steps"], trace["guns"], trace["nests"], trace["target"]
+    assert s["outcome"] == "attacked" and target["destroyed_tick"] <= s["ended"]
+    image, d = panel("An assault, from sighting to strike",
+                     "A recorded engine test on a test map in Factorio 2.1.25: the colony gathers at its nests, then strikes.")
+    plate(d, (29, 205, 700, 468), RECESS, recessed=True)
+    view = TileView((31, 207, 698, 466), -24, -27, 110, 27)
+    color = REACH["gun-turret"][0]
+    view.shade([(g["at"], g["reach"]) for g in guns], color)
+    for n in nests:
+        view.disc(n["at"], n["radius"] + max(1, n["spawning_radius"]), outline=SUBTLE, width=1)
+        view.disc(n["at"], n["radius"], fill=NEST, outline=EDGE)
+    march = [view.at(x, y) for _, x, y, _ in trace["march"]]
+    view.draw.line(march, fill=WHITE, width=3 * SUPER, joint="curve")
+    for h in trace["hatched"]:
+        for x, y in h["units"]:
+            view.disc((x, y), 0.7, fill=AMBER)
+    for g in guns:
+        view.square(g["at"], 1 * view.scale, color)
+    view.square(target["at"], 1.2 * view.scale, AMBER)
+    view.paste(image)
+    first = min((n["at"] for n in nests), key=lambda p: (p[1], p[0]))
+    x, y = view.px(first[0], first[1] - 8)
+    text(d, x, y, "Nests", 19, weight="SemiBold", anchor="mm")
+    hatched = sum(len(h["units"]) for h in trace["hatched"])
+    east = max(n["at"] for n in nests)
+    x, y = view.px(east[0] + 7, east[1] + 6)
+    text(d, x, y, f"{hatched} hatchlings", 19, weight="SemiBold")
+    start = trace["march"][0]
+    x, y = view.px((start[1] + guns[0]["at"][0] - guns[0]["reach"]) / 2, start[2] - 5)
+    text(d, x, y, f'{s["launched_units"]} units march', 19, weight="SemiBold", anchor="mm")
+    top = min(g["at"][1] for g in guns) - guns[0]["reach"]
+    x, y = view.px(min(g["at"][0] for g in guns) - guns[0]["reach"] - 1, top + 5)
+    text(d, x, y, f'Gun turrets · reach {guns[0]["reach"]}', 19, weight="SemiBold", anchor="rm")
+    x, y = view.px(*target["at"])
+    text(d, x + 14, y, "Solar panel", 19, weight="SemiBold")
+    x0, y0 = view.px(-24, 27)
+    text(d, x0 + 6, y0 - 14, "Test map · 1 dot = 1 hatchling", 17, color=SUBTLE, anchor="lm")
+
+    first_hatch, last_hatch = trace["hatched"][0]["tick"], trace["hatched"][-1]["tick"]
+    counted = [c for _, state, c, _ in trace["series"] if state == "gathering" and c is not None]
+    steps(d, (716, 205, 1250, 468), "What happened, by tick", [
+        (f'Scout delivers a sighting under {s["guns_on_sighting"]} guns', f'{s["sighting_delivered"]:,}'),
+        ("Assault starts at the weakest seen approach", f'{s["assault_started"]:,}'),
+        (f'{hatched} units hatch in {len(trace["hatched"])} clutches', f"{first_hatch:,}–{last_hatch:,}"),
+        (f"Gathers from {counted[0]} to {s['ready_units']} units", f'{s["gathered_ticks"]:,} ticks'),
+        (f'Ready with {s["ready_units"]} units', f'{s["ready"]:,}'),
+        (f'Launched: {s["launched_units"]} units march', f'{s["launched"]:,}'),
+        (f'Panel destroyed, {s["paid_objective_hits"]} paid hits', f'{target["destroyed_tick"]:,}'),
+    ])
+
+    plate(d, (29, 484, 1250, 690), RECESS, recessed=True)
+    text(d, 50, 510, "Units the assault counts, and eggs in its clutches", 21, weight="SemiBold", color=AMBER)
+    swatch(d, 720, 510, WHITE, "units counted")
+    swatch(d, 920, 510, PREVIOUS, "eggs queued")
+    left, right, base, height = 110, 1225, 655, 100
+    end = s["ended"] + 200
+    peak = max(max(c or 0, e) for _, _, c, e in trace["series"])
+
+    def tx(tick):
+        return left + (right - left) * tick / end
+
+    def ty(value):
+        return base - height * value / peak
+
+    # The state strip: gathering, ready and launched, labelled in place.
+    for a, b, label in ((s["assault_started"], s["ready"], "gathering"), (s["ready"], s["launched"], ""),
+                        (s["launched"], s["ended"], "launched")):
+        plate(d, (tx(a), 530, tx(b), 548), PANEL)
+        if label:
+            text(d, (tx(a) + tx(b)) / 2, 539, label, 15, color=SUBTLE, anchor="mm")
+    text(d, tx(s["ready"]) - 4, 539, "ready", 15, color=SUBTLE, anchor="rm")
+    eggs = [(tx(t), ty(e)) for t, _, _, e in trace["series"] if t >= s["assault_started"]]
+    d.polygon([(eggs[0][0], base)] + eggs + [(eggs[-1][0], base)], fill=blend(RECESS, PREVIOUS, 0.55))
+    d.line(eggs, fill=PREVIOUS, width=2)
+    units = []
+    for t, _, c, _ in trace["series"]:
+        if c is not None:
+            if units:
+                units.append((tx(t), units[-1][1]))
+            units.append((tx(t), ty(c)))
+    d.line(units, fill=WHITE, width=2)
+    d.line((left, base, right, base), fill=LIGHT, width=2)
+    for tick in range(0, end, 1000):
+        d.line((tx(tick), base, tx(tick), base + 5), fill=LIGHT, width=2)
+        text(d, tx(tick), base + 17, f"{tick:,}", 15, color=SUBTLE, anchor="mm")
+    text(d, right, base + 17, "tick", 15, color=SUBTLE, anchor="rm")
+    text(d, left - 10, ty(peak), str(peak), 15, color=SUBTLE, anchor="rm")
+    text(d, left - 10, base, "0", 15, color=SUBTLE, anchor="rm")
+    image.save(GALLERY / "assault.png", optimize=True)
+
+
 if __name__ == "__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--font-dir",type=Path,help="Factorio data/core/fonts directory")
     parser.add_argument("--scout-trace",type=Path,default=GALLERY/"scouting-loop.json")
     parser.add_argument("--results",type=Path,default=GALLERY/"results.json")
+    parser.add_argument("--assault-trace",type=Path,default=GALLERY/"assault.json")
     options=parser.parse_args()
     font_directory=options.font_dir
     GALLERY.mkdir(parents=True,exist_ok=True)
     decisions()
     scouting_loop(json.loads(options.scout_trace.read_bytes()))
     results(json.loads(options.results.read_bytes()))
+    assault_panel(json.loads(options.assault_trace.read_bytes()))
