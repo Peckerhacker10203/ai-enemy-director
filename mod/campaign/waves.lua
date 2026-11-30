@@ -287,7 +287,7 @@ end
 -- one gives way to the next candidate. With no standable staging point for
 -- any of three targets the wave is released.
 local function stage(wave,target,tick,rules)
-  wave.target,wave.march,wave.first_casualty,wave.staging=target,nil,nil,nil
+  wave.target,wave.march,wave.first_casualty=target,nil,nil
   local other=fellow(wave,STAGED)
   if other then wave.target,wave.staging=other.target,other.staging
   else wave.staging=own_staging(wave,target,tick) end
@@ -335,9 +335,10 @@ end
 
 -- Arrived at the staging point, or back at it to regroup as a reserve. A
 -- wave of the base holding there for the same sector merges with it: the
--- smaller into the larger (ties into the older). If a group turns invalid
--- mid-merge, the other wave keeps what it holds. The wave that stays takes
--- the staging decision, which replaces any hold it had.
+-- smaller into the larger (ties into the older), and the donor's notes go to
+-- the host. If a group turns invalid mid-merge, the other wave keeps what it
+-- holds, its own notes included. The wave that stays takes the staging
+-- decision, which replaces any hold it had.
 local function arrive(wave,tick)
   if wave.arrival=='reserve' then wave.reserve,wave.hold_from,wave.target_slots=true,tick,nil end
   wave.arrival=nil
@@ -349,13 +350,12 @@ local function arrive(wave,tick)
     orders.merge(host,donor,tick)
     if host.group.valid then
       if not donor.group.valid or next(donor.members)==nil then
-        notes.absorb(host,donor)
+        notes.absorb(storage.fed_combat,host,donor)
         donor.phase='merged'
         remove(donor)
       end
       stays=host
     else
-      notes.absorb(donor,host)
       remove(host)
       stays=donor
     end

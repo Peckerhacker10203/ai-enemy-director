@@ -172,14 +172,36 @@ function notes.deliver(s,wave,tick)
   return true
 end
 
--- A merged wave's notes go to the wave that took its units: cards and
--- defense sightings merged newest first per id within the trip bounds,
--- deaths summed, breaches added, the newer repair rate per class kept.
-function notes.absorb(into,from)
+-- The latest destroyed mark per turret id in the lists.
+local function destroyed_marks(lists)
+  local marks={}
+  for _,list in ipairs(lists) do
+    for _,d in ipairs(list) do
+      if d.destroyed and (not marks[d.id] or d.destroyed>marks[d.id]) then marks[d.id]=d.destroyed end
+    end
+  end
+  return marks
+end
+
+-- A merged wave's notes go to the wave that took its units. Cards: the newer
+-- copy per id, then the best-ranked from the base anchor within the trip
+-- bound, as a trip keeps them. Defense sightings: the newer copy per id
+-- within the trip bound, and a destroyed mark from either wave stands unless
+-- the kept sighting saw the turret standing after it. Deaths are summed,
+-- breaches added, the newer repair rate per class kept.
+function notes.absorb(s,into,from)
   local a,b=notes.of(into),notes.of(from)
   local function id(row) return row.id end
-  a.cards=bases.merge(a.cards,b.cards,CARDS,'seen',id)
+  local base=bases.get(s,into.base)
+  local cards=intel.rank_cards(bases.merge(a.cards,b.cards,math.huge,'seen',id),base and base.anchor or into.group.position)
+  a.cards={}
+  for i=1,math.min(CARDS,#cards) do a.cards[i]=cards[i] end
+  local marks=destroyed_marks{a.defenses,b.defenses}
   a.defenses=bases.merge(a.defenses,b.defenses,DEFENSES,'seen',id)
+  for _,d in ipairs(a.defenses) do
+    local mark=marks[d.id]
+    if mark and d.seen<=mark then d.destroyed=mark end
+  end
   a.sightings_changed=a.sightings_changed or b.sightings_changed
   for _,sector in ipairs(ordered.keys(b.deaths)) do
     local row=a.deaths[sector] or {}

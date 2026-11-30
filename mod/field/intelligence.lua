@@ -140,6 +140,9 @@ local function ranked(cards,from,wanted)
   return result
 end
 
+-- Dated cards in the order a trip keeps them, as seen from the point.
+function intel.rank_cards(cards,from) return ranked(cards,from) end
+
 -- Drop the lowest-ranked cards beyond the limit. The rest keep their order.
 local function keep_best(cards,from,limit)
   while #cards>limit do

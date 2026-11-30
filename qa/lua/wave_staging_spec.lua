@@ -675,3 +675,68 @@ do
   assert(og.valid and other.phase=='holding' and host.slots==8,'holders 40 tiles apart merged')
 end
 print('PASS a merged donor\'s notes reach the base through the host; distant holders do not merge')
+
+-- T9 re-review N2, N3: a merge keeps a destroyed mark unless a later
+-- sighting saw the turret standing after the destruction, whichever wave
+-- held which; above 24 cards the host keeps the best-ranked, as a trip does.
+do
+  reset()
+  book({card(54,200,0)})
+  local hg=vanilla(5,0,5)
+  local host=gathered(hg,0)
+  arrive(hg,100)
+  local dg=vanilla(5,0,3)
+  local donor=gathered(dg,10)
+  local function turret(id,seen,destroyed)
+    local d=gun(id,150,id)
+    d.seen,d.destroyed=seen,destroyed
+    return d
+  end
+  -- 7: the host saw it later, the donor saw it destroyed after that.
+  -- 8: both saw it at the same tick, the donor saw it destroyed after.
+  -- 9: the host saw it standing after the donor saw it destroyed.
+  -- 10: the donor saw it later, the host saw it destroyed after that.
+  notes.of(host).defenses={turret(7,500),turret(8,500),turret(9,700),turret(10,400,900)}
+  notes.of(donor).defenses={turret(7,400,600),turret(8,500,600),turret(9,400,600),turret(10,600)}
+  local mine,theirs={},{}
+  for i=1,20 do mine[i]=card(1000+i,250,i,1000) end
+  for i=1,10 do
+    theirs[i]=card(2000+i,250,-i,100)
+    theirs[i].purpose_rank=5
+  end
+  notes.of(host).cards,notes.of(donor).cards=mine,theirs
+  arrive(dg,200)
+  assert(not dg.valid and waves.state().records[host.id] and not waves.state().records[donor.id],'the donor did not merge')
+  local marks={}
+  for _,d in ipairs(notes.of(host).defenses) do marks[d.id]=d.destroyed or false end
+  assert(marks[7]==600 and marks[8]==600,'the donor\'s destroyed mark was lost')
+  assert(marks[9]==false,'a later sighting of the standing turret was overruled')
+  assert(marks[10]==900,'the host\'s destroyed mark was lost to an earlier sighting')
+  local kept=0
+  for _,c in ipairs(notes.of(host).cards) do if c.id>2000 then kept=kept+1 end end
+  assert(#notes.of(host).cards==24 and kept==10,'the merge kept the newest cards, not the best-ranked: '..kept)
+end
+print('PASS a merge keeps destroyed marks unless seen standing later, and the best-ranked cards')
+
+-- T9 re-review N1: when the host turns invalid mid-merge, the donor keeps
+-- its own units and its own notes; it takes nothing from the host's.
+do
+  reset()
+  book({card(55,200,0)})
+  local hg=vanilla(5,0,8)
+  local host=gathered(hg,0)
+  arrive(hg,100)
+  notes.of(host).cards={card(56,220,30,5)}
+  local dg=vanilla(5,0,7)
+  local donor=gathered(dg,50)
+  local add,moves=hg.add_member,0
+  hg.add_member=function(u)
+    add(u)
+    moves=moves+1
+    if moves==3 then hg.valid=false end
+  end
+  arrive(dg,200)
+  assert(waves.state().records[donor.id] and not waves.state().records[host.id])
+  for _,c in ipairs(notes.of(donor).cards) do assert(c.id~=56,'the donor took the invalid host\'s notes') end
+end
+print('PASS a donor whose host turned invalid mid-merge takes none of the host\'s notes')
