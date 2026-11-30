@@ -212,3 +212,31 @@ do
 end
 print('PASS an assault holds its lead window, ends with its card, and the next comes 1,800 ticks after the last')
 
+-- Learning: the survivors of a mustered lead who come home record its trial,
+-- with no damage at the goal, on the same path an operation's trial takes.
+do
+  local missions=require('field.missions')
+  require('inference.map_session').record=function() end
+  local w=world{credits=180,maturity=100,free=12,experience=true}
+  w.rules.experience=true
+  storage.fed_assaults={bases={},next_after={[bases.of(w.s,w.nests[1]).id]=math.huge},log={},cancelled={}}
+  w.book.defenses={}
+  local v=assert(w.lead(200,5002),'no lead')
+  local offer=w.offer(200)
+  v.capacity,v.limit=fronts.lead_capacity(w.s,v,200,offer,{}),nil
+  v.limit=v.capacity
+  assert(v.capacity>6,'the scene needs a muster lead, got '..tostring(v.capacity))
+  local id=assert(missions.launch(w.s,v,offer,200),'the muster lead did not launch')
+  local op=w.s.missions[id]
+  assert(op.trial,'a muster lead without a trial')
+  op.battle.muster,op.deadline=nil,10000
+  op.field_notes.stage='home'
+  op.destination=require('field.arrival').home_point(op.nest,op.scout)
+  for _,u in ipairs(op.group.members) do u.position=point(op.destination.x,op.destination.y) end
+  op.group.position=point(op.destination.x,op.destination.y)
+  missions.update(w.s,400,w.rules)
+  assert(not w.s.missions[id],'the lead did not end at home')
+  local memory=storage.fed_brood_trials
+  assert(memory and #memory.order==1,'the homecoming lead recorded no trial')
+end
+print('PASS the survivors of a mustered lead who come home feed the raid trials')

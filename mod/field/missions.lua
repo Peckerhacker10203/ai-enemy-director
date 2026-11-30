@@ -318,7 +318,18 @@ local function finish(s,op,tick,outcome,reason)
     elseif reason=='carrier lost' or (reason=='mission deadline' and not at_home(op)) then
       intelligence.record_loss(s,op,tick)
     else funnel.count("recon_failed",1,kind) end
-  elseif kind=='lead' then funnel.count("leads_failed",1,kind) end
+  elseif kind=='lead' then
+    funnel.count("leads_failed",1,kind)
+    -- Survivors of a mustered lead who come home witnessed their march: its
+    -- trial is recorded as a raid's is, with no damage at the goal, so the
+    -- next raid or assault on that front can shift its mix.
+    if op.trial and at_home(op) then
+      local trial,report=op.trial,op.spec.report
+      trial.observed,trial.damage,trial.destroyed=true,0,false
+      trial.max_health,trial.initial_health=report.max_health,report.health
+      brood.record(trial,tick)
+    end
+  end
   if op.large_lead then bridge.cancel('operation','muster:'..op.id) end
   local book=op.spec.kind=='probe' and bases.book(s,op.nest)
   local route=book and book.approved
