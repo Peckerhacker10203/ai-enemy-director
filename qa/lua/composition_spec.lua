@@ -31,7 +31,7 @@ for _,best in ipairs{'melee','balanced','ranged'} do
   assert(trials.evidence(sector,'other',now).ranged==.5)
   assert(trials.evidence(sector,'G2L0F0W0',now,{valid=true,name='stone-wall',health=100,max_health=100}).ranged==.5)
   if best=='melee' then
-    assert(e.ranged==.25 and not e.shortage)
+    assert(e.ranged==.25)
     local comp=trials.summary(now).latest_comparison
     assert(comp.melee_heavy and comp.melee_heavy.ranged==2 and comp.balanced.ranged==4)
     local note=brief.for_target({target={valid=true,name='radar',health=100,max_health=100,position={x=0,y=0}},
@@ -139,5 +139,13 @@ for _,initial in ipairs{'ranged','melee'} do
   assert(delay and delay<=16 and misses<=20,'front failed to adapt within a full rolling history')
   print(string.format('Composition reversal %s to %s: %d trials, %d/32 non-optimal probes',initial,replacement,delay,misses))
 end
-assert(record('melee',10,{requested_ranged=.75}) and evidence().shortage,'missing spitters should remain a supply signal')
+-- The evidence holds only what a decision reads: no supply shortage and no
+-- loss counters, and a trial row keeps no requested mix.
+assert(record('melee',10,{requested_ranged=.75}))
+local e=evidence()
+for _,unread in ipairs{'shortage','melee_losses','approach_trials','engaged_trials'} do
+  assert(e[unread]==nil,'the evidence still holds '..unread)
+end
+local rows=storage.fed_brood_trials.fronts[sector..'\nG2L0F0W0']
+assert(rows[#rows].requested_ranged==nil,'a trial row still keeps its requested mix')
 print('PASS three recruitment ratios, independent controls, fair cost, old rows, periodic tests and uncertainty')
