@@ -306,25 +306,52 @@ print("PASS role locale")
 
 -- Ruling T12-M3: the runtime reads role data only from the fed-roles
 -- mod-data. Nothing control.lua requires, directly or through other
--- modules, may load the role table or the generator.
+-- modules, may load the role table or the generator, whether the require
+-- names it with dots, with slashes or through the mod's own __name__ prefix.
 do
+  local info=assert(io.open("mod/info.json","rb"))
+  local mod=assert(info:read("*a"):match('"name"%s*:%s*"([^"]+)"'),"no mod name in info.json")
+  info:close()
+  local prefix="^__"..mod:gsub("%p","%%%0").."__[./]"
+  -- The module a require loads, in dotted form.
+  local function module_of(required) return (required:gsub(prefix,""):gsub("/",".")) end
   local DATA_ONLY={["campaign.roles"]=true,["campaign.role_prototypes"]=true}
-  local seen,queue={},{"control"}
-  while #queue>0 do
-    local module=table.remove(queue)
-    if not seen[module] then
-      seen[module]=true
-      local file=io.open("mod/"..module:gsub("%.","/")..".lua","rb")
-      if file then
-        local text=file:read("*a")
-        file:close()
-        for name in text:gmatch('require%s*%(?%s*["\']([^"\']+)["\']') do
-          assert(not DATA_ONLY[name],"mod/"..module:gsub("%.","/")..".lua requires "..name.." at runtime")
+  -- The first require of a data-only module reachable from control (nil
+  -- when there is none) and every module reached; read returns a module's
+  -- source or nil.
+  local function data_read(read)
+    local seen,queue={},{"control"}
+    while #queue>0 do
+      local module=table.remove(queue)
+      if not seen[module] then
+        seen[module]=true
+        local text=read(module)
+        for required in (text or ""):gmatch('require%s*%(?%s*["\']([^"\']+)["\']') do
+          local name=module_of(required)
+          if DATA_ONLY[name] then return "mod/"..module:gsub("%.","/")..".lua requires "..required,seen end
           queue[#queue+1]=name
         end
       end
     end
+    return nil,seen
   end
+  local found,seen=data_read(function(module)
+    local file=io.open("mod/"..module:gsub("%.","/")..".lua","rb")
+    if not file then return nil end
+    local text=file:read("*a")
+    file:close()
+    return text
+  end)
+  assert(not found,tostring(found).." at runtime")
   assert(seen["campaign.brood"],"the runtime require graph was not followed")
+  local own="__"..mod.."__"
+  for _,graph in ipairs{
+    {control='local r=require("campaign/roles")'},
+    {control='require "'..own..'/campaign/role_prototypes"'},
+    {control='require("'..own..'.campaign.roles")'},
+    {control='require("'..own..'/campaign/brood")',["campaign.brood"]='require("campaign.roles")'},
+  } do
+    assert(data_read(function(module) return graph[module] end),"the guard misses "..graph.control)
+  end
 end
 print("PASS runtime reads roles only from fed-roles")
