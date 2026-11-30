@@ -71,12 +71,13 @@ end
 
 -- Bound: above 256 records the oldest wave is released once its current
 -- order completes: the oldest sent at a target, else the oldest in any phase
--- (ties by unique_id).
+-- (ties by unique_id). A wave already walking home or due for release is not
+-- chosen again.
 local function bound(s)
   local sent,any
   for _,id in ipairs(ordered.keys(s.records)) do
     local wave=s.records[id]
-    if not wave.release_due then
+    if not wave.release_due and wave.phase~='home' then
       if SENT[wave.phase] and (not sent or wave.adopted<sent.adopted) then sent=wave end
       if not any or wave.adopted<any.adopted then any=wave end
     end

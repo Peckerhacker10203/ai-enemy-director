@@ -381,6 +381,30 @@ do
 end
 print('PASS above 256 records the oldest wave of any phase goes when no wave is dispatched')
 
+-- The bound never picks a wave already walking home: a released wave would
+-- otherwise be sent home twice.
+do
+  local s=fresh()
+  local walking,next_oldest
+  for i=1,256 do
+    local wave=waves.register(group(5000+i),1,300-i)
+    wave.phase='holding'
+    wave.hold_deadline=99999
+    wave.steps={{type='stop',ticks=600},walk(-60)}
+    waves.advance(wave,0)
+    if i==256 then walking=wave end
+    if i==255 then next_oldest=wave end
+  end
+  waves.release(walking,'stale')
+  assert(walking.phase=='home')
+  waves.register(group(6000),1,400)
+  assert(not walking.release_due and next_oldest.release_due=='bound','the bound chose a wave walking home')
+  complete(walking.group,'fail',500)
+  complete(walking.group,'success',560)
+  assert(walking.group.command.type==defines.command.go_to_location and s.released.stale==1 and not s.released.bound)
+end
+print('PASS the bound skips a wave already walking home')
+
 -- Switches under load (Review Focus 1): the map switched off, reference mode
 -- or peaceful mode dissolves every wave in place in that tick; no group stays
 -- on stop and no unit is killed.
