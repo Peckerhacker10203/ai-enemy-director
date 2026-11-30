@@ -658,6 +658,83 @@ do
 end
 print("PASS a trail scout lagging behind its group passes its trail points, a stalled party re-forms, a standing trail party walks again at most every 60 ticks")
 
+-- Ruling R96, the 2.1 megabase stand: on its way home the scout stands inside
+-- a seen gun's reach + 8 and backs out. In both engines a group's walk ends
+-- up to 7 tiles short of its point, so a back-out walk to the first tile
+-- outside the margin (4 tiles here, 6 on the megabase) completed at once and
+-- left the scout where it stood; judged from there, it got the same point
+-- again. The back-out walk now runs a perimeter step at least. A scout left
+-- where the walk began behind a group that finished short of the point is
+-- given the same point again, and the re-walk does not move it either: the
+-- group's arrival is no arrival of the scout. The second such walk is a
+-- stall, and the party re-forms around its scout and walks out.
+do
+  local retry=require('field.command_retry')
+  local function inside_gun(w,scout_at)
+    -- The fixture's defines lack the engine's group states and walk results.
+    defines.group_state=defines.group_state or {moving=1,finished=4}
+    defines.behavior_result=defines.behavior_result or {fail=1,success=2,deleted=3}
+    local u=w.scout(w.nest,3)
+    local id=assert(missions.launch(w.s,trails(w,w.nest,200)[1],w.rules,200),'the trail did not launch')
+    local op=w.s.missions[id]
+    local t=op.field_notes.trail
+    t.legs={point(32),point(64),point(96),point(128)}
+    t.turrets={{id=999,name='gun-turret',position=point(70,20),reach=18}}
+    op.field_notes.stage,t.ended,t.back='back','perimeter',2
+    op.destination,op.command_point=point(64),point(64)
+    u.position=scout_at
+    -- The walk to the trail point at 64 is under way.
+    op.group.command={type=defines.command.go_to_location,destination=point(64)}
+    op.group.position=point(scout_at.x,scout_at.y)
+    return u,op
+  end
+  local function finished(op,u,centre,scout)
+    op.group.command,op.group.state=nil,defines.group_state.finished
+    op.group.position,u.position=point(centre.x,centre.y),point(scout.x,scout.y)
+    retry.on_completed{unit_number=op.id,result=defines.behavior_result.success,tick=0,was_distracted=false}
+  end
+  local eligible=intel.eligible
+  intel.eligible=function() return true end
+  local w=world('hard')
+  local here=point(81,0)
+  local u,op=inside_gun(w,here)
+  missions.update(w.s,1000,w.rules)
+  local out=op.destination
+  local gun=op.field_notes.trail.turrets[1].position
+  assert(not near(out,point(64)) and dist(out,gun)>=26^2-1e-3,'the scout inside the gun\'s reach + 8 did not back out')
+  assert(dist(out,here)>=16^2-1e-3,'the back-out walk is shorter than a perimeter step: '..math.sqrt(dist(out,here)))
+  -- The group finishes 7 tiles short of the point; the scout stays put.
+  local d=math.sqrt(dist(out,here))
+  local short=point(out.x-(out.x-here.x)*7/d,out.y-(out.y-here.y)*7/d)
+  local first=op.id
+  for _,tick in ipairs{1015,1030,1045,1060} do
+    if op.id~=first then break end
+    finished(op,u,short,here)
+    missions.update(w.s,tick,w.rules)
+  end
+  assert(op.id~=first and w.s.missions[op.id]==op and u.commandable.parent_group==op.group,
+    'a scout left behind a group that finished its back-out walk stood: its party was not re-formed')
+  assert(near(op.group.position,here) and near(op.destination,out) and op.group.command
+    and near(op.group.command.destination,out),'the re-formed party does not walk its scout out of the margin')
+  equal(storage.fed_funnel.by_kind.command_failures.trail,1,'the stall as one failed command')
+  -- A scout that stands with no way at all is at the point it was given: its
+  -- walks complete where it stands, and that is no stall.
+  w=world('hard')
+  u,op=inside_gun(w,here)
+  op.field_notes.trail.turrets={{id=999,name='gun-turret',position=point(70,20),reach=18},
+    {id=998,name='gun-turret',position=point(92,-20),reach=18},{id=997,name='gun-turret',position=point(100,10),reach=18}}
+  missions.update(w.s,1000,w.rules)
+  assert(near(op.destination,here),'the scene needs a scout with no way at all')
+  first=op.id
+  for _,tick in ipairs{1015,1030,1045,1060} do
+    finished(op,u,here,here)
+    missions.update(w.s,tick,w.rules)
+  end
+  assert(op.id==first,'a scout standing at its own point was re-formed')
+  intel.eligible=eligible
+end
+print("PASS a scout backs out a perimeter step at least; one behind a group that finished short is re-formed and walks out; one with no way stands")
+
 -- The base dissolves while its trail is out: the trip ends as origin
 -- unavailable, without a loss and without an error.
 do

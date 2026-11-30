@@ -783,8 +783,11 @@ end
 -- A scout inside a seen turret's reach + 8 tiles backs out: along the
 -- first of the turns from straight away from the turrets that cover it, to
 -- the first tile outside every margin it can stand on, by a walk that never
--- comes closer to any seen turret than where it stands. Nil when no turn
--- leads out within a leg.
+-- comes closer to any seen turret than where it stands. The walk runs a
+-- perimeter step at least (R96): the engine finishes a group's walk up to 7
+-- tiles short of its point (2.1.25 and 2.0.77: a back-out walk of 6 tiles
+-- completed at once and left the scout where it stood), and a walk counts as
+-- arrived up to 14 tiles short. Nil when no turn leads out within a leg.
 local function back_out(t,unit)
   local here=unit.position
   local away={x=0,y=0}
@@ -798,9 +801,9 @@ local function back_out(t,unit)
   local heading=math.deg(math.atan2(away.y,away.x))
   for _,turn in ipairs(turns) do
     for length=1,leg do
-      local p=toward(here,heading+turn,length)
-      if not inside(t,p) then
-        if ground(unit,p) and clear(t,here,p,true) then return p end
+      if not inside(t,toward(here,heading+turn,length)) then
+        local p=toward(here,heading+turn,math.max(length,step))
+        if not inside(t,p) and ground(unit,p) and clear(t,here,p,true) then return p end
         break
       end
     end

@@ -114,15 +114,17 @@ local function trail_point(op)
 end
 
 -- A trail party's walk that completed without moving its scout by a tile
--- left the scout behind a group the engine considers arrived, and a re-walk
--- will not move it. The second such walk in a row to the same point is a
--- stall. Each completed walk is judged once.
+-- toward a point more than a tile away left the scout behind a group the
+-- engine considers arrived, and a re-walk will not move it. The second such
+-- walk in a row to the same point is a stall, whether or not the group's
+-- walk counts as an arrival. A walk to where the scout stands is none. Each
+-- completed walk is judged once.
 local function stalled(op,unit)
   local from=op.walk_from
   if not (op.walk_completed and from) then return false end
   op.walk_from=nil
   local p,still=op.destination,op.still
-  if not near(unit.position,from,1) then
+  if near(p,from,1) or not near(unit.position,from,1) then
     op.still=nil
     return false
   end
@@ -527,8 +529,11 @@ function missions.update(s,tick,rules)
         or standoff and arrival.reached(op,op.field_notes.next_position or op.spec.position,op.spec.kind=='relay') or false
       -- A stalled trail party re-forms around its scout, as a dissolved one
       -- does, and takes the point as reached; the walk home is given again.
+      -- Its group's arrival is no arrival of its scout (R96): a scout left
+      -- behind a group parked at a back-out or go-around point is given that
+      -- point again from where it stands, and the walk does not move it.
       local lost
-      if not arrived and not stop and stalled(op,unit) then
+      if not stop and stalled(op,unit) then
         op.group.destroy()
         if regroup(op,unit,tick) then
           regrouped[#regrouped+1]={old=id,op=op}
