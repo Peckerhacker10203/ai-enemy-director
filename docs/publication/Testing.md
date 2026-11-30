@@ -6,7 +6,7 @@ Use a separate mod directory and a disposable save for every run. The runners wr
 
 ## 1. Lua specs
 
-The 48 specs in [`qa/lua`](../../qa/lua) load the production modules from `mod/` into a Lua 5.2 runtime and drive them through game fixtures, without starting Factorio. They run in seconds and cover each rule on its own: budgets, menus, missions, sightings and save migration. Install [`lupa`](https://pypi.org/project/lupa/) for Python, then run from the repository root:
+The 50 specs in [`qa/lua`](../../qa/lua) load the production modules from `mod/` into a Lua 5.2 runtime and drive them through game fixtures, without starting Factorio. They run in seconds and cover each rule on its own: budgets, menus, missions, sightings and save migration. Install [`lupa`](https://pypi.org/project/lupa/) for Python, then run from the repository root:
 
 ```powershell
 python qa/lua/check_swarm.py
@@ -22,9 +22,10 @@ python qa/lua/test_replicas.py
 | --- | --- |
 | `recon_ledger`, `menu_pools` | Reconnaissance books its own slots and credits and never blocks a raid. |
 | `scout_unit`, `scout_stock` | The scout prototype, the minimum stock and the scouts Liquid can breed. |
-| `scent_origin`, `trail` | Polluted nests take turns as origins; legs follow rising pollution and keep reach + 8 from seen turrets. |
+| `scent_origin`, `open_ground`, `trail` | Polluted nests whose ground leads away take turns as origins; legs follow rising pollution and keep reach + 8 from seen turrets. |
 | `perimeter` | A defended line is followed and its weak points are filed. |
-| `sightings`, `bases`, `leads` | Ranking and limits of sightings, the shared base notebook, and the 60-second lead window. |
+| `sightings`, `bases`, `leads` | Ranking and limits of sightings, the shared base notebook, the 60-second lead window and the muster before seen fire. |
+| `assault` | Assaults gather at the weakest seen approach, as large as the bank allows, and keep coming. |
 | `lost_routes` | Lost headings are avoided and escorts are offered after two losses. |
 | `arrival`, `command_retry`, `deadlines` | Parties arrive, failed orders are re-issued, and deadlines follow the planned route. |
 | `nest_registry`, `funnel`, `migration_011` | Nest memory on large maps, the support-report counts, and saves from 0.11. |
