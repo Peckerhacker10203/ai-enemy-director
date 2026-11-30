@@ -731,9 +731,27 @@ do
     missions.update(w.s,tick,w.rules)
   end
   assert(op.id==first,'a scout standing at its own point was re-formed')
+  -- A scout that jitters under a tile gets a back-out point a little apart
+  -- each time (M-3): within a tile it is the same point, and a stall.
+  w=world('hard')
+  u,op=inside_gun(w,here)
+  missions.update(w.s,1000,w.rules)
+  first=op.id
+  local points={}
+  for i,tick in ipairs{1015,1030,1045,1060} do
+    if op.id~=first then break end
+    points[i]=point(op.destination.x,op.destination.y)
+    local at=point(here.x+0.3*i,here.y)
+    local p=op.destination
+    finished(op,u,point(p.x-(p.x-at.x)*7/16,p.y-(p.y-at.y)*7/16),at)
+    missions.update(w.s,tick,w.rules)
+  end
+  assert(points[2] and not near(points[1],points[2]),'the scene needs back-out points a little apart')
+  assert(op.id~=first and u.commandable.parent_group==op.group,
+    'a scout jittering under a tile behind its finished group was not re-formed')
   intel.eligible=eligible
 end
-print("PASS a scout backs out a perimeter step at least; one behind a group that finished short is re-formed and walks out; one with no way stands")
+print("PASS a scout backs out a perimeter step at least; one behind a group that finished short is re-formed and walks out, also when it jitters; one with no way stands")
 
 -- The base dissolves while its trail is out: the trip ends as origin
 -- unavailable, without a loss and without an error.

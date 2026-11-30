@@ -116,9 +116,10 @@ end
 -- A trail party's walk that completed without moving its scout by a tile
 -- toward a point more than a tile away left the scout behind a group the
 -- engine considers arrived, and a re-walk will not move it. The second such
--- walk in a row to the same point is a stall, whether or not the group's
--- walk counts as an arrival. A walk to where the scout stands is none. Each
--- completed walk is judged once.
+-- walk in a row to the same point, within the same tile, is a stall,
+-- whether or not the group's walk counts as an arrival: a point planned
+-- again from a scout that moved under a tile lies under a tile apart. A walk
+-- to where the scout stands is none. Each completed walk is judged once.
 local function stalled(op,unit)
   local from=op.walk_from
   if not (op.walk_completed and from) then return false end
@@ -128,7 +129,7 @@ local function stalled(op,unit)
     op.still=nil
     return false
   end
-  if still and near(still,p,.01) then
+  if still and near(still,p,1) then
     op.still=nil
     return true
   end
