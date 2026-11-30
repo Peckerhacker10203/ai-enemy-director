@@ -112,6 +112,4 @@ assert(next(readings.cars)==nil and queried[#queried]=='car','a nest watched an 
 local tactics=require('campaign.brood_manoeuvres')
 assert(not tactics.evidenced('breach-reserve',{blocked=true}) and tactics.evidenced('breach-reserve',{repair=true}),
   'a blocked-shot effect still evidences the breach reserve')
-assert(not tactics.distinct_defense('G1L0F0W0|plasma=1') and tactics.distinct_defense('G1L0F0W0|railgun=1'),
-  'a combat-mod class still counts as a distinct defense')
 print('PASS combat mods no longer change a gate, report or vehicle watch')

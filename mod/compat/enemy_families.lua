@@ -1,24 +1,24 @@
+local units=require("campaign.brood_units")
 local families={}
 
 function families.is_nest(name)
   return name=="biter-spawner" or name=="spitter-spawner"
 end
 
--- Stable order for the manual turret action. Only list installed Director brood.
-local brood={
-  ["big-biter"]={"fed-armored-biter","fed-runner-biter"},
-  ["big-spitter"]={"fed-siege-ii-spitter","fed-siege-spitter"},
-  ["medium-spitter"]={"fed-reserve-spitter"}
-}
+-- Each fighting role unit descends from the vanilla unit of its chassis and
+-- tier; tier 5 from the behemoth. Scouts never fight and are left out.
+local sizes={"small","medium","big","behemoth"}
 
+-- Stable order for the manual turret action: the variants of a vanilla unit by name.
 function families.targets()
   local present={}
-  for parent,variants in pairs(brood) do
-    local list={}
-    for _,name in ipairs(variants) do
-      if prototypes.entity[name] then list[#list+1]=name end
+  for _,name in ipairs(units.names()) do
+    local row=units.row(name)
+    if row.role~="scout" then
+      local parent=sizes[math.min(row.tier,4)].."-"..row.chassis
+      present[parent]=present[parent] or {}
+      table.insert(present[parent],name)
     end
-    present[parent]=list
   end
   return present
 end

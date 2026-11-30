@@ -9,8 +9,8 @@ script={active_mods={base='2.1.25'}}
 local f=dofile(qa_dir..'/front_fixture.lua')()
 f.enemy.index=2
 f.enemy.get_evolution_factor=function() return 0 end
-prototypes={item={},get_entity_filtered=function() return {} end,
-  entity={['small-biter']={collision_mask={layers={player=true}}},['fed-scout-biter']={collision_mask={layers={player=true}}}}}
+prototypes=dofile('qa/lua/roles_fixture.lua').install{item={},get_entity_filtered=function() return {} end,
+  entity={['small-biter']={collision_mask={layers={player=true}}},['fed-scout-biter-1']={collision_mask={layers={player=true}}}}}
 settings={global={['fed-experience']={value=true}}}
 storage.fed_compatibility=require('compat.rules').describe(script.active_mods,{})
 f.map.is_chunk_generated=function() return true end
@@ -87,7 +87,7 @@ local id,count=missions.launch(s,assert(trip,'no trail on offer'),offer,900)
 assert(id and budget.book_recon(account,id,1,offer,count-1),'the trail was not booked')
 local op=s.missions[id]
 local scout=op.scout
-assert(scout.name=='fed-scout-biter','the trail left without a stocked scout')
+assert(scout.name=='fed-scout-biter-1','the trail left without a stocked scout')
 for leg=1,3 do
   local p=op.group.command.destination
   scout.position={x=p.x,y=p.y}

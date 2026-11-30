@@ -91,7 +91,7 @@ assert(generic_profile.offensive and not generic_profile.known,'generic player-o
 local key,risk,cover=contacts.front_key(observer,gun,{mod_turret})
 assert(risk>=1 and cover>=1 and key:find('emplacement',1,true),'unknown gun contributes measured coverage')
 local spitter=entity('unit',0,0,18)
-spitter.name,spitter.force='fed-reserve-spitter',own
+spitter.name,spitter.force='medium-spitter',own
 
 -- The end of both detours is outside this short-range gun. Both approach
 -- segments still enter its observed range before reaching the wall.

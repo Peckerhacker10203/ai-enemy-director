@@ -3,8 +3,8 @@ local intel=require('field.intelligence')
 local brood=require('campaign.brood')
 local actions={}
 
--- Keep the source of a research proposal so a delayed answer cannot purchase
--- a clutch for a different front or from a dead colony.
+-- Keep the source of a manoeuvre proposal so a delayed answer cannot start
+-- research or a switch for a different front or from a dead colony.
 function actions.brood_candidates(list,tick,rules)
   if not rules.experience then return {} end
   for _,v in ipairs(list) do

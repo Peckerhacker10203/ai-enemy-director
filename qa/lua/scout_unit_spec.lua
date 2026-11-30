@@ -1,21 +1,28 @@
--- The scout brood: a harmless recon unit. It needs no human counter, never
--- serves raids, leads, defense or colony jobs, and scans its full 40-tile vision.
+-- The scout brood: a harmless recon unit at every tier. It needs no human
+-- counter, never serves raids, leads, defense or colony jobs, and scans its
+-- full 40-tile vision.
 local function equal(v,w,label) assert(v==w,(label or '')..' expected '..tostring(w)..' got '..tostring(v)) end
 local function point(x,y) return {x=x,y=y or 0} end
 local function dist(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 local units=require('campaign.brood_units')
+local roles=dofile('qa/lua/roles_fixture.lua')
 
-local node=units.nodes.scout
-equal(node.name,'fed-scout-biter');equal(node.role,'recon');equal(node.evolution,0)
-equal(node.batch,2);equal(node.price,1);equal(node.delay,600)
-assert(units.is_scout('fed-scout-biter') and units.branch('fed-scout-biter')=='scout' and units.role('fed-scout-biter')=='recon')
-assert(not units.is_scout('small-biter') and not units.is_scout('fed-runner-biter') and not units.is_scout('biter-spawner'))
+prototypes=roles.install{entity={}}
+for tier=1,5 do
+  local name='fed-scout-biter-'..tier
+  assert(units.is_scout(name) and units.role(name)=='recon',name..' is a recon unit')
+  equal(units.branch(name),nil,name..' needs no fairness branch')
+  equal(units.row(name).price,1,name..' costs one recon credit')
+end
+assert(not units.is_scout('small-biter') and not units.is_scout('fed-runner-biter-3') and not units.is_scout('biter-spawner'))
+assert(not units.is_scout('fed-scout-biter'),'the 0.20 scout name is retired')
 local function animal(name,vision,x) return {type='unit',name=name,unit_number=60,position=point(x or 0),valid=true,
   active=true,health=15,prototype={vision_distance=vision}} end
-equal(units.sight(animal('fed-scout-biter',40)),40,'a scout scans its full vision')
+equal(units.sight(animal('fed-scout-biter-1',40)),40,'a scout scans its full vision')
+equal(units.sight(animal('fed-scout-biter-5',40)),40,'a tier-5 scout scans its full vision')
 equal(units.sight(animal('small-biter',40)),36,'every other unit keeps the 36-tile scan cap')
 equal(units.sight(animal('small-biter',30)),30,'a short-sighted unit scans its own vision')
-print('PASS scout node and personal sight')
+print('PASS scout tiers and personal sight')
 
 -- A sighting 38 tiles away lies inside a scout's view and beyond any other unit's scan.
 local intel=require('field.intelligence')
@@ -26,7 +33,7 @@ do
   local enemy={get_friend=function() return false end,get_cease_fire=function() return false end}
   local player={index=1}
   game={forces={enemy=enemy,player=player,neutral={}}}
-  prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
+  prototypes=roles.install{entity={['small-biter']={collision_mask={layers={player=true}}}}}
   defines={entity_status={working=1,no_power=2},command={attack=1,go_to_location=2}}
   local surface={name='nauvis',index=1,is_chunk_generated=function() return true end,get_pollution=function() return 10 end,
     get_tile=function() return {collides_with=function() return false end} end}
@@ -71,7 +78,7 @@ do
     assert(turn and turn.position and dist(turn.position,n.position)==0,'An arrival scan should send the walker home')
     return op.field_notes,machine,gun
   end
-  local notes,machine,gun=trip('fed-scout-biter')
+  local notes,machine,gun=trip('fed-scout-biter-1')
   local card=notes.cards[1]
   assert(card and card.id==machine.unit_number,'A scout should card the machine 38 tiles away')
   assert(card.front~='unknown' and card.guns==1,'A scout should read the gun covering that machine')
@@ -79,7 +86,7 @@ do
     'A scout should bring the covering gun home as a dated defense sighting')
   notes=trip('small-biter')
   assert(#notes.cards==0 and #notes.defenses==0,'An ordinary unit with equal vision still scans only 36 tiles')
-  local scout,biter=animal('fed-scout-biter',40),animal('small-biter',40)
+  local scout,biter=animal('fed-scout-biter-1',40),animal('small-biter',40)
   equal(contacts.covered(scout,point(38),{}),false,'a scout sees an open leg 38 tiles long')
   equal(contacts.covered(biter,point(38),{}),true,'beyond its 36-tile scan an ordinary unit cannot prove a leg open')
   local drill={type='mining-drill',status=defines.entity_status.working,mining_target={valid=true,position=point(38),
@@ -95,7 +102,7 @@ local enemy={index=2,get_evolution_factor=function() return 0 end,
   get_friend=function() return false end,get_cease_fire=function() return false end}
 local nest={force=enemy,unit_number=7,valid=true}
 defines={command={stop=1,wander=2,compound=3},distraction={none=0,by_enemy=1}}
-storage={fed_brood={stock={},stock_size=0,local_count={},jobs={},scout_jobs={}}}
+storage={fed_brood={stock={},stock_size=0,local_count={},scout_jobs={},assault_jobs={}}}
 local function stocked(name,number)
   local u={valid=true,name=name,unit_number=number,force=enemy,active=true,ai_settings={join_attacks=true},commandable={}}
   u.commandable.set_command=function(c) u.commandable.command=c end
@@ -106,33 +113,30 @@ local function stocked(name,number)
   units.wait_at_nest(u)
   return u
 end
-local runner,scout=stocked('fed-runner-biter',11),stocked('fed-scout-biter',12)
-local fair={scout=true,runner=true}
+local runner,scout=stocked('fed-runner-biter-3',11),stocked('fed-scout-biter-1',12)
+local fair={['runner-3']=true}
 assert(groups.eligible(runner,nest,nil,fair),'a waiting runner can join a raid')
 assert(not groups.eligible(scout,nest,nil,fair),'a waiting scout never joins a raid, lead or colony job')
 assert(not groups.eligible(scout,nest,{valid=true},fair),'a waiting scout never joins a defense')
 print('PASS recruitment rejects scouts')
 
--- Without any human counter weapon, every combat branch is unfair. The scout stays allowed.
+-- Without any human counter weapon, no fighting role unit is fielded. Scouts
+-- deal no damage and have no branch.
 local tech=require('campaign.brood_technology')
 local player={index=1,recipes={}}
-game={tick=100,forces={enemy=enemy,player=player,neutral={}},players={{force=player}},print=function() end}
-prototypes={entity={}}
+game={tick=100,forces={enemy=enemy,player=player,neutral={}},players={{force=player}},print=function() end,
+  surfaces={nauvis={get_property=function() return 1000 end,map_gen_settings={autoplace_controls={}}}}}
+settings={global={['fed-difficulty']={value='hard'}}}
+prototypes=roles.install{entity={},mod_data={['fed-nauvis-counter-supply']={data={schema=2,rules={},counters={}}}}}
 tech.invalidate()
 local allowed=tech.allowed(enemy,true)
-assert(allowed.scout==true and not allowed.runner and not allowed.ranged and not allowed.armored and not allowed.siege,
-  'an unarmed defender allows only the scout')
-local surface={get_property=function() return 1000 end,map_gen_settings={autoplace_controls={}}}
-game.surfaces={nauvis=surface}
-prototypes.mod_data={['fed-nauvis-counter-supply']={data={schema=2,rules={},counters={}}}}
-tech.invalidate()
-allowed=tech.allowed(enemy,true)
-assert(allowed.scout==true and not allowed.runner and not allowed.ranged,'an empty counter supply allows only the scout')
-prototypes.mod_data=nil
+for _,branch in ipairs{'runner-1','tank-1','swarm-1','artillery-1','runner-3'} do
+  assert(not allowed[branch],'an unarmed defender allows '..branch)
+end
+assert(not allowed.stagger and not allowed['breach-reserve'],'an unarmed defender allows a manoeuvre')
 enemy.get_friend=function() return true end
 tech.invalidate()
-allowed=tech.allowed(enemy,true)
-assert(allowed.scout==true and allowed.runner==nil,'with no hostile faction the scout stays allowed')
+equal(next(tech.allowed(enemy,true)),nil,'with no hostile faction nothing is fielded')
 print('PASS scouts need no counter supply')
 
 -- Fairness pruning retires the uncounterable runner and keeps the stocked scout.
@@ -152,13 +156,13 @@ print('PASS stock pruning keeps scouts')
 do
   local compile=require('campaign.brood_catalog').build
   local bite={type='direct',action_delivery={type='instant',target_effects={type='damage',damage={type='physical',amount=3}}}}
-  local raw={unit={['fed-scout-biter']={},['fed-runner-biter']={}},character={character={crafting_categories={'crafting'}}},
+  local raw={unit={['fed-scout-biter-1']={},['fed-runner-biter-3']={}},character={character={crafting_categories={'crafting'}}},
     item={tower={stack_size=1,place_result='gun'}},recipe={tower={results={{name='tower'}}},round={results={{name='round'}}}},
     ammo={round={stack_size=1,ammo_category='test',ammo_type={action=bite}}},
     ['ammo-turret']={gun={name='gun',attack_parameters={range=20,ammo_category='test'}}}}
   local targets={}
   for _,c in pairs(compile(raw).counters) do targets[c.target]=true end
-  assert(targets['fed-runner-biter'],'the same gun counters a runner')
-  assert(not targets['fed-scout-biter'],'no counter is compiled for the harmless scout')
+  assert(targets['fed-runner-biter-3'],'the same gun counters a runner')
+  assert(not targets['fed-scout-biter-1'],'no counter is compiled for the harmless scout')
 end
 print('PASS no counter supply for scouts')

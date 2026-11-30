@@ -11,8 +11,8 @@ local function dist(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 local enemy={get_friend=function() return false end,get_cease_fire=function() return false end}
 local player={index=1}
 game={forces={enemy=enemy,player=player,neutral={}}}
-prototypes={entity={['small-biter']={collision_mask={layers={player=true}}},
-  ['fed-scout-biter']={collision_mask={layers={player=true}}}}}
+prototypes=dofile('qa/lua/roles_fixture.lua').install{entity={['small-biter']={collision_mask={layers={player=true}}},
+  ['fed-scout-biter-1']={collision_mask={layers={player=true}}}}}
 defines={entity_status={working=1,no_power=2},command={attack=1,go_to_location=2}}
 local surface={name="nauvis",index=1,is_chunk_generated=function() return true end,get_pollution=function() return 10 end,
   get_tile=function() return {collides_with=function() return false end} end}
@@ -56,7 +56,7 @@ local function fixture()
   units={}
   local s={nests={{id=40,nest=n}},index={[40]=1}}
   require("field.bases").migrate(s)
-  local u={type="unit",name="fed-scout-biter",surface=surface,force=enemy,unit_number=60,position=point(0),
+  local u={type="unit",name="fed-scout-biter-1",surface=surface,force=enemy,unit_number=60,position=point(0),
     valid=true,active=true,prototype={vision_distance=40},health=15}
   local spec
   for _,v in ipairs(intel.propose(s,n,0,rules)) do if v.kind=="scout" then spec=v end end

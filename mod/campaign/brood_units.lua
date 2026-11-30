@@ -1,36 +1,92 @@
 -- Unit recognition is shared with native recruitment, including during a
 -- wave-budget census. It has no dependency on the production or funding code.
 local units={}
-units.nodes={
-  scout={name="fed-scout-biter",role="recon",evolution=0,batch=2,price=1,delay=600},
-  ranged={name="fed-reserve-spitter",role="ranged",evolution=0.30,batch=4,price=1,delay=900},
-  runner={name="fed-runner-biter",role="melee",evolution=0.55,batch=3,price=2,delay=1200,research=4,study=1800},
-  armored={name="fed-armored-biter",role="melee",evolution=0.60,batch=3,price=2,delay=1500,research=6,study=2400},
-  siege={name="fed-siege-spitter",role="ranged",evolution=0.80,batch=2,price=3,delay=1800,research=8,study=3600},
-  ["siege-ii"]={name="fed-siege-ii-spitter",role="ranged",evolution=0.80,batch=2,price=3,delay=1800,research=8,study=3600}
-}
 units.fortifications={
   {name="small-worm-turret",evolution=0},
   {name="medium-worm-turret",evolution=.3},
   {name="big-worm-turret",evolution=.5},
   {name="behemoth-worm-turret",evolution=.9}
 }
-local roles,prices,branches={},{},{}
+
+-- The vanilla Nauvis units keep their game names and roles.
+local vanilla={}
 for _,size in ipairs{"small","medium","big","behemoth"} do
-  roles[size.."-biter"]="melee"
-  roles[size.."-spitter"]="ranged"
+  vanilla[size.."-biter"]="melee"
+  vanilla[size.."-spitter"]="ranged"
 end
-for branch,n in pairs(units.nodes) do
-  roles[n.name],prices[n.name],branches[n.name]=n.role,n.price,branch
+
+-- The Director's own units carry the fed- prefix. Pure, so the data stage shares it.
+function units.own(name) return name:sub(1,4)=="fed-" end
+
+-- The Director's role units come only from the fed-roles mod-data. It is read
+-- once per prototype set: LuaModData.data copies the table on every read, and
+-- prototypes never change while a map runs.
+local source,catalog
+local function rows()
+  if source~=prototypes then
+    source,catalog=prototypes,prototypes.mod_data["fed-roles"].data.units
+  end
+  return catalog
 end
-function units.role(name) return roles[name] end
-function units.branch(name) return branches[name] end
+
+-- {role, tier, chassis, slots, price, evolution, nightmare, range, strong, weak}
+-- of a Director role unit, nil for any other unit or no name.
+function units.row(name)
+  return name and units.own(name) and rows()[name] or nil
+end
+
+-- The Director's role units by name.
+function units.names()
+  local list={}
+  for name in pairs(rows()) do
+    if units.own(name) then list[#list+1]=name end
+  end
+  table.sort(list)
+  return list
+end
+
+-- recon for scouts; otherwise the chassis decides: spitters fight at range, biters in melee.
+function units.role(name)
+  if vanilla[name] then return vanilla[name] end
+  local row=units.row(name)
+  if not row then return end
+  if row.role=="scout" then return "recon" end
+  return row.chassis=="spitter" and "ranged" or "melee"
+end
+
+-- "<role>-<tier>" for a Director role unit the fairness rule fields; nil for
+-- scouts, which deal no damage, and for vanilla and unknown units.
+function units.branch(name)
+  local row=units.row(name)
+  return row and row.role~="scout" and row.role.."-"..row.tier or nil
+end
+
+function units.is_scout(name)
+  local row=units.row(name)
+  return row~=nil and row.role=="scout"
+end
+
+-- The artillery spitter is the long-range role.
 function units.is_siege(name)
-  local branch=units.branch(name)
-  return branch=="siege" or branch=="siege-ii"
+  local row=units.row(name)
+  return row~=nil and row.role=="artillery"
 end
 function units.siege_limit(total) return math.floor(total/8) end
-function units.is_scout(name) return branches[name]=="scout" end
+
+-- The scout of the highest tier the evolution has unlocked. Tier 5 hatches
+-- only on the Nightmare difficulty.
+function units.scout_name(evolution,nightmare)
+  local best,tier
+  for _,name in ipairs(units.names()) do
+    local row=rows()[name]
+    if row.role=="scout" and evolution>=row.evolution and (nightmare or not row.nightmare)
+        and (not tier or row.tier>tier) then
+      best,tier=name,row.tier
+    end
+  end
+  return best
+end
+
 -- A scout scans its full vision. Every other observer scans at most 36 tiles.
 function units.sight(observer)
   local vision=(observer.prototype and observer.prototype.vision_distance) or 30
@@ -41,9 +97,10 @@ function units.origin(unit)
   local record=s and unit.unit_number and s.stock[unit.unit_number]
   return record and record.origin
 end
+-- The price of a Director role unit the swarm hatched; vanilla units cost nothing here.
 function units.birth_cost(unit)
-  local price=prices[unit.name]
-  return price and units.origin(unit) and price or 0
+  local row=units.row(unit.name)
+  return row and units.origin(unit) and row.price or 0
 end
 local function standby_duration(unit)
   return 2147480000+unit.unit_number%8191
