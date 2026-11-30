@@ -161,6 +161,16 @@ local function lead_raid(moved)
   local counts=funnel.status()
   assert(counts.leads_chosen>=1 and counts.leads_mustered>=1 and counts.leads_departed>=1,'Lead funnel steps not counted')
   local confirmed=counts.leads_confirmed
+  if moved=='carrier' then
+    -- The carrier dies on the march: the next paid member carries the lead on.
+    local carrier=trip.scout
+    carrier.valid=false
+    for i,u in ipairs(trip.group.members) do if u==carrier then table.remove(trip.group.members,i) break end end
+    trips.update(s,1000,rules)
+    assert(s.missions[gid]==trip and trip.scout~=carrier and trip.scout.commandable.parent_group==trip.group,
+      'A small lead ended when its carrier died while four paid recruits marched on')
+    moved=false
+  end
   if moved then target.position=point(target.position.x+60) end
   for _,u in ipairs(trip.group.members) do u.position=point(150) end
   trips.update(s,1140,rules)
@@ -186,7 +196,9 @@ local function lead_raid(moved)
 end
 lead_raid(false)
 lead_raid(true)
-print('PASS a lead takes the normal raid capacity, launches 5 without a muster and confirms its goal on arrival')
+lead_raid('carrier')
+print('PASS a lead takes the normal raid capacity, launches 5 without a muster, outlives its carrier and confirms its goal on arrival')
+
 
 -- Every launched party ends in exactly one counted outcome: a scout that
 -- returns, a lead handed over to an operation, a second scout and the

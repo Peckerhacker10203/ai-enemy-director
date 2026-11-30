@@ -377,7 +377,9 @@ function missions.update(s,tick,rules)
     local op=s.missions[id]
     local result
     local unit=op.scout
-    if op.large_lead and op.group.valid and not op.field_notes.bearer and
+    -- A lead is a raid: while a paid member stays in its group, the next one
+    -- carries the lead on when its carrier dies or leaves the group.
+    if op.spec.kind=='lead' and op.group.valid and not op.field_notes.bearer and
         (not unit.valid or not unit.commandable or unit.commandable.parent_group~=op.group) then
       for _,member in ipairs(op.group.members) do
         if member.valid and op.recruits[member.unit_number] and member.commandable.parent_group==op.group then
