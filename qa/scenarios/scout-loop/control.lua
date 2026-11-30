@@ -16,6 +16,7 @@ local function optional(name)
 end
 local funnel=optional('field.funnel')
 local bases=optional('field.bases')
+local kinds=optional('campaign.mission_kinds')
 
 local NAME='scout-loop'
 local directions={[0]={x=1,y=0},{x=0,y=1},{x=-1,y=0},{x=0,y=-1}}
@@ -860,6 +861,53 @@ function end_to_end.update(q,tick)
   end
 end
 
+-- 9. Stock starvation (ruling R64): no stocked scouts, and a controller that
+-- takes every offered reconnaissance, as Liquid did in live play. The clutch
+-- price stays reserved, so the minimum stock hatches within three income
+-- periods, and the polluted nest then offers a trail.
+local stock_starvation={}
+local period=1800
+function stock_starvation.setup(tick)
+  local o={x=-5872,y=5840}
+  local s=prepare(o,-64,-64,320,64)
+  local nest,cluster=nest_with(s,o,0)
+  director(12,0)
+  return {nest=nest,cluster=cluster,stage='start',cells=line_plume(o,1,0,8,10,25,1),launches={}}
+end
+local function stocked(nest)
+  local count=0
+  for _,record in pairs(storage.fed_brood and storage.fed_brood.stock or {}) do
+    if record.unit.valid and units.is_scout(record.unit.name) and record.home==nest then count=count+1 end
+  end
+  return count
+end
+function stock_starvation.update(q,tick)
+  local d=storage.fed_director
+  plume(game.surfaces.nauvis,q.cells)
+  if q.stage=='start' then
+    local b=storage.fed_brood
+    check(stocked(q.nest)==0 and not (b and next(b.scout_jobs)),'scouts were stocked before the controller started',b)
+    d.recon_credits=0
+    q.minimum=budget.rules(map_rules.get()).scout_minimum
+    q.stage='starve'
+    return
+  end
+  local p=menu()
+  local trail=p and options(p,'^trail:'..q.nest.unit_number..':')[1]
+  if trail then
+    check(q.stocked,'a trail was offered before the minimum stock hatched')
+    local status=counts()
+    return pass{minimum=q.minimum,stocked_at=q.stocked,trail=trail,trail_at=tick-q.start,launches=q.launches,
+      hatched_auto=status.scouts_hatched_auto,scent=#d.scent,ticks=tick-q.start}
+  end
+  local id=pick('.',function(id) return kinds.is_recon(id:match('^[^:]+')) end)
+  if id then q.launches[#q.launches+1]={id=id,tick=tick-q.start} end
+  if not q.stocked and stocked(q.nest)>=q.minimum then q.stocked=tick-q.start end
+  check(q.stocked or tick-q.start<3*period,'the minimum scout stock did not hatch within three income periods',
+    {stock=stocked(q.nest),jobs=storage.fed_brood and storage.fed_brood.scout_jobs,recon_credits=d.recon_credits,
+      launches=q.launches})
+end
+
 -- 8. A 0.11 save with an in-flight scout and booked fronts loads and continues.
 -- Phase save-011-old runs on the 0.11 game package and writes the checkpoint.
 local save_old={}
@@ -970,6 +1018,7 @@ local variants={
   ['lost-routes']={lost_routes,24000},
   ['perimeter-gap']={perimeter_gap,16000},
   ['end-to-end']={end_to_end,16000},
+  ['stock-starvation']={stock_starvation,16000},
   ['save-011-old']={save_old,6000},
   ['save-011']={save_new,8000},
 }
