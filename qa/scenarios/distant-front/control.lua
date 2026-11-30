@@ -90,8 +90,9 @@ script.on_nth_tick(1,function(e)
       local carried=trip.field_notes.cards[1]
       if carried and not qa.carried then
         -- The card is a remote sighting: its target lies beyond the nest's own
-        -- 36 tiles. Hatchlings now start up to 12 tiles from their nest, so the
-        -- scout itself may still stand inside them when it sees the target.
+        -- 36 tiles. Hatchlings start in their nest's spawning area, a few
+        -- tiles out, so the scout itself may still stand inside them when it
+        -- sees the target.
         assert(carried.id==qa.target.unit_number and dist(qa.nest.position,qa.target.position)>36)
         -- The scout is reconnaissance: one recon credit, outside the front ledger.
         local ledger=storage.fed_director

@@ -21,6 +21,7 @@ prototypes={entity={["gun-turret"]={attack_parameters={range=18}},["laser-turret
 local births,blocked={},false
 defines={command={stop=6},distraction={by_enemy=3}}
 local surface={name="nauvis",find_non_colliding_position=function() if not blocked then return {x=2,y=2} end end,
+  get_tile=function() return {collides_with=function() return false end} end,
   create_entity=function(args)
     local u={valid=true,unit_number=100+#births,name=args.name,position=args.position,force=args.force}
     u.destroy=function() u.valid=false end
@@ -28,7 +29,10 @@ local surface={name="nauvis",find_non_colliding_position=function() if not block
     births[#births+1]=u
     return u
   end}
-local nest={valid=true,name="biter-spawner",active=true,surface=surface,force=enemy,position={x=0,y=0},unit_number=85}
+-- The spawning area and radius base-game spawners report on 2.1.25
+-- (data/base/prototypes/entity/enemies.lua).
+local nest={valid=true,name="biter-spawner",active=true,surface=surface,force=enemy,position={x=0,y=0},unit_number=85,
+  prototype={spawning_radius=2,spawning_spacing=1,radius=3.11}}
 local function step(tick)
   game.tick=tick
   brood.update(tick,rules)

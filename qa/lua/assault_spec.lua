@@ -587,3 +587,129 @@ do
   assert(count>=2,'the scene needs a clutch of two or more')
 end
 print('PASS no two hatchlings of a clutch share a tile')
+
+-- R88: hatchlings are placed as the nest's own spawner places its units:
+-- within its prototype's spawning radius of the nest's edge, its spawning
+-- spacing apart. A modded spawner with its own area (radius 6, spacing 2,
+-- nest radius 3) is read from its prototype; the collision search keeps that
+-- area. Clutches of 14 starting where earlier clutches left the spot count
+-- cover the nest's whole cycle: 64 distinct spots on rings of 28, 21 and 15
+-- at 9, 7 and 5 tiles.
+do
+  local points={}
+  for _,first in ipairs{0,14,28,42,50} do
+    local w=world{credits=180,maturity=100,free=10,evolution=.9}
+    local nest=w.nests[1]
+    nest.prototype.spawning_radius,nest.prototype.spawning_spacing,nest.prototype.radius=6,2,3
+    local searches=0
+    w.f.map.find_non_colliding_position=function(_,p,radius,precision)
+      equal(radius,6,'the collision search radius')
+      equal(precision,2,'the collision search step')
+      local d=math.sqrt((p.x-nest.position.x)^2+(p.y-nest.position.y)^2)
+      assert(d>3 and d<=9+1e-9,'a hatch spot outside the spawning area: '..d)
+      points[p.x..','..p.y]=p
+      searches=searches+1
+      return {x=p.x,y=p.y}
+    end
+    storage.fed_brood=nil
+    w.step(200)
+    storage.fed_brood.spots=first
+    w.step(260)
+    w.step(1000)
+    w.step(3000)
+    equal(searches,14,'clutch size')
+  end
+  local list={}
+  for _,p in pairs(points) do list[#list+1]=p end
+  equal(#list,64,'distinct hatch spots in one cycle')
+  for i,a in ipairs(list) do
+    for k=i+1,#list do
+      local b=list[k]
+      local gap=math.sqrt((a.x-b.x)^2+(a.y-b.y)^2)
+      assert(gap>=2-1e-9,'two hatch spots closer than the spawning spacing: '..gap)
+    end
+  end
+end
+print('PASS hatchlings start within the nest prototype spawning area, its spawning spacing apart')
+
+-- R88: an entity without a spawning area (no spawner prototype) is never
+-- searched for ground; its clutch waits as on blocked ground and nothing errs.
+do
+  local w=world{credits=40,free=4}
+  local nest=w.nests[1]
+  nest.prototype.spawning_radius,nest.prototype.spawning_spacing=nil,nil
+  local searched=0
+  w.f.map.find_non_colliding_position=function(_,p) searched=searched+1 return {x=p.x,y=p.y} end
+  storage.fed_brood=nil
+  w.step(240)
+  w.step(300)
+  w.step(1080)
+  equal(searched,0,'ground searches at a nest without a spawning area')
+  equal(storage.fed_brood.born,0,'units hatched at a nest without a spawning area')
+end
+print('PASS a nest without a spawning area hatches nothing and does not fail')
+
+-- R88: a modded spawner area below one tile of spacing (spacing 0, radius
+-- 0.5) is raised to one tile, so its hatchlings still start a tile apart.
+do
+  local w=world{credits=40,free=4}
+  local nest=w.nests[1]
+  nest.prototype.spawning_radius,nest.prototype.spawning_spacing=0.5,0
+  local searches={}
+  w.f.map.find_non_colliding_position=function(_,p,radius,precision)
+    searches[#searches+1]={p=p,radius=radius,precision=precision}
+    return {x=p.x,y=p.y}
+  end
+  storage.fed_brood=nil
+  w.step(240)
+  w.step(300)
+  w.step(1080)
+  assert(#searches>=2,'the scene needs a clutch of two or more')
+  for i,a in ipairs(searches) do
+    equal(a.radius,1,'the raised search radius')
+    equal(a.precision,1,'the raised search step')
+    for j=i+1,#searches do
+      local b=searches[j]
+      assert(math.sqrt((a.p.x-b.p.x)^2+(a.p.y-b.p.y)^2)>=1-1e-9,'two hatch spots closer than one tile')
+    end
+  end
+end
+print('PASS a spawning spacing below one tile is raised to one tile')
+
+-- R88 (N2): a found position counts only within the spawning area and on
+-- dry ground joined to the nest's edge. A channel of water runs 4 to 5 tiles
+-- east of the nest (radius 3.11, area to 5.11): every hatchling stands west
+-- of it, within the area. Searches east of the nest find ground beyond the
+-- channel; one search finds ground 24 tiles west, beyond the area. Both are
+-- skipped for the next spot, and the whole clutch still hatches.
+do
+  local w=world{credits=40,free=4}
+  local nest=w.nests[1]
+  local found,across,far=0,0,0
+  w.f.map.get_tile=function(x)
+    local wet=x-nest.position.x>=4 and x-nest.position.x<5
+    return {collides_with=function(layer) return layer=='water_tile' and wet end}
+  end
+  w.f.map.find_non_colliding_position=function(_,p)
+    found=found+1
+    if found==1 then far=far+1 return {x=nest.position.x-24,y=p.y} end
+    if p.x-nest.position.x>=4 then across=across+1 end
+    return {x=p.x,y=p.y}
+  end
+  storage.fed_brood=nil
+  w.step(240)
+  w.step(300)
+  w.step(1080)
+  local hatched=0
+  for _,record in pairs(storage.fed_brood.stock) do
+    local p=record.unit.position
+    local d=math.sqrt((p.x-nest.position.x)^2+(p.y-nest.position.y)^2)
+    assert(p.x-nest.position.x<4,'a hatchling stands across the water at x '..p.x)
+    assert(d<=5.11+1e-9,'a hatchling stands outside the spawning area: '..d)
+    hatched=hatched+1
+  end
+  assert(hatched>=2 and far==1 and across>=1,'the scene needs an island find, a find across the channel and a clutch')
+  local b=storage.fed_brood
+  assert(not next(b.jobs) and not next(b.scout_jobs) and not next(b.assault_jobs),'a clutch left unhatched')
+end
+print('PASS a hatchling never stands outside the spawning area or across water from its nest')

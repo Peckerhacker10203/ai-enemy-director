@@ -19,7 +19,7 @@ function brood.mix(sector,front,tick,target) return trials.evidence(sector,front
 local function state(tick)
   local s=storage.fed_brood
   if not s then
-    s={research=4,research_tick=tick,unlocked={},jobs={},scout_jobs={},assault_jobs={},stock={},stock_size=0,local_count={},born=0,
+    s={research=4,research_tick=tick,unlocked={},jobs={},scout_jobs={},assault_jobs={},stock={},stock_size=0,local_count={},born=0,spots=0,
       spent=0,research_spent=0,failed=0}
     storage.fed_brood=s
   end
@@ -536,15 +536,78 @@ local function progress_project(s,tick,rules,allowed)
   end
 end
 
--- A blocked hatchery keeps its clutch until the clutch expires.
--- Each hatchling starts from its own point on a golden-angle spiral around
--- the nest. Units do not block each other's placement, so a clutch searched
--- from the nest's centre hatched on one tile, and units stacked exactly on
--- one tile never move (2.1 megabase: 12 of 19 and 14 of 41 assault units
--- stood on one tile through the whole muster, R82).
-local function hatch_point(p,n)
-  local angle,radius=n*2.39996,4+math.sqrt(n%64)
-  return {x=p.x+radius*math.cos(angle),y=p.y+radius*math.sin(angle)}
+-- Hatchlings are placed in the nest's spawning area (R88), as the engine
+-- places a spawner's own units: within its prototype's spawning radius of
+-- the nest's edge (2.1.25 base spawners declare radius 2 and spacing 1 and
+-- spawn about 4.7 tiles from their centre; 2.0.77 declares 10 and 3). Units
+-- do not block each other's placement, so a clutch searched from one point
+-- hatched on one tile, and units stacked exactly on one tile never move
+-- (2.1 megabase: 12 of 19 and 14 of 41 assault units stood on one tile
+-- through the whole muster, R82). Each hatchling therefore starts from its
+-- own spot: rings one spacing apart from the area's rim inward, and on each
+-- ring spots at least one spacing apart. Every spawner prototype declares
+-- both values; a spacing below one tile is raised to one tile (R82), and a
+-- radius below the spacing still holds one ring. An entity without them is
+-- no spawner, and the engine never spawns units there either: nil.
+local function spawning_area(nest)
+  local proto=nest.prototype
+  local radius,spacing=proto.spawning_radius,proto.spawning_spacing
+  if not (radius and spacing) then return end
+  spacing=math.max(1,spacing)
+  radius=math.max(spacing,radius)
+  local inner=proto.radius
+  local rings,count={},0
+  for k=0,math.ceil(radius/spacing-1e-9)-1 do
+    local r=inner+radius-k*spacing
+    -- Spots whose chord is the spacing; the rounding allowance keeps the
+    -- six spots of a ring whose radius is the spacing itself.
+    local slots=math.max(1,math.floor(math.pi/math.asin(math.min(1,spacing/(2*r)))+1e-9))
+    rings[#rings+1]={r=r,slots=slots}
+    count=count+slots
+  end
+  return {inner=inner,outer=inner+radius,radius=radius,spacing=spacing,rings=rings,count=count}
+end
+
+-- The n-th spot of the area, cycling through all of them.
+local function spot(p,area,n)
+  n=n%area.count
+  for k,ring in ipairs(area.rings) do
+    if n<ring.slots then
+      -- Each ring is turned by a further share of a spot, so the rings'
+      -- first spots do not line up on one ray.
+      local angle=2*math.pi*(n+(k-1)/#area.rings)/ring.slots
+      return {x=p.x+ring.r*math.cos(angle),y=p.y+ring.r*math.sin(angle)}
+    end
+    n=n-ring.slots
+  end
+end
+
+-- A found position counts when it lies within the area and dry ground joins
+-- it to the nest's edge, checked tile by tile along the straight line: a
+-- unit found across water (on a lake island, say) could never walk home.
+-- The engine keeps positions on a 1/256-tile grid, so a spot on the rim may
+-- come back up to 1/128 tile farther out.
+local function joined(surface,c,area,pos)
+  local dx,dy=pos.x-c.x,pos.y-c.y
+  local d=math.sqrt(dx*dx+dy*dy)
+  if d>area.outer+1/128 then return false end
+  for step=area.inner,d,1 do
+    if surface.get_tile(math.floor(c.x+dx*step/d),math.floor(c.y+dy*step/d)).collides_with('water_tile') then return false end
+  end
+  return not surface.get_tile(math.floor(pos.x),math.floor(pos.y)).collides_with('water_tile')
+end
+
+-- Each hatchling takes the next spot whose search finds joined ground; the
+-- spot count runs on across hatchlings, clutches and nests, so no two
+-- hatchlings start from one spot. A hatchery with no such spot in a whole
+-- cycle is blocked, and a blocked hatchery keeps its clutch until the clutch
+-- expires.
+local function hatch_position(s,surface,name,nest,area)
+  for _=1,area.count do
+    local pos=surface.find_non_colliding_position(name,spot(nest.position,area,s.spots),area.radius,area.spacing)
+    s.spots=s.spots+1
+    if pos and joined(surface,nest.position,area,pos) then return pos end
+  end
 end
 
 -- An assault clutch names its units (the nest's own spawn); other clutches
@@ -558,9 +621,11 @@ local function hatch(s,jobs,id,tick,rules,allowed)
   end
   if tick<j.due then return end
   local surface=j.nest.surface
+  local area=spawning_area(j.nest)
+  if not area then return end
   for _=1,j.remaining do
     local name=j.units and j.units[j.remaining] or node.name
-    local pos=surface.find_non_colliding_position(name,hatch_point(j.nest.position,s.born),12,0.5)
+    local pos=hatch_position(s,surface,name,j.nest,area)
     if not pos then break end
     -- Other mods hear of hatched units as of any script-built entity; the
     -- Director's own registration handler ignores units.
@@ -615,6 +680,8 @@ function brood.update(tick,rules,nursery)
   end
   s=state(tick)
   s.assault_jobs=s.assault_jobs or {}
+  -- Saves from before R88 count hatch spots on from their births.
+  s.spots=s.spots or s.born
   hatch_all(s,s.scout_jobs,tick,rules,allowed)
   hatch_all(s,s.assault_jobs,tick,rules,allowed)
   brood.ensure_scouts(tick,rules,nursery)

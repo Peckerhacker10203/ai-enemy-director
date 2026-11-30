@@ -24,6 +24,9 @@ return function()
     sequence=sequence+1
     local u={unit_number=sequence,name=name,type=kind,valid=true,active=true,health=100,max_health=100,
       surface=map,position={x=x,y=y},force=force,prototype={vision_distance=32,speed=.2},destructible=true}
+    -- Spawners carry the spawning area and radius base-game spawners report
+    -- on 2.1.25 (data/base/prototypes/entity/enemies.lua).
+    if kind=='unit-spawner' then u.prototype.spawning_radius,u.prototype.spawning_spacing,u.prototype.radius=2,1,3.11 end
     world[#world+1]=u
     return u
   end

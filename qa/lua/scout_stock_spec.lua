@@ -26,9 +26,9 @@ local function world(difficulty,experience,nests,economy)
   storage.fed_compatibility=require('compat.rules').describe(script.active_mods,{})
   settings={global={['fed-experience']={value=experience}}}
   local w={f=f,crowded={},nests={}}
-  -- Ground near a crowded nest (hatch points lie within 12 tiles of it) is full.
+  -- Ground near a crowded nest (hatch spots lie in its spawning area) is full.
   f.map.find_non_colliding_position=function(_,p)
-    for x in pairs(w.crowded) do if math.abs(p.x-x)<=12 then return end end
+    for x in pairs(w.crowded) do if math.abs(p.x-x)<=10 then return end end
     return {x=p.x+3,y=p.y}
   end
   f.map.create_entity=function(q)

@@ -875,11 +875,39 @@ function stock_starvation.setup(tick)
   return {nest=nest,cluster=cluster,stage='start',cells=line_plume(o,1,0,8,10,25,1),launches={}}
 end
 local function stocked(nest)
-  local count=0
+  local count,list=0,{}
   for _,record in pairs(storage.fed_brood and storage.fed_brood.stock or {}) do
-    if record.unit.valid and units.is_scout(record.unit.name) and record.home==nest then count=count+1 end
+    if record.unit.valid and units.is_scout(record.unit.name) and record.home==nest then
+      count=count+1
+      list[#list+1]=record.unit
+    end
   end
-  return count
+  return count,list
+end
+-- R88: every spawner prototype reports the spawning area its units are
+-- placed in, and the clutch hatched in the nest's area: within its spawning
+-- radius of the nest's edge, no two on one spot.
+local function spawning_areas()
+  local rows={}
+  for name,p in pairs(prototypes.get_entity_filtered{{filter='type',type='unit-spawner'}}) do
+    check(type(p.spawning_radius)=='number' and type(p.spawning_spacing)=='number','a spawner prototype reports no spawning area',name)
+    rows[name]={radius=p.spawning_radius,spacing=p.spawning_spacing}
+  end
+  return rows
+end
+local function hatched_apart(nest,scouts)
+  local outer=nest.prototype.radius+math.max(1,nest.prototype.spawning_radius)
+  local seen,rows={},{}
+  for _,u in ipairs(scouts) do
+    local p=u.position
+    local key=p.x..','..p.y
+    check(not seen[key],'two scouts of the clutch hatched on one spot',key)
+    seen[key]=true
+    local d=distance(p,nest.position)
+    check(d<=outer+1/128,'a scout hatched outside the spawning area',{distance=d,outer=outer})
+    rows[#rows+1]={x=p.x-nest.position.x,y=p.y-nest.position.y,distance=d}
+  end
+  return rows
 end
 function stock_starvation.update(q,tick)
   local d=storage.fed_director
@@ -892,20 +920,55 @@ function stock_starvation.update(q,tick)
     q.stage='starve'
     return
   end
-  if not q.stocked and stocked(q.nest)>=q.minimum then q.stocked=tick-q.start end
+  if not q.stocked then
+    local count,scouts=stocked(q.nest)
+    if count>=q.minimum then q.stocked,q.hatched=tick-q.start,hatched_apart(q.nest,scouts) end
+  end
   local p=menu()
   local trail=p and options(p,'^trail:'..q.nest.unit_number..':')[1]
   if trail then
     check(q.stocked,'a trail was offered before the minimum stock hatched')
     local status=counts()
     return pass{minimum=q.minimum,stocked_at=q.stocked,trail=trail,trail_at=tick-q.start,launches=q.launches,
-      hatched_auto=status.scouts_hatched_auto,scent=#d.scent,ticks=tick-q.start}
+      hatched_auto=status.scouts_hatched_auto,hatched=q.hatched,spawning_areas=spawning_areas(),scent=#d.scent,ticks=tick-q.start}
   end
   local id=pick('.',function(id) return kinds.is_recon(id:match('^[^:]+')) end)
   if id then q.launches[#q.launches+1]={id=id,tick=tick-q.start} end
   check(q.stocked or tick-q.start<3*period,'the minimum scout stock did not hatch within three income periods',
     {stock=stocked(q.nest),jobs=storage.fed_brood and storage.fed_brood.scout_jobs,recon_credits=d.recon_credits,
       launches=q.launches})
+end
+
+-- 9b. Hatch ground (R88): a water channel two tiles wide runs north to
+-- south four tiles east of the nest's centre. The first scout clutch hatches
+-- in the nest's spawning area on dry ground joined to the nest: never across
+-- the channel, never beyond the area. The nest's first hatch spot lies due
+-- east, so at least one found position is refused.
+local hatch_ground={}
+function hatch_ground.setup(tick)
+  local o={x=5904,y=-5872}
+  local s=prepare(o,-64,-64,64,64)
+  local nest,cluster=nest_with(s,o,0)
+  local channel=math.floor(nest.position.x)+4
+  local tiles={}
+  for x=channel,channel+1 do
+    for y=math.floor(nest.position.y)-12,math.floor(nest.position.y)+11 do tiles[#tiles+1]={name='water',position={x,y}} end
+  end
+  s.set_tiles(tiles)
+  director(12,3)
+  return {nest=nest,cluster=cluster,channel=channel,stage='hatch'}
+end
+function hatch_ground.update(q,tick)
+  local count,scouts=stocked(q.nest)
+  if count<2 then return end
+  local b=storage.fed_brood
+  local rows=hatched_apart(q.nest,scouts)
+  for _,u in ipairs(scouts) do
+    check(u.position.x<q.channel,'a scout hatched across the water from its nest',{x=u.position.x,channel=q.channel})
+  end
+  check(b.spots>b.born,'no found position across the water or beyond the area was refused',{spots=b.spots,born=b.born})
+  pass{hatched=rows,channel=q.channel-q.nest.position.x,spots=b.spots,born=b.born,area={radius=q.nest.prototype.spawning_radius,
+    spacing=q.nest.prototype.spawning_spacing,nest_radius=q.nest.prototype.radius},ticks=tick-q.start}
 end
 
 -- 8. A 0.11 save with an in-flight scout and booked fronts loads and continues.
@@ -1019,6 +1082,7 @@ local variants={
   ['perimeter-gap']={perimeter_gap,16000},
   ['end-to-end']={end_to_end,16000},
   ['stock-starvation']={stock_starvation,16000},
+  ['hatch-ground']={hatch_ground,8000},
   ['save-011-old']={save_old,6000},
   ['save-011']={save_new,8000},
 }
