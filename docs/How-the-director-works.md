@@ -37,7 +37,7 @@ Knowledge belongs to an enemy base, not to a single nest. A new nest joins the b
 
 ## Reconnaissance has its own budget
 
-Scouting never takes a raid front and never delays the next raid. The colony gains one recon credit every 30 seconds of game time. Each scouting trip costs one recon credit and a clutch of two scouts costs two. While the stock, eggs included, is below its minimum, two credits are held back for the next clutch, so scouting cannot starve it. Only escorts are paid from wave credits, like any raid unit.
+Scouting never takes a raid front and never delays the next raid. The colony gains one recon credit every 30 seconds of game time. Each scouting trip costs one recon credit and a clutch of two scouts costs two. While the stock, eggs included, holds fewer scouts than one clutch or the minimum, whichever is smaller, and a clutch could start, the clutch's two credits are held back. Scouting trips spend only the credits above them, so they cannot starve a colony short of scouts. Only escorts are paid from wave credits, like any raid unit.
 
 | | Easy | Medium | Hard | Nightmare |
 | --- | ---: | ---: | ---: | ---: |

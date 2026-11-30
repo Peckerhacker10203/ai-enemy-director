@@ -43,7 +43,7 @@ Difficulty can be changed during play.
 - **Hard:** 2 raid fronts, 2 scouting missions, up to 8 recon credits, 2 scouts, trail scouts.
 - **Nightmare:** 3 raid fronts, 3 scouting missions, up to 10 recon credits, 3 scouts, trail scouts.
 
-The colony gains one recon credit every 30 seconds. Each scouting trip costs one recon credit and a clutch of two scouts costs two. While the stock is below its minimum, two credits are held back for the next clutch, so scouting cannot starve it. While the stock is below six, Liquid can breed another clutch of two. Under the default limits a raid takes up to 60 animals.
+The colony gains one recon credit every 30 seconds. Each scouting trip costs one recon credit and a clutch of two scouts costs two. While the stock holds fewer scouts than one clutch or the minimum, whichever is smaller, and a clutch could start, its two credits are held back, so scouting cannot starve a colony short of scouts. While the stock is below six, Liquid can breed another clutch of two. Under the default limits a raid takes up to 60 animals.
 
 The Director keeps the map's native attack pacing by default. Two optional settings change it:
 

@@ -14,7 +14,7 @@ Date: 2026-11-30
     - Admin support reports show the recon budget and the scouting funnel: missions launched, returned and lost, sightings delivered, leads offered, departed and confirmed, and hits by paid groups on their assigned objectives.
   Changes:
     - Reconnaissance has its own slots (Easy 1, Medium 2, Hard 2, Nightmare 3) and its own recon credits: one every 30 seconds, up to 4, 6, 8 or 10. A scouting trip costs one credit and a clutch of two scouts costs two. Scouting no longer takes a raid front, counts as a raid in progress or delays the next raid.
-    - While the scout stock is below its minimum, the price of the next clutch is held back, so steady scouting can no longer starve the stock.
+    - While the colony has fewer scouts, eggs included, than one clutch or its minimum, whichever is smaller, and a clutch could start, the clutch's price is held back. Reconnaissance spends only the recon credits above it, so steady scouting can no longer starve a colony short of scouts.
     - When a base can send a long-range scout, the colony offers that trail ahead of short scouting trips.
     - A scout brings home every building it saw, up to 24 per trip, ranked by the turrets it saw covering each one. It no longer turns back at its first sighting: it turns home when it sees an unguarded building worth attacking, when its time runs short or when its route ends. Walls and turrets are no longer reported as raid targets.
     - Scouting parties, escorts included, no longer stop to fight on their walks.
@@ -52,7 +52,7 @@ Date: 2026-11-30
     - Admin support reports show the recon budget and the scouting funnel: missions launched, returned and lost, sightings delivered, leads offered, departed and confirmed, and hits by paid groups on their assigned objectives.
   Changes:
     - Reconnaissance has its own slots (Easy 1, Medium 2, Hard 2, Nightmare 3) and its own recon credits: one every 30 seconds, up to 4, 6, 8 or 10. A scouting trip costs one credit and a clutch of two scouts costs two. Scouting no longer takes a raid front, counts as a raid in progress or delays the next raid.
-    - While the scout stock is below its minimum, the price of the next clutch is held back, so steady scouting can no longer starve the stock.
+    - While the colony has fewer scouts, eggs included, than one clutch or its minimum, whichever is smaller, and a clutch could start, the clutch's price is held back. Reconnaissance spends only the recon credits above it, so steady scouting can no longer starve a colony short of scouts.
     - When a base can send a long-range scout, the colony offers that trail ahead of short scouting trips.
     - A scout brings home every building it saw, up to 24 per trip, ranked by the turrets it saw covering each one. It no longer turns back at its first sighting: it turns home when it sees an unguarded building worth attacking, when its time runs short or when its route ends. Walls and turrets are no longer reported as raid targets.
     - Scouting parties, escorts included, no longer stop to fight on their walks.
