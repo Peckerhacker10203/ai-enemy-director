@@ -189,16 +189,17 @@ do
   equal(a.state,'ready','ready')
   -- The lead launches and its party ends.
   w.s.missions=w.s.missions or {}
-  w.s.missions[777]={id=777,spec={kind='lead'},base=a.base,group={valid=true,members={}}}
+  w.s.missions[777]={id=777,spec={kind='lead'},base=a.base,group={valid=true,members={}},deaths=0}
   assault.launched(w.s,{kind='lead',nest=w.nests[1],contact_id=a.card},777,10)
   equal(a.state,'launched','launched')
   equal(counted('assaults_launched'),1,'assaults launched')
+  w.s.missions[777].deaths=4
   w.s.missions[777]=nil
   w.step(36260)
   assert(not w.assault(),'an ended assault was kept')
   equal(counted('assaults_ended'),1,'assaults ended')
   local row=storage.fed_assaults.log[#storage.fed_assaults.log]
-  assert(row.outcome=='repelled' and row.size==10 and row.exposure==1,'the outcome row')
+  assert(row.outcome=='repelled' and row.size==10 and row.survivors==6 and row.exposure==1,'the outcome row')
   for _,card in ipairs(w.book.cards) do card.seen,card.delivered=36000,36000 end
   w.step(36260+1740)
   assert(not w.assault(),'the next assault started before 1,800 ticks')
@@ -235,7 +236,7 @@ do
   for _,u in ipairs(op.group.members) do u.position=point(muster.x,muster.y) end
   missions.update(w.s,300,w.rules)
   assert(not op.battle.muster and op.group.command,'the mustered assault did not advance')
-  equal(op.group.command.distraction,defines.distraction.by_enemy,'assault walk distraction')
+  equal(op.group.command.distraction,defines.distraction.by_damage,'assault walk distraction')
   op.field_notes.stage='home'
   op.destination=require('field.arrival').home_point(op.nest,op.scout)
   for _,u in ipairs(op.group.members) do u.position=point(op.destination.x,op.destination.y) end

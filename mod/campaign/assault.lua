@@ -173,18 +173,20 @@ local function target_size(s,a,rules,count,eggs)
 end
 
 local function track(s,a,tick)
-  local op=(s.missions or {})[a.op] or s.operations[a.op]
+  local operation=s.operations[a.op]
+  if operation then a.operation=operation end
+  local op=(s.missions or {})[a.op] or operation
   if op then
     a.hits=math.max(a.hits or 0,op.hits or 0)
     a.damage=math.max(a.damage or 0,op.damage or 0)
     a.destroyed=a.destroyed or op.lethal_hit==true
-    a.deaths=op.deaths or 0
-    a.adopted=a.adopted or s.operations[a.op]~=nil
     return
   end
+  -- The party's own death counts, on the march and after its handover.
+  local deaths=(a.trip.deaths or 0)+(a.operation and a.operation.deaths or 0)
   funnel.count('assaults_ended',1,'lead')
-  note(a,{ended=tick,outcome=a.adopted and 'attacked' or 'repelled',size=a.size,hits=a.hits or 0,damage=a.damage or 0,
-    destroyed=a.destroyed or false,survivors=a.size-(a.deaths or 0)})
+  note(a,{ended=tick,outcome=a.operation and 'attacked' or 'repelled',size=a.size,hits=a.hits or 0,damage=a.damage or 0,
+    destroyed=a.destroyed or false,survivors=math.max(0,a.size-deaths)})
   close(s,a,tick)
 end
 
@@ -253,7 +255,7 @@ end
 function assault.launched(s,v,id,count)
   local a=v.kind=='lead' and assault.of(s,v.nest)
   if not (a and a.state=='ready' and a.card==v.contact_id) then return end
-  a.state,a.op,a.size=('launched'),id,count
+  a.state,a.op,a.size,a.trip=('launched'),id,count,s.missions[id]
   local card=card_of(s,a)
   if card then card.assault_until=nil end
   funnel.count('assaults_launched',1,'lead')
