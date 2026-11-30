@@ -1131,10 +1131,11 @@ do
 end
 print('PASS a retarget counts its free units for the new card in the same update')
 
--- Fix round 4, N-3: an assault saved ready by 46113f4 carries no
--- counted_ready. The migration marks it counted, so when it is retargeted
--- after the load and goes ready again (the I-1 scene), assaults_ready
--- counts it once.
+-- Fix round 4, N-3 (M-7 of the final round): an assault saved ready by
+-- 46113f4, or by any build at the same version, carries no counted_ready.
+-- Being ready counts as counted, so when it is retargeted after the load and
+-- goes ready again (the I-1 scene), assaults_ready counts it once, with no
+-- migration run.
 do
   local w=world{credits=8,free=4,maturity=100}
   w.step(240)
@@ -1143,7 +1144,6 @@ do
   equal(a.state,'ready','the scene needs a ready assault')
   equal(counted('assaults_ready'),1,'assaults counted ready before the save')
   a.counted_ready=nil
-  assault.migrate()
   local fresh=w.card(5003,6,152,2)
   fresh.seen,fresh.delivered=5700,5700
   table.insert(w.book.cards,fresh)

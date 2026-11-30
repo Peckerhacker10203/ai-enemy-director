@@ -68,15 +68,10 @@ local function state()
 end
 
 -- Saves from before assaults start without them; the state is made on first use.
--- An assault saved ready before counted_ready was kept has been counted ready.
 function assault.migrate()
   local a=storage.fed_assaults
   if a then
     a.bases,a.next_after,a.log,a.cancelled=a.bases or {},a.next_after or {},a.log or {},a.cancelled or {}
-    for _,id in ipairs(ordered.keys(a.bases)) do
-      local row=a.bases[id]
-      if row.state=='ready' then row.counted_ready=true end
-    end
   end
 end
 
@@ -284,13 +279,14 @@ end
 -- claimed before are released, and the card is estimated from the units it
 -- counts now, before the update decides on it (N-2). A ready assault gathers
 -- again, so the last-update rules judge it against its new estimate and
--- floor (I-1); it was counted ready once.
+-- floor (I-1); it was counted ready once, also when it was saved ready
+-- before counted_ready was kept (N-3).
 local function retake(s,a,v,exposure,tick,rules,claimed,cache)
   aim(s,a,v,exposure,rules)
   for _,u in ipairs(a.claims or {}) do claimed[u]=nil end
   local count,units=free(s,a,tick,rules,claimed,cache)
   a.muster,a.march,a.breeders=estimate(s,a,tick,rules,units)
-  if a.state=='ready' then a.state,a.ready='gathering',nil end
+  if a.state=='ready' then a.counted_ready,a.state,a.ready=true,'gathering',nil end
   return count,units
 end
 
