@@ -26,7 +26,9 @@ local function world(o)
   f.enemy.index=2
   local evolution=o.evolution or 0
   f.enemy.get_evolution_factor=function() return evolution end
-  prototypes={item={},get_entity_filtered=function() return {} end,entity={['small-biter']={collision_mask={layers={player=true}}}}}
+  -- Hatchable units walk at the fixture units' speed of 0.2.
+  prototypes={item={},get_entity_filtered=function() return {} end,entity={['small-biter']={collision_mask={layers={player=true}},speed=.2},
+    ['big-biter']={speed=.2},['small-spitter']={speed=.2}}}
   storage.fed_compatibility=require('compat.rules').describe(script.active_mods,{})
   settings=nil
   game.map_settings={unit_group={min_group_gathering_time=3600,max_group_gathering_time=36000,min_group_radius=5,max_group_radius=30}}
@@ -700,6 +702,22 @@ do
   assert(not w.assault(),'an assault started while the weakest approach is unguarded')
 end
 print('PASS an assault starts only on a card that still holds its gathering, muster and march, the freshest of the sector')
+
+-- R93: before its first unit an assault times the march at the pace of what
+-- it hatches (small biters, 0.2: 2,700 ticks for 150 tiles), so its last
+-- update does not jump earlier when the hatchlings arrive (megabase 2.0.77:
+-- two assaults started with no free unit expired once their units hatched).
+do
+  local w=world{credits=20,free=-2} -- no unit at the nest, not even its two kept home
+  w.step(240)
+  local a=assert(w.assault(),'no assault without free units')
+  w.step(300)
+  equal(a.count,0,'free units')
+  local card
+  for _,c in ipairs(w.book.cards) do if c.id==a.card then card=c end end
+  equal(card.assault_until,240+36000+1200+2700+1800,'the window before the first hatchling')
+end
+print('PASS an assault times its march by what it hatches before its first unit')
 
 -- R82, R91: a muster counts members within the map's group radius for its
 -- size (1.5 * sqrt(size), at least 7 as before R82 and min_group_radius 5,

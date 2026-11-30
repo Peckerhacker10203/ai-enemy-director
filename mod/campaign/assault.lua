@@ -227,12 +227,18 @@ end
 -- The muster and the march as the lead itself will time them: the muster
 -- until its farthest recruit can arrive at the origin (R82), the march by the
 -- deadline estimate of its planned route (origin, the gap or approach its
--- card is tied to, the target) at the units' group pace.
-local function lead_ticks(nest,via,goal,units)
+-- card is tied to, the target) at the group pace of its slowest unit: of the
+-- free units and of what the assault hatches (named), so the estimate holds
+-- before the first hatchling and does not jump when slower ones arrive.
+local function lead_ticks(nest,via,goal,units,names)
+  local speed=math.huge
+  for _,u in ipairs(units) do speed=math.min(speed,u.prototype.speed) end
+  for _,name in ipairs(names) do speed=math.min(speed,prototypes.entity[name].speed) end
   local path={nest.position}
   if via then path[#path+1]=via end
   path[#path+1]=goal
-  return deadlines.muster(units,nest.position),#units>0 and deadlines.at(deadlines.length(path),deadlines.pace(units),0) or 0
+  return deadlines.muster(units,nest.position),
+    speed<math.huge and deadlines.at(deadlines.length(path),deadlines.group_pace(speed),0) or 0
 end
 
 -- The last tick the card's window still takes the muster and the march: the
@@ -250,7 +256,7 @@ end
 local function reaim(s,a,base,tick,rules,unit_group,units)
   local function holds(v,_,card)
     if card.id==a.card then return false end
-    local muster,march=lead_ticks(v.nest,v.final_position and v.position,v.report.position,units)
+    local muster,march=lead_ticks(v.nest,v.final_position and v.position,v.report.position,units,brood.assault_spawn(v.nest,a.base))
     return tick+60<=last_tick(card,a.started,unit_group,muster,march)
   end
   local v,exposure=intel.sector_approach(s,living_members(s,base)[1],tick,rules,a.sector,holds)
@@ -304,7 +310,7 @@ function assault.update(s,tick,rules,nursery)
       else
         if not (a.nest.valid and a.nest.active) then a.nest=living_members(s,base)[1] end
         local count,units=free(s,a,tick,rules,claimed,cache)
-        local muster,march=lead_ticks(a.nest,a.via,a.report.position,units)
+        local muster,march=lead_ticks(a.nest,a.via,a.report.position,units,brood.assault_spawn(a.nest,id))
         local last
         last,card.assault_until=last_tick(card,a.started,unit_group,muster,march)
         local eggs=brood.assault_eggs(id)
@@ -374,7 +380,7 @@ function assault.consider(s,tick,rules)
       local function holds(w,fire,card)
         if fire<=0 or not w.report then return false end
         local _,units=fronts.capacity(s,w.nest,w.report,tick,counting_rules(rules,{}),cache,w.front)
-        local muster,march=lead_ticks(w.nest,w.final_position and w.position,w.report.position,units)
+        local muster,march=lead_ticks(w.nest,w.final_position and w.position,w.report.position,units,brood.assault_spawn(w.nest,id))
         return tick+game.map_settings.unit_group.min_group_gathering_time<=last_tick(card,tick,game.map_settings.unit_group,muster,march)
       end
       -- Only a base whose weakest approach lies in seen fire assaults; an

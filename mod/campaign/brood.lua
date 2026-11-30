@@ -323,6 +323,23 @@ local function spawn_weight(points,evolution)
   return before.weight+(after.weight-before.weight)*f
 end
 
+-- The units an assault of the nest marches with besides its free units:
+-- what the nest can hatch now at the current evolution, and what the
+-- assault's clutches will hatch.
+function brood.assault_spawn(nest,id)
+  local evolution=nest.force.get_evolution_factor(nest.surface)
+  local names={}
+  for _,d in ipairs(nest.prototype.result_units or {}) do
+    if units.role(d.unit) and spawn_weight(d.spawn_points,evolution)>0 then names[#names+1]=d.unit end
+  end
+  -- Only the slowest of them counts, so the walk order decides nothing.
+  local s=storage.fed_brood
+  for _,j in pairs(s and s.assault_jobs or {}) do
+    if j.assault==id then for _,name in ipairs(j.units) do names[#names+1]=name end end
+  end
+  return names
+end
+
 local function spawn_list(nest,count)
   local evolution=nest.force.get_evolution_factor(nest.surface)
   local rows,total={},0
