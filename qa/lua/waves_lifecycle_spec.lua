@@ -35,7 +35,7 @@ local unit_number=1000
 local function unit(name)
   unit_number=unit_number+1
   local u={valid=true,type='unit',name=name or 'small-biter',unit_number=unit_number,position={x=0,y=0},surface=surface,
-    force=enemy,commandable={}}
+    force=enemy,commandable={},prototype={speed=0.2,collision_box={left_top={x=-0.2,y=-0.2},right_bottom={x=0.2,y=0.2}}}}
   u.die=function() error('the Director killed a unit') end
   u.destroy=function() error('the Director destroyed a unit') end
   return u
@@ -265,7 +265,8 @@ do
     end
   end
   assert(table_size(s.marked)==256)
-  assert(waves.poll(15,{})==260,'the marked waves were not all settled')
+  -- The 4 budgeted visits go to the first marked waves: 256 distinct waves.
+  assert(waves.poll(15,{})==256,'the marked waves were not all settled')
   assert(scans==4,'a slot scanned '..scans..' waves')
   wave_notes.observe=observe
 end

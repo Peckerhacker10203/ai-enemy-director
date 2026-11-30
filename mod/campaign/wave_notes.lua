@@ -11,7 +11,8 @@
 --     sightings_changed=true|nil, -- defenses changed since the last delivery
 --     breaches={{position, tick, type}},
 --     deaths={[sector]={[damage_type]=slots}},  -- sector from contacts.sector
---     repair={[class]={rate, tick}}}            -- Task 20 writes it
+--     repair={[class]={rate, tick}},            -- Task 20 writes it
+--     scanned=tick}               -- the last scan (one scan per tick)
 --   book.defenses[i].destroyed = tick  -- a survivor saw the turret gone;
 --                                      -- a later sighting replaces the record
 --   book.breaches = {{position, tick, type}}, newest first, at most 16
@@ -71,6 +72,7 @@ function notes.observe(s,wave,tick)
   local unit=notes.observer(wave)
   if not unit then return {} end
   local own=notes.of(wave)
+  own.scanned=tick
   local known={}
   for _,d in ipairs(own.defenses) do known[d.id]=true end
   local base=bases.get(s,wave.base)

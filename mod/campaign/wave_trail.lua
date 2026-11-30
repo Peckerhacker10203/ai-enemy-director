@@ -16,6 +16,7 @@ local deadlines=require('field.deadlines')
 local contacts=require('field.contact_map')
 local units=require('campaign.brood_units')
 local notes=require('campaign.wave_notes')
+local targets=require('campaign.wave_targets')
 local wave_trail={leg=32}
 
 local function length(unit) return math.min(wave_trail.leg,units.sight(unit)) end
@@ -34,15 +35,20 @@ function wave_trail.begin(wave,tick)
 end
 
 -- The march's next step after a leg: {target=} for the best card the wave's
--- notes hold, {home=true} when the trail ends, else {position=} of the next leg.
+-- notes hold, or, when a delivery already handed its cards to the base, the
+-- base's first candidate; {home=true} when the trail ends; else {position=}
+-- of the next leg. A wave its poll visit scanned in this tick is not scanned
+-- again.
 function wave_trail.step(s,wave,tick)
   local march=wave.march
   local own=notes.of(wave)
-  notes.observe(s,wave,tick)
+  if own.scanned~=tick then notes.observe(s,wave,tick) end
   local card=own.cards[1]
   if card then
     return {target={kind='trail',card=card,sector=contacts.sector(card.position),goal={x=card.position.x,y=card.position.y}}}
   end
+  local witnessed=targets.candidates(s,wave.base,tick)[1]
+  if witnessed then return {target=witnessed} end
   local unit=notes.observer(wave)
   if not unit or tick>=march.deadline then return {home=true} end
   local seen={}

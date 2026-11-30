@@ -39,6 +39,12 @@ local function standing(book)
   return list
 end
 
+-- The seen turrets of the base, or none without a base.
+function targets.seen(s,base_id)
+  local base=bases.get(s,base_id)
+  return base and standing(base.book) or {}
+end
+
 -- The order of the default: lower score, higher purpose rank, nearer goal,
 -- lower card id. Rows carry score (nil while unscored), rank, distance, card.
 local function before(a,b)

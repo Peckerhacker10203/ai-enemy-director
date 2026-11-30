@@ -13,6 +13,8 @@ defines.group_state={gathering=0,moving=1,finished=4}
 defines.compound_command={return_last=2}
 f.enemy.name,f.player.name='enemy','player'
 f.map.peaceful_mode=false
+-- Waves read the evolution for their target size.
+f.enemy.get_evolution_factor=function() return 0 end
 table_size=function(t) local n=0 for _ in pairs(t) do n=n+1 end return n end
 script.register_on_object_destroyed=function(object) return object.unique_id end
 prototypes.mod_data={}
@@ -53,7 +55,7 @@ local function vanilla(x,y,count,vision)
   local members={}
   for i=1,count or 3 do
     local u=f.entity('unit','small-biter',x,y,f.enemy)
-    u.prototype={vision_distance=vision or 30,speed=.2}
+    u.prototype={vision_distance=vision or 30,speed=.2,collision_box={left_top={x=-0.2,y=-0.2},right_bottom={x=0.2,y=0.2}}}
     u.commandable={set_command=function(c) u.commandable.command=c end}
     members[i]=u
   end
@@ -177,22 +179,23 @@ end
 print('PASS commit when every candidate scores above twice its seen turrets, still at the least-bad sector')
 
 -- Adopted with a witnessed target: the first order, in the adoption tick, is
--- an attack_area at the card (radius 16, by_enemy); the wave counts as sent.
+-- the walk to the target's staging point (go_to, radius 8, by_damage); with
+-- no seen turret that is the card's own position.
 do
   local target=card(31,0,100,90)
   reset_book({target})
   local g=vanilla(5,0,3)
   local wave=gathered(g,100)
   local c=g.command
-  assert(wave and wave.phase=='dispatched' and wave.target.card==target and wave.dispatch_slots==3,'the wave was not sent')
-  assert(c.type==defines.command.attack_area and c.destination.x==0 and c.destination.y==100 and c.radius==16
-    and c.distraction==defines.distraction.by_enemy,'the first order is not an attack on the card')
-  -- The attack done, the wave walks home.
+  assert(wave and wave.phase=='staging' and wave.target.card==target,'the wave did not stage for its target')
+  assert(c.type==defines.command.go_to_location and c.destination.x==0 and c.destination.y==100 and c.radius==8
+    and c.distraction==defines.distraction.by_damage,'the first order is not the walk to the staging point')
+  -- Below its target size the wave holds there.
   arrive(g,200)
-  assert(wave.phase=='home' and g.command.type==defines.command.go_to_location)
+  assert(wave.phase=='holding' and g.command.type==defines.command.stop)
   waves.dissolve_all('disabled')
 end
-print('PASS a wave with a witnessed target attacks it from the adoption tick')
+print('PASS a wave with a witnessed target walks to its staging point from the adoption tick')
 
 -- No witnessed target: the wave marches the pollution trail. Its observing
 -- member reads pollution only inside its own sight: vision 30 gives 30-tile
@@ -256,8 +259,9 @@ do
 end
 print('PASS a trail leg keeps reach + 8 from every turret the wave has seen')
 
--- The first player building a member sees becomes the target: the wave
--- attacks it like a lead, and its loss would be filed in that sector.
+-- The first player building a member sees becomes the target: a wave
+-- without a base, which has no line to stage on, attacks it like a lead, and
+-- its loss would be filed in that sector.
 do
   reset_book({})
   pollution=rising

@@ -74,7 +74,7 @@ local deaths=require('campaign.death_memory')
 local contacts=require('field.contact_map')
 
 local function member(x,name)
-  local u=entity('unit',x,enemy,{name=name or 'small-biter',prototype={vision_distance=28},health=15})
+  local u=entity('unit',x,enemy,{name=name or 'small-biter',prototype={vision_distance=28,speed=0.2,collision_box={left_top={x=-0.2,y=-0.2},right_bottom={x=0.2,y=0.2}}},health=15})
   u.commandable={}
   return u
 end
@@ -107,12 +107,18 @@ do
   observer=list[1]
   assert(notes.deliver(s,wave,20)==false,'a wave 500 tiles out delivered')
   waves.release(wave,'stale')
-  move(g,3)
-  game.tick=40
-  g.command=nil
-  waves.on_command_completed{unit_number=1,result=defines.behavior_result.success,tick=40}
+  -- About 5,000 ticks at group pace: the walk home takes two legs.
+  local legs=0
+  while g.valid and legs<3 do
+    legs=legs+1
+    move(g,g.command.destination.x)
+    game.tick=game.tick+20
+    g.command=nil
+    waves.on_command_completed{unit_number=1,result=defines.behavior_result.success,tick=game.tick}
+  end
   observer=nil
-  assert(not g.valid,'the walk home did not end')
+  assert(not g.valid and legs==2,'the walk home did not end after its two legs')
+  game.tick=40
   assert(deaths.count(s,base.id,sector,40)==1 and deaths.by_type(s,base.id,sector,40).laser==1,
     'the delivery at the home tile did not file the death')
   assert(s.nests[1].witnessed==40,'the delivering nest did not witness')
