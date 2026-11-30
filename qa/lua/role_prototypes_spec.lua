@@ -339,14 +339,20 @@ print("PASS role locale")
 -- Ruling T12-M3: the runtime reads role data only from the fed-roles
 -- mod-data. Nothing control.lua requires, directly or through other
 -- modules, may load the role table or the generator, whether the require
--- names it with dots, with slashes or through the mod's own __name__ prefix.
+-- names it with dots, with slashes, through the mod's own __name__ prefix or
+-- relative to the requiring file.
 do
   local info=assert(io.open("mod/info.json","rb"))
   local mod=assert(info:read("*a"):match('"name"%s*:%s*"([^"]+)"'),"no mod name in info.json")
   info:close()
   local prefix="^__"..mod:gsub("%p","%%%0").."__[./]"
-  -- The module a require loads, in dotted form.
-  local function module_of(required) return (required:gsub(prefix,""):gsub("/",".")) end
+  -- The modules a require in module may load, in dotted form: the name from
+  -- the mod root, and the same name next to the requiring file.
+  local function loads(module,required)
+    local name=required:gsub(prefix,""):gsub("/",".")
+    local folder=module:match("^(.+)%.[^.]+$")
+    return folder and {name,folder.."."..name} or {name}
+  end
   local DATA_ONLY={["campaign.roles"]=true,["campaign.role_prototypes"]=true}
   -- The first require of a data-only module reachable from control (nil
   -- when there is none) and every module reached; read returns a module's
@@ -359,9 +365,10 @@ do
         seen[module]=true
         local text=read(module)
         for required in (text or ""):gmatch('require%s*%(?%s*["\']([^"\']+)["\']') do
-          local name=module_of(required)
-          if DATA_ONLY[name] then return "mod/"..module:gsub("%.","/")..".lua requires "..required,seen end
-          queue[#queue+1]=name
+          for _,name in ipairs(loads(module,required)) do
+            if DATA_ONLY[name] then return "mod/"..module:gsub("%.","/")..".lua requires "..required,seen end
+            queue[#queue+1]=name
+          end
         end
       end
     end
@@ -382,8 +389,11 @@ do
     {control='require "'..own..'/campaign/role_prototypes"'},
     {control='require("'..own..'.campaign.roles")'},
     {control='require("'..own..'/campaign/brood")',["campaign.brood"]='require("campaign.roles")'},
+    {control='require("campaign.brood")',["campaign.brood"]='require("roles")'},
+    {control='require("campaign.brood")',["campaign.brood"]='local generator=require "role_prototypes"'},
   } do
-    assert(data_read(function(module) return graph[module] end),"the guard misses "..graph.control)
+    assert(data_read(function(module) return graph[module] end),
+      "the guard misses "..(graph["campaign.brood"] or graph.control))
   end
 end
 print("PASS runtime reads roles only from fed-roles")
