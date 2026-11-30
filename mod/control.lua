@@ -307,15 +307,17 @@ script.on_nth_tick(15, function(event)
   elseif options.reference and event.tick%60==0 then watch.tick(event.tick,{},false) end
   local rules = budget.rules(options)
   rules.model_missions=not options.reference
+  -- The wave layer decides under the budget's pause (defense_only).
+  local wave_rules=commanding and budget.wave_rules(state,rules,event.tick)
   if commanding then
-    waves.poll(event.tick,rules)
-    if event.tick%60==0 then waves.decide(event.tick,rules) end
+    waves.poll(event.tick,wave_rules)
+    if event.tick%60==0 then waves.decide(event.tick,wave_rules) end
   end
   if event.tick%60==0 and (rules.model_missions or storage.fed_brood) then
     brood.update(event.tick,rules,planner.scout_nursery(event.tick))
   end
   -- Hatched Director clutches form their waves after the brood's minute.
-  if commanding and event.tick%60==0 then cycle.update(engagements.state(),event.tick,rules) end
+  if commanding and event.tick%60==0 then cycle.update(engagements.state(),event.tick,wave_rules) end
   if not options.reference and not storage.fed_link.roles and next(state.booked)==nil and next(state.recon_booked)==nil then
     return
   end

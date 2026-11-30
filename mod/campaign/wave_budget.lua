@@ -328,6 +328,22 @@ function director.phase(state, rules, tick)
   return "build"
 end
 
+-- The budget holds to defense in the grace period and outside the build
+-- phase (the peak, fade and rest after player pressure).
+function director.defense_only(state,rules,tick)
+  return tick<state.grace_until or director.phase(state,rules,tick)~="build"
+end
+
+-- The rules the wave layer decides under: the map's rules with the budget's
+-- pause (defense_only), which pauses Director clutches as it paused the 0.20
+-- assaults. Without a bank nothing pauses.
+function director.wave_rules(state,rules,tick)
+  local paced={}
+  for key,value in pairs(rules) do paced[key]=value end
+  paced.defense_only=state~=nil and director.defense_only(state,rules,tick)
+  return paced
+end
+
 function director.pressure(state, tick, rules, impact)
   impact=impact or 1
   if impact<=0 or (rules and director.phase(state,rules,tick)~="build") then return end
@@ -355,7 +371,7 @@ end
 function director.offer(state, rules, tick, active_count, alarm, recon_active, recon_reserve)
   director.advance(state,rules,tick,storage and storage.fed_combat)
   local booked,units=ledger(state)
-  local defense_only = tick < state.grace_until or director.phase(state, rules, tick) ~= "build"
+  local defense_only = director.defense_only(state, rules, tick)
   local logistics = tick>=state.grace_until and rules.model_missions
   local front_gate
   if math.max(active_count,booked)>=rules.front_limit then front_gate="all_fronts_committed"

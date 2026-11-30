@@ -210,7 +210,8 @@ function waves.hold_deadline(rules,adopted)
 end
 
 local function evolution() return game.forces.enemy.get_evolution_factor(game.surfaces.nauvis) end
-local function rules_now() return budget.rules(map_rules.get()) end
+-- The map's rules with the budget's pause (defense_only) at the tick.
+local function rules_now(tick) return budget.wave_rules(storage.fed_director,budget.rules(map_rules.get()),tick) end
 
 -- The wave's target size and hold deadline under the current rules; a
 -- reserve holds to its deadline whatever its size.
@@ -222,13 +223,20 @@ end
 
 local on_target
 
--- A holding wave goes with its next step: a reserve walks home, a wave whose
--- card left its base's book turns first (R90), a wave above 150 slots
--- splits, the second group 60 ticks behind. The base's next cycle starts
--- under the rules.
-local function go(wave,tick,rules)
+-- A lone Director clutch does not go while the budget holds to defense.
+local function paused(wave,rules)
+  return wave.clutch~=nil and rules.defense_only
+end
+
+-- A holding wave goes with its next step: a reserve walks home, a lone
+-- clutch in the budget's pause renews its hold, a wave whose card left its
+-- base's book turns first (R90; checked is true when the caller just did
+-- that), a wave above 150 slots splits, the second group 60 ticks behind.
+-- The base's next cycle starts under the rules.
+local function go(wave,tick,rules,checked)
   if wave.reserve then return walk_home(wave,tick) end
-  if not on_target(wave,tick) then return end
+  if paused(wave,rules) then return waves.advance(wave,tick) end
+  if not checked and not on_target(wave,tick) then return end
   wave.phase,wave.first_casualty='dispatched',nil
   wave.step=wave.step+1
   local second=orders.split(wave,tick,waves.register,waves.slots)
@@ -256,11 +264,12 @@ local HOLDING={holding=true}
 local MERGE_NEAR=16
 
 -- A Director clutch serves its base's next cycle: it meets only a wave
--- adopted after the clutch was bought.
+-- adopted in or after the tick the clutch was bought, never the wave that
+-- bought it.
 local function joins(a,b)
   local clutch,other=a,b
   if not clutch.clutch then clutch,other=b,a end
-  return not clutch.clutch or other.adopted>clutch.clutch
+  return not clutch.clutch or (other.adopted>=clutch.clutch and other.id~=clutch.buyer)
 end
 
 -- Another wave of the base in one of the phases with a staging point for
@@ -331,13 +340,16 @@ end
 -- next leg, the target it found, or the way home.
 local function march(wave,result,tick)
   if result.position then
+    -- The first leg of a trail march is the wave's dispatch for its cycle.
+    local first=wave.phase~='dispatched'
     wave.phase='dispatched'
     wave.steps,wave.step={{type='go_to',destination=result.position,radius=orders.walk_radius,distraction='by_damage'}},1
+    if first then cycle.on_dispatch(storage.fed_combat,wave,tick,rules_now(tick)) end
     return waves.advance(wave,tick)
   end
   if not result.target then return walk_home(wave,tick) end
   wave.march=nil
-  if wave.base then return stage(wave,result.target,tick,rules_now()) end
+  if wave.base then return stage(wave,result.target,tick,rules_now(tick)) end
   attack(wave,result.target,tick)
 end
 
@@ -348,7 +360,7 @@ end
 on_target=function(wave,tick)
   local turn=cycle.retarget(storage.fed_combat,wave,tick)
   if turn=='kept' then return true end
-  if turn=='turned' then stage(wave,wave.target,tick,rules_now())
+  if turn=='turned' then stage(wave,wave.target,tick,rules_now(tick))
   else
     wave.target={kind='trail'}
     march(wave,wave_trail.begin(wave,tick),tick)
@@ -374,7 +386,7 @@ local function at_staging(wave,tick)
   if not d.steps then return waves.release(wave,'no_staging') end
   orders.hold(wave,d.steps)
   if d.hold then return waves.advance(wave,tick) end
-  go(wave,tick,rules_now())
+  go(wave,tick,rules_now(tick),true)
 end
 
 -- Arrived at the staging point, or back at it to regroup as a reserve. A
@@ -397,7 +409,7 @@ local function arrive(wave,tick)
     if host.group.valid then
       if not donor.group.valid or next(donor.members)==nil then
         notes.absorb(storage.fed_combat,host,donor)
-        if clutch then host.mix,host.clutch=clutch.mix,nil end
+        if clutch then host.mix,host.clutch,host.buyer=clutch.mix,nil,nil end
         donor.phase='merged'
         remove(donor)
       end
@@ -409,7 +421,7 @@ local function arrive(wave,tick)
     recount(stays)
     stays.reserve=nil
   end
-  refresh(stays,rules_now(),evolution())
+  refresh(stays,rules_now(tick),evolution())
   if stays.reserve then
     orders.hold(stays,{})
     return waves.advance(stays,tick)
@@ -437,7 +449,7 @@ local function proceed(wave,tick)
     if tick<wave.hold_deadline and not (wave.target_slots and wave.slots>=wave.target_slots) then
       return waves.advance(wave,tick)
     end
-    return go(wave,tick,rules_now())
+    return go(wave,tick,rules_now(tick))
   end
   if wave.steps[wave.step+1] then return next_step(wave,tick) end
   if wave.phase=='home' then return finish(wave,tick) end
@@ -505,9 +517,9 @@ function waves.on_gathered(event)
   local options=map_rules.get()
   local wave=options and adoption.adopt(event.group,event.tick,budget.rules(options),waves.register,waves.is_wave)
   if not wave then return end
-  local rules=budget.rules(options)
-  start(wave,event.tick,rules)
+  local rules=budget.wave_rules(storage.fed_director,budget.rules(options),event.tick)
   cycle.on_adopted(storage.fed_combat,wave,event.tick,rules)
+  start(wave,event.tick,rules)
 end
 
 function waves.on_destroyed(event)
@@ -700,7 +712,7 @@ function waves.decide(tick,rules)
         evo=evo or evolution()
         refresh(wave,rules,evo)
       end
-      if wave.hold_deadline and (tick>=wave.hold_deadline or (wave.target_slots and wave.slots>=wave.target_slots)) then
+      if wave.hold_deadline and not paused(wave,rules) and (tick>=wave.hold_deadline or (wave.target_slots and wave.slots>=wave.target_slots)) then
         go(wave,tick,rules)
       end
     end
@@ -721,7 +733,16 @@ function waves.status()
   return status
 end
 
-cycle.bind{register=waves.register,start=start,target_slots=waves.target_slots,hold_deadline=waves.hold_deadline,
-  slots_of=waves.slots_of}
+-- Units join the wave's group and are tracked by it.
+local function take(wave,list)
+  for _,unit in ipairs(list) do
+    wave.group.add_member(unit)
+    wave.members[unit.unit_number]=true
+  end
+  recount(wave)
+end
+
+cycle.bind{register=waves.register,start=start,take=take,target_slots=waves.target_slots,
+  hold_deadline=waves.hold_deadline,slots_of=waves.slots_of}
 
 return waves

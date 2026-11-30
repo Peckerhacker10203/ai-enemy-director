@@ -4,9 +4,14 @@
 --   to the next. The first cycle starts when the base's first wave is
 --   adopted: the base asks its composition question and buys the clutch that
 --   serves its second wave; the first wave goes with its nests' own mix.
---   Every later dispatch asks the next cycle's composition and buys its
---   clutch at once, unless the base's clutch still waits for its wave. A
---   base has at most one clutch at a time.
+--   Every later dispatch (the first leg of a trail march included) asks
+--   the next cycle's composition and buys its clutch at once, unless the
+--   base's clutch still waits for its wave. A base has at most one clutch at
+--   a time.
+-- * The 0.20 pause: while the budget holds to defense (rules.defense_only:
+--   the grace period and the rest after player pressure) no clutch is bought
+--   and no ready clutch goes alone (waves.lua); it waits and may go once the
+--   pause ends.
 -- * The clutch: what the main bank can pay, at most the slot gap between the
 --   base's last wave (the wave just adopted in the first cycle, the wave
 --   dispatched after that) and its target size, within each nest's brood
@@ -14,20 +19,24 @@
 --   hatches through brood.start_assault at the base's living member nests,
 --   nearest the wave's staging point first, each part no larger than can
 --   hatch within one hold window. The bank pays at purchase, so the clutches
---   of all bases share one account and no credit is spent twice.
+--   of all bases share one account and no credit is spent twice. Only the
+--   units hatched for the clutch belong to it: stocked units of the same name
+--   standing at the nest at purchase stay out.
 -- * Hatched, the clutch's units form a group registered as a wave whose
---   clutch field holds the tick it was bought. It walks to the staging point
---   of a staged wave of its base adopted after that tick, or to its own, and
---   holds there with renewed finite stops until the base's next adopted wave
---   joins it (waves.lua). A clutch whose base knows no witnessed target waits
---   at its nests. Its hold window counts from its formation: with no vanilla
---   group of the base by its hold deadline it goes alone, through the same
---   dispatch as any wave.
--- * Kept from the 0.20 assaults: the sector retarget (R90) and the honest
---   march estimate. Their start rule, card filter, card-window arithmetic,
+--   clutch field holds the tick it was bought and whose buyer field names the
+--   wave that bought it. It walks to the staging point of a staged wave of
+--   its base adopted in or after that tick (not the buyer), or to its own,
+--   and holds there with renewed finite stops until the base's next adopted
+--   wave joins it (waves.lua). A hatched clutch whose base knows no witnessed
+--   target waits at its nests and joins the next adopted wave of its base,
+--   whatever that wave's order. Its hold window counts from its formation:
+--   with no vanilla group of the base by its hold deadline it goes alone,
+--   through the same dispatch as any wave.
+-- * Kept from the 0.20 assaults: the sector retarget (R90) and the pause.
+--   Their start rule, card filter, card-window arithmetic, march estimate,
 --   gathering timers and cooldown are gone.
 -- The wave layer depends on the cycle one way: waves hands in the services
--- the cycle uses (cycle.bind) when it loads.
+-- the cycle uses (cycle.bind) when it loads; every use asserts the binding.
 local brood=require('campaign.brood')
 local units=require('campaign.brood_units')
 local budget=require('campaign.wave_budget')
@@ -35,7 +44,6 @@ local decisions=require('campaign.wave_decisions')
 local targets=require('campaign.wave_targets')
 local bases=require('field.bases')
 local contacts=require('field.contact_map')
-local deadlines=require('field.deadlines')
 local ordered=require('field.ordered')
 local recruitment=require('field.recruitment')
 local cycle={}
@@ -48,8 +56,13 @@ local FREE_RADIUS=20
 
 local services
 -- The wave services: register(group, base, tick), start(wave, tick, rules),
--- target_slots(rules, evolution), hold_deadline(rules, tick), slots_of(name).
+-- take(wave, units), target_slots(rules, evolution), hold_deadline(rules,
+-- tick), slots_of(name).
 function cycle.bind(given) services=given end
+
+local function wave_services()
+  return assert(services,'campaign.waves binds the cycle services when it loads; require it before using the cycle')
+end
 
 local function state()
   local root=storage.fed_cycle
@@ -74,16 +87,44 @@ end
 -- The heaviest slots of a unit the nest can hatch for the base now.
 local function heaviest(nest,base_id)
   local most=0
-  for _,name in ipairs(brood.assault_spawn(nest,base_id)) do most=math.max(most,services.slots_of(name)) end
+  for _,name in ipairs(brood.assault_spawn(nest,base_id)) do most=math.max(most,wave_services().slots_of(name)) end
   return most
+end
+
+-- The stocked units born at the nest under the names, within the free-unit
+-- radius, by unit number. The scan names the units and has no count limit,
+-- so other units crowding a nest never hide them.
+local function stocked(nest,names)
+  local list={}
+  local nearby=nest.surface.find_entities_filtered{position=nest.position,radius=FREE_RADIUS,force=nest.force,
+    type='unit',name=names}
+  table.sort(nearby,function(a,b) return a.unit_number<b.unit_number end)
+  for _,unit in ipairs(nearby) do
+    if units.origin(unit)==nest.unit_number then list[#list+1]=unit end
+  end
+  return list
+end
+
+-- The distinct names of a unit list, in list order.
+local function names_of(list)
+  local names,seen={},{}
+  for _,name in ipairs(list) do
+    if not seen[name] then
+      seen[name]=true
+      names[#names+1]=name
+    end
+  end
+  return names
 end
 
 -- The base asks its composition and buys the next cycle's clutch: the slot
 -- gap between the last wave's slots and the target size, as far as the bank
--- pays. A wave whose base left the registry starts no cycle.
+-- pays. A wave whose base left the registry starts no cycle; while the
+-- budget holds to defense the base neither asks nor buys.
 local function buy(s,wave,tick,rules,last)
   local base=bases.get(s,wave.base)
-  if not base then return end
+  if not base or rules.defense_only then return end
+  local services=wave_services()
   local root=state()
   local row=root.bases[wave.base] or {}
   root.bases[wave.base]=row
@@ -102,14 +143,17 @@ local function buy(s,wave,tick,rules,last)
   end)
   local nursery=budget.scout_nursery(director,s,tick)
   local by=services.hold_deadline(rules,tick)
-  local clutch={preset=row.preset,bought=tick,due=tick,nests={}}
+  local clutch={preset=row.preset,bought=tick,buyer=wave.id,due=tick,nests={}}
   for _,n in ipairs(nests) do
     local each=heaviest(n,wave.base)
     local want=each>0 and math.min(director.credits,math.floor(gap/each)) or 0
     if want>=1 then
       local started,due,list=brood.start_assault(n,want,tick,rules,wave.base,nursery,by)
       if started>0 then
-        clutch.nests[n.unit_number]={nest=n,units=list}
+        -- Stocked units of these names already at the nest are not the clutch's.
+        local older={}
+        for _,unit in ipairs(stocked(n,names_of(list))) do older[unit.unit_number]=true end
+        clutch.nests[n.unit_number]={nest=n,units=list,older=older}
         clutch.due=math.max(clutch.due,due)
         for _,name in ipairs(list) do gap=gap-services.slots_of(name) end
       end
@@ -121,11 +165,51 @@ local function buy(s,wave,tick,rules,last)
   end
 end
 
+-- The clutch's units: at each of its nests, the free units hatched there for
+-- it under the names that nest hatched, none that stood stocked at purchase.
+local function hatched(clutch)
+  local list={}
+  for _,number in ipairs(ordered.keys(clutch.nests)) do
+    local part=clutch.nests[number]
+    local nest=part.nest
+    if nest.valid then
+      local wanted={}
+      for _,name in ipairs(part.units) do wanted[name]=(wanted[name] or 0)+1 end
+      for _,unit in ipairs(stocked(nest,names_of(part.units))) do
+        if not part.older[unit.unit_number] and (wanted[unit.name] or 0)>0 and recruitment.eligible(unit,nest) then
+          wanted[unit.name]=wanted[unit.name]-1
+          list[#list+1]=unit
+        end
+      end
+    end
+  end
+  return list
+end
+
+-- The clutch has hatched: past its due tick with no egg left.
+local function ready(clutch,base_id,tick)
+  return tick>=clutch.due and brood.assault_eggs(base_id)==0
+end
+
 -- A base's first adopted wave goes with its nests' mix and starts the
--- base's first cycle: the clutch it buys serves the base's second wave.
+-- base's first cycle: the clutch it buys serves the base's second wave. A
+-- hatched clutch still waiting at its nests (its base knew no target) joins
+-- the adopted wave whatever that wave's order, and the wave takes its mix.
+-- Called before the wave's first order.
 function cycle.on_adopted(s,wave,tick,rules)
   wave.mix=NESTS
-  if wave.base and not state().bases[wave.base] then buy(s,wave,tick,rules,wave.slots) end
+  if not wave.base then return end
+  local row=state().bases[wave.base]
+  if not row then return buy(s,wave,tick,rules,wave.slots) end
+  local clutch=row.clutch
+  if clutch and ready(clutch,wave.base,tick) then
+    row.clutch=nil
+    local list=hatched(clutch)
+    if #list>0 then
+      wave_services().take(wave,list)
+      wave.mix=clutch.preset
+    end
+  end
 end
 
 -- The base's ready clutch, registered as a wave and on its way to its
@@ -136,8 +220,9 @@ function cycle.clutch_wave(s,base)
   return wave and wave.clutch and STAGED[wave.phase] and bases.get(s,base) and wave or nil
 end
 
--- A wave of the base goes: the next cycle's clutch is bought at once, unless
--- the base's clutch still waits for its wave. A clutch going alone is counted.
+-- A wave of the base goes (a dispatch, or the first leg of a trail march):
+-- the next cycle's clutch is bought at once, unless the base's clutch still
+-- hatches or waits for its wave. A clutch going alone is counted.
 function cycle.on_dispatch(s,wave,tick,rules)
   local root=state()
   if wave.clutch then
@@ -147,53 +232,25 @@ function cycle.on_dispatch(s,wave,tick,rules)
   if not wave.base then return end
   local row=root.bases[wave.base]
   if row and (row.clutch or cycle.clutch_wave(s,wave.base)) then return end
-  buy(s,wave,tick,rules,wave.dispatch_slots)
-end
-
--- The clutch's units: at each of its nests, the free stocked units born
--- there under the names that nest hatched for it, found within the free-unit
--- radius of recruitment. The scan names the clutch's units and has no count
--- limit, so other units crowding a nest never hide them.
-local function hatched(clutch)
-  local list={}
-  for _,number in ipairs(ordered.keys(clutch.nests)) do
-    local part=clutch.nests[number]
-    local nest=part.nest
-    if nest.valid then
-      local wanted,names={},{}
-      for _,name in ipairs(part.units) do
-        if not wanted[name] then names[#names+1]=name end
-        wanted[name]=(wanted[name] or 0)+1
-      end
-      local nearby=nest.surface.find_entities_filtered{position=nest.position,radius=FREE_RADIUS,force=nest.force,
-        type='unit',name=names}
-      table.sort(nearby,function(a,b) return a.unit_number<b.unit_number end)
-      for _,unit in ipairs(nearby) do
-        if units.origin(unit)==number and (wanted[unit.name] or 0)>0 and recruitment.eligible(unit,nest) then
-          wanted[unit.name]=wanted[unit.name]-1
-          list[#list+1]=unit
-        end
-      end
-    end
-  end
-  return list
+  buy(s,wave,tick,rules,wave.dispatch_slots or wave.slots)
 end
 
 -- The hatched clutch forms a group where its first unit stands and starts as
 -- a wave of its base.
 local function form(row,base_id,clutch,list,tick,rules)
+  local services=wave_services()
   local first=list[1]
   local group=first.surface.create_unit_group{position=first.position,force=first.force}
   for _,unit in ipairs(list) do group.add_member(unit) end
   local wave=services.register(group,base_id,tick)
-  wave.clutch,wave.mix=clutch.bought,clutch.preset
+  wave.clutch,wave.buyer,wave.mix=clutch.bought,clutch.buyer,clutch.preset
   row.wave=wave.id
   services.start(wave,tick,rules)
 end
 
--- Every 60 ticks, after the brood hatched: a clutch with no egg left forms
--- its wave once its base has a witnessed target. A base that left the
--- registry ends its cycle; its stocked units stay at their nests.
+-- Every 60 ticks, after the brood hatched: a hatched clutch forms its wave
+-- once its base has a witnessed target. A base that left the registry ends
+-- its cycle; its stocked units stay at their nests.
 function cycle.update(s,tick,rules)
   local root=storage.fed_cycle
   if not root then return end
@@ -201,7 +258,7 @@ function cycle.update(s,tick,rules)
     local row=root.bases[id]
     local clutch=row.clutch
     if not bases.get(s,id) then root.bases[id]=nil
-    elseif clutch and tick>=clutch.due and brood.assault_eggs(id)==0 and targets.candidates(s,id,tick)[1] then
+    elseif clutch and ready(clutch,id,tick) and targets.candidates(s,id,tick)[1] then
       row.clutch=nil
       local list=hatched(clutch)
       if #list>0 then form(row,id,clutch,list,tick,rules) end
@@ -238,29 +295,6 @@ function cycle.retarget(s,wave,tick)
     if not wave.target then return end
   end
   return 'turned'
-end
-
--- The honest march estimate in ticks: the muster until the farthest of the
--- units and the base's living member nests can reach the base anchor, then
--- the walk from the anchor to the goal (x1.4 + 600), both at the group pace
--- of the slowest unit the wave may contain: its units and what any member
--- nest can hatch now or is hatching for the base. 0 when no unit is known.
-function cycle.estimate(s,base_id,goal,list,tick)
-  local base=bases.get(s,base_id)
-  if not base then return 0 end
-  local origin=base.anchor
-  local speed,far=math.huge,0
-  for _,unit in ipairs(list) do
-    speed=math.min(speed,unit.prototype.speed)
-    far=math.max(far,math.sqrt(dist2(unit.position,origin)))
-  end
-  for _,n in ipairs(living(s,base)) do
-    for _,name in ipairs(brood.assault_spawn(n,base_id)) do speed=math.min(speed,prototypes.entity[name].speed) end
-    far=math.max(far,math.sqrt(dist2(n.position,origin)))
-  end
-  if speed==math.huge then return 0 end
-  local pace=deadlines.group_pace(speed)
-  return deadlines.muster_walk(far,pace)+deadlines.at(deadlines.length{origin,goal},pace,tick)-tick
 end
 
 -- A wave's outcome ('destroyed', 'regrouped' or 'done'); Task 23 feeds it to
