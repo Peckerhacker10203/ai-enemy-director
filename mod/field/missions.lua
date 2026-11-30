@@ -482,8 +482,10 @@ function missions.update(s,tick,rules)
       local stop=op.field_notes and op.field_notes.stop
       -- On the way home a trail point counts as reached once the walk parked
       -- the group there, however far its scout lags.
+      local standoff=not stop and not homeward(op) and op.field_notes and op.field_notes.standoff
       local arrived=arrival.reached(op,stop or op.destination,not stop and nest_leg(op))
         or not stop and trail_point(op) and arrival.walked(op,op.destination)
+        or standoff and arrival.reached(op,op.field_notes.next_position or op.spec.position,op.spec.kind=='relay') or false
       -- A stalled trail party re-forms around its scout, as a dissolved one
       -- does, and takes the point as reached; the walk home is given again.
       local lost

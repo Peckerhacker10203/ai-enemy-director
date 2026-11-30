@@ -774,6 +774,11 @@ do
   assert(op.scout.name=='small-biter','the scene needs an ordinary carrier')
   gap=math.sqrt((op.destination.x-100)^2+(op.destination.y-4)^2)
   assert(gap>=26-0.01,"a search carried by an ordinary unit walked into a seen turret's reach + 8")
+  -- A party that stands at its goal itself has arrived, whatever its stand-off.
+  for _,m in ipairs(op.group.members) do m.position=point(110) end
+  op.group.position=point(110)
+  missions.update(w.s,6600,w.rules)
+  assert(op.field_notes.stage=='home','a party at its goal did not count as arrived because of its stand-off')
   intel.eligible=eligible
 end
 print("PASS a search observes a goal under a seen turret from reach + 8 and delivers it, whoever carries it")

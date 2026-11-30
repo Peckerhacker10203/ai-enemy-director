@@ -1093,7 +1093,9 @@ function intel.step(s,op,unit,tick,arrived,rules)
   -- waypoint it could not reach is observed from the stop where it stands.
   local home=notes.stage=="home"
   local expected=home and op.destination or notes.stop or notes.standoff or notes.next_position or v.position
-  if not arrival.reached(op,expected,home or v.kind=="relay") then return end
+  -- A party at its goal itself has arrived, whatever stand-off it walked to.
+  if not (arrival.reached(op,expected,home or v.kind=="relay")
+      or not home and notes.standoff and arrival.reached(op,notes.next_position or v.position,v.kind=="relay")) then return end
   local learn=learning(rules)
   if notes.stage=="home" then
     local book,base=bases.book(s,op.nest)
