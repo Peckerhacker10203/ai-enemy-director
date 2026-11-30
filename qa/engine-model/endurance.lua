@@ -22,7 +22,7 @@ local function start(tick,snap)
   storage.total=q.n
   storage.round=q
   local angle=(q.n%3-1)*2
-  q.gun=create(config.full and q.n%2==0 and 'bob-gun-turret-2' or 'gun-turret',310,64,'player')
+  q.gun=create('gun-turret',310,64,'player')
   q.patrol=game.surfaces.nauvis.create_unit_group{position={x=323,y=64},force='enemy'}
   q.key='fire:g'..q.patrol.unique_id
   q.patrol_units={}

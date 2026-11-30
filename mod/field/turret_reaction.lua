@@ -120,12 +120,10 @@ local function withdrawal(unit,row)
   if advance>math.min(24,unit.prototype.vision_distance or 30) then return end
   local goal={x=a.x+dx*advance/length,y=a.y+dy*advance/length}
   for _,other in ipairs(row.fire) do
-    if other.gun then
-      -- Receiving a delayed reply cannot reveal movement/destruction beyond
-      -- sight. Use the recorded circle there as a conservative uncertainty.
-      if observed(unit,other.gun) then
-        if weapons.covers(other.gun,goal) then return end
-      elseif distance(goal,other.position)<=(other.range+1)^2 then return end
+    -- Receiving a delayed reply cannot reveal movement/destruction beyond
+    -- sight. Use the recorded circle there as a conservative uncertainty.
+    if observed(unit,other.gun) then
+      if weapons.covers(other.gun,goal) then return end
     elseif distance(goal,other.position)<=(other.range+1)^2 then return end
   end
   if not contacts.safe_leg(unit,goal,nil,2) then return end

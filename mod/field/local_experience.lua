@@ -1,5 +1,4 @@
 local contacts=require("field.contact_map")
-local weapons=require("compat.weapons")
 local units=require("campaign.brood_units")
 local bases=require("field.bases")
 local experience={}
@@ -161,7 +160,7 @@ function experience.observe(book,own,n,tick)
   local inner=false
   local departed=false
   for _,car in ipairs(n.surface.find_entities_filtered{position=n.position,radius=36,type="car",limit=8}) do
-    if car.valid and weapons.carrier(car.type) and contacts.hostile(n,car) and car.get_driver() then
+    if car.valid and contacts.hostile(n,car) and car.get_driver() then
       local d=dist(car.position,n.position)
       local id=car.unit_number
       if d<=18^2 then inner=true end
