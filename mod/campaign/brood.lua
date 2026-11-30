@@ -617,10 +617,12 @@ local function joined(surface,c,area,pos)
 end
 
 -- Each hatchling takes the next spot whose search finds joined ground; the
--- spot count runs on across hatchlings, clutches and nests, so no two
--- hatchlings start from one spot. A hatchery with no such spot in a whole
--- cycle is blocked, and a blocked hatchery keeps its clutch until the clutch
--- expires.
+-- spot count runs on across hatchlings, clutches and nests, so the
+-- hatchlings of one clutch start from distinct spots. One counter serves
+-- every nest, so a later clutch can come round to a spot an earlier
+-- hatchling still stands on, and units do not block the search. A hatchery
+-- with no such spot in a whole cycle is blocked, and a blocked hatchery
+-- keeps its clutch until the clutch expires.
 local function hatch_position(s,surface,name,nest,area)
   for _=1,area.count do
     local pos=surface.find_non_colliding_position(name,spot(nest.position,area,s.spots),area.radius,area.spacing)
