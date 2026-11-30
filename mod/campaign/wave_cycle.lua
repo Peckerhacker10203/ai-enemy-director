@@ -17,17 +17,19 @@
 --   dispatched after that) and its target size, within each nest's brood
 --   room, which always leaves the next scout clutch its room (R85). It
 --   hatches through brood.start_assault at the base's living member nests,
---   nearest the wave's staging point first, each part no larger than can
---   hatch within one hold window. The bank pays at purchase, so the clutches
---   of all bases share one account and no credit is spent twice. Only the
---   units hatched for the clutch belong to it: stocked units of the same name
---   standing at the nest at purchase stay out.
+--   nearest the buying wave's staging point first (nearest the base anchor
+--   in the first cycle, whose wave has no staging point yet at adoption),
+--   each part no larger than can hatch within one hold window. The bank
+--   pays at purchase, so the clutches of all bases share one account and no
+--   credit is spent twice. Only the units hatched for the clutch belong to
+--   it: stocked units of the same name standing at the nest at purchase stay
+--   out.
 -- * Hatched, the clutch's units form a group registered as a wave whose
 --   clutch field holds the tick it was bought and whose buyer field names the
 --   wave that bought it. It walks to the staging point of a staged wave of
---   its base adopted in or after that tick (not the buyer), or to its own,
---   and holds there with renewed finite stops until the base's next adopted
---   wave joins it (waves.lua). A hatched clutch whose base knows no witnessed
+--   its base adopted in or after that tick (not the buyer, nor the half the
+--   buyer split off), or to its own, and holds there with renewed finite
+--   stops until the base's next adopted wave joins it (waves.lua). A hatched clutch whose base knows no witnessed
 --   target waits at its nests and joins the next adopted wave of its base,
 --   whatever that wave's order. Its hold window counts from its formation:
 --   with no vanilla group of the base by its hold deadline it goes alone,
@@ -167,6 +169,8 @@ end
 
 -- The clutch's units: at each of its nests, the free units hatched there for
 -- it under the names that nest hatched, none that stood stocked at purchase.
+-- Newest first: a stocked unit that came home after the purchase (a survivor
+-- of an earlier clutch) is older than the clutch's own hatchlings.
 local function hatched(clutch)
   local list={}
   for _,number in ipairs(ordered.keys(clutch.nests)) do
@@ -175,7 +179,9 @@ local function hatched(clutch)
     if nest.valid then
       local wanted={}
       for _,name in ipairs(part.units) do wanted[name]=(wanted[name] or 0)+1 end
-      for _,unit in ipairs(stocked(nest,names_of(part.units))) do
+      local candidates=stocked(nest,names_of(part.units))
+      for i=#candidates,1,-1 do
+        local unit=candidates[i]
         if not part.older[unit.unit_number] and (wanted[unit.name] or 0)>0 and recruitment.eligible(unit,nest) then
           wanted[unit.name]=wanted[unit.name]-1
           list[#list+1]=unit

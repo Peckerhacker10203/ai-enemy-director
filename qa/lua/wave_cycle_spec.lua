@@ -418,6 +418,78 @@ do
 end
 print('PASS a clutch takes only its own hatchlings')
 
+-- T10 re-review (M6 rest): a stocked unit of the same name that comes home
+-- to the nest after the purchase (a survivor of an earlier clutch) is older
+-- than the clutch's hatchlings; the clutch takes its own hatchlings first.
+do
+  reset()
+  brood.update(0,rules(),home)
+  local stock=storage.fed_brood
+  local survivor=f.entity('unit','small-biter',300,300,f.enemy)
+  survivor.ai_settings={join_attacks=true,allow_try_return_to_spawner=true}
+  survivor.commandable={set_command=function(c) survivor.commandable.command=c end}
+  stock.stock[survivor.unit_number]={unit=survivor,origin=home.unit_number,home=home,base=base.id}
+  stock.stock_size=stock.stock_size+1
+  stock.local_count[home.unit_number]=(stock.local_count[home.unit_number] or 0)+1
+  gathered(vanilla(5,0,5),0)
+  -- Away at the purchase, home again before the clutch forms.
+  survivor.position={x=1,y=1}
+  born.wait_at_nest(survivor)
+  local due=stock.assault_jobs[home.unit_number].due
+  for tick=60,due+60,60 do minute(tick) end
+  local clutch=assert(clutch_waves()[1])
+  for _,u in ipairs(clutch.group.members) do assert(u~=survivor,'the clutch took a survivor ahead of its hatchlings') end
+  assert(clutch.slots==7 and not survivor.commandable.parent_group)
+end
+print('PASS a clutch takes its own hatchlings ahead of a survivor that came home')
+
+-- T10 re-review (pause bypass): a clutch that reaches its staging point in
+-- the budget's pause holds there, even when its card left the book and its
+-- base knows no other target; it never marches the trail alone.
+do
+  reset()
+  local ag=vanilla(5,0,5)
+  gathered(ag,0)
+  arrive(ag,100)
+  local due=storage.fed_brood.assault_jobs[home.unit_number].due
+  local ready
+  for tick=60,due+60,60 do
+    minute(tick)
+    if not ready and clutch_waves()[1] then ready=tick end
+  end
+  local clutch=clutch_waves()[1]
+  storage.fed_director.grace_until=ready+5000
+  base.book.cards={}
+  arrive(clutch.group,ready+60)
+  assert(clutch.phase=='holding' and not clutch.march and clutch.group.command.type==defines.command.stop,
+    'a clutch in the pause marched the trail alone from its staging point')
+end
+print('PASS a clutch at its staging point holds in the pause whatever its card')
+
+-- T10 re-review (split-half edge): the half a buyer above 150 slots splits
+-- off in its purchase tick is the buyer; the clutch never meets it.
+do
+  reset{difficulty='nightmare',evolution=1}
+  local wg=vanilla(5,0,76,'big-biter')
+  local w=gathered(wg,0)
+  arrive(wg,100)
+  local half
+  for _,id in ipairs(require('field.ordered').keys(waves.state().records)) do
+    local other=waves.state().records[id]
+    if other~=w and not other.clutch then half=other end
+  end
+  assert(w.phase=='dispatched' and half and half.adopted==100,'the wave did not split in its dispatch')
+  -- The half regrouped and holds at the staging point.
+  half.phase='holding'
+  local due=storage.fed_brood.assault_jobs[home.unit_number].due
+  for tick=160,due+160,60 do minute(tick) end
+  local clutch=assert(clutch_waves()[1],'the buyer did not buy a clutch')
+  arrive(clutch.group,due+220)
+  assert(waves.state().records[clutch.id] and waves.state().records[half.id] and clutch.clutch,
+    'the clutch met the split half of its buyer')
+end
+print('PASS the split half of the buyer does not meet the clutch')
+
 -- Fix round 1 (M9): a wave that goes from its staging point checks its card
 -- once.
 do

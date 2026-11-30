@@ -242,7 +242,8 @@ local function go(wave,tick,rules,checked)
   local second=orders.split(wave,tick,waves.register,waves.slots)
   if second then
     recount(wave)
-    second.dispatch_slots,second.mix=second.slots,wave.mix
+    -- The split half of a wave is that wave for the clutch it buys now.
+    second.dispatch_slots,second.mix,second.half_of=second.slots,wave.mix,wave.id
     waves.advance(second,tick)
   end
   wave.dispatch_slots=wave.slots
@@ -265,11 +266,11 @@ local MERGE_NEAR=16
 
 -- A Director clutch serves its base's next cycle: it meets only a wave
 -- adopted in or after the tick the clutch was bought, never the wave that
--- bought it.
+-- bought it or the half that wave split off.
 local function joins(a,b)
   local clutch,other=a,b
   if not clutch.clutch then clutch,other=b,a end
-  return not clutch.clutch or (other.adopted>=clutch.clutch and other.id~=clutch.buyer)
+  return not clutch.clutch or (other.adopted>=clutch.clutch and other.id~=clutch.buyer and other.half_of~=clutch.buyer)
 end
 
 -- Another wave of the base in one of the phases with a staging point for
@@ -310,8 +311,9 @@ local function own_staging(wave,target,tick)
 end
 
 -- A Director clutch and its base's next wave meet whatever their sectors: a
--- clutch walks to a staged wave of its base adopted after it was bought,
--- and such a wave walks to the base's waiting clutch.
+-- clutch walks to a staged wave of its base adopted in or after the tick it
+-- was bought (not its buyer), and such a wave walks to the base's waiting
+-- clutch.
 local function partner(wave)
   if wave.clutch then return fellow(wave,STAGED,nil,true) end
   local clutch=cycle.clutch_wave(storage.fed_combat,wave.base)
@@ -380,13 +382,16 @@ end
 -- At the staging point (5.2.9 default): a wave whose card left the book
 -- turns first (R90); hold while below target size before the deadline,
 -- then go with the default plan; with no corridor left the wave is released.
+-- A lone clutch in the budget's pause holds and checks its card when it goes.
 local function at_staging(wave,tick)
-  if not on_target(wave,tick) then return end
+  local rules=rules_now(tick)
+  local hold=paused(wave,rules)
+  if not hold and not on_target(wave,tick) then return end
   local d=decisions.at_staging(storage.fed_combat,wave,tick)
   if not d.steps then return waves.release(wave,'no_staging') end
   orders.hold(wave,d.steps)
-  if d.hold then return waves.advance(wave,tick) end
-  go(wave,tick,rules_now(tick),true)
+  if d.hold or hold then return waves.advance(wave,tick) end
+  go(wave,tick,rules,true)
 end
 
 -- Arrived at the staging point, or back at it to regroup as a reserve. A

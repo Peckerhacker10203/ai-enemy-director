@@ -471,3 +471,30 @@ do
   surface.peaceful_mode=false
 end
 print('PASS commanded waves are answered in their completion event and dissolved by reference or peaceful mode')
+
+-- The budget's pause reaches the wave layer through the real 15-tick wiring:
+-- a lone Director clutch past its hold deadline holds while the budget holds
+-- to defense (the grace period) and goes at the first minute after it.
+do
+  local waves=require('campaign.waves')
+  defines.command.stop=9
+  defines.group_state={gathering=0,moving=1,attacking_distraction=2,attacking_target=3,finished=4}
+  setup()
+  local g={unique_id=903,valid=true,members={units[1]},position={x=2,y=0},surface=surface,force=enemy,
+    state=1}
+  g.set_command=function(c) g.command=c end
+  g.destroy=function() g.valid,g.command=false,nil end
+  local w=waves.register(g,nil,0)
+  w.phase,w.hold_deadline,w.clutch='holding',0,0
+  w.steps={{type='stop',ticks=600,distraction='none'},{type='go_to',destination={x=-90,y=0},radius=8,distraction='none'}}
+  waves.advance(w,0)
+  assert(storage.fed_director.grace_until>120)
+  step(120)
+  assert(w.phase=='holding' and g.command.type==defines.command.stop,'a lone clutch went alone in the grace period')
+  storage.fed_director.grace_until=game.tick
+  step(180)
+  assert(w.phase=='dispatched' and g.command.destination.x==-90 and iface.status().waves.cycle.alone==1,
+    'the lone clutch did not go after the pause')
+  waves.dissolve_all('disabled')
+end
+print('PASS the budget pause holds a lone clutch through the real wiring')
