@@ -352,8 +352,8 @@ do
 end
 print('PASS losses near an escorted route inherit its mark')
 
--- The planner offers the escort on the recon place, which it shares in
--- rotation with the frontier scout, and counts each draft that offers it.
+-- The planner offers the escort on the recon place, which it holds on every
+-- draft while it is available (R70), and counts each draft that offers it.
 do
   local planner=require('campaign.operation_planner')
   local colonies=require('campaign.colonies')
@@ -385,8 +385,8 @@ do
       assert(labels[escort]:find(trail.escort_label,1,true),'the escort label')
     end
   end
-  equal(drafts,1,'drafts with the escort')
-  equal(counted('escorts_offered','escort'),1,'escorts_offered')
+  equal(drafts,2,'drafts with the escort')
+  equal(counted('escorts_offered','escort'),2,'escorts_offered')
 end
 print('PASS the planner offers the escort and counts it')
 

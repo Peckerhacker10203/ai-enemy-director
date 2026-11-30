@@ -664,7 +664,7 @@ function planner.model_operation(offer,tick,options,gate)
       return
     end
   end
-  local raids,leads,recon,building,nursery={},{},{},{},{}
+  local raids,leads,recon,trails,building,nursery={},{},{},{},{},{}
   local memo=intelligence.draft_memo()
   local raiding=fronts and not offer.defense_only
   local review=review_window(s,tick)
@@ -800,7 +800,8 @@ function planner.model_operation(offer,tick,options,gate)
               if slot_class(spec)=='recon' then
                 -- A trail or an escort carries the stocked scout its proposal
                 -- required; other reconnaissance a stocked scout or a spare unit.
-                if origin_scouts>0 or kinds.follows_trail(spec.kind) or brood.take_scout(spec.nest) then recon[#recon+1]=spec end
+                if kinds.follows_trail(spec.kind) then trails[#trails+1]=spec
+                elseif origin_scouts>0 or brood.take_scout(spec.nest) then recon[#recon+1]=spec end
               elseif spec.capacity then leads[#leads+1]=spec
               elseif spec.report and not nurseries[spec.nest.unit_number] then
                 local orders=actions.brood_candidates({spec},tick,offer)
@@ -842,7 +843,8 @@ function planner.model_operation(offer,tick,options,gate)
     end
   end
   -- Fronts come first, then one place for reconnaissance, then building and
-  -- nursery while room remains. Rotate competing missions inside each pool on
+  -- nursery while room remains. A trail or an escort takes the reconnaissance
+  -- place while one is available: short scouts never reach a distant factory. Rotate competing missions inside each pool on
   -- subsequent drafts so a permanent easy target cannot hide every other opportunity.
   table.sort(raids,function(a,b)
     if a.rank~=b.rank then return a.rank<b.rank end
@@ -878,7 +880,7 @@ function planner.model_operation(offer,tick,options,gate)
     end
   end
   draw(fronts_order,2)
-  draw({recon},#list+1)
+  draw({#trails>0 and trails or recon},#list+1)
   draw({building,nursery},3)
   if joint_legs and not engagements.has_alarm(tick) then
     local single=false

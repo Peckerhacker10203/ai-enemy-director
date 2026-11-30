@@ -546,8 +546,9 @@ end
 print("PASS a base dissolving mid-trip ends the trail as origin unavailable")
 
 -- The planner offers the trail on a recon slot although the nest has no ordinary
--- unit to spare. The stocked scout can also carry the nest's frontier scouting:
--- the recon place rotates between the two.
+-- unit to spare. The stocked scout can also carry the nest's frontier scouting,
+-- but while the trail is available it takes the single reconnaissance place
+-- on every draft (R70); without it the frontier scouting has the place again.
 do
   local planner=require('campaign.operation_planner')
   local colonies=require('campaign.colonies')
@@ -567,13 +568,17 @@ do
   account.income_tick,account.recon_credits=600,2
   local offer=assert(budget.offer(account,w.rules,600,0,false,0))
   assert(offer.recon_open,'the scene has no recon slot')
-  planner.model_operation(offer,600,{brain='off',difficulty='medium',experience=false})
-  assert(menu and #menu==2 and menu[1]:find('^scout:'..w.nest.unit_number..':') and menu[2]=='wait',
-    'the first draft did not offer the scout-carried frontier scouting')
-  planner.model_operation(offer,660,{brain='off',difficulty='medium',experience=false})
   local id='trail:'..w.nest.unit_number..':scent'
-  assert(labels and labels[id] and labels[id]:find(trail.label,1,true),'the menu did not offer the trail')
+  for _,tick in ipairs{600,660,720} do
+    planner.model_operation(offer,tick,{brain='off',difficulty='medium',experience=false})
+    assert(menu and #menu==2 and menu[1]==id and menu[2]=='wait',
+      'the trail did not take the reconnaissance place at tick '..tick..': '..table.concat(menu or {},','))
+  end
+  assert(labels[id]:find(trail.label,1,true),'the menu did not offer the trail')
   dofile('qa/lua/host_contract.lua')(w.s.proposed,'trail draft')
-  equal(menu[#menu],'wait','last option')
+  account.scent={}
+  planner.model_operation(offer,780,{brain='off',difficulty='medium',experience=false})
+  assert(menu and #menu==2 and menu[1]:find('^scout:'..w.nest.unit_number..':') and menu[2]=='wait',
+    'without a trail the draft did not offer the scout-carried frontier scouting')
 end
 print("PASS the planner offers a trail from a scent nest without spare recruits")
