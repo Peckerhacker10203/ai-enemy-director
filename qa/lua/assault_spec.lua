@@ -507,3 +507,20 @@ do
   assert(brood.ensure_scouts(780+12*360+60,w.rules,w.nests[1]),'a full nursery stopped the scout clutch after a scout died')
 end
 print('PASS an assault keeps the scout clutch room at any scout stock')
+
+-- R84: with no re-sighting the card holds 9,600 ticks, long before the
+-- 36,000 of the longest gathering. An assault that can reach only six goes
+-- at the last update its card still holds for the muster and the march.
+do
+  local w=world{credits=8,free=4,maturity=100}
+  w.step(240)
+  local a=w.assault()
+  w.step(300)
+  w.step(1080)
+  for tick=1140,6900,60 do w.step(tick) end
+  equal(a.state,'gathering','an assault below its floor went before its card ran short')
+  w.step(6960)
+  equal(a.state,'ready','an assault below its floor was not sent before its card expired')
+  equal(a.count,6,'the reachable assault')
+end
+print('PASS an assault that cannot reach its floor goes before its card expires')

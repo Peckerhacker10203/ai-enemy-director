@@ -256,9 +256,13 @@ function assault.update(s,tick,rules,nursery)
           -- the maximum it goes with the floor it can reach this cycle (the
           -- bank and brood room may never reach seven early in a game).
           local reachable=math.max(1,math.min(a.floor,a.goal))
-          local late=gathered>=unit_group.max_group_gathering_time
-          -- Ready only while the held window still takes the muster and the march.
+          -- Ready only while the held window still takes the muster and the
+          -- march. Gathering is over at the maximum gathering time or at the
+          -- last update the card still holds for them, whichever comes first
+          -- (R84): under vanilla settings the card's 9,600 ticks end long
+          -- before the 36,000 of the longest gathering.
           local window=math.min(card.assault_until,card.seen+bases.report_ticks)
+          local late=gathered>=unit_group.max_group_gathering_time or tick+60+muster_ticks+march>window
           if gathered>=unit_group.min_group_gathering_time and tick+muster_ticks+march<=window
               and ((full and count>=a.floor) or (late and count>=reachable)) then
             a.state,a.ready,a.floor=('ready'),tick,math.min(a.floor,count)
