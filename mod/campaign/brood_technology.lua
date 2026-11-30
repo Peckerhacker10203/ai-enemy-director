@@ -13,7 +13,8 @@ end
 -- What one force can field against the swarm: a damage path to any fighting
 -- role unit (armed) and, per role branch and worm, a turret that outranges it
 -- by 2 tiles. A melee unit closes in, so a turret's minimum range cannot
--- shield it; a ranged unit must stand inside the turret's minimum range.
+-- shield it; a ranged unit fires from its own range, which must lie at or
+-- beyond the turret's minimum range.
 local function counter_reach(force,refresh)
   local surface=game.surfaces.nauvis
   graph=graph or prototypes.mod_data["fed-nauvis-counter-supply"].data

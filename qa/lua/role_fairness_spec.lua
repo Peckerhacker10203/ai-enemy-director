@@ -114,15 +114,15 @@ a=allowed()
 for tier=1,4 do assert(a["artillery-"..tier],"lasers counter artillery tier "..tier) end
 player.recipes["laser-turret"]=nil
 
--- A flamethrower (30, minimum range 6) does as well; artillery stands within 6.
+-- A flamethrower (30, minimum range 6) does as well; artillery stands beyond 6.
 player.recipes["flamethrower-turret"],player.recipes["crude-oil"]={enabled=true},{enabled=true}
 a=allowed()
 for tier=2,4 do assert(a["artillery-"..tier],"a flamethrower counters artillery tier "..tier) end
 player.recipes["flamethrower-turret"],player.recipes["crude-oil"]=nil,nil
 
 -- Melee closes in, so a turret's minimum range never shields a biter; a
--- ranged unit must stand inside it. Flamethrowers alone, made to start at 21:
--- every melee tier-1 role is countered, artillery only at tier 4 (22).
+-- ranged unit must stand at or beyond it. Flamethrowers alone, made to start
+-- at 21: every melee tier-1 role is countered, artillery only at tier 4 (22).
 local flamers=human(1,"flamethrower-turret","crude-oil")
 game.players={{force=flamers}}
 local minimum={}

@@ -42,8 +42,8 @@ local retired={"ranged","runner","armored","siege","siege-ii"}
 -- Saves from before the scout stock start without scout clutches, saves
 -- from before assaults without assault clutches. A 0.20 brood drops its
 -- branch research, its active branch, a project on a branch, its queued
--- branch clutches and its siege warning; nothing is refunded. A unit the 0.20 siege-ii recall held
--- back waits at its nest again.
+-- branch clutches and its siege warning; nothing is refunded. A unit the
+-- 0.20 siege-ii recall held back waits at its nest again.
 function brood.migrate()
   local s=storage.fed_brood
   if not s then return end
@@ -282,10 +282,10 @@ end
 -- by its spawn points, linearly between points and held at the end values,
 -- and a clutch is split by those weights (largest remainder, ties in list
 -- order), so assault strength grows with evolution from small to behemoth
--- units. Only units with a known melee or ranged role are hatched, and a role
--- unit only while the fairness rule fields its role-tier. A unit costs one
--- main-bank credit and takes the nest's spawn cooldown at the current
--- evolution (spawn_cooldown.min at 0, .max at 1).
+-- units. Only units with a known role (melee, ranged or recon) are hatched,
+-- and a role unit only while the fairness rule fields its role-tier. A unit
+-- costs one main-bank credit and takes the nest's spawn cooldown at the
+-- current evolution (spawn_cooldown.min at 0, .max at 1).
 local function spawn_weight(points,evolution)
   local before,after
   for _,p in ipairs(points) do
