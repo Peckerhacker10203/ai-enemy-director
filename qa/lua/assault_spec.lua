@@ -31,6 +31,7 @@ local function world(o)
   settings=nil
   game.map_settings={unit_group={min_group_gathering_time=3600,max_group_gathering_time=36000}}
   f.map.create_entity=function(q)
+    assert(q.raise_built==true,'a hatched unit was created without raising script_raised_built')
     local u=f.entity('unit',q.name,q.position.x,q.position.y,q.force)
     u.ai_settings={join_attacks=true,allow_try_return_to_spawner=true}
     u.commandable={set_command=function(c) u.commandable.command=c end}

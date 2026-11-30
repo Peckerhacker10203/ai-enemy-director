@@ -552,7 +552,9 @@ local function hatch(s,jobs,id,tick,rules,allowed)
     local name=j.units and j.units[j.remaining] or node.name
     local pos=surface.find_non_colliding_position(name,j.nest.position,12,1)
     if not pos then break end
-    local u=surface.create_entity{name=name,position=pos,force=j.nest.force}
+    -- Other mods hear of hatched units as of any script-built entity; the
+    -- Director's own registration handler ignores units.
+    local u=surface.create_entity{name=name,position=pos,force=j.nest.force,raise_built=true}
     if not u or not u.valid then break end
     local base=bases.of(storage.fed_combat,j.nest)
     s.stock[u.unit_number]={unit=u,origin=id,home=j.nest,base=base and base.id}
