@@ -325,11 +325,13 @@ def run(folder, cfg, bundle, device, host_exe=None):
                     '--port', str(cfg['host_port']), '--data', str(folder/'host-data'), '--lease-seconds', '8']
         if cfg.get('model_mode') == 'compact':
             host_cmd.extend(['--model-mode', 'compact'])
-        if cfg['console_reply']:
+        # The private console carries the 2.0 host's replies and a deferred profile switch on every series.
+        if cfg['console_reply'] or cfg.get('activate_profile'):
             with socket.socket() as port:
                 port.bind((LOOPBACK, 0))
                 rcon_port = port.getsockname()[1]
             password = secrets.token_hex(24)
+        if cfg['console_reply']:
             secret_file.write_text(password, encoding='ascii')
             host_cmd.extend(['--legacy-rcon-port', str(rcon_port), '--legacy-rcon-password-file', str(secret_file)])
             info['reply_transport'] = 'authenticated loopback RCON'
