@@ -621,7 +621,8 @@ print('PASS an assault turns to the freshest card of its sector, then to the wea
 
 -- R93 (a): on the last update its card holds (5,760, as in the R84 scene)
 -- an assault that cannot go yet re-aims at a fresher card of its sector
--- (5003, seen at 4,900) and keeps gathering, with its clock and eggs. That
+-- (5003, seen at 4,900; not 5006, whose lead window has closed) and keeps
+-- gathering, with its clock and eggs. That
 -- card's window holds to 14,500 - 1,200 - 2,700 = 10,600, so it goes with
 -- the six present on that card's last update, 10,560.
 do
@@ -632,6 +633,10 @@ do
   local fresh=w.card(5003,6,152,2)
   fresh.seen,fresh.delivered=4900,4900
   table.insert(w.book.cards,fresh)
+  -- A card of the sector whose lead window closed at 4,600 yields no lead.
+  local closed=w.card(5006,12,148,2)
+  closed.seen,closed.delivered=1000,1000
+  table.insert(w.book.cards,closed)
   for tick=4920,5760,60 do w.step(tick) end
   equal(a.state,'gathering','an assault went on its old card while a fresher card of its sector held')
   equal(a.card,5003,'the fresher card of the sector')

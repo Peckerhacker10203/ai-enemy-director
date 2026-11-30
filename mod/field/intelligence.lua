@@ -627,14 +627,14 @@ end
 
 -- The leads the base's current cards support, in card ranking order: a
 -- card seen no longer than report_ticks ago that can be confirmed, not
--- already pursued, beyond the origin's own sight; with open, only while its
--- lead window is open. Each comes with its seen fire and its card.
-local function approaches(s,n,tick,rules,open)
+-- already pursued, beyond the origin's own sight, while its lead window is
+-- open. Each comes with its seen fire and its card.
+local function approaches(s,n,tick,rules)
   local book,base=bases.book(s,n)
   if not book then return {} end
   local learn,spare,list=learning(rules),{},{}
   for _,card in ipairs(ranked(book.cards,base.anchor)) do
-    if tick>=card.seen and tick-card.seen<=report_ticks and (not open or tick<=lead_until(card)) and reportable(card)
+    if tick>=card.seen and tick-card.seen<=report_ticks and tick<=lead_until(card) and reportable(card)
         and not pursued(s,base,"card:"..card.id) then
       local origin=origin_for(s,base,card.position,rules,spare)
       if origin and dist(origin.position,card.position)>36^2 then
@@ -655,7 +655,7 @@ end
 -- its card) count.
 function intel.weakest_approach(s,n,tick,rules,accept)
   local best,least
-  for _,row in ipairs(approaches(s,n,tick,rules,true)) do
+  for _,row in ipairs(approaches(s,n,tick,rules)) do
     if (not least or row.exposure<least) and (not accept or accept(row.v,row.exposure,row.card)) then
       best,least=row.v,row.exposure
     end
@@ -664,12 +664,12 @@ function intel.weakest_approach(s,n,tick,rules,accept)
 end
 
 -- The approach an assault turns to in its sector (R90, R93): the freshest
--- current card the base holds there that accept takes, if given; ties keep
--- the card ranking. The assault holds the card's lead window itself, so a
--- card past its own window counts while it is current.
+-- current card the base holds there whose lead window is open (only such a
+-- card yields a lead with a dated report) and that accept takes, if given;
+-- ties keep the card ranking.
 function intel.sector_approach(s,n,tick,rules,sector,accept)
   local best,exposure,seen
-  for _,row in ipairs(approaches(s,n,tick,rules,false)) do
+  for _,row in ipairs(approaches(s,n,tick,rules)) do
     if contacts.sector(row.card.position)==sector and (not seen or row.card.seen>seen)
         and (not accept or accept(row.v,row.exposure,row.card)) then
       best,exposure,seen=row.v,row.exposure,row.card.seen
