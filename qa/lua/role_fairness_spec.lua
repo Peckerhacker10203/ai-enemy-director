@@ -62,6 +62,16 @@ for key,c in pairs(graph.counters) do
 end
 print("PASS the counter-supply graph covers the fighting role units")
 
+-- The fed-roles fixture the other specs run on is, field by field, the
+-- catalog this data stage built.
+local function same(v,w,label)
+  if type(v)~="table" or type(w)~="table" then return equal(v,w,label) end
+  for key,x in pairs(v) do same(x,w[key],label.."."..tostring(key)) end
+  for key in pairs(w) do assert(v[key]~=nil,label.."."..tostring(key).." is missing from the fixture") end
+end
+same(dofile("qa/lua/roles_fixture.lua").units(),roles.units,"fed-roles")
+print("PASS the roles fixture matches the built fed-roles")
+
 -- The runtime reads both tables only from the mod-data. LuaModData.data
 -- copies the table on every read, so the role units are read once per
 -- prototype set.
