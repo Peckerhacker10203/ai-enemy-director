@@ -32,8 +32,18 @@ def notes(repo, version, changelog):
     entries = [s.strip().splitlines() for s in sections if s.strip()]
     matching = [lines for lines in entries if lines[0] == f"Version: {version}"]
     require(len(matching) == 1, "Expected one changelog entry for this version")
-    bullets = [line.strip() for line in matching[0][1:] if line.lstrip().startswith("- ")]
-    require(bullets, "Release notes must contain at least one changelog item")
+    # Each Factorio changelog category ("  Bugfixes:") becomes a heading over its items.
+    categories = []
+    for line in matching[0][1:]:
+        category = re.fullmatch(r"  ([^\s:][^:]*):", line.rstrip())
+        if category:
+            categories.append((category[1], []))
+        elif line.lstrip().startswith("- "):
+            require(categories, "Every changelog item must follow a category")
+            categories[-1][1].append(line.strip())
+    require(categories, "Release notes must contain at least one changelog item")
+    require(all(items for _, items in categories), "Every changelog category must contain an item")
+    changes = "\n\n".join(f"### {name}\n\n" + "\n".join(items) for name, items in categories)
     base = f"https://github.com/{repo}/releases/download/v{version}"
     downloads = (
         f"**Joining a game on Windows or Linux?** Download the [game mod ZIP]({base}/factorio-enemy-director_{version}.zip).\n\n"
@@ -41,7 +51,7 @@ def notes(repo, version, changelog):
         "and run `Start.cmd` with Factorio closed. It includes the matching game mod.\n\n"
         f"[SHA256SUMS.txt]({base}/SHA256SUMS.txt) lists the SHA-256 checksums for both downloads."
     )
-    return "\n".join(bullets) + "\n\n" + downloads + "\n"
+    return changes + "\n\n" + downloads + "\n"
 
 
 def download(url):

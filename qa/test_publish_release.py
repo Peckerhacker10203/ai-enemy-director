@@ -98,6 +98,24 @@ class PublicationTests(unittest.TestCase):
         self.assertIn("New artwork.", section)
         self.assertNotIn("Other build.", section)
 
+    def test_notes_keep_changelog_categories_as_headings(self):
+        entry = ("---" * 20 + "\nVersion: 0.8.2\nDate: 2026-11-28\n  Major Features:\n    - Scouts.\n"
+                 "    - Raids.\n  Bugfixes:\n    - Fixed arrival.\n")
+        for newline in ("\n", "\r\n"):
+            with self.subTest(newline=repr(newline)):
+                section = publisher.notes("owner/repo", "0.8.2", entry.replace("\n", newline))
+                self.assertTrue(section.startswith(
+                    "### Major Features\n\n- Scouts.\n- Raids.\n\n### Bugfixes\n\n- Fixed arrival.\n\n**Joining"), section)
+
+    def test_notes_reject_items_outside_a_category_and_empty_categories(self):
+        head = "---" * 20 + "\nVersion: 0.8.2\nDate: 2026-11-28\n"
+        with self.assertRaisesRegex(ValueError, "follow a category"):
+            publisher.notes("owner/repo", "0.8.2", head + "    - Stray item.\n  Graphics:\n    - New artwork.\n")
+        with self.assertRaisesRegex(ValueError, "category must contain"):
+            publisher.notes("owner/repo", "0.8.2", head + "  Graphics:\n  Bugfixes:\n    - Fixed arrival.\n")
+        with self.assertRaisesRegex(ValueError, "at least one changelog item"):
+            publisher.notes("owner/repo", "0.8.2", head)
+
     def test_interrupted_draft_can_resume(self):
         self.existing_tag = self.sha
         self.record(self.tag, draft=True)
