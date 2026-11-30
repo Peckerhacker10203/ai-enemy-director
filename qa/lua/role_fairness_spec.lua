@@ -3,7 +3,7 @@
 -- role-tier is fielded once the evolution unlocks it and a turret of every
 -- hostile force outranges it by 2 tiles, tier 5 only on Nightmare from 0.95.
 -- Scouts hatch at the tier of the evolution and never join a group. The 0.20
--- brood branches, their research and their menu are retired.
+-- brood branches, their research, their menu and their setting are retired.
 local function equal(v,w,label) assert(v==w,(label or "")..": expected "..tostring(w).." got "..tostring(v)) end
 
 -- The data stage on the vanilla fixture, with a gun turret firing magazines,
@@ -395,3 +395,20 @@ brood.update(10920,rules,hatchery)
 assert(not siege.valid and not storage.fed_brood.stock[78],"artillery tier 4 leaves when no laser counters it")
 equal(storage.fed_brood.retired,2,"both units are retired")
 print("PASS a stocked unit stays below its evolution unlock and leaves when unfair")
+
+-- The 0.20 siege brood setting is retired: settings.lua declares it no more,
+-- the locale names it no more and the map rules no longer read it.
+do
+  local declared={}
+  data={extend=function(_,list) for _,prototype in ipairs(list) do declared[prototype.name]=prototype end end}
+  dofile("mod/settings.lua")
+  assert(declared["fed-difficulty"] and not declared["fed-siege-trial"],"fed-siege-trial is still declared")
+  for line in io.lines("mod/locale/en/brood.cfg") do
+    assert(not line:find("fed-siege-trial",1,true),"brood.cfg still names fed-siege-trial")
+  end
+  settings={global={["fed-siege-trial"]={value=true}},startup={}}
+  for name,prototype in pairs(declared) do settings.global[name]={value=prototype.default_value} end
+  storage={enemy_director={},fed_host_options={}}
+  equal(require("campaign.map_rules").get().siege_trial,nil,"the map rules read fed-siege-trial")
+end
+print("PASS the siege brood setting is retired")
