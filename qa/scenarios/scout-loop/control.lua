@@ -808,11 +808,20 @@ function perimeter_gap.update(q,tick)
   end
 end
 
--- 6d. The way home keeps the margin (R95): on the line of 6b the trail scout
--- probes the line and walks home. At every tick of its way home (trail
--- points and the walk to the nest) the variant records how far the scout
--- stands outside each turret's reach + the trip's margin, for every turret
--- the trip has seen, and asserts it never stands inside.
+-- 6d. The way home keeps the margin (R95) and ends in movement (R96): on the
+-- line of 6b the trail scout probes the line and walks home. At every tick of
+-- its way home (trail points and the walk to the nest) the variant records
+-- how far the scout stands outside each turret's reach + the trip's margin,
+-- for every turret the trip has seen, and asserts it never stands inside.
+-- The 2.1 megabase state is built on the way back, 80 tiles from home: an
+-- unarmed gun turret appears 20 tiles homeward of the scout and 6 tiles off
+-- that line, so the scout stands inside the gun's reach + margin with every
+-- way home passing it, and backs out. When its group has finished the back-out
+-- walk, the scout is put back where that walk began, behind its group, as
+-- the megabase scout lagged its group. The scout never comes into the gun's
+-- reach, never closer to it than where it first saw it (but for the tick in
+-- which its new walk is given), leaves the spot it was put on and delivers
+-- before its deadline.
 local trail_home={}
 function trail_home.setup(tick)
   local q,s=defended_line({x=-5904,y=-5872},0)
@@ -820,6 +829,54 @@ function trail_home.setup(tick)
   director(12,3)
   q.closest,q.ticks_home={},0
   return q
+end
+local function same_point(a,b) return a and b and distance(a,b)<0.01 end
+-- The gun appears one tick before the mod's 15-tick read, so the scout has
+-- not moved on before it sees the gun.
+local function lag_scene(q,tick)
+  local op,unit=q.op,q.scout
+  local notes=op.field_notes
+  local t=notes.trail
+  local p=unit.position
+  if not q.gun then
+    local home=q.nest.position
+    local d=distance(p,home)
+    if notes.stage~='back' or d>80 or tick%15~=14 then return end
+    local u={x=(home.x-p.x)/d,y=(home.y-p.y)/d}
+    local at={x=p.x+20*u.x-6*u.y,y=p.y+20*u.y+6*u.x}
+    -- A turret within 36 tiles of home is no sighting; the gun's 2 tiles
+    -- of footprint snap it to the grid.
+    check(distance(at,home)>36+2,'the gun would stand within 36 tiles of home, where no sighting counts',{at=at})
+    local gun=build(unit.surface,'gun-turret',at,'player')
+    q.gun={entity=gun,id=gun.unit_number,reach=reach('gun-turret'),placed=tick-q.start}
+    return
+  end
+  local gun=q.gun
+  local d=distance(p,gun.entity.position)
+  if not gun.seen then
+    for _,turret in ipairs(t.turrets) do
+      if turret.id==gun.id then gun.seen={distance=d,tick=tick-q.start} end
+    end
+    if not gun.seen then return end
+  end
+  gun.nearest=math.min(gun.nearest or math.huge,d)
+  -- The back-out walk: a point that is neither a trail point nor home.
+  if not q.lag then
+    local target=t.back>0 and t.legs[t.back] or q.nest.position
+    if notes.stage=='back' and t.home and not same_point(t.home,target) and same_point(op.command_point,t.home) and op.walk_from then
+      q.lag={point={x=t.home.x,y=t.home.y},from={x=op.walk_from.x,y=op.walk_from.y},id=q.mid}
+    end
+    return
+  end
+  -- The group finished that walk and the mod has not judged it yet.
+  if not q.lag.put and q.mid==q.lag.id and op.walk_completed and op.group.valid and not op.group.command
+      and same_point(op.command_point,q.lag.point) then
+    check(unit.teleport(q.lag.from),'the scout could not be put back where its back-out walk began')
+    q.lag.put={tick=tick-q.start,group=distance(op.group.position,q.lag.from)}
+    return
+  end
+  -- The scout leaves the spot it was put on.
+  if q.lag.put and not q.lag.left and distance(p,q.lag.from)>1 then q.lag.left=tick-q.start end
 end
 function trail_home.update(q,tick)
   plume(game.surfaces.nauvis,q.cells)
@@ -844,19 +901,37 @@ function trail_home.update(q,tick)
             q.closest[key]={outside=outside,turret=turret.name,at={x=p.x-q.o.x,y=p.y-q.o.y},stage=notes.stage,tick=tick-q.start}
           end
         end
+        lag_scene(q,tick)
       end
+      q.deadline,q.overtime=q.op.deadline,q.op.overtime
       return
     end
     local status=counts()
+    local gun=q.gun
+    note('lag',{gun=gun and {placed=gun.placed,seen=gun.seen,nearest=gun.nearest,reach=gun.reach},lag=q.lag,
+      deadline=q.deadline and q.deadline-q.start,overtime=q.overtime,ended=tick-q.start,funnel=status.by_kind})
+    check(gun and gun.seen,'the scout never saw the gun on its way home',gun and {placed=gun.placed})
+    check(gun.nearest>=gun.reach,"the scout walked into the gun's reach",{nearest=gun.nearest,reach=gun.reach})
+    -- A unit still moves for the tick in which its new walk is given.
+    local stride=prototypes.entity['fed-scout-biter'].speed
+    check(gun.nearest>=gun.seen.distance-stride,'the scout came closer to the gun than where it first saw it',
+      {nearest=gun.nearest,seen=gun.seen})
+    check(q.lag and q.lag.put,'the scout never backed out from the gun, or its group never finished the walk',q.lag)
+    check(q.lag.left,'the scout stood where it was put behind its finished group',q.lag)
+    check(not q.overtime and kind_count(status,'recon_timeout','trail')==0 and tick<q.deadline,
+      'the trail scout did not deliver before its deadline',{deadline=q.deadline-q.start,ended=tick-q.start})
     check(kind_count(status,'recon_returned','trail')==1 and q.scout.valid,'the trail scout did not return home',status)
     check(q.ticks_home>0,'the scout never walked home')
     local worst
-    for _,row in pairs(q.closest) do if not worst or row.outside<worst.outside then worst=row end end
-    check(worst,'the scout saw no turret on its way home')
+    for key,row in pairs(q.closest) do
+      if key~=tostring(gun.id) and (not worst or row.outside<worst.outside) then worst=row end
+    end
+    check(worst,'the scout saw no turret of the line on its way home')
     check(worst.outside>=0,"the scout stood inside a seen turret's reach + margin on its way home",worst)
     local seen=0
     for _ in pairs(q.closest) do seen=seen+1 end
-    pass{ticks_home=q.ticks_home,turrets_seen=seen,closest=worst,ended=q.op.field_notes.trail.ended,ticks=tick-q.start}
+    pass{ticks_home=q.ticks_home,turrets_seen=seen,closest=worst,gun={seen=gun.seen,nearest=gun.nearest},
+      lag=q.lag,ended=q.op.field_notes.trail.ended,ticks=tick-q.start}
   end
 end
 

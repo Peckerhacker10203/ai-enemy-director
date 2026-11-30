@@ -56,7 +56,7 @@ The scout-loop case and the whole suite require `--previous-package`: its `save-
 | `blocked-path` | A failed order is re-issued twice, then the scout returns. |
 | `lost-routes` | After a loss the next offer avoids the heading; after the second, an escorted mission is offered. |
 | `perimeter-gap` | A scout follows a turret line, reports its 30-tile undefended stretch and the target behind it, and sees no deeper behind each turret type than reach + 8 allows. |
-| `trail-home` | On its way home along a defended line, the trail scout never stands inside any seen turret's reach + margin. |
+| `trail-home` | On its way home along a defended line, the trail scout never stands inside any seen turret's reach + margin. A gun placed beside its way home makes it back out; put back behind its finished group, it leaves that spot, never comes closer to the gun and delivers before its deadline. |
 | `gap-raid` | A lead through the scouted gap fights on its way to the gap only with an area that stays outside every seen turret's reach, attacks an unscouted turret that fires on it, and scores paid hits on the target behind the gap; no scout is lost. |
 | `end-to-end` | A chosen lead musters, departs, confirms its target and scores paid hits on it. |
 | `stock-starvation` | With no scouts in stock and every reconnaissance taken, the minimum stock still hatches and a trail follows. |
