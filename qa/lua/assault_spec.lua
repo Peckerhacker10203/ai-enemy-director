@@ -267,3 +267,22 @@ do
   assert(a.state=='gathering','the scene lost its assault')
 end
 print('PASS a full assault leaves the nursery room for the next scout clutch')
+
+-- The floor never sits above the reachable target (review I2): a bank that
+-- can field only six against seven seen guns gathers until the maximum
+-- gathering time and then goes with six.
+do
+  local w=world{credits=8,free=4,maturity=100}
+  w.step(200)
+  local a=w.assault()
+  equal(a.floor,7,'floor')
+  w.step(260)
+  w.step(1000)
+  for tick=3600,36000,3600 do w.step(tick,true) end
+  equal(a.state,'gathering','an assault below its floor went before the maximum gathering time')
+  w.step(36200,true)
+  equal(a.state,'ready','an assault holding all it could reach did not go at the maximum gathering time')
+  equal(a.count,6,'reachable assault size')
+  equal(a.floor,6,'floor at ready')
+end
+print('PASS an assault that can reach only six goes with six at the maximum gathering time')

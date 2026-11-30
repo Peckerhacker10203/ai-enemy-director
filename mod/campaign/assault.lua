@@ -217,11 +217,15 @@ function assault.update(s,tick,rules,nursery)
           a.count,a.goal=count,target_size(s,a,rules,count,eggs,nursery)
           local gathered=tick-a.started
           local full=eggs==0 and count>=a.goal
-          if count>=a.floor and gathered>=unit_group.min_group_gathering_time
-              and (full or gathered>=unit_group.max_group_gathering_time) then
-            a.state,a.ready=('ready'),tick
+          -- Full at its floor it goes after the minimum gathering time; at
+          -- the maximum it goes with the floor it can reach this cycle (the
+          -- bank and brood room may never reach seven early in a game).
+          local reachable=math.max(1,math.min(a.floor,a.goal))
+          local late=gathered>=unit_group.max_group_gathering_time
+          if gathered>=unit_group.min_group_gathering_time and ((full and count>=a.floor) or (late and count>=reachable)) then
+            a.state,a.ready,a.floor=('ready'),tick,math.min(a.floor,count)
             funnel.count('assaults_ready',1,'lead')
-          elseif gathered>=unit_group.max_group_gathering_time and eggs==0 then cancel(s,a,tick,'expired')
+          elseif late and eggs==0 then cancel(s,a,tick,'expired')
           end
         elseif tick>a.started+unit_group.max_group_gathering_time+recur_ticks then cancel(s,a,tick,'expired')
         else a.count=count end
