@@ -87,6 +87,17 @@ do
   id=missions.launch(s,spec,rules,2000)
   assert(s.missions[id].deadline==2000+math.ceil((200+math.sqrt(20000))/.15*1.4)+600,
     'an approach leg to the final position counts toward the planned path')
+  -- R86: the leg to the approach point fights only outside seen turret
+  -- reach (a gun 30 tiles from it, reach 18: radius 12); the goal gets 16.
+  local book=require('field.bases').book(s,nest)
+  book.defenses={{id=7001,name='gun-turret',type='ammo-turret',position={x=100,y=-30},reach=18,seen=2000}}
+  missions.suspend(s,2010)
+  spec.id='via2'
+  id=missions.launch(s,spec,rules,2020)
+  local via=s.missions[id]
+  assert(via.group.command.type==defines.command.attack_area and via.group.command.radius==12,
+    'the approach leg fought into seen turret reach: radius '..tostring(via.group.command.radius))
+  book.defenses={}
   missions.suspend(s,2100)
   -- A mission saved before deadlines were planned has none. The migration
   -- gives it the old fixed limit, and the trip then ends cleanly there.

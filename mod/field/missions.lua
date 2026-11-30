@@ -26,13 +26,27 @@ local function near(a,b,radius)
 end
 
 -- An outbound lead or assault fights its way in as a vanilla attack group
--- does (R81): attack_area at its point, distraction by_enemy, so the group
--- attacks the enemies in its way and around the point. Every other walk,
--- and a lead's way home, passes by what it sees.
+-- does (R81): attack_area, distraction by_enemy, so the group attacks the
+-- enemies in its way and around the point. At the goal the area has radius
+-- 16; at a gap or confirmed approach on the way (R86) it never reaches into
+-- the reach of a turret the base has seen, so the group answers fire there
+-- without clearing the defended line. Every other walk, and a lead's way
+-- home, passes by what it sees.
 local fight_radius=16
 missions.fight_radius=fight_radius
 local function fighting(op)
   return op.spec.kind=='lead' and op.field_notes and op.field_notes.stage=='out'
+end
+
+local function fight_area(op,point)
+  local goal=not op.spec.final_position or op.field_notes.next_position
+  if goal then return fight_radius end
+  local radius=fight_radius
+  local book=bases.book(combat.state(),op.nest)
+  for _,t in ipairs(book and book.defenses or {}) do
+    radius=math.min(radius,math.sqrt((t.position.x-point.x)^2+(t.position.y-point.y)^2)-t.reach)
+  end
+  return math.max(1,math.floor(radius))
 end
 
 local function march(op,point)
@@ -42,7 +56,7 @@ local function march(op,point)
     op.walk_from={x=op.scout.position.x,y=op.scout.position.y}
   end
   if fighting(op) then
-    op.group.set_command{type=defines.command.attack_area,destination=op.command_point,radius=fight_radius,
+    op.group.set_command{type=defines.command.attack_area,destination=op.command_point,radius=fight_area(op,point),
       distraction=defines.distraction.by_enemy}
   else
     op.group.set_command{type=defines.command.go_to_location,destination=op.command_point,radius=2,
