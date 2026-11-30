@@ -378,7 +378,6 @@ end
 -- released as on any abort. It counts as launched and failed, so every
 -- launched party has one outcome.
 function missions.refused(s,id,tick)
-  s.missions[id].refused=true
   missions.booked(s,id)
   finish(s,s.missions[id],tick,'failure','not booked')
 end

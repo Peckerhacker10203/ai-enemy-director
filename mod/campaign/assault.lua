@@ -209,7 +209,7 @@ local function track(s,a,tick)
   -- The party's own death counts, on the march and after its handover.
   local deaths=(a.trip.deaths or 0)+(a.operation and a.operation.deaths or 0)
   funnel.count('assaults_ended',1,'lead')
-  local outcome=a.operation and 'attacked' or trip.refused and 'refused' or 'repelled'
+  local outcome=a.operation and 'attacked' or 'repelled'
   note(a,{ended=tick,outcome=outcome,size=a.size,hits=a.hits or 0,damage=a.damage or 0,
     destroyed=a.destroyed or false,survivors=math.max(0,a.size-deaths)})
   close(s,a,tick)

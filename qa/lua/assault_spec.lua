@@ -358,7 +358,7 @@ do
 end
 print('PASS a gathering assault holds back only leads into seen fire')
 
--- Review M2, M3, M6, M11 and a refused booking.
+-- Review M2, M3, M6 and M11.
 do
   -- M2: no breeding while the colony holds to defense.
   local w=world{credits=20,free=4}
@@ -382,21 +382,20 @@ do
   w.step(260)
   intel.report_allowed=allowed
   assert(not storage.fed_brood.assault_jobs[w.nests[2].unit_number],'an assault bred at a member it cannot count')
-  -- M6 and a refused booking: the outcome says refused and the base's
-  -- recurrence entry is pruned once it has passed.
+  -- The base's recurrence entry is pruned once it has passed.
   a=w.assault()
   a.state,a.ready='ready',260
   w.s.missions=w.s.missions or {}
-  local trip={id=901,spec={kind='lead'},base=a.base,group={valid=true,members={}},deaths=0,refused=true}
+  local trip={id=901,spec={kind='lead'},base=a.base,group={valid=true,members={}},deaths=0}
   assault.launched(w.s,{kind='lead',nest=w.nests[1],contact_id=a.card},901,10)
   a.trip=trip
   w.step(320)
-  equal(storage.fed_assaults.log[#storage.fed_assaults.log].outcome,'refused','outcome of a refused booking')
+  equal(storage.fed_assaults.log[#storage.fed_assaults.log].outcome,'repelled','outcome of a party that ended without a handover')
   assert(storage.fed_assaults.next_after[a.base],'no recurrence entry')
   w.step(320+1800)
   assert(not storage.fed_assaults.next_after[a.base],'a passed recurrence entry was kept')
 end
-print('PASS assaults hatch nothing in defense, only at countable members, need muster time, log refusals and prune recurrence')
+print('PASS assaults hatch nothing in defense, only at countable members, need muster time and prune recurrence')
 
 -- The planner wiring (review M8): the draft updates and offers the ready
 -- assault as "Assault with N" within the host contract; chosen, it launches
