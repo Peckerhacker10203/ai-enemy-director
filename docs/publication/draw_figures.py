@@ -614,6 +614,124 @@ def way_home(trace):
     image.save(GALLERY / "scout-way-home.png", optimize=True)
 
 
+def megabase_timeline(data):
+    columns = data["columns"]
+    rows = [dict(zip(columns, sample)) for sample in data["samples"]]
+    window, assaults = data["window_ticks"], data["assaults"]
+    assert data["director_paid_objective_hits"] == 0 and all(a["hits"] == 0 for a in assaults)
+    image, d = panel("A megabase run over time",
+                     "The final live megabase run on 2.1.25: steady scouting and two assaults beside the engine's own attacks.")
+    plate(d, (29, 205, 1250, 690), RECESS, recessed=True)
+    left, right = 300, 1225
+
+    def tx(tick):
+        return left + (right - left) * tick / window
+
+    def label(y, title, note):
+        text(d, 50, y, title, 20, weight="SemiBold")
+        text(d, 50, y + 24, note, 17, color=SUBTLE)
+
+    def axis(base, top, peak):
+        d.line((left, base, right, base), fill=LIGHT, width=1)
+        text(d, left - 8, base - top, f"{peak:,}", 15, color=SUBTLE, anchor="rm")
+        text(d, left - 8, base, "0", 15, color=SUBTLE, anchor="rm")
+
+    def steps_line(base, height, peak, key):
+        points = []
+        for r in rows:
+            y = base - height * r[key] / peak
+            if points:
+                points.append((tx(r["elapsed"]), points[-1][1]))
+            points.append((tx(r["elapsed"]), y))
+        return points
+
+    home_fill = blend(RECESS, CURRENT, 0.5)
+    # Scouting trips, cumulative: sent out (line) and home (area).
+    base, height = 292, 62
+    peak = max(r["scouting_trips_sent"] for r in rows)
+    label(244, "Scouting trips", "cumulative")
+    home = steps_line(base, height, peak, "scouting_trips_home")
+    d.polygon([(left, base)] + home + [(home[-1][0], base)], fill=home_fill)
+    d.line(steps_line(base, height, peak, "scouting_trips_sent"), fill=CURRENT, width=2)
+    axis(base, height, peak)
+    swatch(d, 130, 292, home_fill, "home")
+    d.line((50, 292, 64, 292), fill=CURRENT, width=3)
+    text(d, 74, 292, "sent", 19, color=SUBTLE)
+    # Sightings delivered, cumulative.
+    base, height = 384, 62
+    peak = max(r["sightings_delivered"] for r in rows)
+    label(336, "Sightings delivered", "cumulative")
+    d.line(steps_line(base, height, peak, "sightings_delivered"), fill=CURRENT, width=2)
+    axis(base, height, peak)
+    # Assaults: one lane each, its state by sample and the units it counted.
+    shades = {"gathering": blend(RECESS, CURRENT, 0.5), "ready": blend(RECESS, CURRENT, 0.75), "launched": CURRENT}
+    label(424, "Assaults", "state and units gathered")
+    units_peak = max(r["assault_units"] or 0 for r in rows)
+    for lane, a in enumerate(assaults):
+        top = 404 + lane * 44
+        mine = [r for r in rows if a["started"] <= r["elapsed"] <= a["ended"] + data["sample_ticks"] and r["assault_state"]]
+        edges = [a["started"]] + [r["elapsed"] for r in mine[1:]] + [a["ended"]]
+        for (r, x0), x1 in zip(zip(mine, edges), edges[1:]):
+            d.rectangle((tx(x0), top, tx(min(x1, a["ended"])), top + 34), fill=shades[r["assault_state"]])
+        spans, start = [], 0
+        for i in range(1, len(mine) + 1):
+            if i == len(mine) or mine[i]["assault_state"] != mine[start]["assault_state"]:
+                spans.append((mine[start]["assault_state"], edges[start], min(edges[i], a["ended"])))
+                start = i
+        for state, x0, x1 in spans:
+            if tx(x1) - tx(x0) > font(15).getlength(state) + 10:
+                text(d, (tx(x0) + tx(x1)) / 2, top + 9, state, 15, color=BACKGROUND if state == "launched" else WHITE,
+                     anchor="mm")
+        line = []
+        for r, x0 in zip(mine, edges):
+            y = top + 33 - 18 * (r["assault_units"] or 0) / units_peak
+            if line:
+                line.append((tx(x0), line[-1][1]))
+            line.append((tx(x0), y))
+        line.append((tx(a["ended"]), line[-1][1]))
+        d.line(line, fill=WHITE, width=2)
+        text(d, tx(a["ended"]) + 8, top + 17, a["outcome"], 15, color=SUBTLE, anchor="lm")
+    for event in data["retargets"]:
+        x = tx(event["elapsed"])
+        lane = next(i for i, a in enumerate(assaults) if a["started"] <= event["elapsed"] <= a["ended"])
+        y = 404 + lane * 44 - 4
+        d.polygon([(x, y - 5), (x + 5, y), (x, y + 5), (x - 5, y)], fill=WHITE, outline=EDGE)
+    x = left
+    for state in ("gathering", "ready", "launched"):
+        swatch(d, x, 506, shades[state], state)
+        x += 40 + font(19).getlength(state)
+    d.line((x, 506, x + 16, 506), fill=WHITE, width=2)
+    text(d, x + 24, 506, "units gathered", 19, color=SUBTLE)
+    x += 48 + font(19).getlength("units gathered")
+    d.polygon([(x + 5, 501), (x + 10, 506), (x + 5, 511), (x, 506)], fill=WHITE, outline=EDGE)
+    text(d, x + 18, 506, "retarget to another sighting of its sector", 19, color=SUBTLE)
+    # The engine's own attacks: hits on player buildings in both arms.
+    base, height = 600, 62
+    peak = max(max(r["enemy_hits_on_player_buildings_director_run"], r["enemy_hits_on_player_buildings_vanilla_run"])
+               for r in rows)
+    label(540, "Engine's own attacks", "hits on player buildings")
+    d.line([(tx(r["elapsed"]), base - height * r["enemy_hits_on_player_buildings_vanilla_run"] / peak) for r in rows],
+           fill=PREVIOUS, width=2)
+    d.line([(tx(r["elapsed"]), base - height * r["enemy_hits_on_player_buildings_director_run"] / peak) for r in rows],
+           fill=CURRENT, width=2)
+    axis(base, height, peak)
+    d.line((50, 588, 64, 588), fill=CURRENT, width=3)
+    text(d, 74, 588, "with the Director", 17, color=SUBTLE)
+    d.line((50, 608, 64, 608), fill=PREVIOUS, width=3)
+    text(d, 74, 608, "vanilla, same save", 17, color=SUBTLE)
+    for minute in range(0, window // 3600 + 1):
+        x = tx(minute * 3600)
+        d.line((x, 600, x, 606), fill=LIGHT, width=1)
+        text(d, x, 618, f"{minute} min" if minute == 0 else str(minute), 15, color=SUBTLE, anchor="mm")
+    note = ("Sampled every 600 ticks. Against a fully defended megabase no assault damage is expected: both assaults were "
+            "repelled, and every hit on player buildings in both runs came from the engine's own attacks.")
+    y = 648
+    for line in wrap(note, 17, 1160):
+        text(d, 50, y, line, 17, color=SUBTLE)
+        y += 21
+    image.save(GALLERY / "megabase-timeline.png", optimize=True)
+
+
 if __name__ == "__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--font-dir",type=Path,help="Factorio data/core/fonts directory")
@@ -621,6 +739,7 @@ if __name__ == "__main__":
     parser.add_argument("--results",type=Path,default=GALLERY/"results.json")
     parser.add_argument("--assault-trace",type=Path,default=GALLERY/"assault.json")
     parser.add_argument("--way-home-trace",type=Path,default=GALLERY/"scout-way-home.json")
+    parser.add_argument("--megabase-timeline",type=Path,default=GALLERY/"megabase-timeline.json")
     options=parser.parse_args()
     font_directory=options.font_dir
     GALLERY.mkdir(parents=True,exist_ok=True)
@@ -629,3 +748,4 @@ if __name__ == "__main__":
     results(json.loads(options.results.read_bytes()))
     assault_panel(json.loads(options.assault_trace.read_bytes()))
     way_home(json.loads(options.way_home_trace.read_bytes()))
+    megabase_timeline(json.loads(options.megabase_timeline.read_bytes()))

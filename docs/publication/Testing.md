@@ -136,6 +136,8 @@ Fully defended megabase, 30,000 ticks:
 | 2.0.77 | 14 / 13 / 0, 1 still out | 59 | 19 / 1 | 37 units, under way at the end | 0 |
 | 2.1.25 | 14 / 13 / 0, 1 still out | 84 | 22 / 2 | 21 and 43 units, both repelled | 0 |
 
+![The final live 2.1.25 megabase run over time: scouting trips and delivered sightings growing through the run, two assaults gathering, getting ready and launching, and the engine's own attacks with and without the Director.](gallery/megabase-timeline.png)
+
 Cost per tick on the 2.1.25 megabase in Factorio's benchmark mode, whole update with the game mod only and no host, four rounds of 1,200 ticks in one session per release:
 
 | Release | Vanilla mean | Director mean | Director − vanilla per round | Mean ± sd |
