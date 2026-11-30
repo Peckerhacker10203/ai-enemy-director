@@ -11,24 +11,32 @@
 local SIZES={"small","medium","big","behemoth"}
 local BITERS={
   {hp=15,speed=0.2,damage=7,cooldown=35,range=0.5,cost=4,scale=0.5,heal=0.01,
+    selection={{-0.4,-0.7},{0.4,0.4}},
     tint1={0.60,0.58,0.51,1},tint2={0.62,0.55,0.2,0.7},resist={}},
   {hp=75,speed=0.24,damage=15,cooldown=35,range=1,cost=20,scale=0.7,heal=0.01,
+    selection={{-0.7,-1.5},{0.7,0.3}},sticker={{-0.3,-0.5},{0.3,0.1}},
     tint1={0.49,0.46,0.51,1},tint2={0.6,0.36,0.36,0.7},
     resist={{type="physical",decrease=4,percent=10},{type="explosion",percent=10}}},
   {hp=375,speed=0.23,damage=30,cooldown=35,range=1.5,cost=80,scale=1,heal=0.02,
+    selection={{-0.7,-1.5},{0.7,0.3}},sticker={{-0.6,-0.8},{0.6,0}},
     tint1={0.37,0.40,0.72,1},tint2={0.15,0.55,0.5,0.7},
     resist={{type="physical",decrease=8,percent=10},{type="explosion",percent=10}}},
   {hp=3000,speed=0.3,damage=90,cooldown=50,range=1.5,cost=400,scale=1.2,heal=0.1,
+    selection={{-0.7,-1.5},{0.7,0.3}},sticker={{-0.6,-0.8},{0.6,0}},
     tint1={0.2,0.25,0.2,1},tint2={0.45,0.82,0.1,0.7},
     resist={{type="physical",decrease=12,percent=10},{type="explosion",decrease=12,percent=10}}}}
 local SPITTERS={
   {hp=10,speed=0.185,damage=12,range=13,cost=4,scale=0.5,heal=0.01,
+    selection={{-0.4,-0.4},{0.4,0.4}},sticker={{-0.3,-0.5},{0.3,0.1}},
     tint1={0.8,0.45,0,1},tint2={0.55,0.6,0.4,0.8},resist={}},
   {hp=50,speed=0.165,damage=24,range=14,cost=12,scale=0.7,heal=0.01,
+    selection={{-0.5,-0.7},{0.5,0.7}},sticker={{-0.3,-0.5},{0.3,0.1}},
     tint1={0.7,0.2,0.3,1},tint2={0.6,0.5,0.5,0.8},resist={{type="explosion",percent=10}}},
   {hp=200,speed=0.15,damage=36,range=15,cost=30,scale=1,heal=0.01,
+    selection={{-0.7,-1.0},{0.7,1.0}},sticker={{-0.3,-0.5},{0.3,0.1}},
     tint1={0.1,0.4,0.6,1},tint2={0.45,0.45,0.45,0.8},resist={{type="explosion",percent=15}}},
   {hp=1500,speed=0.15,damage=60,range=16,cost=200,scale=1.2,heal=0.1,
+    selection={{-0.7,-1.0},{0.7,1.0}},sticker={{-0.3,-0.5},{0.3,0.1}},
     tint1={0.3,0.2,0.06,1},tint2={0.45,0.7,0.12,0.75},resist={{type="explosion",percent=30}}}}
 local STEERING={{1.5,3},{2,3.5},{2.5,4},{3,4.5}}
 local SLOTS={1,1,2,3}
@@ -80,7 +88,8 @@ local function unit(engine,chassis,tier,stats,shared)
     flags={"placeable-player","placeable-enemy","placeable-off-grid","not-repairable","breaths-air"},
     max_health=stats.hp,order="b-"..(chassis=="biter" and "a" or "b").."-"..string.char(96+tier),subgroup="enemies",
     factoriopedia_simulation={init="game.simulation.camera_zoom = 1.8"},resistances=resistances(stats.resist),
-    healing_per_tick=stats.heal,collision_box={{-0.2,-0.2},{0.2,0.2}},vision_distance=30,
+    healing_per_tick=stats.heal,collision_box={{-0.2,-0.2},{0.2,0.2}},selection_box=deepcopy(stats.selection),
+    sticker_box=deepcopy(stats.sticker),vision_distance=30,
     movement_speed=stats.speed,distance_per_frame=0.125,absorptions_to_join_attack={pollution=stats.cost},
     distraction_cooldown=300,min_pursue_time=600,max_pursue_distance=50,corpse=name.."-corpse",
     dying_explosion=name.."-die",run_animation=animation(root.."-run",stats.scale,stats.tint1,stats.tint2),

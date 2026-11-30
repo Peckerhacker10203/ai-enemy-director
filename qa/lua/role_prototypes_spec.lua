@@ -50,6 +50,22 @@ local function looks(got,anchor,row,factor,what)
     near(layer.shift[2],old.shift[2]*factor,what.." layer "..index.." shift y")
   end
 end
+-- A bounding box, given with numbered or named keys, as its two corners.
+local function corners(box)
+  local a,b=box.left_top or box[1],box.right_bottom or box[2]
+  return {a.x or a[1],a.y or a[2]},{b.x or b[1],b.y or b[2]}
+end
+-- The box is the anchor's times the visual scale; a box the anchor leaves
+-- out (the engine then uses the collision box) stays out.
+local function boxed(got,anchor,factor,what)
+  if not anchor then same(got,nil,what) return end
+  local got_corners,old_corners={corners(got)},{corners(anchor)}
+  for corner=1,2 do
+    for axis=1,2 do
+      near(got_corners[corner][axis],old_corners[corner][axis]*factor,what.." corner "..corner.." axis "..axis)
+    end
+  end
+end
 -- The Strong/Weak lines and the range line of a generated description.
 local function lines(description)
   local found={}
@@ -80,6 +96,11 @@ local SLOTS={["2.0"]={1,1,1,1},["2.1"]={1,1,2,3}}
 
 for _,engine in ipairs{"2.0","2.1"} do
   local raw=fixture(engine).raw
+  -- Another mod may give a box named keys.
+  if engine=="2.0" then
+    local box=raw.unit["big-biter"].selection_box
+    raw.unit["big-biter"].selection_box={left_top={x=box[1][1],y=box[1][2]},right_bottom={x=box[2][1],y=box[2][2]}}
+  end
   local pristine=table.deepcopy(raw)
   dofile("mod/data.lua")
   dofile("mod/data-final-fixes.lua")
@@ -152,6 +173,11 @@ for _,engine in ipairs{"2.0","2.1"} do
         looks(u.run_animation,anchor.run_animation,row,factor,what.." run")
         looks(p.animation,anchor.attack_parameters.animation,row,factor,what.." attack")
         near(u.water_reflection.pictures.scale,anchor.water_reflection.pictures.scale*factor,what.." reflection")
+        -- The selection and sticker boxes follow the drawn size; the
+        -- collision box stays the anchor's, so the unit paths like its tier.
+        boxed(u.selection_box,anchor.selection_box,factor,what.." selection box")
+        boxed(u.sticker_box,anchor.sticker_box,factor,what.." sticker box")
+        equal(u.collision_box,anchor.collision_box,what.." collision box")
         same(u.factoriopedia_simulation,nil,what.." factoriopedia simulation")
         same(u.icon,nil,what.." plain icon")
         equal(u.icons,{{icon=anchor.icon,icon_size=64,tint=color(row.tint1,1)}},what.." icon")

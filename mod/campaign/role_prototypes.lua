@@ -50,6 +50,14 @@ local function resize(nodes,factor)
   end
 end
 
+-- A bounding box with numbered or named keys, times the visual scale.
+local function box(area,factor)
+  if area.left_top then
+    return {left_top=scaled(area.left_top,factor),right_bottom=scaled(area.right_bottom,factor),orientation=area.orientation}
+  end
+  return {scaled(area[1],factor),scaled(area[2],factor),area[3]}
+end
+
 local function tint_icons(prototype,row)
   local tint=color(row.tint1,1)
   if prototype.icons then
@@ -164,6 +172,11 @@ local function build(raw,role,tier,index)
   for _,entry in ipairs(unit.attack_parameters.projectile_creation_parameters or {}) do
     entry[2]=scaled(entry[2],factor)
   end
+  -- The selection and sticker boxes follow the drawn size. The collision box
+  -- stays the anchor's, so the unit paths like its tier; without a sticker
+  -- box the engine uses that collision box.
+  if unit.selection_box then unit.selection_box=box(unit.selection_box,factor) end
+  if unit.sticker_box then unit.sticker_box=box(unit.sticker_box,factor) end
   tint_icons(unit,row)
   local body=corpse(raw,anchor,unit,row,factor)
   unit.corpse=body.name
