@@ -617,6 +617,74 @@ do
 end
 print('PASS an assault turns to the freshest card of its sector, then to the weakest approach, and ends with neither')
 
+-- R93 (a): on the last update its card holds (5,760, as in the R84 scene)
+-- an assault that cannot go yet re-aims at a fresher card of its sector
+-- (5003, seen at 4,900) and keeps gathering, with its clock and eggs. That
+-- card's window holds to 14,500 - 1,200 - 2,700 = 10,600, so it goes with
+-- the six present on that card's last update, 10,560.
+do
+  local w=world{credits=8,free=4,maturity=100}
+  w.step(240)
+  local a=w.assault()
+  for tick=300,4860,60 do w.step(tick) end
+  local fresh=w.card(5003,6,152,2)
+  fresh.seen,fresh.delivered=4900,4900
+  table.insert(w.book.cards,fresh)
+  for tick=4920,5760,60 do w.step(tick) end
+  equal(a.state,'gathering','an assault went on its old card while a fresher card of its sector held')
+  equal(a.card,5003,'the fresher card of the sector')
+  equal(a.reaims,1,'re-aims')
+  equal(a.started,240,'the gathering clock')
+  for tick=5820,10500,60 do w.step(tick) end
+  equal(a.state,'gathering','an assault went before its new card ran short')
+  w.step(10560)
+  equal(a.state,'ready','the re-aimed assault did not go on its new last update')
+  equal(a.count,6,'the units present')
+end
+print('PASS on its last update an assault re-aims at a fresher card of its sector and keeps gathering')
+
+-- R93 (c): with no fresher card, an assault goes on its last update with the
+-- units present, even before the minimum gathering time. Its target 5002 is
+-- destroyed at 1,080 and it turns (R90) to the only other card of the
+-- sector, 5003, seen at -2,000: its window holds to 7,600 - 3,900 = 3,700, so
+-- the last update is 3,660, after 3,420 ticks of gathering.
+do
+  local w=world{credits=8,free=4,maturity=100}
+  w.step(240)
+  local a=w.assault()
+  local old=w.card(5003,6,152,2)
+  old.seen,old.delivered=-2000,-2000
+  table.insert(w.book.cards,old)
+  for i=#w.book.cards,1,-1 do if w.book.cards[i].id==5002 then table.remove(w.book.cards,i) end end
+  for tick=300,3600,60 do w.step(tick) end
+  equal(a.card,5003,'the sector card')
+  equal(a.state,'gathering','an assault went before its last update')
+  w.step(3660)
+  equal(a.state,'ready','an assault without a fresher card did not go on its last update')
+  equal(a.ready-a.started,3420,'gathered before the minimum gathering time')
+  equal(a.count,6,'the units present')
+end
+print('PASS without a fresher card an assault goes on its last update with the units present, before the minimum gathering')
+
+-- R93 (b): an assault starts only on a card that still holds the minimum
+-- gathering time, the muster and the march (3,600 + 1,200 + 2,700 at 200,
+-- so seen at -1,900 or later). The north card 5002 seen at -2,000 is too old;
+-- the fresher 5003 of the same sector, seen at 100, is taken. With no
+-- qualifying card no assault starts.
+do
+  local w=world{credits=20,free=4}
+  for _,c in ipairs(w.book.cards) do if c.id==5002 then c.seen=-2000 end end
+  table.insert(w.book.cards,w.card(5003,6,152,2))
+  w.step(200)
+  local a=assert(w.assault(),'no assault on the qualifying card')
+  equal(a.card,5003,'the qualifying card of the weakest sector')
+  w=world{credits=20,free=4}
+  for _,c in ipairs(w.book.cards) do c.seen=-2000 end
+  w.step(200)
+  assert(not w.assault(),'an assault started on cards too old for its gathering, muster and march')
+end
+print('PASS an assault starts only on a card that still holds its gathering, muster and march, the freshest of the sector')
+
 -- R82, R91: a muster counts members within the map's group radius for its
 -- size (1.5 * sqrt(size), at least 7 as before R82 and min_group_radius 5,
 -- at most max_group_radius 30), and lasts as long as its farthest recruit

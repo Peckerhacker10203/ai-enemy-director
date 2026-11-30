@@ -650,23 +650,28 @@ end
 -- cards support (a dated report, an open lead window, beyond the origin's own
 -- sight), the one with the least seen fire on its march and at its goal; ties
 -- keep the card ranking. Danger notes and route failures do not filter it:
--- they may shape where an assault goes, never whether one comes.
-function intel.weakest_approach(s,n,tick,rules)
+-- they may shape where an assault goes, never whether one comes. With
+-- accept, only approaches it accepts (given the approach, its seen fire and
+-- its card) count.
+function intel.weakest_approach(s,n,tick,rules,accept)
   local best,least
   for _,row in ipairs(approaches(s,n,tick,rules,true)) do
-    if not least or row.exposure<least then best,least=row.v,row.exposure end
+    if (not least or row.exposure<least) and (not accept or accept(row.v,row.exposure,row.card)) then
+      best,least=row.v,row.exposure
+    end
   end
   return best,least
 end
 
--- The approach an assault turns to when its target is gone (R90): the
--- freshest current card the base holds in the given sector; ties keep the
--- card ranking. The assault holds the card's lead window itself, so a card
--- past its own window counts while it is current.
-function intel.sector_approach(s,n,tick,rules,sector)
+-- The approach an assault turns to in its sector (R90, R93): the freshest
+-- current card the base holds there that accept takes, if given; ties keep
+-- the card ranking. The assault holds the card's lead window itself, so a
+-- card past its own window counts while it is current.
+function intel.sector_approach(s,n,tick,rules,sector,accept)
   local best,exposure,seen
   for _,row in ipairs(approaches(s,n,tick,rules,false)) do
-    if contacts.sector(row.card.position)==sector and (not seen or row.card.seen>seen) then
+    if contacts.sector(row.card.position)==sector and (not seen or row.card.seen>seen)
+        and (not accept or accept(row.v,row.exposure,row.card)) then
       best,exposure,seen=row.v,row.exposure,row.card.seen
     end
   end

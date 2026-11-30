@@ -223,13 +223,40 @@ local function retarget(s,a,base,tick,rules)
   return card_of(s,a)
 end
 
--- The march the assault's lead walks: from the origin through the gap or
--- approach its card is tied to, to the target.
-local function route_length(a)
-  local path={a.nest.position}
-  if a.via then path[#path+1]=a.via end
-  path[#path+1]=a.report.position
-  return deadlines.length(path)
+-- The muster and the march as the lead itself will time them: the muster
+-- until its farthest recruit can arrive at the origin (R82), the march by the
+-- deadline estimate of its planned route (origin, the gap or approach its
+-- card is tied to, the target) at the units' group pace.
+local function lead_ticks(nest,via,goal,units)
+  local path={nest.position}
+  if via then path[#path+1]=via end
+  path[#path+1]=goal
+  return deadlines.muster(units,nest.position),#units>0 and deadlines.at(deadlines.length(path),deadlines.pace(units),0) or 0
+end
+
+-- The last tick the card's window still takes the muster and the march: the
+-- window holds through the longest gathering, the muster and the march, and
+-- 1,800 ticks for the operation model, but never past the card's freshness.
+local function last_tick(card,started,unit_group,muster,march)
+  local until_tick=started+unit_group.max_group_gathering_time+muster+march+recur_ticks
+  return math.min(until_tick,card.seen+bases.report_ticks)-muster-march,until_tick
+end
+
+-- On its last update an assault that cannot go yet re-aims at the freshest
+-- card of its sector whose window still takes the muster and the march past
+-- this update (R93), keeping its units, eggs, clock and accounting as R90
+-- does. Nil when there is none.
+local function reaim(s,a,base,tick,rules,unit_group,units)
+  local function holds(v,_,card)
+    if card.id==a.card then return false end
+    local muster,march=lead_ticks(v.nest,v.final_position and v.position,v.report.position,units)
+    return tick+60<=last_tick(card,a.started,unit_group,muster,march)
+  end
+  local v,exposure=intel.sector_approach(s,living_members(s,base)[1],tick,rules,a.sector,holds)
+  if not (v and v.report and colonies.raid_allowed(v.nest,tick,rules)) then return end
+  aim(a,v,exposure,rules)
+  a.reaims=(a.reaims or 0)+1
+  return true
 end
 
 -- The launched party is followed by its own table: a regrouped party keeps
@@ -276,24 +303,16 @@ function assault.update(s,tick,rules,nursery)
       else
         if not (a.nest.valid and a.nest.active) then a.nest=living_members(s,base)[1] end
         local count,units=free(s,a,tick,rules,claimed,cache)
-        -- The muster and the march as the lead itself will time them: the
-        -- muster until its farthest recruit can arrive (R82), the march by
-        -- the deadline estimate of its planned route at the group pace. The
-        -- window holds through the longest gathering, the muster and the
-        -- march, and 1,800 ticks for the operation model to choose it.
-        local muster=deadlines.muster(units,a.nest.position)
-        local march=#units>0 and deadlines.at(route_length(a),deadlines.pace(units),0) or 0
-        card.assault_until=a.started+unit_group.max_group_gathering_time+muster+march+recur_ticks
+        local muster,march=lead_ticks(a.nest,a.via,a.report.position,units)
+        local last
+        last,card.assault_until=last_tick(card,a.started,unit_group,muster,march)
         local eggs=brood.assault_eggs(id)
         if a.state=='gathering' then
-          -- The last tick the window still takes the muster and the march.
           -- Gathering is over at the maximum gathering time or at the last
-          -- update before that tick, whichever comes first (R84): under
+          -- update before the last tick, whichever comes first (R84): under
           -- vanilla settings the card's 9,600 ticks end long before the
           -- 36,000 of the longest gathering. No clutch starts that could
           -- not hatch by then.
-          local window=math.min(card.assault_until,card.seen+bases.report_ticks)
-          local last=window-muster-march
           local credits=storage.fed_director.credits-reserved
           -- No breeding while the colony holds to defense, as for all brood.
           if not rules.defense_only then breed(s,a,tick,rules,count,eggs,rules.saving_limit or 0,nursery,credits,last) end
@@ -305,16 +324,24 @@ function assault.update(s,tick,rules,nursery)
           -- Full at its floor it goes after the minimum gathering time. At
           -- the maximum gathering time it goes with the floor it can reach
           -- this cycle (the bank and brood room may never reach seven early
-          -- in a game); on the last update the card holds, with the units
-          -- present, whatever eggs are still due (R84 revised).
+          -- in a game). On the last update its card holds, it re-aims at a
+          -- fresher card of its sector if one holds longer (R93); otherwise
+          -- it goes with the units present, whatever eggs are still due
+          -- (R84 revised), even before the minimum gathering time: the
+          -- witness window outranks vanilla's minimum gathering.
+          local maxed=gathered>=unit_group.max_group_gathering_time
           local last_update=tick+60>last
-          local late=gathered>=unit_group.max_group_gathering_time or last_update
-          local reachable=math.max(1,math.min(a.floor,last_update and count or a.goal))
-          if gathered>=unit_group.min_group_gathering_time and tick<=last
-              and ((full and count>=a.floor) or (late and count>=reachable)) then
-            a.state,a.ready,a.floor=('ready'),tick,math.min(a.floor,count)
-            funnel.count('assaults_ready',1,'lead')
-          elseif late and eggs==0 then cancel(s,a,tick,'expired')
+          if last_update and not maxed and reaim(s,a,base,tick,rules,unit_group,units) then
+            a.count=count
+          else
+            local late=maxed or last_update
+            local reachable=math.max(1,math.min(a.floor,last_update and count or a.goal))
+            if (gathered>=unit_group.min_group_gathering_time or last_update) and tick<=last
+                and ((full and count>=a.floor) or (late and count>=reachable)) then
+              a.state,a.ready,a.floor=('ready'),tick,math.min(a.floor,count)
+              funnel.count('assaults_ready',1,'lead')
+            elseif late and eggs==0 then cancel(s,a,tick,'expired')
+            end
           end
         elseif tick>card.assault_until then cancel(s,a,tick,'expired')
         else a.count=count end
@@ -327,7 +354,10 @@ function assault.update(s,tick,rules,nursery)
 end
 
 -- After the draft's leads: a base without an assault, a front or a recent
--- assault, whose weakest approach lies in seen fire, starts one.
+-- assault, whose weakest approach lies in seen fire, starts one. Only an
+-- approach whose card still takes the minimum gathering time, the muster and
+-- the march counts, by the estimates the last-update rule uses; in the
+-- weakest approach's sector the freshest such card is taken (R93).
 function assault.consider(s,tick,rules)
   if not rules.model_missions or rules.defense_only or (rules.saving_limit or 0)<1 then return end
   local root=storage.fed_assaults or {bases={},next_after={}}
@@ -339,8 +369,16 @@ function assault.consider(s,tick,rules)
     local members=living_members(s,base)
     if not root.bases[id] and tick>=(root.next_after[id] or 0) and #members>0 and #base.book.cards>0
         and not front_active(s,base) then
-      local v,exposure=intel.weakest_approach(s,members[1],tick,rules)
-      if v and exposure>0 and v.report and colonies.raid_allowed(v.nest,tick,rules) then
+      local cache={}
+      local function holds(w,fire,card)
+        if fire<=0 or not w.report then return false end
+        local _,units=fronts.capacity(s,w.nest,w.report,tick,counting_rules(rules,{}),cache,w.front)
+        local muster,march=lead_ticks(w.nest,w.final_position and w.position,w.report.position,units)
+        return tick+game.map_settings.unit_group.min_group_gathering_time<=last_tick(card,tick,game.map_settings.unit_group,muster,march)
+      end
+      local v,exposure=intel.weakest_approach(s,members[1],tick,rules,holds)
+      if v then v,exposure=intel.sector_approach(s,members[1],tick,rules,contacts.sector(v.report.position),holds) end
+      if v and colonies.raid_allowed(v.nest,tick,rules) then
         root=state()
         local a={base=id,started=tick,state='gathering',ranged=0,melee=0}
         aim(a,v,exposure,rules)
