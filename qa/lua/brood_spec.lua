@@ -1,6 +1,6 @@
 -- Fairness is stubbed here; role_fairness_spec runs it on a built supply graph.
 local fair={["tank-3"]=true,["artillery-3"]=true}
-package.loaded["campaign.brood_technology"]={allowed=function() return fair end}
+package.loaded["campaign.brood_technology"]={allowed=function() return fair end,kept=function() return fair end}
 local brood=require("campaign.brood")
 local function reset()
   storage={fed_director={credits=80,income_tick=0,booked={},recon_credits=0,recon_booked={}}}

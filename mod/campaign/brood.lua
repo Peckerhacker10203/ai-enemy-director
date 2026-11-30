@@ -15,14 +15,14 @@ local brood={record=trials.record,roster=trials.roster,role=units.role,is_siege=
   birth_cost=units.birth_cost,origin=units.origin}
 function brood.mix(sector,front,tick,target) return trials.evidence(sector,front,tick,target).ranged end
 
--- Whether the fairness rule fields a role branch or manoeuvre now. The check
--- runs at most once per caller, and only when a role unit, a manoeuvre or a
--- clutch of role units asks.
-local function fairness(enemy,refresh)
-  local allowed
+-- Whether the fairness rule (tech.allowed to hatch, tech.kept to stay) fields
+-- a role branch or manoeuvre now. The check runs at most once per caller, and
+-- only when a role unit, a manoeuvre or a clutch of role units asks.
+local function fairness(rule,enemy,refresh)
+  local fielded
   return function(key)
-    allowed=allowed or tech.allowed(enemy,refresh)
-    return allowed[key]==true
+    fielded=fielded or rule(enemy,refresh)
+    return fielded[key]==true
   end
 end
 
@@ -114,7 +114,7 @@ function brood.options(nest,sector,front,tick,rules,target,refresh)
   -- cannot certify a new swarm-wide research branch.
   if e.partial or (e.samples==0 and not next(effects)) then return result end
   local s=state(tick)
-  local fair=fairness(nest.force,refresh)
+  local fair=fairness(tech.allowed,nest.force,refresh)
   local hard=rules.difficulty=="hard" or rules.difficulty=="nightmare"
   local between=not next(storage.fed_director.booked or {})
   if hard and not s.project and storage.fed_director.credits>=3 then
@@ -299,7 +299,7 @@ end
 
 -- Whether an assault clutch of the nest may hatch the unit.
 local function hatchable(nest)
-  local fair=fairness(nest.force)
+  local fair=fairness(tech.allowed,nest.force)
   return function(name)
     local branch=units.branch(name)
     if branch then return fair(branch) end
@@ -455,11 +455,11 @@ local function rehome(s,id,record,tick)
   if free then brood.release(u,tick) end
 end
 
-local function prune(s,fair,tick)
+local function prune(s,kept,tick)
   for id,record in pairs(s.stock) do
     local u=record.unit
     local branch=u.valid and units.branch(u.name)
-    if branch and u.force==game.forces.enemy and not fair(branch) then
+    if branch and u.force==game.forces.enemy and not kept(branch) then
       -- Joining a fresh faction, reversing research or lowering the
       -- difficulty can make a fielded unit unfair, even while it marches.
       u.destroy()
@@ -624,10 +624,10 @@ end
 -- Manoeuvre research learns from experience and stops without it.
 function brood.update(tick,rules,nursery)
   local s=storage.fed_brood
-  local fair=fairness(game.forces.enemy,true)
+  local fair=fairness(tech.allowed,game.forces.enemy,true)
   if s and (s.maneuver or s.project or next(s.stock) or next(s.scout_jobs)
       or next(s.assault_jobs or {})) then
-    prune(s,fair,tick)
+    prune(s,fairness(tech.kept,game.forces.enemy,true),tick)
     bring_home(s,tick)
     if s.maneuver and not fair(s.maneuver) then s.maneuver=nil end
   end

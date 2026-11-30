@@ -61,14 +61,13 @@ end
 -- The manoeuvres need a defender that can hurt the swarm at all.
 local needs={stagger="armed",["breach-reserve"]="armed"}
 
--- A role-tier is fielded once the evolution has unlocked it, tier 5 only on
+-- A role-tier is fielded once the given evolution unlocks it, tier 5 only on
 -- the Nightmare difficulty, and only while every hostile force can field a
 -- turret that outranges it by 2 tiles. Scouts deal no damage, need no human
 -- counter and have no branch. Without a hostile force nothing is fielded.
-function tech.allowed(enemy,refresh)
+local function fielded(enemy,refresh,evolution)
   local stages={stagger=true,["breach-reserve"]=true}
   for _,worm in ipairs(units.fortifications) do stages[worm.name]=true end
-  local evolution=enemy.get_evolution_factor(game.surfaces.nauvis)
   local nightmare=settings.global["fed-difficulty"].value=="nightmare"
   for _,name in ipairs(units.names()) do
     local branch,row=units.branch(name),units.row(name)
@@ -89,6 +88,19 @@ function tech.allowed(enemy,refresh)
   end
   if not has_players then consider(game.forces.player) end
   return hostile and stages or {}
+end
+
+-- What the swarm may hatch now: the role-tiers its evolution has unlocked.
+function tech.allowed(enemy,refresh)
+  return fielded(enemy,refresh,enemy.get_evolution_factor(game.surfaces.nauvis))
+end
+
+-- What a unit already in the field may stay as. Evolution only rises, so its
+-- unlock gates hatching alone: a 0.20 siege-ii unit, artillery tier 4 now
+-- (unlock 0.9), stays in a save between evolution 0.8 and 0.9. Evolution 1
+-- unlocks every tier.
+function tech.kept(enemy,refresh)
+  return fielded(enemy,refresh,1)
 end
 
 return tech

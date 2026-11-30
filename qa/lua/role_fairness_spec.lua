@@ -336,3 +336,34 @@ storage.fed_brood.project={branch="stagger",action="activate",due=10000,nest=hat
 brood.migrate()
 assert(storage.fed_brood.project,"a manoeuvre project survives the migration")
 print("PASS a 0.20 brood migrates without refund")
+
+-- Evolution only rises, so its unlock gates hatching alone. A 0.20 siege-ii
+-- unit is artillery tier 4 now (unlock 0.9): at evolution 0.85 it stays after
+-- the migration while every hostile force counters it. Below Nightmare a
+-- tier-5 unit leaves, and so does a unit no hostile force can counter.
+local function held(name,number,quarantined)
+  local u={valid=true,name=name,unit_number=number,force=enemy,commandable={}}
+  u.commandable.set_command=function(c) u.commandable.command=c end
+  u.destroy=function() u.valid=false end
+  local s=storage.fed_brood
+  s.stock[number]={unit=u,origin=85,home=hatchery,quarantined=quarantined}
+  s.stock_size,s.local_count[85]=s.stock_size+1,s.local_count[85]+1
+  return u
+end
+evolution=0.85
+game.players={{force=lasers}}
+tech.invalidate()
+local siege=held("fed-artillery-spitter-4",78,true)
+brood.migrate()
+brood.update(10800,rules,hatchery)
+assert(siege.valid and storage.fed_brood.stock[78],"a migrated siege-ii unit stays below its evolution unlock")
+equal(storage.fed_brood.retired,nil,"no unit is retired")
+local behemoth=held("fed-tank-biter-5",79)
+brood.update(10860,rules,hatchery)
+assert(not behemoth.valid and siege.valid,"a tier-5 unit leaves below Nightmare")
+game.players={{force=player}}
+tech.invalidate()
+brood.update(10920,rules,hatchery)
+assert(not siege.valid and not storage.fed_brood.stock[78],"artillery tier 4 leaves when no laser counters it")
+equal(storage.fed_brood.retired,2,"both units are retired")
+print("PASS a stocked unit stays below its evolution unlock and leaves when unfair")
