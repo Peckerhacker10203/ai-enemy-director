@@ -13,10 +13,15 @@ local function distance(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 -- next to a spawner), or within 14 after a successful walk that parked the
 -- group centre within 10 tiles.
 function arrival.radius(party,point,near_nest)
+  return arrival.walked(party,point) and 14 or near_nest and 7 or 4
+end
+
+-- The party's last walk completed successfully and parked its group centre
+-- within 10 tiles of the point.
+function arrival.walked(party,point)
   local g=party.group
-  local walked=party.walk_completed and g.valid and not g.command and g.state==defines.group_state.finished
-  if walked and distance(g.position,point)<=10^2 then return 14 end
-  return near_nest and 7 or 4
+  return party.walk_completed and g.valid and not g.command and g.state==defines.group_state.finished
+    and distance(g.position,point)<=10^2 or false
 end
 
 -- The scout carries the party's report; its own position decides arrival.

@@ -538,6 +538,82 @@ do
 end
 print("PASS a dissolved group re-forms around its living scout and keeps the trip")
 
+-- Ruling R73, the 2.1 megabase stall: on the way home a walk to a trail point
+-- completes with the group centre 6.9 tiles from the point and the scout 17
+-- tiles behind it, and walks to the same point complete at once without
+-- moving the scout. The trail point counts as reached, a party whose centre
+-- stopped short re-forms around its scout after two such walks and goes on
+-- to the next point, and the party never stands without a command.
+do
+  local retry=require('field.command_retry')
+  local function homebound(w)
+    defines.group_state=defines.group_state or {moving=1,finished=4}
+    defines.behavior_result=defines.behavior_result or {fail=1,success=2,deleted=3}
+    local u=w.scout(w.nest,3)
+    local id=assert(missions.launch(w.s,trails(w,w.nest,200)[1],w.rules,200),'the trail did not launch')
+    local op=w.s.missions[id]
+    local t=op.field_notes.trail
+    t.legs={point(32),point(64),point(96),point(128)}
+    op.field_notes.stage,t.ended,t.back='back','perimeter',2
+    -- The walk to the trail point at 64 started where the scout stands, 17 tiles behind it.
+    op.destination,op.command_point,op.walk_from=point(64),point(64),point(64+17)
+    u.position=point(64+17)
+    return u,op
+  end
+  -- The engine finishes the walk: no command, the group parked at centre.
+  local function finished(op,u,centre,scout)
+    op.group.command,op.group.state=nil,defines.group_state.finished
+    op.group.position,u.position=point(centre),point(scout)
+    retry.on_completed{unit_number=op.id,result=defines.behavior_result.success,tick=0,was_distracted=false}
+  end
+  local eligible=intel.eligible
+  intel.eligible=function() return true end
+  -- (a) The centre within 10 tiles: the point is reached and the scout walks on.
+  local w=world('hard')
+  local u,op=homebound(w)
+  finished(op,u,64+6.9,64+17)
+  missions.update(w.s,1000,w.rules)
+  assert(near(op.destination,point(32)) and op.group.command and op.group.command.destination.x==32,
+    'a trail point the group reached with its scout 17 tiles behind was not passed')
+  -- (b) The centre stopped short: two walks that leave the scout where it
+  -- stands re-form the party around the scout, which walks on to the next point.
+  w=world('hard')
+  u,op=homebound(w)
+  local first=op.id
+  for i,tick in ipairs{1000,1060} do
+    finished(op,u,64+12,64+17)
+    missions.update(w.s,tick,w.rules)
+    if i==1 then
+      assert(op.id==first and near(op.destination,point(64)) and op.group.command,
+        'the first walk that left the scout in place was not walked again')
+    end
+  end
+  assert(op.id~=first and w.s.missions[op.id]==op and u.commandable.parent_group==op.group,
+    'the stalled party did not re-form around its scout')
+  assert(near(op.destination,point(32)) and op.group.command and op.group.command.destination.x==32,
+    'the re-formed party did not go on to the next trail point')
+  equal(storage.fed_funnel.by_kind.command_failures.trail,1,'the stall as one failed command')
+  -- A scout that moved between the walks is no stall.
+  w=world('hard')
+  u,op=homebound(w)
+  first=op.id
+  for i,tick in ipairs{1000,1060} do
+    finished(op,u,64+12,64+17-i*2)
+    missions.update(w.s,tick,w.rules)
+  end
+  assert(op.id==first and near(op.destination,point(64)),'a scout that kept moving was re-formed')
+  -- (c) A party whose last walk ended with no next order gets one.
+  w=world('hard')
+  u,op=homebound(w)
+  op.approaches=3
+  op.group.command,op.group.state=nil,defines.group_state.finished
+  op.group.position,u.position=point(64+12),point(64+17)
+  missions.update(w.s,1000,w.rules)
+  assert(op.group.command and op.group.command.destination.x==64,'a trail party stood without a command')
+  intel.eligible=eligible
+end
+print("PASS a trail scout lagging behind its group passes its trail points, a stalled party re-forms, none idles")
+
 -- The base dissolves while its trail is out: the trip ends as origin
 -- unavailable, without a loss and without an error.
 do

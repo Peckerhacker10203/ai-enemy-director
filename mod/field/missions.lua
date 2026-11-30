@@ -28,6 +28,9 @@ end
 local function march(op,point)
   op.command_point={x=point.x,y=point.y}
   op.walk_completed=nil
+  if kinds.follows_trail(op.spec.kind) and op.scout.valid then
+    op.walk_from={x=op.scout.position.x,y=op.scout.position.y}
+  end
   op.group.set_command{type=defines.command.go_to_location,destination=op.command_point,radius=2,
     distraction=defines.distraction.none}
   op.group.start_moving()
@@ -72,6 +75,32 @@ end
 -- Home and a relay's receiving nest are points next to a spawner.
 local function nest_leg(op)
   return homeward(op) or op.spec.kind=='relay'
+end
+
+-- A trail point on the way home, before the walk to the nest itself.
+local function trail_point(op)
+  return kinds.follows_trail(op.spec.kind) and op.field_notes.stage=='back'
+end
+
+-- A trail party's walk that completed without moving its scout by a tile
+-- left the scout behind a group the engine considers arrived, and a re-walk
+-- will not move it. The second such walk in a row to the same point is a
+-- stall. Each completed walk is judged once.
+local function stalled(op,unit)
+  local from=op.walk_from
+  if not (op.walk_completed and from) then return false end
+  op.walk_from=nil
+  local p,still=op.destination,op.still
+  if not near(unit.position,from,1) then
+    op.still=nil
+    return false
+  end
+  if still and near(still,p,.01) then
+    op.still=nil
+    return true
+  end
+  op.still={x=p.x,y=p.y}
+  return false
 end
 
 -- A carrier reports to its base at the living member nearest to it, which
@@ -403,7 +432,20 @@ function missions.update(s,tick,rules)
         end
       end
       local stop=op.field_notes and op.field_notes.stop
+      -- On the way home a trail point counts as reached once the walk parked
+      -- the group there, however far its scout lags.
       local arrived=arrival.reached(op,stop or op.destination,not stop and nest_leg(op))
+        or not stop and trail_point(op) and arrival.walked(op,op.destination)
+      -- A stalled trail party re-forms around its scout, as a dissolved one
+      -- does, and takes the point as reached; the walk home is given again.
+      local lost
+      if not arrived and not stop and stalled(op,unit) then
+        op.group.destroy()
+        if regroup(op,unit,tick) then
+          regrouped[#regrouped+1]={old=id,op=op}
+          if homeward(op) then walk(op,op.destination) else arrived=true end
+        else lost=true end
+      end
       if op.large_lead and op.field_notes.stage=='home' then
         local present,alive=battle.at_muster(op,op.destination)
         arrived=arrived and present>=math.ceil(.75*alive)
@@ -412,7 +454,8 @@ function missions.update(s,tick,rules)
         op.colony_report=colonies.observe(op.nest,unit,tick) or op.colony_report
       end
       -- A relay that could not reach its receiver files its payload nowhere.
-      if arrived and homeward(op) and op.field_notes.route_failed then
+      if lost then result={outcome='failure',reason='group lost'}
+      elseif arrived and homeward(op) and op.field_notes.route_failed then
         result={outcome='failure',reason='relay route failed'}
       else
         result=intelligence.step(s,op,unit,tick,arrived,rules)
@@ -433,6 +476,14 @@ function missions.update(s,tick,rules)
         if homeward(op) then walk_home(s,op,unit) else walk(op,result.position) end
       elseif not arrived and not result and not retry.pending(op) then
         close_distance(op,unit,tick)
+      end
+      -- A trail party never stands without a command: one whose walk ended
+      -- with no next order walks to its point again, at most every 60 ticks.
+      if not result and s.missions[id]==op and kinds.follows_trail(op.spec.kind) and not stop
+          and op.group.valid and not op.group.command and not retry.pending(op)
+          and not (op.idle_walk and tick-op.idle_walk<60) then
+        op.idle_walk=tick
+        march(op,op.destination)
       end
     end
     if result and result.outcome then
