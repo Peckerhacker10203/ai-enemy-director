@@ -457,9 +457,13 @@ end
 battle.arrived=arrived
 
 -- A large group occupies a formation. Count the paid animals at the point,
--- independently of the virtual group position and of detached reserves.
+-- independently of the virtual group position and of detached reserves. The
+-- radius grows with the square root of the group's size, as the members of
+-- a gathered group spread on both engines (measured: 30 within 8.5, 41 and 43
+-- within 9), between the map's own min_group_radius and max_group_radius (R82).
 function battle.at_muster(op,point)
-  local radius=math.max(7,math.min(16,math.ceil(math.sqrt(op.cost or 1)*1.5)))
+  local limits=game.map_settings.unit_group
+  local radius=math.max(limits.min_group_radius,math.min(limits.max_group_radius,math.ceil(math.sqrt(op.cost or 1)*1.5)))
   local present,alive,injured=0,0,0
   for _,u in ipairs(op.group.members) do
     if u.valid and u.commandable.parent_group==op.group and
@@ -474,9 +478,14 @@ function battle.at_muster(op,point)
   return present,alive,injured
 end
 
+-- A muster lasts 1,200 ticks, or as long as its farthest recruit needs to
+-- walk to the point at the group pace (R82).
 function battle.begin_muster(op,tick)
   local p=op.group.position
-  state(op).muster={point={x=p.x,y=p.y},deadline=tick+1200}
+  local far=0
+  for _,u in ipairs(op.group.members) do far=math.max(far,math.sqrt(distance(u.position,p))) end
+  local walk=#op.group.members>0 and math.ceil(far/deadlines.pace(op.group.members)) or 0
+  state(op).muster={point={x=p.x,y=p.y},deadline=tick+math.max(1200,walk)}
 end
 
 -- The engine gathers a muster group around its own centre, which can settle

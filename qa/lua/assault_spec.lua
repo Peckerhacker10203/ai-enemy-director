@@ -29,7 +29,7 @@ local function world(o)
   prototypes={item={},get_entity_filtered=function() return {} end,entity={['small-biter']={collision_mask={layers={player=true}}}}}
   storage.fed_compatibility=require('compat.rules').describe(script.active_mods,{})
   settings=nil
-  game.map_settings={unit_group={min_group_gathering_time=3600,max_group_gathering_time=36000}}
+  game.map_settings={unit_group={min_group_gathering_time=3600,max_group_gathering_time=36000,min_group_radius=5,max_group_radius=30}}
   f.map.create_entity=function(q)
     assert(q.raise_built==true,'a hatched unit was created without raising script_raised_built')
     local u=f.entity('unit',q.name,q.position.x,q.position.y,q.force)
@@ -540,3 +540,30 @@ do
   equal(a.count,6,'the reachable assault')
 end
 print('PASS an assault that cannot reach its floor goes before its card expires')
+
+-- R82: a muster counts members within the map's group radius for its size
+-- (1.5 * sqrt(size), between min_group_radius 5 and max_group_radius 30),
+-- and lasts as long as its farthest recruit needs at the group pace.
+do
+  local battle=require('field.battle')
+  local w=world{credits=20,free=0}
+  local function party(cost,at)
+    local g=w.f.map.create_unit_group{position=point(0,0),force=w.f.enemy}
+    local recruits={}
+    for i=1,cost do
+      local u=w.f.guard(w.nests[1],'small-biter')
+      u.position=point(i==1 and at or 0,0)
+      g.add_member(u)
+      recruits[u.unit_number]=true
+    end
+    return {cost=cost,group=g,recruits=recruits}
+  end
+  equal((battle.at_muster(party(4,6),point(0,0))),3,'a member 6 tiles out of a group of 4 (radius 5)')
+  equal((battle.at_muster(party(400,25),point(0,0))),400,'a member 25 tiles out of a group of 400 (radius 30)')
+  local far=party(4,200)
+  far.group.position=point(0,0)
+  battle.begin_muster(far,1000)
+  equal(far.battle.muster.deadline,1000+math.ceil(200/require('field.deadlines').pace(far.group.members)),
+    'a muster shorter than its farthest recruit walk')
+end
+print('PASS a muster counts within the map group radius for its size and waits for its farthest recruit')

@@ -6,7 +6,7 @@ local groups=require('field.recruitment')
 defines={command={attack=1,go_to_location=2},distraction={none=0}}
 local foe={get_friend=function() return false end,get_cease_fire=function() return false end}
 local player={}
-game={forces={enemy=foe,neutral={}},tick=0}
+game={forces={enemy=foe,neutral={}},tick=0,map_settings={unit_group={min_group_radius=5,max_group_radius=30}}}
 local map={name='nauvis'}
 local entities={}
 function map.find_entities_filtered(q)
