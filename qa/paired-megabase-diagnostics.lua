@@ -19,9 +19,9 @@ do
     end
     return a
   end
-  -- Only option origins get an exact nearest-building query. A cheap positive
-  -- test narrows the search before materializing the small final distance band.
-  local function nearest_building(n)
+  -- A cheap positive test narrows the distance to the nearest building to a
+  -- band of two tiles. Nil when none stands within 8,192 tiles.
+  local function building_band(n)
     local function any(radius)
       local entities=n.surface.find_entities_filtered{position=n.position,radius=radius,force="player",limit=1}
       local e=entities[1]
@@ -29,11 +29,18 @@ do
     end
     local low,high=0,36
     while high<8192 and not any(high) do low=high;high=math.min(8192,2*high) end
-    if not any(high) then return {searched_radius=high} end
+    if not any(high) then return nil,high end
     while high-low>2 do
       local middle=(low+high)/2
       if any(middle) then high=middle else low=middle end
     end
+    return high
+  end
+  -- Only option origins get an exact nearest-building query, materializing
+  -- the small final distance band.
+  local function nearest_building(n)
+    local high,searched=building_band(n)
+    if not high then return {searched_radius=searched} end
     local best,distance
     for _,e in ipairs(targets(n,high)) do
       local square=dist2(n,e)
@@ -127,17 +134,23 @@ do
     for _ in pairs(distinct) do snapshot.targeted_entities=snapshot.targeted_entities+1 end
     return snapshot
   end
+  -- Reconnaissance that walks out from its nest: frontier scouts, trails and
+  -- escorted trails. Each trip keeps its farthest distance from home and its
+  -- nearest approach to a player building; the outcome summary names how it
+  -- ended.
+  local walking={scout=true,trail=true,escort=true}
   local scouts={}
   local function track_scout(d,entry,tick)
     local id=tostring(entry.group)
-    local origin=entry.chosen and tonumber(entry.chosen:match("^scout:(%d+):"))
+    local kind,number=(entry.chosen or ""):match("^(%a+):(%d+):")
+    local origin=walking[kind] and tonumber(number)
     if entry.event=="outcome" and d.scouts[id] then
       d.scouts[id].outcome,d.scouts[id].outcome_tick,d.scouts[id].summary=entry.outcome,entry.tick,entry.summary
       scouts[id]=nil
     end
     if entry.event~="departure" or not origin or tick-entry.tick>120 or paired_megabase_snapshot then return end
     local n=known_nests[origin] or game.get_entity_by_unit_number(origin)
-    local row={origin=origin,departure=entry.tick,chosen=entry.chosen,samples={}}
+    local row={kind=kind,origin=origin,departure=entry.tick,chosen=entry.chosen,samples={},farthest=0}
     d.scouts[id]=row
     if not (n and n.valid) then return end
     for _,u in ipairs(n.surface.find_entities_filtered{force="enemy",type="unit",position=n.position,radius=96}) do
@@ -158,7 +171,13 @@ do
         row.last_tracking_tick=tick;scouts[id]=nil
       else
         local s={tick=tick,position=pos(u),health=u.health,group_position=pos(g),group_state=g.state,
-          moving_state=g.moving_state,local_pollution=u.surface.get_pollution(u.position)}
+          moving_state=g.moving_state,local_pollution=u.surface.get_pollution(u.position),
+          nearest_building=building_band(u)}
+        local dx,dy=u.position.x-row.home.x,u.position.y-row.home.y
+        row.farthest=math.max(row.farthest,math.sqrt(dx*dx+dy*dy))
+        if s.nearest_building and (not row.nearest_building or s.nearest_building<row.nearest_building) then
+          row.nearest_building=s.nearest_building
+        end
         local cmd=g.command
         if cmd and cmd.type==defines.command.go_to_location and cmd.destination then
           local dest=cmd.destination
