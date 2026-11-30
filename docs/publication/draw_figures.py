@@ -298,11 +298,11 @@ def signed(value):
 
 def results(data):
     image, d = panel("Release measurements",
-                     "Final runs of 0.20.20 and 0.20.21 with both local models, beside the previous release.")
+                     "Final runs of 0.20.20 and 0.20.21 with both local models, beside earlier runs of the previous release.")
     plate(d, (29, 205, 693, 690), RECESS, recessed=True)
     text(d, 50, 233, "Default map · paid objective hits", 25, weight="SemiBold", color=AMBER)
     swatch(d, 50, 268, CURRENT, "0.20, this release")
-    swatch(d, 270, 268, PREVIOUS, "0.11, previous release")
+    swatch(d, 270, 268, PREVIOUS, "0.11, one earlier run")
     engines = data["default"]["engines"]
     top = max(run for e in engines for side in ("director", "baseline") for run in e[side]["runs"])
     left, scale, y = 214, 280 / top, 312
@@ -328,9 +328,10 @@ def results(data):
         bar(d, left + 1, row_y, value * scale, color)
         text(d, left + value * scale + 10, row_y, value_label, 20)
     native = next(e for e in engines if "native_group_attack_tick" in e)
-    note = (f'On {native["engine"]} the engine\'s own pollution group also gathers and attacks the outpost at '
-            f'tick {native["native_group_attack_tick"]:,} in every run. Variation between runs there follows '
-            "model reply timing.")
+    note = ("The 0.11 bars are single earlier runs, not repeated, that did not record whether the engine's own "
+            f'pollution group attacked. On {native["engine"]} that group attacks the outpost at tick '
+            f'{native["native_group_attack_tick"]:,} in both {native["director"]["release"]} runs. '
+            "Variation between runs there follows model reply timing.")
     y = rows[-1][0] + 48
     for line in wrap(note, 19, 610):
         text(d, 50, y, line, 19, color=SUBTLE)

@@ -110,7 +110,7 @@ The release campaign measures the funnel on real maps with both engines and both
 
 ![Release measurements: paid objective hits on the Default map for 0.20 and 0.11 on Factorio 2.0.77 and 2.1.25, scouts and assaults on a fully defended megabase, and the Director's cost per tick there.](gallery/results.png)
 
-- **Default map.** On Factorio 2.0.77, groups the colony paid for scored 173 hits on their assigned objectives in each of three identical runs; 0.11.20 scored 139. On 2.1.25 they scored 32 and 67; 0.11.21 scored 0. There the engine's own pollution group still gathers and attacks the outpost at tick 18,875 in the Director runs too: this version does not command vanilla groups, which is the next phase. Run-to-run variation on 2.1 follows model reply timing.
+- **Default map.** On Factorio 2.0.77, groups the colony paid for scored 173 hits on their assigned objectives in each of three identical runs. On 2.1.25 they scored 32 and 67; there the engine's own pollution group still gathers and attacks the outpost at tick 18,875 in both Director runs, because this version does not command vanilla groups, which is the next phase. The previous release was not rerun for this comparison: 0.11.20 scored 139 in one earlier reference run on 2.0.77, and 0.11.21 scored 0 in the published 2.1.25 long replay, on the same map and settings. Those runs did not record whether the engine's own group attacked, which moves this count a lot, so they are a rough guide.
 - **Megabase.** No scout was lost on either engine: 14 launched, 13 came home and 1 was still out at the end. Assaults launched at the weakest seen sector, one of 37 units on 2.0.77 and two of 21 and 43 on 2.1.25. A fully defended megabase took no paid hits.
 - **Performance.** On the megabase the Director costs no more than run-to-run noise: Director minus vanilla is −0.11 ± 0.93 ms per tick for 0.20.21 and +0.12 ± 0.18 ms for 0.11.21, whole update.
 - **Mother Brain.** Off by default: in the mock check the endpoint received no request until the profile was switched on. Switched on, it got one plan request on 2.1.25, the game applied its focus order and a 24-unit raid hit the focus target.
@@ -123,10 +123,10 @@ Default map, seed 113811, 108,000 ticks at speed 8:
 | Engine | Release | Paid objective hits (objective / lead) | Scouting trips launched / home / lost | Sightings delivered | Raids launched |
 | --- | --- | ---: | ---: | ---: | ---: |
 | 2.0.77 | 0.20.20, runs 1–3 | 173 each (137 / 36) | 51 / 51 / 0 | 13 | 9 |
-| 2.0.77 | 0.11.20 | 139 | | | |
+| 2.0.77 | 0.11.20, one earlier reference run | 139 | | | |
 | 2.1.25 | 0.20.21, run 1 | 32 (29 / 3) | 55 / 54 / 0, 1 timed out | 4 | 5 |
 | 2.1.25 | 0.20.21, run 2 | 67 (37 / 30) | 55 / 55 / 0 | 1 | 5 |
-| 2.1.25 | 0.11.21 | 0 | | | |
+| 2.1.25 | 0.11.21, published long replay | 0 | | | |
 
 Fully defended megabase, 30,000 ticks:
 

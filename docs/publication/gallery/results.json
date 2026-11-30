@@ -5,9 +5,12 @@
     "measure": "paid objective hits: hits by groups the colony paid for on the objective they were sent against",
     "engines": [
       {"engine": "2.0.77", "director": {"release": "0.20.20", "runs": [173, 173, 173]},
-       "baseline": {"release": "0.11.20", "runs": [139]}},
+       "baseline": {"release": "0.11.20", "runs": [139],
+                    "source": "one earlier reference run, not repeated for this release"}},
       {"engine": "2.1.25", "director": {"release": "0.20.21", "runs": [32, 67]},
-       "baseline": {"release": "0.11.21", "runs": [0]}, "native_group_attack_tick": 18875}
+       "baseline": {"release": "0.11.21", "runs": [0],
+                    "source": "published 2.1.25 long replay, not repeated for this release"},
+       "native_group_attack_tick": 18875}
     ]
   },
   "megabase": {
