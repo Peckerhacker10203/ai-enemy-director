@@ -178,6 +178,21 @@ local function lead_raid(moved)
     assert(s.operations[gid] and s.operations[gid].objective==target,'a lead that saw its goal 30 tiles away did not attack it')
     return
   end
+  if moved=='stuck' then
+    -- Review M5: its re-issues run out twice without the lead moving: it ends.
+    local function exhaust(tick)
+      local p=trip.command_point
+      trip.retry={point={x=p.x,y=p.y},reissues=2,failed_at=tick-100,kind='lead'}
+      trip.group.command=nil
+      trips.update(s,tick,rules)
+    end
+    for _,u in ipairs(trip.group.members) do u.position=point(60) end
+    exhaust(1000)
+    assert(s.missions[gid]==trip,'a lead ended at its first exhausted re-issues')
+    exhaust(1200)
+    assert(not s.missions[gid],'a lead that cannot move kept cycling its walk')
+    return
+  end
   if moved=='carrier' then
     -- The carrier dies on the march: the next paid member carries the lead on.
     local carrier=trip.scout
@@ -215,6 +230,7 @@ lead_raid(false)
 lead_raid(true)
 lead_raid('carrier')
 lead_raid('fight')
+lead_raid('stuck')
 print('PASS a lead takes the normal raid capacity, launches 5 without a muster, outlives its carrier and confirms its goal on arrival')
 
 -- The 2.1 megabase: every lead marched one to four recruits through 20 or

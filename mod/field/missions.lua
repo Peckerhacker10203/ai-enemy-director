@@ -498,7 +498,12 @@ function missions.update(s,tick,rules)
       -- After its second re-issue fails, a homeward walk tries the next home
       -- tile, a relay turns home and any other outbound leg observes where
       -- the scout stands, then continues or turns home.
-      if retry.update(op,tick,reissue)=='exhausted' then
+      local exhausted=retry.update(op,tick,reissue)=='exhausted'
+      -- A lead keeps trying its point after its re-issues run out, but one
+      -- that has not moved since the last time they ran out ends.
+      local stuck=exhausted and op.spec.kind=='lead' and op.exhausted_at and near(unit.position,op.exhausted_at,2)
+      if exhausted and op.spec.kind=='lead' then op.exhausted_at={x=unit.position.x,y=unit.position.y} end
+      if exhausted then
         if homeward(op) then
           local tile=arrival.next_home_point(op.nest,unit,op.destination)
           if tile then walk(op,tile) end
@@ -538,6 +543,7 @@ function missions.update(s,tick,rules)
       end
       -- A relay that could not reach its receiver files its payload nowhere.
       if lost then result={outcome='failure',reason='group lost'}
+      elseif stuck then result={outcome='failure',reason='lead route failed'}
       elseif arrived and homeward(op) and op.field_notes.route_failed then
         result={outcome='failure',reason='relay route failed'}
       else
