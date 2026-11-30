@@ -81,7 +81,8 @@ local weapon_class={["ammo-turret"]="G",["electric-turret"]="L",["fluid-turret"]
 local cover_code={G=1,L=2,F=3,W=4}
 
 -- Estimate nominal coverage from a direct sighting. Magazine contents, power
--- and targets beyond the observer's view are not queried.
+-- and targets beyond the observer's view are not queried. Coverage is the
+-- fire a walking unit meets, so vanilla artillery covers nothing.
 local in_fire_arc=weapons.covers
 local cardinal={'N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'}
 function observations.has(front,class)
@@ -266,7 +267,7 @@ function observations.covered(scout,point,seen)
   -- Saturated scans cannot prove that a path is clear.
   if #seen>=48 then return true end
   for _,e in ipairs(seen) do
-    if e.type~='artillery-turret' and observations.hostile(scout,e) and distance2(scout.position,e.position)<=sight(scout)^2
+    if observations.hostile(scout,e) and distance2(scout.position,e.position)<=sight(scout)^2
       and in_fire_arc(e,point) then return true end
   end
   return false
@@ -283,7 +284,7 @@ function observations.safe_leg(scout,point,seen,terrain_from)
   -- firing sector or re-enter one after clearing it on the same leg.
   local entered={}
   for _,e in ipairs(seen) do
-    if e.type~='artillery-turret' and observations.hostile(scout,e) and weapons.of(e).offensive then
+    if observations.hostile(scout,e) and weapons.of(e).offensive then
       entered[#entered+1]={gun=e,inside=in_fire_arc(e,a)}
     end
   end

@@ -143,9 +143,16 @@ function weapons.profile(p,name,kind)
   return describe(p,name,kind)
 end
 function weapons.of(e) return weapons.profile(e.prototype,e.name,e.type) end
+-- The reach a walking unit meets. Vanilla artillery does not auto-target
+-- walking units, so its range is no threat to them; it stays a seen defense.
+function weapons.walker_reach(profile,quality)
+  if profile.class=='artillery' then return 0 end
+  return profile.range*(quality or 1)
+end
+-- Whether a walking unit at the point stands in the weapon's fire.
 function weapons.arc(profile,source,direction,point,quality)
   local dx,dy=point.x-source.x,point.y-source.y
-  local r=profile.range*(quality or 1)
+  local r=weapons.walker_reach(profile,quality)
   local d=dx*dx+dy*dy
   if r<=0 or d>r*r or d<profile.min_range^2 then return false end
   local arc=profile.turn_range

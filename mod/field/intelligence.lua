@@ -155,7 +155,8 @@ local function away(outside_home,e) return not outside_home or dist(outside_home
 
 -- The turret scan from the scout's own position: every offensive turret in
 -- view and more than 36 tiles from home becomes a dated defense sighting with
--- its reach. A full scan marks the sightings blind.
+-- the reach a walking unit meets (none for vanilla artillery). A full scan
+-- marks the sightings blind.
 local function turret_scan(unit,tick,outside_home)
   local turrets=contacts.turrets(unit,units.sight(unit),trip_defenses)
   local defenses={blind=turrets.blind}
@@ -163,7 +164,7 @@ local function turret_scan(unit,tick,outside_home)
     local p=in_view(unit,e) and away(outside_home,e) and weapons.of(e)
     if p and p.offensive then
       defenses[#defenses+1]={id=e.unit_number,name=e.name,type=e.type,position=point(e.position),
-        reach=p.range*(e.quality and e.quality.range_multiplier or 1),seen=tick}
+        reach=weapons.walker_reach(p,e.quality and e.quality.range_multiplier),seen=tick}
     end
   end
   return defenses,turrets
