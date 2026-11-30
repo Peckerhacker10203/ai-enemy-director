@@ -248,6 +248,12 @@ do
   local id=assert(missions.launch(w.s,v,offer,200),'the muster lead did not launch')
   local op=w.s.missions[id]
   assert(op.trial,'a muster lead without a trial')
+  -- A unit the engine adds to the gathering muster group leaves it again;
+  -- the paid party keeps its group (2.1 megabase: 35 paid, 36 members).
+  local stray=w.f.guard(w.nests[1],'small-biter')
+  op.group.add_member(stray)
+  missions.update(w.s,250,w.rules)
+  assert(w.s.missions[id]==op and stray.commandable.parent_group==nil,'a foreign member ended the muster lead')
   -- Mustered, an assault fights its way in: it turns on what attacks it.
   local muster=op.battle.muster.point
   for _,u in ipairs(op.group.members) do u.position=point(muster.x,muster.y) end

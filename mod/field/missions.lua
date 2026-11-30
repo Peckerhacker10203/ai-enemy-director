@@ -386,6 +386,21 @@ local function regroup(op,unit,tick)
   return true
 end
 
+-- A unit the engine adds to a gathering muster group is not paid for: it
+-- leaves through a group of its own, which is released at once, so the paid
+-- party keeps its group (seen on the 2.1 megabase: 35 paid, 36 members).
+local function shed(op)
+  for _,member in ipairs(op.group.members) do
+    if member.valid and not op.recruits[member.unit_number] then
+      local own=member.surface.create_unit_group{position=member.position,force=member.force}
+      if own then
+        own.add_member(member)
+        own.destroy()
+      end
+    end
+  end
+end
+
 function missions.update(s,tick,rules)
   local active,regrouped={},{}
   -- Trips can compete for one goal in one tick: they move by id.
@@ -404,6 +419,7 @@ function missions.update(s,tick,rules)
         end
       end
     end
+    if op.large_lead and op.group.valid then shed(op) end
     if not op.group.valid and regroup(op,unit,tick) then
       regrouped[#regrouped+1]={old=id,op=op}
     elseif not op.group.valid and unit.valid and (unit.health or 0)>0 then
