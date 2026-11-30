@@ -901,6 +901,36 @@ do
 end
 print('PASS a hatchling never stands outside the spawning area or across water from its nest')
 
+-- Fix round 3, I-1: a ready assault whose target is destroyed returns to
+-- gathering on its new card, so the last-update rules judge it against that
+-- card and its floor; it is counted ready once and goes on the new card's
+-- last update with the units present (5003 at (6, 152), seen at 5,700: march
+-- ceil(152.1 / 0.1 x 1.4) + 600 = 2,730, last tick 15,300 - 3,930 = 11,370,
+-- last update 11,340). It never stands ready under a floor it cannot meet.
+do
+  local w=world{credits=8,free=4,maturity=100}
+  w.step(240)
+  local a=w.assault()
+  for tick=300,5760,60 do w.step(tick) end
+  equal(a.state,'ready','the scene needs a ready assault below its floor')
+  equal(a.floor,6,'the lowered floor')
+  local fresh=w.card(5003,6,152,2)
+  fresh.seen,fresh.delivered=5700,5700
+  table.insert(w.book.cards,fresh)
+  for i=#w.book.cards,1,-1 do if w.book.cards[i].id==5002 then table.remove(w.book.cards,i) end end
+  w.step(5820)
+  equal(a.card,5003,'the retargeted card')
+  equal(a.state,'gathering','a retargeted ready assault was not judged again')
+  for tick=5880,11280,60 do w.step(tick) end
+  equal(a.state,'gathering','the re-gathering assault went before its new last update')
+  w.step(11340)
+  equal(a.state,'ready','the re-gathering assault did not go on its new last update')
+  equal(a.count,6,'the units present')
+  equal(counted('assaults_ready'),1,'assaults counted ready')
+  equal(fronts.lead_capacity(w.s,assert(w.lead(11340,5003)),11340,w.offer(11340),{}),6,'the lead the ready assault offers')
+end
+print('PASS a ready assault whose target is destroyed gathers again on its new card and goes with the units present')
+
 -- Fix round 3, I-2 with M-4: base prototype speeds (data/base/prototypes/
 -- entity/enemies.lua): a medium biter walks 0.24, a medium spitter 0.165.
 -- The origin biter spawner hatches medium biters, its sibling spitter spawner

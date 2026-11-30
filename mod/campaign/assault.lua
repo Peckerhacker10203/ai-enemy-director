@@ -253,6 +253,9 @@ local function retarget(s,a,base,tick,rules,units)
   end
   if not colonies.raid_allowed(v.nest,tick,rules) then return end
   aim(s,a,v,exposure,rules,estimate_for(s,a,v,tick,rules,units))
+  -- A ready assault gathers again, so the last-update rules judge it against
+  -- its new card and floor (I-1); it was counted ready once.
+  if a.state=='ready' then a.state,a.ready='gathering',nil end
   a.retargets=(a.retargets or 0)+1
   return card_of(s,a)
 end
@@ -365,7 +368,8 @@ function assault.update(s,tick,rules,nursery)
             if (gathered>=unit_group.min_group_gathering_time or last_update) and tick<=last
                 and ((full and count>=a.floor) or (late and count>=reachable)) then
               a.state,a.ready,a.floor=('ready'),tick,math.min(a.floor,count)
-              funnel.count('assaults_ready',1,'lead')
+              if not a.counted_ready then funnel.count('assaults_ready',1,'lead') end
+              a.counted_ready=true
             elseif late and eggs==0 then cancel(s,a,tick,'expired')
             end
           end
