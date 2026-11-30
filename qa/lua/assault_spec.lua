@@ -567,3 +567,23 @@ do
     'a muster shorter than its farthest recruit walk')
 end
 print('PASS a muster counts within the map group radius for its size and waits for its farthest recruit')
+
+-- R82, the stuck musters: a clutch searched from the nest's centre hatched on
+-- one tile, and units stacked on one tile never moved. Each hatchling now
+-- starts from its own point, so no two of a clutch share a tile.
+do
+  local w=world{credits=20,free=4}
+  w.step(240)
+  w.step(300)
+  w.step(1080)
+  local seen,count={},0
+  for _,record in pairs(storage.fed_brood.stock) do
+    local p=record.unit.position
+    local k=p.x..','..p.y
+    assert(not seen[k],'two hatchlings of a clutch share the tile '..k)
+    seen[k]=true
+    count=count+1
+  end
+  assert(count>=2,'the scene needs a clutch of two or more')
+end
+print('PASS no two hatchlings of a clutch share a tile')

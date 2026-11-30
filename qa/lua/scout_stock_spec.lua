@@ -26,7 +26,11 @@ local function world(difficulty,experience,nests,economy)
   storage.fed_compatibility=require('compat.rules').describe(script.active_mods,{})
   settings={global={['fed-experience']={value=experience}}}
   local w={f=f,crowded={},nests={}}
-  f.map.find_non_colliding_position=function(_,p) if not w.crowded[p.x] then return {x=p.x+3,y=p.y} end end
+  -- Ground near a crowded nest (hatch points lie within 12 tiles of it) is full.
+  f.map.find_non_colliding_position=function(_,p)
+    for x in pairs(w.crowded) do if math.abs(p.x-x)<=12 then return end end
+    return {x=p.x+3,y=p.y}
+  end
   f.map.create_entity=function(q)
     local u=f.entity('unit',q.name,q.position.x,q.position.y,q.force)
     -- The scout prototype carries join_attacks=false (ruling R20); hatching sets no AI setting.
@@ -460,6 +464,8 @@ do
   local s=storage.fed_brood
   local scouts=brood.scouts(home)
   equal(#scouts,2,'hatched scouts')
+  -- They wait next to their home, within their new home's guard area.
+  for _,u in ipairs(scouts) do u.position={x=2,y=0} end
   local spitter=w.f.entity('unit',units.nodes.ranged.name,2,1,w.f.enemy)
   spitter.commandable={set_command=function(c) spitter.commandable.command=c end}
   s.stock[spitter.unit_number]={unit=spitter,origin=home.unit_number,home=home}

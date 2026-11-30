@@ -537,6 +537,16 @@ local function progress_project(s,tick,rules,allowed)
 end
 
 -- A blocked hatchery keeps its clutch until the clutch expires.
+-- Each hatchling starts from its own point on a golden-angle spiral around
+-- the nest. Units do not block each other's placement, so a clutch searched
+-- from the nest's centre hatched on one tile, and units stacked exactly on
+-- one tile never move (2.1 megabase: 12 of 19 and 14 of 41 assault units
+-- stood on one tile through the whole muster, R82).
+local function hatch_point(p,n)
+  local angle,radius=n*2.39996,4+math.sqrt(n%64)
+  return {x=p.x+radius*math.cos(angle),y=p.y+radius*math.sin(angle)}
+end
+
 -- An assault clutch names its units (the nest's own spawn); other clutches
 -- hatch their branch's unit.
 local function hatch(s,jobs,id,tick,rules,allowed)
@@ -550,7 +560,7 @@ local function hatch(s,jobs,id,tick,rules,allowed)
   local surface=j.nest.surface
   for _=1,j.remaining do
     local name=j.units and j.units[j.remaining] or node.name
-    local pos=surface.find_non_colliding_position(name,j.nest.position,12,1)
+    local pos=surface.find_non_colliding_position(name,hatch_point(j.nest.position,s.born),12,0.5)
     if not pos then break end
     -- Other mods hear of hatched units as of any script-built entity; the
     -- Director's own registration handler ignores units.
