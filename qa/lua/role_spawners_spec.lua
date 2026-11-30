@@ -195,20 +195,52 @@ for _,evolution in ipairs(EVOLUTIONS) do
   near(total(lone["biter-spawner"],evolution),total(lone_before["biter-spawner"],evolution),"lone spawner total at "..evolution)
 end
 
--- A tier-4 curve that rises late never hands tier 5 more than tier 4 holds:
--- weights stay non-negative and the total stays the vanilla one.
-local late=table.deepcopy(VANILLA)
-late["biter-spawner"].result_units[4]={"behemoth-biter",{{0.9,0},{0.99,0},{1,0.3}}}
-local late_before=table.deepcopy(late)
-role_spawners.apply(late,"default","nightmare")
-for _,entry in ipairs(late["biter-spawner"].result_units) do
-  for _,point in ipairs(points(entry)) do assert(point[2]>=0,"late curve: "..unit_of(entry).." has a negative weight") end
+-- Tier-4 curves another mod may give the behemoth biter. Tier 5 never takes
+-- more than tier 4 holds, so every weight stays non-negative; each role's
+-- tier 4 and tier 5 add up to its share of the curve, tier 5 starts at 0.95
+-- and holds half of the tier-4 weight at 1.0, and the total stays the
+-- spawner's own, also past 1.0. Spot weights are the tank's (share 0.12).
+local SHAPES={
+  {name="late rise",curve={{0.9,0},{0.99,0},{1,0.3}},spots={{0.99,"fed-tank-biter-5",0}}},
+  {name="flat tail before 0.95",curve={{0.9,0},{0.93,0.3}},
+    spots={{0.94,"fed-tank-biter-4",0.036},{1,"fed-tank-biter-4",0.018}}},
+  {name="start after 0.95",curve={{0.97,0},{1,0.3}},spots={{0.97,"fed-tank-biter-5",0},{0.96,"fed-tank-biter-4",0}}},
+  {name="dip across the ramp",curve={{0.9,0},{0.96,0.3},{0.98,0.02},{1,0.3}},
+    spots={{0.98,"fed-tank-biter-4",0},{0.98,"fed-tank-biter-5",0.0024},{0.96,"fed-tank-biter-5",0.0036}}},
+  {name="zero at 1.0",curve={{0.9,0},{0.95,0.3},{1,0}},spots={{0.97,"fed-tank-biter-5",0},{0.95,"fed-tank-biter-4",0.036}}},
+  {name="point beyond 1.0",curve={{0.9,0},{1,0.3},{1.2,0.6}},
+    spots={{1.2,"fed-tank-biter-5",0.018},{1.2,"fed-tank-biter-4",0.054}}},
+}
+local PAST={1.1,1.2,1.3}
+local TIER4={tank=0.12,runner=0.15,swarm=0.25,mirror=0.08,ceramic=0.05}
+for _,shape in ipairs(SHAPES) do
+  local custom=table.deepcopy(VANILLA)
+  custom["biter-spawner"].result_units[4]={"behemoth-biter",shape.curve}
+  local before=table.deepcopy(custom)
+  role_spawners.apply(custom,"default","nightmare")
+  local spawner,what=custom["biter-spawner"],shape.name
+  for _,entry in ipairs(spawner.result_units) do
+    for _,point in ipairs(points(entry)) do assert(point[2]>=0,what..": "..unit_of(entry).." has a negative weight") end
+  end
+  for _,list in ipairs{EVOLUTIONS,PAST} do
+    for _,evolution in ipairs(list) do
+      near(total(spawner,evolution),total(before["biter-spawner"],evolution),what..": total at "..evolution)
+      near(at(spawner,"behemoth-biter",evolution),weight(shape.curve,evolution)*0.35,what..": behemoth biters at "..evolution)
+      for role,share in pairs(TIER4) do
+        local four,five=roles.name(role,4),roles.name(role,5)
+        near(at(spawner,four,evolution)+at(spawner,five,evolution),weight(shape.curve,evolution)*share,
+          what..": "..role.." tiers 4 and 5 at "..evolution)
+        if evolution<=0.95 then near(at(spawner,five,evolution),0,what..": "..five.." before 0.95") end
+      end
+    end
+  end
+  for role,share in pairs(TIER4) do
+    near(at(spawner,roles.name(role,5),1),weight(shape.curve,1)*share/2,what..": "..role.." tier 5 holds half at 1.0")
+  end
+  for _,spot in ipairs(shape.spots) do
+    near(at(spawner,spot[2],spot[1]),spot[3],what..": "..spot[2].." at "..spot[1])
+  end
 end
-for _,evolution in ipairs(EVOLUTIONS) do
-  near(total(late["biter-spawner"],evolution),total(late_before["biter-spawner"],evolution),"late curve total at "..evolution)
-end
-near(at(late["biter-spawner"],"fed-tank-biter-5",1),0.3*0.12/2,"late curve: tank tier 5 holds half at 1.0")
-near(at(late["biter-spawner"],"fed-tank-biter-5",0.99),0,"late curve: tank tier 5 takes nothing tier 4 lacks")
 print("PASS role weights in normal nests")
 
 -- The startup setting and its locale.
