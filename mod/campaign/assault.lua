@@ -230,8 +230,11 @@ end
 
 -- The assault takes the approach v (R77 at its start, R90 on a retarget,
 -- R93 on a re-aim): its card, target, sector, origin, route, the floor its
--- seen fire sets and the muster and march estimated for it.
+-- seen fire sets and the muster and march estimated for it. The card it
+-- leaves no longer holds a lead window for it (M-1).
 local function aim(s,a,v,exposure,rules,muster,march)
+  local left=card_of(s,a)
+  if left then left.assault_until=nil end
   a.card,a.target_name,a.sector,a.nest,a.report,a.front=v.contact_id,v.report.name,contacts.sector(v.report.position),v.nest,v.report,v.front
   a.via=v.final_position and {x=v.position.x,y=v.position.y}
   a.exposure,a.floor=exposure,math.min(math.max(7,exposure),rules.saving_limit)

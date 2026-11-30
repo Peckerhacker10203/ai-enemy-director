@@ -973,3 +973,22 @@ do
   assert(not w.assault(),'an assault started on a card that holds only at the faster pace')
 end
 print('PASS an assault times its card once, at the slowest unit any member may hatch, and starts only where that holds')
+
+-- Fix round 3, M-1: the card an assault re-aims away from no longer holds a
+-- lead window for it.
+do
+  local w=world{credits=8,free=4,maturity=100}
+  w.step(240)
+  local a=w.assault()
+  for tick=300,4860,60 do w.step(tick) end
+  local left
+  for _,c in ipairs(w.book.cards) do if c.id==5002 then left=c end end
+  assert(left.assault_until,'the scene needs the assault holding its card')
+  local fresh=w.card(5003,6,152,2)
+  fresh.seen,fresh.delivered=4900,4900
+  table.insert(w.book.cards,fresh)
+  for tick=4920,5760,60 do w.step(tick) end
+  equal(a.card,5003,'the re-aimed card')
+  equal(left.assault_until,nil,'the window the assault held on the card it left')
+end
+print('PASS the card an assault leaves no longer holds a lead window for it')
