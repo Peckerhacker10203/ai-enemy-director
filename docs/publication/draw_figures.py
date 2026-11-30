@@ -357,7 +357,7 @@ def results(data):
             y += 30
     d.line((left, 370 - 15, left, y - 15), fill=LIGHT, width=2)
     hits = sum(e["paid_objective_hits"] for e in megabase)
-    text(d, 730, y + 4, f'{hits} paid hits within {data["megabase"]["ticks"]:,} ticks.', 19, color=SUBTLE)
+    text(d, 730, y + 4, f'Full defenses, so no damage expected: {hits} paid hits.', 19, color=SUBTLE)
 
     plate(d, (709, 494, 1250, 690), RECESS, recessed=True)
     cost = data["performance"]
