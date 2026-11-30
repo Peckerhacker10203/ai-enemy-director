@@ -29,24 +29,23 @@ local function lab(c)
   local z=f((0.0193339*r+0.1191920*g+0.9503041*b)/1.08883)
   return 116*y-16,500*(x-y),200*(y-z)
 end
--- An icon tint multiplies the whole picture, so it keeps at least the
--- lightness of half luminance: a tinted icon has about half the brightness
--- of the vanilla icon or more. Its source is the sprite's mask color, the
--- accent at tier 5.
-local ICON_LIGHTNESS=116*0.5^(1/3)-16
-local function readable_icon(tint,row,tier,what)
-  local source=color(tier==5 and row.tint2 or row.tint1,1)
+-- Icons: a role has one icon color at every tier, with its accent's hue and
+-- as much of the accent's chroma as sRGB allows, at a lightness of at least
+-- ICON_FLOOR that follows the accents' lightness order. qa/role_palette.py
+-- checks that icons sharing a picture stay apart.
+local ICON_FLOOR=70
+local function accent(role) return color(roles.row(role,5).tint2,1) end
+local function readable_icon(tint,role,icons,what)
   same(tint.a,1,what.." opacity")
   local l,a,b=lab(tint)
-  local l0,a0,b0=lab(source)
-  assert(l>=ICON_LIGHTNESS-1e-9,what.." lightness "..l.." below "..ICON_LIGHTNESS)
-  if l0>=ICON_LIGHTNESS then equal(tint,source,what.." keeps a light palette color") return end
-  near(l,ICON_LIGHTNESS,what.." raised exactly to the floor")
-  -- Same hue: the chroma vector only shrinks.
-  assert(math.abs(a*b0-b*a0)<1e-6 and a*a0+b*b0>=0,what.." changes the hue")
+  local _,a0,b0=lab(accent(role))
+  assert(l>=ICON_FLOOR-1e-9,what.." lightness "..l.." below "..ICON_FLOOR)
+  -- The accent's hue: the chroma vector only shrinks.
+  assert(math.abs(a*b0-b*a0)<1e-6 and a*a0+b*b0>=0,what.." changes the accent's hue")
   -- As much chroma as sRGB allows: all of it, or a channel at its limit.
   local edge=math.min(tint.r,tint.g,tint.b)<1e-6 or math.max(tint.r,tint.g,tint.b)>1-1e-6
   assert(edge or math.abs(math.sqrt(a*a+b*b)-math.sqrt(a0*a0+b0*b0))<1e-6,what.." loses chroma inside the gamut")
+  if icons[role] then equal(tint,icons[role],what.." differs from the role's other icons") else icons[role]=tint end
 end
 
 -- The bite's damage: the sum of every damage effect in the ammo type.
@@ -135,7 +134,7 @@ for _,engine in ipairs{"2.0","2.1"} do
   dofile("mod/data-final-fixes.lua")
   local catalog=assert(raw["mod-data"] and raw["mod-data"]["fed-roles"],engine.." fed-roles").data.units
 
-  local built,corpses=0,0
+  local built,corpses,icons=0,0,{}
   for _,role in ipairs(roles.ROLES) do
     for tier=1,5 do
       local row,name,anchor_name=roles.row(role,tier),roles.name(role,tier),roles.anchor(role,tier)
@@ -212,7 +211,7 @@ for _,engine in ipairs{"2.0","2.1"} do
         same(#u.icons,1,what.." icon layers")
         same(u.icons[1].icon,anchor.icon,what.." icon picture")
         same(u.icons[1].icon_size,64,what.." icon size")
-        readable_icon(u.icons[1].tint,row,tier,what.." icon")
+        readable_icon(u.icons[1].tint,role,icons,what.." icon")
         -- Its own tinted corpse.
         local corpse=assert(raw.corpse[u.corpse],what.." corpse")
         corpses=corpses+1
@@ -250,6 +249,13 @@ for _,engine in ipairs{"2.0","2.1"} do
     end
   end
   same(built,36,engine.." role units built")
+  for first,icon in pairs(icons) do
+    for second,other in pairs(icons) do
+      if lab(accent(first))<lab(accent(second)) then
+        assert(lab(icon)<=lab(other)+1e-9,engine.." "..first.." icons are lighter than "..second.." icons")
+      end
+    end
+  end
   same(corpses,36,engine.." role corpses built")
   local listed=0
   for _ in pairs(catalog) do listed=listed+1 end

@@ -100,19 +100,29 @@ local function from_lab(l,a,b)
     inverse_lab_curve(y-b/200)*WHITE[3])
 end
 
--- An icon tint multiplies the whole picture, not a mask, so the dark end of
--- the palette would leave a near-black icon. An icon takes its sprite's mask
--- color (the accent at tier 5) with its CIELAB lightness raised to at least
--- that of half luminance, about 76: the icon keeps about half the brightness
--- of the vanilla icon or more. The hue stays, and the chroma shrinks only
--- as far as sRGB needs.
-local ICON_LIGHTNESS=116*0.5^(1/3)-16
-local function icon_tint(hex)
-  local source=color(hex,1)
-  local l,a,b=lab(source)
-  if l>=ICON_LIGHTNESS then return source end
+-- Icons. An icon tint multiplies the whole picture, not a mask, and the roles
+-- of one tier share the vanilla picture, so the tint alone tells the roles
+-- apart. A role has one icon color at every tier: the hue and chroma of its
+-- accent (the chroma only as far as sRGB allows) at its own lightness, which
+-- keeps the accents' lightness order, spread linearly from ICON_FLOOR for the
+-- darkest accent to ICON_TOP for the lightest. At L* 70 the darkest icon keeps
+-- about 41 % of the vanilla icon's brightness; at 84 the lightest stays clear
+-- of the untinted vanilla icon. qa/role_palette.py checks that icons sharing
+-- a picture stay at least dE00 10 apart.
+local ICON_FLOOR,ICON_TOP=70,84
+local darkest,lightest=math.huge,-math.huge
+for _,role in ipairs(roles.ROLES) do
+  local five=roles.row(role,5)
+  if five then
+    local l=lab(color(five.tint2,1))
+    darkest,lightest=math.min(darkest,l),math.max(lightest,l)
+  end
+end
+local function icon_tint(role)
+  local l,a,b=lab(color(roles.row(role,5).tint2,1))
+  local lightness=ICON_FLOOR+(ICON_TOP-ICON_FLOOR)*(l-darkest)/(lightest-darkest)
   local function fits(share)
-    local r,g,bl=from_lab(ICON_LIGHTNESS,a*share,b*share)
+    local r,g,bl=from_lab(lightness,a*share,b*share)
     return math.min(r,g,bl)>=0 and math.max(r,g,bl)<=1
   end
   local share=1
@@ -124,15 +134,15 @@ local function icon_tint(hex)
     end
     share=low
   end
-  local r,g,bl=from_lab(ICON_LIGHTNESS,a*share,b*share)
+  local r,g,bl=from_lab(lightness,a*share,b*share)
   return {r=encoded(r),g=encoded(g),b=encoded(bl),a=1}
 end
 
-local function tint_icons(prototype,hex)
+local function tint_icons(prototype,role)
   if prototype.icons then
-    for _,layer in ipairs(prototype.icons) do layer.tint=icon_tint(hex) end
+    for _,layer in ipairs(prototype.icons) do layer.tint=icon_tint(role) end
   elseif prototype.icon then
-    prototype.icons={{icon=prototype.icon,icon_size=prototype.icon_size or 64,tint=icon_tint(hex)}}
+    prototype.icons={{icon=prototype.icon,icon_size=prototype.icon_size or 64,tint=icon_tint(role)}}
     prototype.icon,prototype.icon_size=nil,nil
   end
 end
@@ -197,14 +207,14 @@ local function description(role,tier,row)
   return text
 end
 
-local function corpse(raw,anchor,unit,row,factor,icon)
+local function corpse(raw,anchor,unit,role,row,factor)
   local copy=table.deepcopy(assert(raw.corpse[anchor.corpse],"no corpse "..tostring(anchor.corpse)))
   copy.name=unit.name.."-corpse"
   copy.localised_name={"entity-name.fed-role-corpse",unit.localised_name}
   paint(copy.animation,row)
   paint(copy.decay_animation,row)
   resize({copy.animation,copy.decay_animation,copy.ground_patch},factor)
-  tint_icons(copy,icon)
+  tint_icons(copy,role)
   return copy
 end
 
@@ -246,9 +256,8 @@ local function build(raw,role,tier,index)
   -- box the engine uses that collision box.
   if unit.selection_box then unit.selection_box=box(unit.selection_box,factor) end
   if unit.sticker_box then unit.sticker_box=box(unit.sticker_box,factor) end
-  local icon=tier==5 and row.tint2 or row.tint1
-  tint_icons(unit,icon)
-  local body=corpse(raw,anchor,unit,row,factor,icon)
+  tint_icons(unit,role)
+  local body=corpse(raw,anchor,unit,role,row,factor)
   unit.corpse=body.name
   return unit,body
 end

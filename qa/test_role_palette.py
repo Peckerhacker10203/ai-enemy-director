@@ -75,6 +75,11 @@ class RolePaletteTests(unittest.TestCase):
         found = self.failures('"#2d363d","#1f2429"', '"#2d363d","#303030"')
         self.assertNotIn("FAIL tier 5 tint1", "\n".join(found))
 
+    def test_icons_alike_on_one_picture(self):
+        found = self.failures('"#1f2429",accent="#4a5661"', '"#1f2429",accent="#ccdadd"')
+        clash = [line for line in found if line.startswith("FAIL icons sharing __base__/graphics/icons/big-biter.png:")]
+        self.assertTrue(any("fed-scout-biter-3 #" in line and "fed-tank-biter-3 #" in line for line in clash), found)
+
     def test_a_fixture_that_misses_a_vanilla_unit(self):
         fixture = json.loads(palette.FIXTURE.read_text(encoding="utf-8"))
         del fixture["tints"]["behemoth-spitter"]

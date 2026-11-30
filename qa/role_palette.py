@@ -1,10 +1,11 @@
 """Check that the role unit colors stay distinct (design 5.4.2).
 
 The mask tints come from mod/campaign/roles.lua through lupa, the vanilla
-mask tints from qa/fixtures/vanilla_enemy_tints.json. Colors are sRGB,
-converted to CIELAB under D65 and compared with CIEDE2000 at full precision.
-With --factorio-data the fixture is also checked against the game's
-base/prototypes/entity/enemy-constants.lua.
+mask tints from qa/fixtures/vanilla_enemy_tints.json. The icon tints are read
+from the prototypes the data stage builds on the vanilla fixture
+(qa/lua/data_fixture.lua). Colors are sRGB, converted to CIELAB under D65 and
+compared with CIEDE2000 at full precision. With --factorio-data the fixture is
+also checked against the game's base/prototypes/entity/enemy-constants.lua.
 """
 import argparse
 import itertools
@@ -24,6 +25,11 @@ FIXTURE = ROOT / "qa/fixtures/vanilla_enemy_tints.json"
 APART = 10.0
 NEIGHBORS = 5.0
 DARK = 20.0
+# Icons: a tint multiplies the whole picture, so an icon tint keeps at least
+# this lightness. L* 70 is Y = 0.41: the darkest icon keeps about 41 % of the
+# vanilla icon's brightness. Icons of different roles that share a picture,
+# the untinted vanilla icon included, stay APART like the sprites.
+ICON_FLOOR = 70.0
 
 # The D65 white of the sRGB matrices below.
 WHITE = (0.95047, 1.0, 1.08883)
@@ -160,6 +166,57 @@ def fixture_failures(fixture, names, factorio_data):
     return failures
 
 
+def built_icons(roles_path):
+    """The unit icons the data stage builds on the vanilla fixture with this role
+    table: (name, role, picture, tint) each; an untinted icon has tint (1, 1, 1)."""
+    lua = LuaRuntime()
+    root = ROOT.as_posix()
+    lua.execute(f"package.path='{root}/mod/?.lua;'..package.path")
+    roles = lua.execute(roles_path.read_text(encoding="utf-8"))
+    lua.globals().package.loaded["campaign.roles"] = roles
+    raw = lua.eval(f"(function() local data=dofile('{root}/qa/lua/data_fixture.lua')('2.1') "
+                   f"dofile('{root}/mod/data.lua') dofile('{root}/mod/data-final-fixes.lua') return data.raw end)()")
+    icons = []
+    for name, unit in sorted(raw.unit.items()):
+        owner = roles.of(name)
+        if owner[0] is None:
+            continue
+        layer = unit.icons[1] if unit.icons is not None else None
+        picture = unit.icon if layer is None else layer.icon
+        tint = (1.0, 1.0, 1.0) if layer is None or layer.tint is None else (layer.tint.r, layer.tint.g, layer.tint.b)
+        icons.append((name, owner[0], picture, tint))
+    return icons
+
+
+def icon_failures(icons, accents):
+    """Icons of different roles that share a picture stay APART, every tinted icon
+    keeps ICON_FLOOR, and the roles' icon lightness follows their accents'."""
+    found = []
+
+    def hexed(tint):
+        return "#" + "".join(f"{round(channel * 255):02x}" for channel in tint)
+
+    for first, second in itertools.combinations(icons, 2):
+        if first[2] == second[2] and first[1] != second[1]:
+            delta = ciede2000(lab(first[3]), lab(second[3]))
+            if delta < APART:
+                found.append(f"FAIL icons sharing {first[2]}: {first[0]} {hexed(first[3])} - "
+                             f"{second[0]} {hexed(second[3])}: dE00 {delta:.4f} < {APART}")
+    lightness = {}
+    for name, role, _, tint in icons:
+        if tint != (1.0, 1.0, 1.0):
+            here = lab(tint)[0]
+            lightness.setdefault(role, []).append(here)
+            if here < ICON_FLOOR:
+                found.append(f"FAIL icon lightness: {name} {hexed(tint)} has L* {here:.4f} < {ICON_FLOOR}")
+    order = {role: lab(rgb(accent))[0] for role, accent in accents.items() if role in lightness}
+    for first, second in itertools.permutations(sorted(order), 2):
+        if order[first] < order[second] and max(lightness[first]) > min(lightness[second]) + 1e-9:
+            found.append(f"FAIL icon order: {first} icons are lighter than {second} icons, "
+                         f"but its accent is darker")
+    return found
+
+
 def failures(roles_path=ROLES, fixture_path=FIXTURE, factorio_data=None):
     """Every failing pair or bound, each as one line; empty when the palette passes."""
     found = []
@@ -195,6 +252,7 @@ def failures(roles_path=ROLES, fixture_path=FIXTURE, factorio_data=None):
             found.append(f"FAIL tier 5 tint1: {role} {by_tier[5]} has L* {lab(rgb(by_tier[5]))[0]:.4f} > {DARK}")
     for first, second in itertools.combinations(sorted(accents.items()), 2):
         check("tier-5 accents", (f"{first[0]} accent", first[1]), (f"{second[0]} accent", second[1]), APART)
+    found += icon_failures(built_icons(roles_path), accents)
     return found
 
 
