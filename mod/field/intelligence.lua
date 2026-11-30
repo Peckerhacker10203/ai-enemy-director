@@ -781,7 +781,24 @@ function intel.begin(s,op,tick)
   if book and op.spec and op.spec.shift_goal then survey.depart_shift(book,op.spec.shift_goal,tick) end
   local baseline=op.nest.surface.get_pollution and op.nest.surface.get_pollution(p)
   op.field_notes={stage="out",visits={},cards={},defenses={},pollution=baseline,rising=own and own.rising}
-  if not kinds.follows_trail(op.spec.kind) then return end
+  if not kinds.follows_trail(op.spec.kind) then
+    -- Every other scouting party led by a scout keeps the trail's caution
+    -- (R79): reach + margin from the base's current defense sightings and
+    -- from every turret it sees, observing a goal inside it from outside.
+    local scout=op.scout
+    if book and kinds.is_recon(op.spec.kind) and scout and scout.valid and units.is_scout(scout.name) then
+      local fresh={}
+      for _,d in ipairs(book.defenses) do if tick-d.seen<=report_ticks then fresh[#fresh+1]=d end end
+      local caution=trail.caution(fresh,book.lost_routes,tick)
+      op.field_notes.caution=caution
+      local p=trail.stand_off(caution,scout.position,op.spec.position)
+      if dist(p,op.spec.position)>0 then
+        op.field_notes.standoff=p
+        return {position=point(p)}
+      end
+    end
+    return
+  end
   local routes=book and book.lost_routes
   -- The pair an escort leaves for is escorted once; it is marked as it leaves.
   local first,second
@@ -1036,6 +1053,22 @@ function intel.step(s,op,unit,tick,arrived,rules)
       return
     end
   end
+  -- A cautious party reads the turrets in view every 15 ticks on its way
+  -- out, as a trail does; a turret that makes its walk unclear stops it at
+  -- the farthest clear point toward its goal.
+  local caution=notes.caution
+  if caution and notes.stage=="out" and not arrived and tick%15==0 then
+    local defenses=turret_scan(unit,tick,op.nest.position)
+    if #defenses>0 then
+      file_defenses(notes,defenses)
+      notes.bearer=unit.unit_number
+    end
+    local goal=notes.next_position or v.position
+    if trail.caution_sight(caution,defenses) and not trail.clear(caution,unit.position,notes.standoff or goal) then
+      notes.standoff=trail.stand_off(caution,unit.position,goal)
+      return {position=point(notes.standoff)}
+    end
+  end
   -- A scout can see useful ground before the engine finishes its group walk.
   -- Keep a real witness and require the same return trip as a waypoint sighting.
   if not arrived and tick%60==0 and rules and rules.alternate_route and
@@ -1056,7 +1089,7 @@ function intel.step(s,op,unit,tick,arrived,rules)
   -- The mission walks home to a free tile next to the spawner. An outbound
   -- waypoint it could not reach is observed from the stop where it stands.
   local home=notes.stage=="home"
-  local expected=home and op.destination or notes.stop or notes.next_position or v.position
+  local expected=home and op.destination or notes.stop or notes.standoff or notes.next_position or v.position
   if not arrival.reached(op,expected,home or v.kind=="relay") then return end
   local learn=learning(rules)
   if notes.stage=="home" then
@@ -1093,7 +1126,10 @@ function intel.step(s,op,unit,tick,arrived,rules)
     notes.next_position=point(v.final_position)
     return {position=notes.next_position}
   end
-  if v.kind~="probe" and v.contact_id and not card then notes.missing=v.contact_id end
+  -- Only a goal in the observer's view can be found missing.
+  if v.kind~="probe" and v.contact_id and not card and dist(here,v.position)<=units.sight(unit)^2 then
+    notes.missing=v.contact_id
+  end
   carry(notes,cards,defenses,op.nest.position,goal)
   local pollution=unit.surface.get_pollution and unit.surface.get_pollution(here)
   notes.visits[#notes.visits+1]={id=key(here),position=point(here),seen=tick,pollution=pollution}
@@ -1102,7 +1138,14 @@ function intel.step(s,op,unit,tick,arrived,rules)
     local dx,dy=v.position.x-op.origin.x,v.position.y-op.origin.y
     local length=math.sqrt(dx*dx+dy*dy)
     local next_pos={x=v.position.x+32*dx/length,y=v.position.y+32*dy/length}
-    if generated(unit.surface,next_pos) then notes.next_position=next_pos return {position=next_pos} end
+    if generated(unit.surface,next_pos) then
+      notes.next_position,notes.standoff=next_pos,nil
+      if caution then
+        local p=trail.stand_off(caution,here,next_pos)
+        if dist(p,next_pos)>0 then notes.standoff=p end
+      end
+      return {position=point(notes.standoff or next_pos)}
+    end
   end
   notes.stage="home"
   return {position=point(op.nest.position)}

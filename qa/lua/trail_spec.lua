@@ -714,3 +714,52 @@ do
     'without a trail the draft did not offer the scout-carried frontier scouting')
 end
 print("PASS the planner offers a trail from a scent nest without spare recruits")
+
+-- Ruling R79, all scouts must survive: a search led by a scout toward a goal
+-- its base saw under a gun turret stops reach + 8 tiles from the turret on
+-- the line to the goal, sees the goal from there and delivers its card.
+do
+  local eligible=intel.eligible
+  intel.eligible=function() return true end
+  local w=world('medium')
+  local u=w.scout(w.nest,3)
+  local target=w.f.entity('assembling-machine','assembling-machine-2',110,0,w.f.player)
+  target.status=defines.entity_status.working
+  local book=require('field.bases').book(w.s,w.nest)
+  book.cards={{id=target.unit_number,kind=target.type,name=target.name,position=point(110),origin=w.nest.unit_number,
+    seen=100,delivered=100,hops=0,trail={},health=100,max_health=100,force_index=1,purpose_rank=5,front='G1L0F0W0T0',risk=1,guns=1}}
+  book.defenses={{id=9900,name='gun-turret',type='ammo-turret',position=point(100,4),reach=18,seen=3000}}
+  local v={source='intel',nest=w.nest,kind='search',position=point(110),id='search:'..w.nest.unit_number..':t',
+    pursuit='card:'..target.unit_number,contact_id=target.unit_number,seen=100,label='search',limit=1}
+  local id=assert(missions.launch(w.s,v,w.rules,4000),'the search did not launch')
+  local op=w.s.missions[id]
+  assert(op.scout==u,'the search is not led by the scout')
+  local stand=op.destination
+  local gap=math.sqrt((stand.x-100)^2+(stand.y-4)^2)
+  assert(gap>=26-0.01 and stand.x<110,'the search walks into the seen turret\'s reach + 8: '..stand.x..','..stand.y)
+  assert(math.abs(stand.y)<1e-6 and gap<26.6,'the stand-off is not the farthest clear point on the line: '..gap)
+  -- At the stand-off the scout sees the goal 36 tiles away and turns home with it.
+  op.group.position,u.position=point(stand.x,stand.y),point(stand.x,stand.y)
+  missions.update(w.s,4600,w.rules)
+  assert(op.field_notes.stage=='home' and op.field_notes.cards[1] and op.field_notes.cards[1].id==target.unit_number,
+    'the search did not observe its goal from the stand-off')
+  assert(not op.field_notes.missing,'a goal seen from the stand-off was reported missing')
+  op.group.position,u.position=point(op.destination.x,op.destination.y),point(op.destination.x,op.destination.y)
+  missions.update(w.s,5200,w.rules)
+  assert(not w.s.missions[id],'the search did not end at home')
+  equal(book.cards[1].seen,4600,'the delivered card')
+  -- A turret first seen on the walk (the 15-tick read) moves the stand-off.
+  book.defenses={}
+  local gun=w.f.entity('ammo-turret','gun-turret',100,4,w.f.player)
+  gun.prototype={is_building=true,attack_parameters={range=18}}
+  v.id=v.id..':2'
+  id=assert(missions.launch(w.s,v,w.rules,6000),'the second search did not launch')
+  op=w.s.missions[id]
+  assert(near(op.destination,point(110)),'with nothing seen the search goes to its goal')
+  op.group.position,u.position=point(65),point(65)
+  missions.update(w.s,6015,w.rules)
+  gap=math.sqrt((op.destination.x-100)^2+(op.destination.y-4)^2)
+  assert(gap>=26-0.01 and op.destination.x<75,'a turret seen on the walk did not stop the search outside reach + 8')
+  intel.eligible=eligible
+end
+print("PASS a search led by a scout observes a goal under a seen turret from reach + 8 and delivers it")

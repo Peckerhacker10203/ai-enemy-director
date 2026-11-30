@@ -211,11 +211,11 @@ function trail.begin(op,routes,tick)
   return {position=point(best.position)}
 end
 
--- Every newly seen turret joins the trip's caution list with its reach; the
--- newest sightings are kept within the trip's defense guard. True when a
--- turret not on the list joined it.
-function trail.sight(notes,defenses)
-  local turrets,joined=notes.trail.turrets,false
+-- Every newly seen turret joins a caution list with its reach; the newest
+-- sightings are kept within the trip's defense guard. True when a turret not
+-- on the list joined it.
+local function note_turrets(turrets,defenses)
+  local joined=false
   for _,d in ipairs(defenses) do
     local known=false
     for i,old in ipairs(turrets) do
@@ -226,6 +226,36 @@ function trail.sight(notes,defenses)
     joined=joined or not known
   end
   return joined
+end
+
+function trail.sight(notes,defenses) return note_turrets(notes.trail.turrets,defenses) end
+
+-- Caution for every other scouting party that carries a scout (R79): the
+-- trail's margin and segment clearance against the turrets it has seen on
+-- the trip and the base's current defense sightings. The margin widens to 16
+-- when every heading has a recent lost route.
+function trail.caution(sightings,routes,tick)
+  local recent,open=trail.recent_losses(routes,tick),false
+  for i=0,11 do open=open or not lost(recent,i*30) end
+  local t={turrets={},margin=open and margin or wide_margin}
+  note_turrets(t.turrets,sightings)
+  return t
+end
+function trail.caution_sight(t,defenses) return note_turrets(t.turrets,defenses) end
+function trail.clear(t,from,to) return clear(t,from,to) end
+
+-- The point a cautious party observes its goal from: the goal itself when
+-- the straight walk to it stays clear, otherwise the farthest point on that
+-- line it can still walk to clear, to half a tile.
+function trail.stand_off(t,from,to)
+  if clear(t,from,to) then return point(to) end
+  local low,high=0,1
+  local length=math.sqrt(dist2(from,to))
+  while (high-low)*length>0.5 do
+    local mid=(low+high)/2
+    if clear(t,from,{x=from.x+(to.x-from.x)*mid,y=from.y+(to.y-from.y)*mid}) then low=mid else high=mid end
+  end
+  return {x=from.x+(to.x-from.x)*low,y=from.y+(to.y-from.y)*low}
 end
 
 -- The next leg from the scout's position. The highest probe within 90 degrees
