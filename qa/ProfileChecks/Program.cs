@@ -1,11 +1,16 @@
 using System.Text.Json;
 using EnemyDirector.Setup;
-using GegnerKI.Brain;
+using EnemyDirector.Brain;
 
 internal sealed class FakeVault : IProfileVault
 {
     public readonly Dictionary<string,string> Secrets = new();
-    public void Write(string target,string secret) => Secrets.Add(target,secret);
+    public bool FailWrites;
+    public void Write(string target,string secret)
+    {
+        if (FailWrites) throw new IOException("Fixture vault refuses the write.");
+        Secrets.Add(target,secret);
+    }
     public void Remove(string target) => Secrets.Remove(target);
 }
 static class Program
@@ -40,6 +45,7 @@ static class Program
             string token = new string('x',64);
             editor.Save(draft, null, VaultChange.Replace,token,vault);
             string firstTarget = vault.Secrets.Keys.Single();
+            Check(firstTarget.StartsWith("AI Enemy Director/one/",StringComparison.Ordinal), "new keys use the product credential prefix");
             string written = File.ReadAllText(path);
             Check(vault.Secrets[firstTarget]==token && !written.Contains(token) && written.Contains("unknownField"),
                 "preserve legacy record and keep the HTTP credential in the vault");
@@ -58,8 +64,41 @@ static class Program
             Check(vault.Secrets.Count == 0 && !File.ReadAllText(path).Contains("credentialTarget"), "remove credential");
             editor.Delete("one",vault);
             Check(JsonDocument.Parse(File.ReadAllText(path)).RootElement.GetArrayLength() == 1, "delete only selected record");
-            Console.WriteLine("Profile checks passed (malformed input, concurrent edit, validation, credential rotation/removal, host compatibility).");
+            LegacyCredentials(dir);
+            Console.WriteLine("Profile checks passed (malformed input, concurrent edit, validation, credential rotation/removal, legacy credential targets, host compatibility).");
         }
         finally { Directory.Delete(dir,true); }
+    }
+    // Releases before the product rename saved keys under the code-name prefix. profiles.json
+    // keeps the full target, so those keys must stay readable until the player replaces them.
+    static void LegacyCredentials(string dir)
+    {
+        string path = Path.Combine(dir,"profiles.json");
+        string legacyTarget = $"GegnerKI/saved/{Guid.NewGuid():N}";
+        string legacySecret = "legacy-fixture-only-token";
+        File.WriteAllText(path,JsonSerializer.Serialize(new object[]{ new Dictionary<string,object>{ ["id"]="saved",
+            ["baseUrl"]="https://endpoint.invalid/v1", ["model"]="fixture", ["credentialTarget"]=legacyTarget } }));
+        var vault = new FakeVault();
+        vault.Secrets.Add(legacyTarget,legacySecret);
+        Check(Profile.Load(dir)["saved"].Credential==legacyTarget, "host resolves a key saved under the legacy prefix");
+        using (var brain = new BrainService(dir)) Check(brain.Profiles.SequenceEqual(["saved"]), "host accepts a legacy-prefix profile");
+        foreach (var foreign in new[]{ $"GegnerKI/other/{Guid.NewGuid():N}", $"AI Enemy Director/other/{Guid.NewGuid():N}",
+            $"Other/saved/{Guid.NewGuid():N}", "GegnerKI/saved/not-a-guid", "AI Enemy Director/saved/" })
+            Check(!Profile.OwnsCredential("saved",foreign), "profiles cannot reference credentials outside their own scope");
+        var editor = ProfileFile.Open(dir);
+        var draft = new ProfileDraft("saved","https://endpoint.invalid/v1","fixture-two",4096,7,false);
+        editor.Save(draft,"saved",VaultChange.Keep,"",vault);
+        Check(Profile.Load(dir)["saved"].Credential==legacyTarget && vault.Secrets.Count==1 && vault.Secrets[legacyTarget]==legacySecret,
+            "editing a legacy profile keeps its saved key untouched");
+        string before = File.ReadAllText(path);
+        vault.FailWrites = true;
+        Refuses(() => editor.Save(draft,"saved",VaultChange.Replace,"replacement-fixture-only-token",vault));
+        Check(File.ReadAllText(path)==before && vault.Secrets.Count==1 && vault.Secrets[legacyTarget]==legacySecret,
+            "a failed key write loses neither the profile nor the legacy key");
+        vault.FailWrites = false;
+        editor.Save(draft,"saved",VaultChange.Replace,"replacement-fixture-only-token",vault);
+        string replaced = vault.Secrets.Keys.Single();
+        Check(replaced.StartsWith("AI Enemy Director/saved/",StringComparison.Ordinal) && vault.Secrets[replaced]=="replacement-fixture-only-token" &&
+            Profile.Load(dir)["saved"].Credential==replaced, "replacing a legacy key moves it to the product prefix and removes the old entry");
     }
 }

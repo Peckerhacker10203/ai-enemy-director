@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
-namespace GegnerKI.Brain;
+namespace EnemyDirector.Brain;
 
 sealed record Profile(string Id, Uri Endpoint, string Model, int ContextTokens, int TimeoutSeconds, bool Vision, string? Credential)
 {
@@ -44,9 +44,17 @@ sealed record Profile(string Id, Uri Endpoint, string Model, int ContextTokens, 
         if (v.ValueKind is not (JsonValueKind.True or JsonValueKind.False or JsonValueKind.Undefined)) return null;
         return new Profile(id, endpoint, model, context, timeout, vision, credential.Length == 0 ? null : credential);
     }
-    internal static bool OwnsCredential(string id, string target)
+    // profiles.json stores each Credential Manager target by its full name. New keys use the
+    // product prefix; keys saved by earlier releases keep their original prefix and stay valid
+    // until the player replaces or removes them in the profile editor.
+    const string CredentialPrefix = "AI Enemy Director";
+    const string LegacyCredentialPrefix = "GegnerKI";
+    internal static string NewCredentialTarget(string id) => $"{CredentialPrefix}/{id}/{Guid.NewGuid():N}";
+    internal static bool OwnsCredential(string id, string target) =>
+        OwnsCredential(CredentialPrefix, id, target) || OwnsCredential(LegacyCredentialPrefix, id, target);
+    static bool OwnsCredential(string product, string id, string target)
     {
-        string prefix = $"GegnerKI/{id}";
+        string prefix = $"{product}/{id}";
         return target == prefix || (target.StartsWith(prefix + "/", StringComparison.Ordinal) &&
             Guid.TryParseExact(target.AsSpan(prefix.Length + 1), "N", out _));
     }

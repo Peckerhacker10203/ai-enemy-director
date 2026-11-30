@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace GegnerKI.Brain;
+namespace EnemyDirector.Brain;
 
 // F1..F3 label the same local observations in the candidate descriptions.
 // Sector strings already include the compatibility profile and observed layout.

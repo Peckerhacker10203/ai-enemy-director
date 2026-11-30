@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace GegnerKI.Brain;
+namespace EnemyDirector.Brain;
 
 internal sealed record WorldSummary(string World, long Episodes, long Checkpoints, long LastTick);
 internal static class WorldMemory

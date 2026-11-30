@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using GegnerKI.Brain;
+using EnemyDirector.Brain;
 
 namespace EnemyDirector.Setup;
 
@@ -138,7 +138,7 @@ internal sealed class ProfileFile
         if ((existing==null && Find(draft.Id)>=0) || (existing!=null && draft.Id!=existing))
             throw new InvalidDataException("That profile name is already in use or has changed.");
         string? target=change switch { VaultChange.Keep=>previous?.Credential, VaultChange.Remove=>null,
-            VaultChange.Replace=>$"GegnerKI/{draft.Id}/{Guid.NewGuid():N}", _=>throw new ArgumentOutOfRangeException(nameof(change)) };
+            VaultChange.Replace=>Profile.NewCredentialTarget(draft.Id), _=>throw new ArgumentOutOfRangeException(nameof(change)) };
         var entry=JsonSerializer.SerializeToElement(draft.AsJson(target));
         var parsed=Profile.Parse(entry) ?? throw new InvalidDataException("Check the profile name, model ID, context size and time limit. Enter an HTTP or HTTPS base URL without credentials, a query string or a fragment.");
         if (draft.Id.Length>48) throw new InvalidDataException("Use up to 48 characters for the in-game profile name.");

@@ -1,4 +1,4 @@
--- Run with ordinary Lua from GegnerKI. Only engine services are simulated.
+-- Run with ordinary Lua from the repository root. Only engine services are simulated.
 package.path = 'mod/?.lua;' .. package.path
 local handlers, nth, init, configure = {}, {}, nil, nil
 commands={add_command=function() end}

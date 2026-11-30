@@ -1,5 +1,5 @@
 using System.Text.Json;
-using GegnerKI.Brain;
+using EnemyDirector.Brain;
 
 static class FrontHistoryChecks
 {

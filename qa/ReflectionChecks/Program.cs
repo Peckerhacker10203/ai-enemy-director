@@ -1,5 +1,5 @@
 using System.Text.Json;
-using GegnerKI.Brain;
+using EnemyDirector.Brain;
 
 static class Checks
 {
@@ -15,7 +15,7 @@ static class Checks
 
     static async Task Main()
     {
-        string directory=Directory.CreateTempSubdirectory("gegnerki-reflection-").FullName;
+        string directory=Directory.CreateTempSubdirectory("enemy-director-reflection-").FullName;
         try
         {
             await using var http=new ChatFixture { Error=false };

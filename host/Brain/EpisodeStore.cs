@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 
-namespace GegnerKI.Brain;
+namespace EnemyDirector.Brain;
 
 sealed record OrderEvidence(string Intent, string Source, bool? Followed, int? Credits)
 {
