@@ -2,7 +2,7 @@
 
 <img align="right" width="112" height="112" src="mod/thumbnail.png" alt="AI Enemy Director emblem showing a rust-red armored alien with an amber eye">
 
-**The biters on Nauvis start scouting.** Pale, harmless scouts follow your pollution back to the factory, walk along your turret line looking for a hole and carry what they saw home. The colony turns each report into a full raid. Two local AI models decide what is worth attacking and how a group reacts under fire, and Factorio checks every choice before it is carried out.
+**The biters on Nauvis start scouting.** Pale, harmless scouts follow your pollution back to the factory, walk along your turret line looking for a hole and carry what they saw home. The colony turns their reports into raids, and into mass assaults where it saw you weakest. Two local AI models decide what is worth attacking and how a group reacts under fire, and Factorio checks every choice before it is carried out.
 
 Factorio 2.0 and 2.1 · Nauvis, with or without Space Age · models run locally on a Windows host · Mother Brain optional
 
@@ -11,7 +11,7 @@ Factorio 2.0 and 2.1 · Nauvis, with or without Space Age · models run locally 
 - **Scouts find the factory.** On Medium and above, a nest that measures your pollution can send a scout up the rising trail, up to about 380 tiles out. It sees 40 tiles, keeps clear of every turret it has seen and walks home along its own trail.
 - **Walls get searched.** A scout that reaches a defended line follows it outside turret reach and reports weak points: a stretch of at least 24 tiles between two seen turrets that lies at least 8 tiles outside every seen turret's reach, or a building no seen turret protects.
 - **Sightings become raids.** A delivered sighting can draw a full-size raid if the group can reach the target within 60 seconds of the delivery. The group marches through the reported gap, if there is one, and confirms the target as soon as it sees it. If a turret covers the gap by then, it turns back. A raid that would walk into turrets the base has seen gathers first, at least seven strong and one for every seen turret on its way, or waits for the base's assault; it marches once three quarters of its units are present, or at the deadline that gives its farthest recruit time to arrive. Raids on scouted targets fight their way in like vanilla attack groups at their target; on the way through a scouted gap they fight only outside the turrets' reach.
-- **Assaults keep coming.** When its scouts see only defended targets, a base breeds a mass assault from its bank, as large as it can fund, and sends it at the approach with the fewest seen turrets. It gathers like a vanilla attack group and fights its way in. A smaller assault goes with the units it has when its sighting is about to run out, or after the longest gathering time; another sighting of the same area that still holds keeps it gathering, and if its target is gone it turns to another sighting of that area. Once the scouts deliver a fresh defended sighting the next one can start half a minute after the last, whether it broke through or not.
+- **Assaults keep coming.** When its scouts see only defended targets, a base breeds a mass assault from its bank, as large as it can fund, and sends it at the approach where they saw the fewest turrets. It gathers near its nests like a vanilla attack group and fights its way in. A sighting stays current for 160 seconds after the scout saw it: a smaller assault goes with the units it has when its sighting is about to run out, or after the longest gathering time; another sighting of the same area that still holds keeps it gathering, and if its target is gone it turns to another sighting of that area. Once the scouts deliver a fresh defended sighting the next one can start half a minute after the last, whether it broke through or not.
 - **Losses teach the colony.** A base that loses a scout avoids that heading for five minutes. After two losses on similar headings, the next scout can come with up to four escorts that absorb fire.
 - **Nests work as a base.** Nests close together share one notebook of sightings, turrets and weak points, and raid together.
 - **Scouting never blocks a raid.** Reconnaissance has its own slots and its own recon credits, so the colony can look and attack at the same time.
@@ -37,6 +37,8 @@ Deny them information. A scout on the pollution trail plans every walk at least 
 | Rocket turret (Space Age) | nothing |
 
 Close every stretch of 24 tiles or more that lies at least 8 tiles outside turret reach, and keep outposts inside coverage. Combat robots, vehicles, spidertrons and you can still catch a scout, and a killed scout reports nothing. A powered **Swarm sensor** puts enemies within 12 tiles on your circuit network.
+
+Assaults need a sighting too. A base sends its assault at the approach where its scouts saw the fewest turrets, after gathering near its nests, so strengthen your weakest side first and catch scouts before they get home.
 
 <details>
 <summary>Where these numbers come from</summary>

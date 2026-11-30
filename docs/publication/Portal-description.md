@@ -4,12 +4,12 @@ Mod portal texts for upload. Two fields, limits checked on 2026-11-30:
   (edit_details request body: "summary: Short description of the mod. Max length 500"; title: 1 to 250 characters).
 - Description: Markdown. The same page documents no maximum length for "description"
   ("Long description of the mod in markdown format"), and https://wiki.factorio.com/Mod_portal_API lists no limit either.
-Paste the text between SUMMARY and DESCRIPTION into the portal's Summary field (415 characters),
-and everything after DESCRIPTION into the Description field (4,451 characters).
+Paste the text between SUMMARY and DESCRIPTION into the portal's Summary field (464 characters),
+and everything after DESCRIPTION into the Description field (4,594 characters).
 -->
 
 <!-- SUMMARY -->
-Enemy colonies on Nauvis scout before they strike. Pale scouts follow your pollution to the factory, search your turret line for gaps and carry what they saw home, and the colony turns each report into a full raid. Two local AI models choose targets and react under fire, and Factorio checks every order. Joining players need only the mod; solo players and hosts run the models on Windows. For Factorio 2.0 and 2.1.
+Enemy colonies on Nauvis scout before they strike. Pale scouts follow your pollution to the factory, search your turret line for gaps and carry what they saw home. The colony turns their reports into raids and sends mass assaults where your defense looks weakest. Two local AI models choose targets and react under fire, and Factorio checks every order. Joining players need only the mod; solo players and hosts run the models on Windows. For Factorio 2.0 and 2.1.
 
 <!-- DESCRIPTION -->
 **The biters on Nauvis start scouting.** A pale scout follows your pollution to the factory, walks along your turret line looking for a hole and runs home with what it saw. Soon after, a full raid marches through that gap. Close the gap, catch the scout or keep the factory out of sight: each changes what the colony knows. Ordinary Factorio attacks continue alongside the Director.
@@ -19,14 +19,14 @@ Enemy colonies on Nauvis scout before they strike. Pale scouts follow your pollu
 - **Scouts find the factory.** On Medium and above, polluted nests send scouts up the pollution trail, up to about 380 tiles out. Scouts are fast, fragile and harmless and see 40 tiles. On the trail they keep clear of every turret they have seen.
 - **Walls get searched.** At a defended line a scout looks for a stretch of 24 tiles or more between two turrets that lies at least 8 tiles outside turret reach, or a building no turret protects.
 - **Sightings become raids.** A delivered sighting can draw a full-size raid if the group can reach the target within 60 seconds of the delivery. The group confirms its target as soon as it sees it and turns back if a turret now covers the gap. A raid into turrets the base has seen gathers first, at least seven strong and one unit for every seen turret on its way.
-- **Assaults keep coming.** When scouts see only defended targets, a base breeds a mass assault from its bank and sends it at the approach with the fewest seen turrets, again and again.
+- **Assaults keep coming.** When scouts see only defended targets, a base breeds a mass assault from its bank, gathers it near its nests like a vanilla attack group and sends it at the approach with the fewest seen turrets, again and again.
 - **Losses teach the colony.** A base avoids the heading where it lost a scout for five minutes. After two losses, the next scout can come with up to four escorts.
 - **Nests work as a base.** Nests close together share their sightings and raid together, and scouting never takes a raid's place.
 - **New brood.** Reserve and siege spitters, runner and armored biters. Each unlocks only when you can field a turret that outranges it.
 
 ## How to stop the scouts
 
-Deny them information. A scout on the pollution trail plans every walk at least 8 tiles beyond the reach of every turret it has seen, so a complete line hides what lies behind it: about 14 tiles behind gun turrets, 8 behind lasers, 2 behind flamethrowers and nothing behind rocket turrets. Close the gaps, keep outposts covered and hunt scouts with robots, vehicles, spidertrons or your own gun. A killed scout reports nothing.
+Deny them information. A scout on the pollution trail plans every walk at least 8 tiles beyond the reach of every turret it has seen, so a complete line hides what lies behind it: about 14 tiles behind gun turrets, 8 behind lasers, 2 behind flamethrowers and nothing behind rocket turrets. Close the gaps, keep outposts covered and hunt scouts with robots, vehicles, spidertrons or your own gun. A killed scout reports nothing. Assaults go where scouts saw the fewest turrets, so strengthen your weakest side first.
 
 ## Start playing
 

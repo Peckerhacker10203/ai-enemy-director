@@ -17,7 +17,7 @@ Load a map with hostile nests on Nauvis. Open **AI Enemy Director** and look for
 
 The **scout biter** is the colony's eyes: fast, fragile, harmless and able to see 40 tiles. It never joins native attacks. Each colony keeps a small stock of scouts.
 
-On Medium and above, a nest that measures your pollution can send a scout up the rising trail, up to about 380 tiles out. At a defended line, the scout walks along it outside turret reach and looks for a weak point. Back home, a building it saw can draw a full-size raid if the group can reach it within 60 seconds of the delivery. The raid marches through the reported gap, if there is one, and confirms its target as soon as it sees it. Scouting has its own slots and recon credits, so it never delays a raid. [The scouting loop in detail](https://github.com/Peckerhacker10203/ai-enemy-director-WIP-/blob/main/docs/How-the-director-works.md#the-scouting-loop)
+On Medium and above, a nest that measures your pollution can send a scout up the rising trail, up to about 380 tiles out. At a defended line, the scout walks along it outside turret reach and looks for a weak point. Back home, a building it saw can draw a full-size raid if the group can reach it within 60 seconds of the delivery. The raid marches through the reported gap, if there is one, and confirms its target as soon as it sees it. Where the scouts saw only defended targets, the base gathers a mass assault instead. Scouting has its own slots and recon credits, so it never delays a raid. [The scouting loop in detail](https://github.com/Peckerhacker10203/ai-enemy-director-WIP-/blob/main/docs/How-the-director-works.md#the-scouting-loop)
 
 ## How do I stop enemy scouts?
 
@@ -29,6 +29,12 @@ Deny them information. A scout on the pollution trail plans every walk at least 
 - nothing behind rocket turrets.
 
 Stretches of at least 24 tiles between two seen turrets that lie at least 8 tiles outside every seen turret's reach, and buildings no seen turret covers, are what scouts report; open ground beyond the last turret they saw is not. Close those gaps and keep outposts inside coverage. Combat robots, vehicles, spidertrons and you can still catch a scout, and a killed scout reports nothing. Its base avoids that heading for five minutes, and after two losses on similar headings the next scout may come with up to four ordinary units that absorb fire but do not fight.
+
+## What is an assault, and how do I hold one off?
+
+When a base's scouts have seen only defended targets, it breeds a mass assault from its bank: the units its nests spawn at the current evolution, as many as it can fund, up to the largest group a raid may take. The assault aims at the approach where the scouts saw the fewest turrets. It gathers near its nests like a vanilla attack group and marches when it is full, or earlier with fewer units when its sighting is about to run out; a sighting stays current for 160 seconds after the scout saw it. At the target it fights its way in like a vanilla attack group. Whether it breaks through or not, the base can start the next one 30 seconds after the last ended, once its scouts deliver a fresh defended sighting.
+
+Strengthen your weakest approach first, because that is where assaults go, and catch scouts before they get home: without a fresh sighting no assault starts. Native attacks continue alongside.
 
 ## What should I expect on Default or Death world?
 
