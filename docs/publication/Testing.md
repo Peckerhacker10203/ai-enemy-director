@@ -38,11 +38,11 @@ The 29 scenarios in [`qa/scenarios`](../../qa/scenarios) build a fixture on a re
 Use Python 3.12 or later on Linux or WSL with the official headless archive for each engine and the built game ZIP:
 
 ```sh
-python3 qa/compat21_scenarios.py --headless-archive factorio-headless_linux_2.1.25.tar.xz --package factorio-enemy-director_0.20.21.zip --case scout-loop
-python3 qa/compat20_scenarios.py --engine factorio-headless_linux_2.0.77.tar.xz --package factorio-enemy-director_0.20.20.zip --case scout-loop
+python3 qa/compat21_scenarios.py --headless-archive factorio-headless_linux_2.1.25.tar.xz --package factorio-enemy-director_0.20.21.zip --previous-package factorio-enemy-director_0.11.21.zip --case scout-loop
+python3 qa/compat20_scenarios.py --engine factorio-headless_linux_2.0.77.tar.xz --package factorio-enemy-director_0.20.20.zip --previous-package factorio-enemy-director_0.11.20.zip --case scout-loop
 ```
 
-Omit `--case` to run the whole suite. The `save-011` variant also needs `--previous-package` with the 0.11 game ZIP of the same edition, which writes the save it loads.
+The scout-loop case and the whole suite require `--previous-package`: its `save-011` variant writes a save with the 0.11 game ZIP of the same edition and loads it with the new one. Omit `--case` to run the whole suite. On 2.0 the whole suite also runs scenarios that need a player save. If the headless archive does not contain `data/base/menu-simulations/menu-simulation-mining-defense.zip`, pass that file from a full Factorio installation with `--player-save`.
 
 <details>
 <summary>The scout-loop scenario</summary>
