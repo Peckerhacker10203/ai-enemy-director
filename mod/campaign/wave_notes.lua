@@ -49,8 +49,9 @@ function notes.death(wave,unit,damage_type,slots)
   row[kind]=(row[kind] or 0)+slots
 end
 
--- The tracked member nearest the group position (ties to the lower unit number).
-local function observer(wave)
+-- The tracked member nearest the group position (ties to the lower unit
+-- number): it scans for the wave and probes its trail.
+function notes.observer(wave)
   local g=wave.group
   local p=g.position
   local best,nearest
@@ -67,7 +68,7 @@ end
 -- A turret the notes hold inside that sight which a full scan no longer shows
 -- is marked destroyed. Returns the defense sightings new to the notes.
 function notes.observe(s,wave,tick)
-  local unit=observer(wave)
+  local unit=notes.observer(wave)
   if not unit then return {} end
   local own=notes.of(wave)
   local known={}

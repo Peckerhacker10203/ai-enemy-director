@@ -13,6 +13,8 @@ defines.group_state={gathering=0,moving=1,finished=4}
 defines.compound_command={return_last=2}
 f.enemy.name='enemy'
 f.map.peaceful_mode=false
+-- An adopted wave gets its first order at once; a flat field gives its trail march a first leg.
+f.map.get_pollution=function() return 0 end
 table_size=function(t) local n=0 for _ in pairs(t) do n=n+1 end return n end
 script.register_on_object_destroyed=function(object) return object.unique_id end
 prototypes.mod_data={}

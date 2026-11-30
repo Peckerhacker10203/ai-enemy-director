@@ -26,7 +26,9 @@ local map_rules=require('campaign.map_rules')
 local budget=require('campaign.wave_budget')
 local adoption=require('campaign.wave_adoption')
 local notes=require('campaign.wave_notes')
-local waves={limit=256,poll_budget=4,stale_ticks=3600,stale_limit=2,home_radius=8}
+local targets=require('campaign.wave_targets')
+local wave_trail=require('campaign.wave_trail')
+local waves={limit=256,poll_budget=4,stale_ticks=3600,stale_limit=2,home_radius=8,attack_radius=16,leg_radius=8}
 
 local LIMIT,BUDGET,STALE,STALE_LIMIT=waves.limit,waves.poll_budget,waves.stale_ticks,waves.stale_limit
 local SPACING=limits.spacing
@@ -145,7 +147,9 @@ local function home_tile(wave)
 end
 
 -- The wave walks home, or is dissolved in place when no home is in reach.
+-- A trail march ends either way.
 local function walk_home(wave,tick)
+  wave.march=nil
   local tile=home_tile(wave)
   if not tile then return waves.dissolve(wave,'home_unreachable') end
   wave.phase='home'
@@ -172,6 +176,35 @@ local function go(wave,tick)
   next_step(wave,tick)
 end
 
+-- The wave goes at its target's goal with what it has: an attack_area there.
+local function attack(wave,target,tick)
+  wave.target,wave.phase,wave.dispatch_slots=target,'dispatched',wave.slots
+  wave.steps,wave.step={{type='attack_area',destination=target.goal,radius=waves.attack_radius,distraction='by_enemy'}},1
+  waves.advance(wave,tick)
+end
+
+-- One step of the pollution-trail march becomes the wave's next order: the
+-- next leg, an attack on the building it saw, or the way home.
+local function march(wave,result,tick)
+  if result.position then
+    wave.phase='dispatched'
+    wave.steps,wave.step={{type='go_to',destination=result.position,radius=waves.leg_radius,distraction='by_damage'}},1
+    return waves.advance(wave,tick)
+  end
+  if not result.target then return walk_home(wave,tick) end
+  wave.march=nil
+  attack(wave,result.target,tick)
+end
+
+-- The default order (5.2.3) in the adoption tick: the base's weakest
+-- witnessed sector, or the pollution trail.
+local function start(wave,tick)
+  local target=targets.choose(storage.fed_combat,wave,tick)
+  if target.kind~='trail' then return attack(wave,target,tick) end
+  wave.target=target
+  march(wave,wave_trail.begin(wave,tick),tick)
+end
+
 -- Arrived home: the wave delivers its notes, the group is unlinked and its
 -- units stand idle.
 local function finish(wave,tick)
@@ -186,6 +219,7 @@ end
 local function proceed(wave,tick)
   if wave.release_due then return waves.release(wave,wave.release_due) end
   if wave.phase=='home' then return finish(wave,tick) end
+  if wave.march then return march(wave,wave_trail.step(storage.fed_combat,wave,tick),tick) end
   if wave.phase=='holding' and wave.hold_deadline then
     if tick<wave.hold_deadline then return waves.advance(wave,tick) end
     return go(wave,tick)
@@ -239,10 +273,12 @@ function waves.is_wave(group)
   return wave_of(group) and true or false
 end
 
--- A vanilla group finished gathering: adoption decides whether it becomes a wave.
+-- A vanilla group finished gathering: adoption decides whether it becomes a
+-- wave, and a new wave gets its first order in the same tick.
 function waves.on_gathered(event)
   local options=map_rules.get()
-  if options then adoption.adopt(event.group,event.tick,budget.rules(options),waves.register,waves.is_wave) end
+  local wave=options and adoption.adopt(event.group,event.tick,budget.rules(options),waves.register,waves.is_wave)
+  if wave then start(wave,event.tick) end
 end
 
 function waves.on_destroyed(event)
@@ -375,30 +411,28 @@ local function check(wave,tick)
 end
 
 -- Safety net, every 15-tick slot: every wave a member event marked has its
--- members settled, and at most 4 other records round-robin by unique_id get
--- the full check (with the scan and the delivery). Returns the waves checked.
+-- members settled, then at most 4 records round-robin by unique_id get the
+-- full check (with the scan and the delivery). A marked wave stays in the
+-- round-robin, so every wave gets a full check within ceil(n/4) slots.
+-- Returns the visits made.
 function waves.poll(tick,rules)
   local s=waves.state()
-  local checked,n={},0
+  local n=0
   for _,id in ipairs(ordered.keys(s.marked)) do
     s.marked[id]=nil
-    checked[id]=true
     local wave=s.records[id]
     if wave then
       settle(wave,tick)
       n=n+1
     end
   end
-  local ids={}
-  for _,id in ipairs(ordered.keys(s.records)) do
-    if not checked[id] then ids[#ids+1]=id end
-  end
-  local start=1
+  local ids=ordered.keys(s.records)
+  local first=1
   for i,id in ipairs(ids) do
-    if id>s.cursor then start=i break end
+    if id>s.cursor then first=i break end
   end
   for i=0,math.min(BUDGET,#ids)-1 do
-    local id=ids[(start-1+i)%#ids+1]
+    local id=ids[(first-1+i)%#ids+1]
     s.cursor=id
     local wave=s.records[id]
     if wave then

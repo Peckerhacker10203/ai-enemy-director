@@ -1,0 +1,348 @@
+-- The default order (spec 5.2.3): a wave goes at the weakest sector its base
+-- has witnessed, or marches the pollution trail when it has no witnessed
+-- target. Also: a wave marked in every slot still gets its full poll check.
+package.path='mod/?.lua;'..package.path
+local f=dofile('qa/lua/front_fixture.lua')()
+settings={global={}}
+data={extend=function(_,rows) for _,row in ipairs(rows) do settings.global[row.name]={value=row.default_value} end end}
+dofile('mod/settings.lua')
+storage.enemy_director={enabled=true,recruitment='free-units',surface_scope='nauvis',admin_profiles=false,initialized_tick=0}
+storage.fed_host_options={['fed-brain-profile']='off',['fed-brain-images']=false}
+defines.behavior_result={fail=1,success=2,deleted=3}
+defines.group_state={gathering=0,moving=1,finished=4}
+defines.compound_command={return_last=2}
+f.enemy.name,f.player.name='enemy','player'
+f.map.peaceful_mode=false
+table_size=function(t) local n=0 for _ in pairs(t) do n=n+1 end return n end
+script.register_on_object_destroyed=function(object) return object.unique_id end
+prototypes.mod_data={}
+
+local function dist(a,b) return math.sqrt((a.x-b.x)^2+(a.y-b.y)^2) end
+local function gap(a,b) return math.abs((a-b+180)%360-180) end
+local function heading(from,to) return math.deg(math.atan2(to.y-from.y,to.x-from.x))%360 end
+
+-- The map: pollution, water and generated chunks are set per case. Every
+-- pollution read away from the probing member is a probe; probes are logged.
+local pollution=function(p) return 0 end
+local water=function(p) return false end
+local probes={}
+f.map.get_pollution=function(p)
+  probes[#probes+1]={x=p.x,y=p.y}
+  return pollution(p)
+end
+f.map.entity_prototype_collides=function(_,p) return water(p) end
+
+local waves=require('campaign.waves')
+local engagements=require('field.engagements')
+local bases=require('field.bases')
+local deaths=require('campaign.death_memory')
+local contacts=require('field.contact_map')
+local notes=require('campaign.wave_notes')
+local s=engagements.state()
+
+local home=f.entity('unit-spawner','biter-spawner',0,0,f.enemy)
+s.nests[1]={id=home.unit_number,nest=home}
+s.index[home.unit_number]=1
+bases.migrate(s)
+local base=bases.of(s,home)
+
+-- A vanilla group of biters with the given vision; its commands are logged.
+local next_group=700
+local function vanilla(x,y,count,vision)
+  next_group=next_group+1
+  local members={}
+  for i=1,count or 3 do
+    local u=f.entity('unit','small-biter',x,y,f.enemy)
+    u.prototype={vision_distance=vision or 30,speed=.2}
+    u.commandable={set_command=function(c) u.commandable.command=c end}
+    members[i]=u
+  end
+  local g={unique_id=next_group,valid=true,is_unit_group=true,is_script_driven=false,force=f.enemy,surface=f.map,
+    position={x=x,y=y},command={type=defines.command.attack_area},state=defines.group_state.moving,members=members,log={}}
+  g.set_command=function(c) g.command=c g.log[#g.log+1]=c end
+  g.destroy=function() g.valid=false end
+  for _,u in ipairs(members) do u.commandable.parent_group=g end
+  return g
+end
+local function move(g,p)
+  g.position={x=p.x,y=p.y}
+  for _,u in ipairs(g.members) do u.position={x=p.x,y=p.y} end
+end
+local function gathered(g,tick)
+  game.tick=tick
+  waves.on_gathered{group=g,tick=tick}
+  return waves.state().records[g.unique_id]
+end
+-- The group walked its leg: it stands at the destination and reports success.
+local function arrive(g,tick)
+  move(g,g.command.destination)
+  local command=g.command
+  g.command=nil
+  game.tick=tick
+  waves.on_command_completed{unit_number=g.unique_id,result=defines.behavior_result.success,tick=tick}
+  assert(g.command or not g.valid,'a completion left the wave without an order')
+  return command
+end
+local function card(id,x,y,seen,rank)
+  return {id=id,name='assembling-machine-1',kind='assembling-machine',position={x=x,y=y},seen=seen,purpose_rank=rank or 1}
+end
+-- Pollution rising eastward by more than the 1 % a leg must gain.
+local function rising(p) return math.exp(p.x/16) end
+local function gun(id,x,y,reach) return {id=id,name='gun-turret',type='ammo-turret',position={x=x,y=y},reach=reach or 10,seen=1} end
+local function reset_book(cards,defenses)
+  base.book.cards,base.book.defenses,base.book.deaths,base.book.weak_points=cards,defenses or {},{},nil
+end
+
+-- A wave that a member event marks in every slot still gets its full check
+-- within ceil(n/4) slots: marked waves stay in the round-robin.
+do
+  local observed={}
+  local observe=notes.observe
+  notes.observe=function(_,wave) observed[wave.id]=true return {} end
+  local list={}
+  for i=1,8 do list[i]=waves.register(vanilla(2000+i*10,0,1),nil,0) end
+  local marked=list[1].id
+  for slot=1,math.ceil(8/4) do
+    waves.state().marked[marked]=true
+    waves.poll(15*slot,{})
+  end
+  notes.observe=observe
+  assert(observed[marked],'a wave marked in every slot never got its full check')
+  for _,wave in ipairs(list) do assert(observed[wave.id],'a wave was not checked within ceil(n/4) slots') end
+  waves.dissolve_all('disabled')
+end
+print('PASS a wave marked in every slot gets its full check within ceil(n/4) slots')
+
+local targets=require('campaign.wave_targets')
+
+-- Cards older than 36,000 ticks are ignored. The lowest sector score wins:
+-- 1 seen turret beats 3; 6 recent deaths in the 1-turret sector (score
+-- 1 + 0.5 x 6 = 4) flip the choice; a filed weak point subtracts 2.
+do
+  local east,south,north=card(1,100,0,30000),card(2,0,100,30000),card(3,0,-100,0,5)
+  reset_book({east,south,north},{gun(11,40,5),gun(12,60,5),gun(13,80,5),gun(14,5,50)})
+  local wave={base=base.id}
+  assert(targets.choose(s,wave,36000).card==north,'a card seen 36,000 ticks ago was not current')
+  local target=targets.choose(s,wave,36001)
+  assert(target.kind=='sector' and target.card==south and target.score==1 and target.seen_turrets==1,
+    'the 1-turret sector did not beat the 3-turret sector')
+  assert(target.sector==contacts.sector(south.position) and target.goal.x==0 and target.goal.y==100 and target.deaths==0)
+  assert(targets.sector_score(s,base.id,contacts.sector(east.position),36001)==3)
+  assert(targets.sector_score(s,base.id,contacts.sector(north.position),36001)==nil,'a sector of stale cards scored')
+  deaths.record(s,base.id,target.sector,'physical',6,36001)
+  target=targets.choose(s,wave,36001)
+  assert(target.card==east and target.score==3,'six recent deaths did not flip the choice')
+  local list=targets.candidates(s,base.id,36001)
+  assert(#list==2 and list[2].card==south and list[2].score==4 and list[2].deaths==6 and list[2].seen_turrets==1)
+  -- A weak point leads to the east card only while the book holds it.
+  east.weak_point={id='70,0',position={x=70,y=0},seen=5}
+  assert(targets.sector_score(s,base.id,contacts.sector(east.position),36001)==3,'a weak point the book lacks counted')
+  base.book.weak_points={{id='70,0',position={x=70,y=0},span=30,seen=5}}
+  assert(targets.sector_score(s,base.id,contacts.sector(east.position),36001)==1,'a filed weak point did not subtract 2')
+  -- Destroyed turrets no longer count.
+  base.book.defenses[4].destroyed=20
+  assert(targets.sector_score(s,base.id,contacts.sector(south.position),36001)==3)
+end
+print('PASS the weakest witnessed sector wins: turrets, recent deaths, weak points, 36,000-tick cards')
+
+-- Ties go to the higher purpose rank, then the nearer goal, then the lower
+-- card id. A sector is represented by its best card by the same order.
+do
+  local wave={base=base.id}
+  reset_book({card(21,100,0,10,2),card(22,0,100,10,3)})
+  assert(targets.choose(s,wave,20).card.id==22,'the higher purpose rank did not win the tie')
+  reset_book({card(23,0,100,10,3),card(24,0,-50,10,3)})
+  assert(targets.choose(s,wave,20).card.id==24,'the nearer goal did not win the tie')
+  reset_book({card(26,-50,0,10,3),card(25,0,-50,10,3)})
+  assert(targets.choose(s,wave,20).card.id==25,'the lower card id did not win the tie')
+  reset_book({card(27,100,1,10,1),card(28,101,2,10,4),card(29,102,3,10,4)})
+  local list=targets.candidates(s,base.id,20)
+  assert(#list==1 and list[1].card.id==28,'a sector was not represented by its best card')
+end
+print('PASS ties go to purpose rank, then the nearer goal, then the lower card id')
+
+-- Commit: every candidate above twice its seen turret count; the least-bad
+-- sector is still chosen.
+do
+  local east,south=card(1,100,0,10),card(2,0,100,10)
+  reset_book({east,south},{gun(11,40,5),gun(12,60,5),gun(13,80,5),gun(14,5,50)})
+  assert(targets.commit(s,base.id,20)==false)
+  deaths.record(s,base.id,contacts.sector(east.position),'physical',8,20)
+  deaths.record(s,base.id,contacts.sector(south.position),'physical',6,20)
+  assert(targets.commit(s,base.id,20)==true,'heavy deaths everywhere did not switch to commit')
+  assert(targets.choose(s,{base=base.id},20).card==south,'commit did not go at the least-bad sector')
+  reset_book({})
+  assert(targets.commit(s,base.id,20)==false,'a base without candidates committed')
+end
+print('PASS commit when every candidate scores above twice its seen turrets, still at the least-bad sector')
+
+-- Adopted with a witnessed target: the first order, in the adoption tick, is
+-- an attack_area at the card (radius 16, by_enemy); the wave counts as sent.
+do
+  local target=card(31,0,100,90)
+  reset_book({target})
+  local g=vanilla(5,0,3)
+  local wave=gathered(g,100)
+  local c=g.command
+  assert(wave and wave.phase=='dispatched' and wave.target.card==target and wave.dispatch_slots==3,'the wave was not sent')
+  assert(c.type==defines.command.attack_area and c.destination.x==0 and c.destination.y==100 and c.radius==16
+    and c.distraction==defines.distraction.by_enemy,'the first order is not an attack on the card')
+  -- The attack done, the wave walks home.
+  arrive(g,200)
+  assert(wave.phase=='home' and g.command.type==defines.command.go_to_location)
+  waves.dissolve_all('disabled')
+end
+print('PASS a wave with a witnessed target attacks it from the adoption tick')
+
+-- No witnessed target: the wave marches the pollution trail. Its observing
+-- member reads pollution only inside its own sight: vision 30 gives 30-tile
+-- probes and legs, vision 36 gives the 32-tile scout legs. Every probe after
+-- the first leg lies within 90 degrees of the mean heading; each leg is a
+-- go_to (radius 8, by_damage) given in the completion event.
+do
+  for _,case in ipairs{{vision=30,leg=30},{vision=36,leg=32}} do
+    reset_book({})
+    pollution=rising
+    local g=vanilla(300,0,3,case.vision)
+    probes={}
+    local wave=gathered(g,10)
+    assert(wave.target.kind=='trail' and wave.march,'a wave without cards did not march the trail')
+    local start=g.members[1].position
+    local c=g.command
+    assert(c.type==defines.command.go_to_location and c.radius==8 and c.distraction==defines.distraction.by_damage)
+    assert(math.abs(dist(start,c.destination)-case.leg)<1e-6 and math.abs(c.destination.y)<1e-6,'the first leg is wrong')
+    for _,p in ipairs(probes) do
+      assert(dist(p,start)<1e-6 or dist(p,start)<=case.vision+1e-6,'a probe lay outside the prober\'s sight')
+    end
+    for leg=2,4 do
+      local from=g.command.destination
+      probes={}
+      arrive(g,10+leg*100)
+      local mean=heading(start,from)
+      for _,p in ipairs(probes) do
+        if dist(p,from)>1e-6 then
+          assert(math.abs(dist(p,from)-case.leg)<1e-6,'a probe was not one leg out')
+          assert(gap(heading(from,p),mean)<=90+1e-6,'a probe lay more than 90 degrees off the mean heading')
+        end
+      end
+      assert(math.abs(dist(from,g.command.destination)-case.leg)<1e-6,'leg '..leg..' has the wrong length')
+    end
+    waves.dissolve_all('disabled')
+  end
+end
+print('PASS the trail march probes inside the prober\'s sight, one leg out, within 90 degrees of the mean')
+
+-- A turret a member sees joins the march's caution: the next leg keeps reach
+-- + 8 from it.
+local function place_gun(x,y)
+  local t=f.entity('ammo-turret','gun-turret',x,y,f.player)
+  t.prototype={is_building=true,attack_parameters={range=18}}
+  return t
+end
+do
+  reset_book({})
+  pollution=rising
+  local g=vanilla(500,0,3,36)
+  gathered(g,10)
+  local turret=place_gun(562,0)
+  arrive(g,100)
+  local wave=waves.state().records[g.unique_id]
+  local seen=wave.notes.defenses[1]
+  assert(seen and seen.reach,'the wave did not see the turret')
+  local p=g.command.destination
+  assert(dist(p,turret.position)>=seen.reach+8-1e-6,'the leg came within reach + 8 of a seen turret')
+  turret.valid=false
+  waves.dissolve_all('disabled')
+end
+print('PASS a trail leg keeps reach + 8 from every turret the wave has seen')
+
+-- The first player building a member sees becomes the target: the wave
+-- attacks it like a lead, and its loss would be filed in that sector.
+do
+  reset_book({})
+  pollution=rising
+  local g=vanilla(400,0,3,36)
+  local wave=gathered(g,10)
+  local factory=f.entity('assembling-machine','assembling-machine-1',450,0,f.player)
+  factory.prototype={is_building=true}
+  arrive(g,100)
+  local c=g.command
+  assert(wave.march==nil and wave.target.kind=='trail' and wave.target.card.id==factory.unit_number,
+    'the building the wave saw did not become its target')
+  assert(wave.target.sector==contacts.sector(factory.position) and wave.dispatch_slots==3)
+  assert(c.type==defines.command.attack_area and c.destination.x==450 and c.radius==16)
+  factory.valid=false
+  waves.dissolve_all('disabled')
+end
+print('PASS the first building a member sees becomes the wave\'s target')
+
+-- No gain: two legs without rising pollution end the trail and the wave walks
+-- home. Twelve legs are the most a march walks out, and the mission deadline
+-- ends it too.
+do
+  reset_book({})
+  pollution=function() return 10 end
+  local g=vanilla(6,0,3,36)
+  local wave=gathered(g,10)
+  assert(wave.march,'a flat field gave no first leg')
+  arrive(g,100)
+  assert(wave.march and wave.phase=='dispatched','the first flat leg ended the march')
+  arrive(g,200)
+  assert(wave.march==nil and wave.phase=='home' and g.command.type==defines.command.go_to_location,
+    'two legs without a gain did not turn the wave home')
+  waves.dissolve_all('disabled')
+
+  pollution=rising
+  g=vanilla(300,0,3,36)
+  wave=gathered(g,10)
+  for leg=2,12 do arrive(g,leg*100) end
+  assert(wave.march and wave.march.trail.out==12,'the march did not walk twelve legs')
+  arrive(g,1300)
+  assert(wave.march==nil and not g.valid,'the thirteenth leg was planned')
+  -- Without a base the way home is out of reach: dissolved in place.
+
+  g=vanilla(300,-200,3,36)
+  wave=gathered(g,10)
+  arrive(g,wave.march.deadline)
+  assert(wave.march==nil and not g.valid,'the mission deadline did not end the march')
+end
+print('PASS no gain, twelve legs or the deadline end the march, and the wave turns home')
+
+-- Trail at water (Review Focus 3): every probe on water or ungenerated gives
+-- no leg; the wave turns home and is never ordered onto water.
+do
+  reset_book({})
+  pollution=rising
+  local function onto_water(g)
+    for _,c in ipairs(g.log) do
+      if c.destination then assert(not water(c.destination),'the wave was ordered onto water') end
+    end
+  end
+  -- Water all around the gathering point: no first leg.
+  water=function(p) return dist(p,{x=8,y=0})>2 and dist(p,home.position)>14 end
+  local g=vanilla(8,0,3,36)
+  local wave=gathered(g,10)
+  assert(wave.march==nil and wave.phase=='home' and g.command.type==defines.command.go_to_location,
+    'a wave at water did not turn home')
+  onto_water(g)
+  waves.dissolve_all('disabled')
+  -- No chunk generated around it after the first leg: the wave turns home.
+  water=function() return false end
+  g=vanilla(10,0,3,36)
+  wave=gathered(g,10)
+  f.map.is_chunk_generated=function() return false end
+  arrive(g,100)
+  assert(wave.march==nil and wave.phase=='home','a wave at ungenerated ground did not turn home')
+  f.map.is_chunk_generated=function() return true end
+  -- Water reached mid-march: only the shore behind it is land.
+  g=vanilla(12,0,3,36)
+  wave=gathered(g,10)
+  local first=g.command.destination
+  water=function(p) return dist(p,first)>2 and dist(p,home.position)>14 end
+  arrive(g,100)
+  assert(wave.march==nil and wave.phase=='home','a wave at water mid-march did not turn home')
+  onto_water(g)
+  water=function() return false end
+  waves.dissolve_all('disabled')
+end
+print('PASS a trail at water turns home and is never ordered onto water')

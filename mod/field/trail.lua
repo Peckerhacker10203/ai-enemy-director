@@ -65,8 +65,10 @@ local function standing(unit,p)
 end
 
 -- The probe point one leg out and its pollution, where the scout can stand.
-local function probe(unit,heading)
-  local p=toward(unit.position,heading,leg)
+-- A leg is 32 tiles unless the caller gives a shorter one: a prober reads
+-- pollution only inside its own sight.
+local function probe(unit,heading,length)
+  local p=toward(unit.position,heading,length)
   if ground(unit,p) then return p,unit.surface.get_pollution(p) end
 end
 
@@ -171,10 +173,10 @@ end
 -- ground, the nearest heading within 60 degrees that has ground (ties: the
 -- left one).
 local veers={0,-30,30,-60,60}
-local function escort_heading(unit,heading)
+local function escort_heading(unit,heading,length)
   for _,veer in ipairs(veers) do
     local h=(heading+veer)%360
-    local p,reading=probe(unit,h)
+    local p,reading=probe(unit,h,length)
     if p then return {heading=h,reading=reading,position=p} end
   end
 end
@@ -185,19 +187,21 @@ end
 -- ground count: when every one of them has a recent loss none is avoided,
 -- and the trip keeps reach + 16 tiles from seen turrets. An escort leaves
 -- along its lost route; with no ground near it, it chooses like a trail.
-function trail.begin(op,routes,tick)
+-- length, 32 tiles by default, is the probe distance and the leg length.
+function trail.begin(op,routes,tick,length)
+  length=length or leg
   local unit=op.scout
   local recent=trail.recent_losses(routes,tick)
   local headings,open={},false
   for i=0,11 do
     local heading=i*30
-    local p,reading=probe(unit,heading)
+    local p,reading=probe(unit,heading,length)
     if p then
       headings[#headings+1]={heading=heading,reading=reading,position=p}
       open=open or not lost(recent,heading)
     end
   end
-  local best=op.spec.kind=='escort' and escort_heading(unit,op.spec.heading)
+  local best=op.spec.kind=='escort' and escort_heading(unit,op.spec.heading,length)
   if not best then
     for _,row in ipairs(headings) do
       if not (open and lost(recent,row.heading)) and (not best or row.reading>best.reading) then best=row end
@@ -264,8 +268,10 @@ end
 -- here (ties: the smaller turn, then the left one); two legs without a gain
 -- end the trip. A leg that comes too close to a seen turret turns by 30, 60
 -- or 90 degrees; when none is acceptable the trip has met a defended line.
--- Only a planned leg counts as a leg and as one without a gain.
-function trail.plan_leg(notes,unit)
+-- Only a planned leg counts as a leg and as one without a gain. length, 32
+-- tiles by default, is the probe distance and the leg length.
+function trail.plan_leg(notes,unit,length)
+  length=length or leg
   local t=notes.trail
   if t.out>=max_legs then return nil,'budget' end
   local mean=course(t)
@@ -274,7 +280,7 @@ function trail.plan_leg(notes,unit)
   for _,angle in ipairs(probes) do
     local heading=(t.heading+angle)%360
     if gap(heading,mean)<=90 then
-      local p,reading=probe(unit,heading)
+      local p,reading=probe(unit,heading,length)
       if p and (not best or reading>best.reading or reading==best.reading and math.abs(angle)<math.abs(best.angle)) then
         best={heading=heading,angle=angle,reading=reading}
       end
@@ -290,7 +296,7 @@ function trail.plan_leg(notes,unit)
   for _,turn in ipairs(turns) do
     local h=(heading+turn)%360
     if gap(h,mean)<=90 then
-      local p=toward(unit.position,h,leg)
+      local p=toward(unit.position,h,length)
       if ground(unit,p) and clear(t,unit.position,p) then
         steer(t,h)
         t.walk={kind='leg',flat=t.flat}
