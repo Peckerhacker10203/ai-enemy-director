@@ -992,3 +992,18 @@ do
   equal(left.assault_until,nil,'the window the assault held on the card it left')
 end
 print('PASS the card an assault leaves no longer holds a lead window for it')
+
+-- Fix round 3, M-2: a clutch must hatch by the last update (5,760), not the
+-- last tick (5,800). At evolution 0.1 a unit takes 339 ticks; income at
+-- 5,460 would buy one due at 5,799, after the assault went.
+do
+  local w=world{credits=8,free=4,maturity=100,evolution=.1}
+  w.step(240)
+  local a=w.assault()
+  for tick=300,5400,60 do w.step(tick) end
+  equal(brood.assault_eggs(a.base),0,'the scene needs no eggs before the income')
+  w.state.credits=w.state.credits+2
+  w.step(5460)
+  equal(brood.assault_eggs(a.base),0,'a clutch due after the last update')
+end
+print('PASS no clutch starts that would hatch after the last update')

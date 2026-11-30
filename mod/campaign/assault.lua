@@ -347,7 +347,8 @@ function assault.update(s,tick,rules,nursery)
           -- not hatch by then.
           local credits=storage.fed_director.credits-reserved
           -- No breeding while the colony holds to defense, as for all brood.
-          if not rules.defense_only then breed(s,a,tick,rules,count,eggs,rules.saving_limit or 0,nursery,credits,last) end
+          -- The last update is the last 60-tick update at or before the last tick (M-2).
+          if not rules.defense_only then breed(s,a,tick,rules,count,eggs,rules.saving_limit or 0,nursery,credits,last-(last-tick)%60) end
           credits=storage.fed_director.credits-reserved
           eggs=brood.assault_eggs(id)
           a.count,a.goal=count,target_size(s,a,tick,rules,count,eggs,nursery,credits)
