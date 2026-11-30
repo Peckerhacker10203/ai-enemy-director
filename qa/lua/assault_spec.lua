@@ -1154,3 +1154,45 @@ do
   equal(counted('assaults_ready'),1,'a ready assault from a 46113f4 save counted ready')
 end
 print('PASS an assault saved ready before counted_ready is counted ready once after a retarget')
+
+-- Fix round 4, N-4 (a): an assault hatches only at the members its card's
+-- estimate saw. With experience on, the target 5002 has a route problem, so
+-- the spitter sibling may not report on it and the estimate sees only the
+-- biter origin. When the problem is gone the sibling counts again, but the
+-- assault does not hatch its slower spitters, which the estimate never saw.
+do
+  local w=world{credits=40,free=-2,maturity=100,experience=true,nests={'biter-spawner','spitter-spawner'}}
+  prototypes.entity['medium-biter']={speed=.24}
+  prototypes.entity['medium-spitter']={speed=.165}
+  w.nests[1].prototype.result_units={MEDIUM_BITER}
+  w.nests[2].prototype.result_units={MEDIUM_SPITTER}
+  w.book.routes={{target=5002,failures=2,seen=200,side='north'}}
+  w.step(240)
+  local a=assert(w.assault(),'no assault on the mixed base')
+  equal(a.card,5002,'the target')
+  w.book.routes={}
+  for tick=300,420,60 do w.step(tick) end
+  assert(brood.assault_eggs(a.base)>0,'the scene needs clutches at the origin')
+  local spitters=storage.fed_brood.assault_jobs[w.nests[2].unit_number]
+  assert(not (spitters and spitters.remaining>0),'the assault hatched at a member its estimate never saw')
+end
+print('PASS an assault hatches only at the members its card\'s estimate saw')
+
+-- Fix round 4, N-4 (b): when the origin nest dies, the assault takes its
+-- card's approach from the sibling, ten tiles east, and the card is estimated
+-- again from there: ceil(150.33 / 0.0825 x 1.4) + 600 = 3,152, not the
+-- 3,146 of the dead origin's route.
+do
+  local w=mixed(40)
+  w.step(240)
+  local a=assert(w.assault(),'no assault on the mixed base')
+  equal(a.march,3146,'the march from the origin')
+  w.nests[1].active=false
+  w.step(300)
+  equal(a.nest,w.nests[2],'the new origin')
+  equal(a.march,3152,'the march estimated again from the new origin')
+  local card
+  for _,c in ipairs(w.book.cards) do if c.id==a.card then card=c end end
+  equal(card.assault_until,240+36000+a.muster+3152+1800,'the window from the new origin')
+end
+print('PASS an assault whose origin dies estimates its card again from its new origin')

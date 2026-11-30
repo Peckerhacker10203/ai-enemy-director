@@ -13,9 +13,11 @@
 --   maximum are small and so is the assault; late in a game they are large.
 -- * Start (R93): only on a card whose window still holds the minimum
 --   gathering time, the muster and the march; in the weakest approach's
---   sector the freshest such card. The muster and march are estimated once
---   per card, at the slowest unit any member may hatch or send and its
---   farthest member, so the card's last tick never moves earlier.
+--   sector the freshest such card. The muster and march are estimated when
+--   the assault aims at a card, at the slowest unit any member may hatch or
+--   send and its farthest member, and again only when its origin nest is
+--   replaced; the assault hatches only at the members that estimate saw, so
+--   a change of units does not move the card's last tick.
 -- * Gathering, like a vanilla attack group (game.map_settings.unit_group,
 --   read at runtime so map settings and other mods apply): an assault gathers
 --   for at least min_group_gathering_time and is ready once its hatching is
@@ -164,10 +166,22 @@ local function countable(s,a,n,tick,rules)
   return n==a.nest or (colonies.raid_allowed(n,tick,rules) and intel.report_allowed(s,n,a.report,tick,rules))
 end
 
-local function breeding_members(s,a,tick,rules)
+local function countable_members(s,a,tick,rules)
   local list={}
   for _,n in ipairs(living_members(s,bases.get(s,a.base))) do
     if countable(s,a,n,tick,rules) then list[#list+1]=n end
+  end
+  return list
+end
+
+-- The members an assault hatches at: those its card's estimate saw (N-4), as
+-- far as they can still be counted.
+local function breeding_members(s,a,tick,rules)
+  local seen={}
+  for _,id in ipairs(a.breeders) do seen[id]=true end
+  local list={}
+  for _,n in ipairs(countable_members(s,a,tick,rules)) do
+    if seen[n.unit_number] then list[#list+1]=n end
   end
   return list
 end
@@ -215,14 +229,18 @@ local function target_size(s,a,tick,rules,count,eggs,nursery,credits)
   return math.min(cap,count+eggs+math.min(room,fundable))
 end
 
--- The muster and the march of the assault's lead for its card, as the lead
--- itself will time them, taken once per card so no later change of units can
--- move its last tick earlier (I-2): the muster until the farthest unit can
--- arrive at the origin from any member that may send units or hatch them
--- (R82), the march by the deadline estimate of its planned route (origin,
--- the gap or approach its card is tied to, the target), both at the group
--- pace of the slowest unit it may march with: its free units, and what any
--- of those members can hatch now or is hatching for it.
+-- The muster and the march of the assault's lead for its card (I-2), taken
+-- when the assault aims at the card and again when its origin nest is
+-- replaced: the muster until the farthest unit can arrive at the origin from
+-- any member that may send units or hatch them (R82), the march by the
+-- deadline estimate a mission takes for its planned route (origin, the gap
+-- or approach its card is tied to, the target; x1.4 + 600, longer than the
+-- straight walk a lead's capacity check times against its card's
+-- freshness), both at the group pace of the slowest unit it may march with:
+-- its free units, and what any of those members can hatch now or is
+-- hatching for it. The members it saw are the only ones the assault hatches
+-- at. A unit freed later, or a slower unit that evolution opens to those
+-- members, can still be slower than the estimate.
 local function estimate(s,a,tick,rules,units)
   local origin=a.nest.position
   local speed,far=math.huge,0
@@ -230,7 +248,9 @@ local function estimate(s,a,tick,rules,units)
     speed=math.min(speed,u.prototype.speed)
     far=math.max(far,math.sqrt((u.position.x-origin.x)^2+(u.position.y-origin.y)^2))
   end
-  for _,n in ipairs(breeding_members(s,a,tick,rules)) do
+  local breeders={}
+  for _,n in ipairs(countable_members(s,a,tick,rules)) do
+    breeders[#breeders+1]=n.unit_number
     for _,name in ipairs(brood.assault_spawn(n,a.base)) do speed=math.min(speed,prototypes.entity[name].speed) end
     far=math.max(far,math.sqrt((n.position.x-origin.x)^2+(n.position.y-origin.y)^2))
   end
@@ -238,7 +258,7 @@ local function estimate(s,a,tick,rules,units)
   local path={origin}
   if a.via then path[#path+1]=a.via end
   path[#path+1]=a.report.position
-  return deadlines.muster_walk(far,pace),pace and deadlines.at(deadlines.length(path),pace,0) or 0
+  return deadlines.muster_walk(far,pace),pace and deadlines.at(deadlines.length(path),pace,0) or 0,breeders
 end
 
 -- The estimate an approach would take as the assault's card.
@@ -247,26 +267,39 @@ local function estimate_for(s,a,v,tick,rules,units)
 end
 
 -- The assault takes the approach v (R77 at its start, R90 on a retarget,
--- R93 on a re-aim): its card, target, sector, origin, route, the floor its
--- seen fire sets and the muster and march estimated for it. The card it
--- leaves no longer holds a lead window for it (M-1).
-local function aim(s,a,v,exposure,rules,muster,march)
+-- R93 on a re-aim, N-4 when its origin is replaced): its card, target,
+-- sector, origin, route, the floor its seen fire sets and the muster, march
+-- and members estimated for it. The card it leaves no longer holds a lead
+-- window for it (M-1).
+local function aim(s,a,v,exposure,rules,muster,march,breeders)
   local left=card_of(s,a)
   if left then left.assault_until=nil end
   a.card,a.target_name,a.sector,a.nest,a.report,a.front=v.contact_id,v.report.name,contacts.sector(v.report.position),v.nest,v.report,v.front
   a.via=v.final_position and {x=v.position.x,y=v.position.y}
   a.exposure,a.floor=exposure,math.min(math.max(7,exposure),rules.saving_limit)
-  a.muster,a.march=muster,march
+  a.muster,a.march,a.breeders=muster,march,breeders
+end
+
+-- The assault aims at v and counts its free units for it: the units it
+-- claimed before are released, and the card is estimated from the units it
+-- counts now, before the update decides on it (N-2). A ready assault gathers
+-- again, so the last-update rules judge it against its new estimate and
+-- floor (I-1); it was counted ready once.
+local function retake(s,a,v,exposure,tick,rules,claimed,cache)
+  aim(s,a,v,exposure,rules)
+  for _,u in ipairs(a.claims or {}) do claimed[u]=nil end
+  local count,units=free(s,a,tick,rules,claimed,cache)
+  a.muster,a.march,a.breeders=estimate(s,a,tick,rules,units)
+  if a.state=='ready' then a.state,a.ready='gathering',nil end
+  return count,units
 end
 
 -- An assault aims at its sector, not at one entity (R90). When its card
 -- leaves the base book (the target was found missing), it turns to the
 -- freshest card the base holds in the same sector, or else to the base's
 -- weakest approach into seen fire. It keeps its units, eggs, gathering clock
--- and accounting; the last-update rule then follows the new card. Its free
--- units are counted again for the new card, before the card is estimated
--- and the update decides on it. Nil when neither exists: the assault is
--- cancelled.
+-- and accounting; the last-update rule then follows the new card. Nil when
+-- neither exists: the assault is cancelled.
 local function retarget(s,a,base,tick,rules,claimed,cache)
   local n=living_members(s,base)[1]
   local v,exposure=intel.sector_approach(s,n,tick,rules,a.sector)
@@ -275,15 +308,20 @@ local function retarget(s,a,base,tick,rules,claimed,cache)
     if not (v and v.report and exposure>0) then return end
   end
   if not colonies.raid_allowed(v.nest,tick,rules) then return end
-  aim(s,a,v,exposure,rules)
-  for _,u in ipairs(a.claims or {}) do claimed[u]=nil end
-  local count,units=free(s,a,tick,rules,claimed,cache)
-  a.muster,a.march=estimate(s,a,tick,rules,units)
-  -- A ready assault gathers again, so the last-update rules judge it against
-  -- its new card and floor (I-1); it was counted ready once.
-  if a.state=='ready' then a.state,a.ready='gathering',nil end
+  local count,units=retake(s,a,v,exposure,tick,rules,claimed,cache)
   a.retargets=(a.retargets or 0)+1
   return card_of(s,a),count,units
+end
+
+-- When its origin nest dies or goes dormant, the assault takes its card's
+-- approach from the origin the base now sends it from, and the card is
+-- estimated again from there (N-4). A card that yields no approach from a
+-- member that may raid keeps its estimate; it ends as any card does.
+local function reorigin(s,a,base,tick,rules,claimed,cache,count,units)
+  local v,exposure=intel.sector_approach(s,living_members(s,base)[1],tick,rules,a.sector,
+    function(_,_,card) return card.id==a.card end)
+  if not (v and colonies.raid_allowed(v.nest,tick,rules)) then return count,units end
+  return retake(s,a,v,exposure,tick,rules,claimed,cache)
 end
 
 -- The last tick the card's window still takes the muster and the march: the
@@ -302,13 +340,14 @@ local function reaim(s,a,base,tick,rules,unit_group,units)
   local timed={}
   local function holds(v,_,card)
     if card.id==a.card then return false end
-    local muster,march=estimate_for(s,a,v,tick,rules,units)
-    timed[card.id]={muster,march}
+    local muster,march,breeders=estimate_for(s,a,v,tick,rules,units)
+    timed[card.id]={muster,march,breeders}
     return tick+60<=last_tick(card,a.started,unit_group,muster,march)
   end
   local v,exposure=intel.sector_approach(s,living_members(s,base)[1],tick,rules,a.sector,holds)
   if not (v and v.report and colonies.raid_allowed(v.nest,tick,rules)) then return end
-  aim(s,a,v,exposure,rules,timed[v.contact_id][1],timed[v.contact_id][2])
+  local e=timed[v.contact_id]
+  aim(s,a,v,exposure,rules,e[1],e[2],e[3])
   a.reaims=(a.reaims or 0)+1
   return true
 end
@@ -351,15 +390,18 @@ function assault.update(s,tick,rules,nursery)
     if a.state=='launched' then track(s,a,tick)
     elseif not base or #living_members(s,base)==0 then cancel(s,a,tick,'base')
     else
-      if not (a.nest.valid and a.nest.active) then a.nest=living_members(s,base)[1] end
+      local moved=not (a.nest.valid and a.nest.active)
+      if moved then a.nest=living_members(s,base)[1] end
       local count,units=free(s,a,tick,rules,claimed,cache)
       local card=card_of(s,a)
-      if not card then card,count,units=retarget(s,a,base,tick,rules,claimed,cache) end
+      if not card then card,count,units=retarget(s,a,base,tick,rules,claimed,cache)
+      elseif moved then count,units=reorigin(s,a,base,tick,rules,claimed,cache,count,units) end
       if not card then cancel(s,a,tick,'target')
       elseif tick-card.seen>bases.report_ticks then cancel(s,a,tick,'stale')
       else
-        -- Assaults from before the estimate was kept per card take it now.
-        if not a.march then a.muster,a.march=estimate(s,a,tick,rules,units) end
+        -- Assaults from before the estimate and its members were kept per
+        -- card take them now.
+        if not a.breeders then a.muster,a.march,a.breeders=estimate(s,a,tick,rules,units) end
         local last
         last,card.assault_until=last_tick(card,a.started,unit_group,a.muster,a.march)
         local eggs=brood.assault_eggs(id)
@@ -434,8 +476,8 @@ function assault.consider(s,tick,rules)
       local function holds(w,fire,card)
         if fire<=0 or not w.report then return false end
         local _,units=fronts.capacity(s,w.nest,w.report,tick,counting_rules(rules,{}),cache,w.front)
-        local muster,march=estimate_for(s,{base=id},w,tick,rules,units)
-        timed[card.id]={muster,march}
+        local muster,march,breeders=estimate_for(s,{base=id},w,tick,rules,units)
+        timed[card.id]={muster,march,breeders}
         return tick+game.map_settings.unit_group.min_group_gathering_time<=last_tick(card,tick,game.map_settings.unit_group,muster,march)
       end
       -- Only a base whose weakest approach lies in seen fire assaults; an
@@ -446,7 +488,8 @@ function assault.consider(s,tick,rules)
       if v and colonies.raid_allowed(v.nest,tick,rules) then
         root=state()
         local a={base=id,started=tick,state='gathering',ranged=0,melee=0}
-        aim(s,a,v,exposure,rules,timed[v.contact_id][1],timed[v.contact_id][2])
+        local e=timed[v.contact_id]
+        aim(s,a,v,exposure,rules,e[1],e[2],e[3])
         root.bases[id]=a
         funnel.count('assaults_started',1,'lead')
       end
