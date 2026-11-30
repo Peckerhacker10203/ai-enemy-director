@@ -56,7 +56,7 @@ The Director keeps the map's native attack pacing by default. Two optional setti
 - The green **reserve spitter** has a medium spitter's reach. From 30% evolution, a nest short of ranged attackers can hatch a clutch of four. An early, supplied gun turret outranges it.
 - The amber **runner biter** has 30% more speed and 20% less health than a big biter.
 - The blue **armored biter** has 45% more health and 20% less speed.
-- The violet **siege spitter** is a slower big spitter with longer reach, from 80% evolution and only with **Allow siege brood** enabled. A warning announces its range before the first eggs can hatch.
+- The violet **siege spitter** is a slower big spitter with longer reach, from 80% evolution and only with **Allow siege brood** enabled. A warning announces its range at least 90 seconds before the first eggs can hatch. On Hard and Nightmare with a supported combat mod, **Siege Range II** adds two tiles of reach, subject to a fresh counter-turret check.
 
 A variant unlocks only when every hostile player force can field a stationary turret that outranges it by at least two tiles. Your exposed outpost may still need that turret, ammunition and power. A turret whose manual priority list covers only the parent species may pass over the new brood: select the turret and run `/enemy-director-target-families`, or bind **Include enemy variants in selected turret priorities**. It extends the existing priorities and preserves circuit-controlled lists.
 
