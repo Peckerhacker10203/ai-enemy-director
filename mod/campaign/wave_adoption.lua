@@ -14,7 +14,7 @@ local map_rules=require('campaign.map_rules')
 local units=require('campaign.brood_units')
 local brood=require('campaign.brood')
 local ordered=require('field.ordered')
-local adoption={spawner_radius=32,base_radius=64}
+local adoption={spawner_radius=32,base_radius=64,free_ticks=60}
 
 local SPAWNER_RADIUS,BASE_RADIUS=adoption.spawner_radius,adoption.base_radius
 
@@ -50,24 +50,35 @@ function adoption.eligible(group,options)
   return true
 end
 
+-- A unit with no party to go back to leaves the group as a free unit: a scout
+-- is released to its nest, any other unit stands for 60 ticks and is then
+-- idle for vanilla.
+local function free(unit,tick)
+  if adoption.is_scout(unit.name) then return brood.release(unit,tick) end
+  unit.commandable.set_command{type=defines.command.stop,ticks_to_wait=adoption.free_ticks,
+    distraction=defines.distraction.by_enemy}
+end
+
 -- A unit that belongs to reconnaissance or another Director party is kept out
 -- of waves: one with a script-driven party group stays with it; one pledged
--- to a party is given a group command back to that party's group; a scout
--- pledged to no party is released to its nest. True when the unit was kept out.
--- is_wave(group) names the commanded waves, whose script flag is never read.
+-- to a party is given a group command back to that party's group, or leaves
+-- as a free unit when that group is gone; a scout pledged to no party leaves
+-- as a free unit. True when the unit was kept out. is_wave(group) names the
+-- commanded waves, whose script flag is never read.
 function adoption.guard(unit,tick,is_wave)
   local parent=unit.commandable.parent_group
   if parent and parent.valid and not is_wave(parent) and parent.is_script_driven then return true end
   local party=groups.pledged(unit.unit_number)
   if party then
     local home=party.group
-    if home and home.valid and home~=parent then
+    if not (home and home.valid) then free(unit,tick)
+    elseif home~=parent then
       unit.commandable.set_command{type=defines.command.group,group=home,use_group_distraction=true}
     end
     return true
   end
   if adoption.is_scout(unit.name) then
-    brood.release(unit,tick)
+    free(unit,tick)
     return true
   end
   return false

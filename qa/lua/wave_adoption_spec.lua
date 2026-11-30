@@ -162,6 +162,44 @@ do
 end
 print('PASS recon units go back to their party in the same tick and never join a wave')
 
+-- A pledged unit whose party group is gone leaves as a free unit: a scout is
+-- released to its nest, another unit stands briefly and is then idle; neither
+-- joins the wave.
+do
+  local orphan,scout,fighter=unit(home),unit(home,'fed-scout-biter-2'),unit(home)
+  local lost=f.map.create_unit_group{position={x=5,y=0},force=f.enemy}
+  lost.destroy()
+  s.missions={[lost.unique_id]={id=lost.unique_id,group=lost,
+    recruits={[orphan.unit_number]=true,[scout.unit_number]=true}}}
+  local wave=gathered(vanilla{orphan,scout,fighter},34)
+  assert(wave and table_size(wave.members)==1 and wave.members[fighter.unit_number],'an orphaned recruit joined the wave')
+  local c=orphan.commandable.command
+  assert(not orphan.commandable.parent_group and c.type==defines.command.stop and c.ticks_to_wait==adoption.free_ticks,
+    'an orphaned recruit was not freed')
+  assert(not scout.commandable.parent_group and scout.commandable.command.type==defines.command.stop,
+    'an orphaned scout was not released to its nest')
+  s.missions={}
+end
+print('PASS a recruit whose party is gone leaves the gathered group as a free unit')
+
+-- Outside Director command (reference mode here) the guard leaves the units
+-- the engine adds to vanilla groups alone.
+do
+  local escort,scout=unit(home),unit(home,'fed-scout-biter-1')
+  local party=f.map.create_unit_group{position={x=5,y=0},force=f.enemy}
+  s.missions={[party.unique_id]={id=party.unique_id,group=party,recruits={[escort.unit_number]=true}}}
+  settings.global['fed-reference-mode'].value=true
+  local gathering=vanilla{unit(home)}
+  for _,u in ipairs{escort,scout} do
+    gathering.add_member(u)
+    waves.unit_added{group=gathering,unit=u,tick=35}
+    assert(u.commandable.parent_group==gathering and u.commandable.command==nil,'reference mode moved a unit')
+  end
+  settings.global['fed-reference-mode'].value=false
+  s.missions={}
+end
+print('PASS the recon guard stays off while the Director does not command')
+
 -- Base: the group's spawner is registered; with none, the nearest spawner
 -- within 32 tiles of the gathering position; the wave's base is the nearest
 -- anchor within 64 tiles, or none.

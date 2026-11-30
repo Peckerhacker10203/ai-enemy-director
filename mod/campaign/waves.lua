@@ -60,6 +60,14 @@ function waves.slots(entity)
   return row and row.slots or 1
 end
 
+-- Why the Director does not command waves now, or nil when it does.
+local function off_reason(options)
+  local nauvis=game.surfaces.nauvis
+  if not (options and options.enabled and options.recruitment=='free-units') or game.simulation then return 'disabled' end
+  if options.reference then return 'reference' end
+  if not nauvis or nauvis.peaceful_mode then return 'peaceful' end
+end
+
 local function count(reason)
   local released=waves.state().released
   released[reason]=(released[reason] or 0)+1
@@ -262,10 +270,10 @@ function waves.unit_removed(event)
   if wave then lose(wave,event.unit) end
 end
 
--- A recon unit the engine adds to a group goes back to its party; any other
--- unit joining a wave is tracked.
+-- While the Director commands, a recon unit the engine adds to a group goes
+-- back to its party; any other unit joining a wave is tracked.
 function waves.unit_added(event)
-  if adoption.guard(event.unit,event.tick,waves.is_wave) then return end
+  if not off_reason(map_rules.get()) and adoption.guard(event.unit,event.tick,waves.is_wave) then return end
   local wave=wave_of(event.group)
   if not wave or wave.members[event.unit.unit_number] then return end
   wave.members[event.unit.unit_number]=true
@@ -301,11 +309,7 @@ end
 -- reference mode, on a Nauvis outside peaceful mode. Otherwise every wave is
 -- dissolved in place in this tick with the reason, and false is returned.
 function waves.switch(options)
-  local nauvis=game.surfaces.nauvis
-  local reason
-  if not (options and options.enabled and options.recruitment=='free-units') or game.simulation then reason='disabled'
-  elseif options.reference then reason='reference'
-  elseif not nauvis or nauvis.peaceful_mode then reason='peaceful' end
+  local reason=off_reason(options)
   if not reason then return true end
   if storage.fed_waves and next(storage.fed_waves.records) then waves.dissolve_all(reason) end
   return false
