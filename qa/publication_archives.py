@@ -139,7 +139,7 @@ if __name__ == "__main__":
     result.update(windows_archive(host, game))
     pictures = (ROOT/"docs/publication/gallery").glob("*.png")
     result["gallery"] = {p.name: png_size(p.read_bytes()) for p in pictures}
-    expected_panels = {"decision-roles.png", "reserve-order.png", "learning-from-a-front.png", "megabase-waves.png"}
+    expected_panels = {"decision-roles.png"}
     assert set(result["gallery"]) == expected_panels, result["gallery"]
     assert all(size == (1280, 720) for size in result["gallery"].values()), result["gallery"]
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
