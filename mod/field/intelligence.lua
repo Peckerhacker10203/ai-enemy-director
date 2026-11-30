@@ -1106,6 +1106,10 @@ function intel.step(s,op,unit,tick,arrived,rules)
     return deliver_home(s,book,base.anchor,notes,op,tick,learn)
   end
   if v.kind=="relay" then
+    -- A relay stopped short of its receiver delivers nothing from afar.
+    if notes.standoff and not arrival.reached(op,v.position,true) then
+      return {outcome="failure",reason="Relay route failed"}
+    end
     if deliver_relay(s,op,tick,learn) then return {outcome="success",reason="Dated report delivered to neighboring nest"} end
     return {outcome="failure",reason="Receiver or dated report expired"}
   end

@@ -159,6 +159,21 @@ do
 end
 print("PASS a lead without a dated report confirms its target on sight")
 
+-- A relay held at a stand-off short of its receiver ends as a failed route
+-- and delivers nothing from afar (review M2).
+do
+  local s,u,op=fixture()
+  op.spec={source="intel",nest=n,kind="relay",position=point(200),id="relay:40:far",label="relay",limit=1,
+    receiver={valid=true,unit_number=999,position=point(200)},payload={id=1,seen=0}}
+  intel.begin(s,op,0)
+  op.field_notes.standoff=point(100)
+  op.destination=point(100)
+  u.position=point(100)
+  local r=step(s,op,u,60,true)
+  assert(r and r.outcome=="failure" and r.reason=="Relay route failed","a relay delivered from its stand-off")
+end
+print("PASS a relay stopped short of its receiver delivers nothing")
+
 -- Mid-route: no number of minor sightings ends the walk. An unguarded
 -- worthwhile objective does.
 do
@@ -185,7 +200,8 @@ do
   u.position=point(30)
   -- R79: the walk may stop at a stand-off outside the guns' reach + 8; it does not end.
   local r=step(s,op,u,60,false)
-  assert(op.field_notes.stage=="out" and (not r or r.position and op.field_notes.standoff),"A guarded plant should not end the walk")
+  assert(op.field_notes.stage=="out" and r and r.position and op.field_notes.standoff and dist(r.position,op.field_notes.standoff)==0,
+    "A guarded plant should stop the walk at a stand-off, not end it")
   local cards=op.field_notes.cards
   assert(#cards==1 and cards[1].id==solar.unit_number and cards[1].guns==2,
     "Expected one guarded plant card, got "..table.concat(ids(cards),","))
@@ -196,7 +212,8 @@ do
   gun(44,6);gun(46,6);gun(48,6)
   u.position=point(30)
   local r=step(s,op,u,60,false)
-  assert((not r or r.position and op.field_notes.standoff) and op.field_notes.stage=="out" and #op.field_notes.cards==0)
+  assert(r and r.position and op.field_notes.standoff and dist(r.position,op.field_notes.standoff)==0
+    and op.field_notes.stage=="out" and #op.field_notes.cards==0,"A gun cluster should stop the walk at a stand-off")
   local seen=op.field_notes.defenses
   assert(#seen==3,"Expected one sighting per turret")
   for _,row in ipairs(seen) do
