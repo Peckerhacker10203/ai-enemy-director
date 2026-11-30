@@ -344,6 +344,13 @@ do
   for _,c in ipairs(intel.propose(w.s,other,300,w.rules)) do if c.kind=='lead' and c.contact_id==6001 then v=c end end
   assert(v,'no lead for the second assault card')
   equal(fronts.lead_capacity(w.s,v,300,w.offer(300),{}),0,'the ready assault lead counted units another assault claimed')
+  -- The first assault is cancelled in the next pass: it no longer claims its
+  -- units for the second in that same pass (review M4).
+  second.state='gathering'
+  first.state,first.started='ready',360-60000
+  w.step(360)
+  assert(not storage.fed_assaults.bases[first.base],'the scene needs the first assault cancelled')
+  assert(second.count>0,'a cancelled assault kept its units from the next one in the same pass')
 end
 print('PASS concurrent assaults keep each other\'s booking credits and claimed units')
 

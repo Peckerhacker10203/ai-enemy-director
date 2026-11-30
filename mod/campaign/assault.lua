@@ -275,7 +275,9 @@ function assault.update(s,tick,rules,nursery)
           end
         elseif tick>card.assault_until then cancel(s,a,tick,'expired')
         else a.count=count end
-        reserved=reserved+count+eggs
+        -- An assault cancelled in this pass reserves nothing and claims no unit.
+        if root.bases[id]==a then reserved=reserved+count+eggs
+        else for _,n in ipairs(a.claims or {}) do claimed[n]=nil end end
       end
     end
   end
