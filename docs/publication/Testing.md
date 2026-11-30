@@ -56,8 +56,10 @@ The scout-loop case and the whole suite require `--previous-package`: its `save-
 | `blocked-path` | A failed order is re-issued twice, then the scout returns. |
 | `lost-routes` | After a loss the next offer avoids the heading; after the second, an escorted mission is offered. |
 | `perimeter-gap` | A scout follows a turret line, reports its 30-tile undefended stretch and the target behind it, and sees no deeper behind each turret type than reach + 8 allows. |
+| `gap-raid` | A lead through the scouted gap fights on its way to the gap only with an area that stays outside every seen turret's reach, attacks an unscouted turret that fires on it, and scores paid hits on the target behind the gap; no scout is lost. |
 | `end-to-end` | A chosen lead musters, departs, confirms its target and scores paid hits on it. |
 | `stock-starvation` | With no scouts in stock and every reconnaissance taken, the minimum stock still hatches and a trail follows. |
+| `hatch-ground` | A scout clutch hatches in its nest's spawning area, never across a water channel beside the nest. |
 | `save-011` | A 0.11 save with a scout in flight and booked fronts loads and continues. |
 
 Other scenarios cover breaches, turret reactions, brood and counter-turret fairness, native pacing, recruitment, multi-front raids and settings. `qa/compat_mods_matrix.py` loads and reloads saves with every supported combat-mod combination, including the expected errors for missing dependencies.

@@ -641,11 +641,13 @@ local function reach(name)
   local attack=p and p.attack_parameters
   return attack and attack.range
 end
-function perimeter_gap.setup(tick)
-  local o={x=3856,y=3888}
+-- The defended line of 6b and 6c: a nest with the given neighbors, a turret
+-- line 160 tiles north with one undefended 30-tile stretch, the objective
+-- behind it, and a plume rising toward the far side of the gap.
+local function defended_line(o,extra)
   local s=prepare(o,-240,-260,320,48)
   local line=-160
-  local nest,cluster=nest_with(s,o,0)
+  local nest,cluster=nest_with(s,o,extra)
   local segments={}
   local function segment(name,from,to,spacing)
     local row={name=name,reach=reach(name),turrets={}}
@@ -684,18 +686,6 @@ function perimeter_gap.setup(tick)
   segment('gun-turret',resume,resume+120,8)
   local middle=(gap_from+gap_to)/2
   local objective=build(s,'solar-panel',at(o,middle,line-28))
-  -- Behind every tested stretch: a marker the scout must never see, and,
-  -- where the visible depth 40 - (reach + 8) exceeds 3 tiles, a marker it may
-  -- see inside that depth (none behind the flamethrower stretch, depth 2).
-  for _,row in ipairs(tested) do
-    local depth=vision-(row.reach+margin)
-    local mid=(row.from+row.to)/2
-    if depth>3 then row.shallow=build(s,'solar-panel',at(o,mid,line-depth+2)) end
-    row.deep=build(s,'solar-panel',at(o,mid,line-depth-6))
-    row.depth=depth
-  end
-  stock_scouts(nest,2)
-  director(12,3)
   -- The plume rises toward the far side of the gap.
   local cx,cy=math.floor(o.x/32),math.floor(o.y/32)
   local gx,gy=math.floor((o.x+middle)/32),math.floor((o.y+line-40)/32)
@@ -707,7 +697,33 @@ function perimeter_gap.setup(tick)
     end
   end
   return {nest=nest,cluster=cluster,o=o,line=line,segments=segments,tested=tested,objective=objective,gap={from=gap_from,to=gap_to},
-    stage='recon',cells=cells,seen={},nearest={},shallow_in_sight={}}
+    stage='recon',cells=cells},s
+end
+
+-- The weak point the trip's base filed in the stretch, if any.
+local function filed_gap(book,q)
+  for _,w in ipairs(book.weak_points or {}) do
+    local x=w.position.x-q.o.x
+    if w.span>=24 and x>=q.gap.from-4 and x<=q.gap.to+4 then return w end
+  end
+end
+
+function perimeter_gap.setup(tick)
+  local q,s=defended_line({x=3856,y=3888},0)
+  -- Behind every tested stretch: a marker the scout must never see, and,
+  -- where the visible depth 40 - (reach + 8) exceeds 3 tiles, a marker it may
+  -- see inside that depth (none behind the flamethrower stretch, depth 2).
+  for _,row in ipairs(q.tested) do
+    local depth=vision-(row.reach+margin)
+    local mid=(row.from+row.to)/2
+    if depth>3 then row.shallow=build(s,'solar-panel',at(q.o,mid,q.line-depth+2)) end
+    row.deep=build(s,'solar-panel',at(q.o,mid,q.line-depth-6))
+    row.depth=depth
+  end
+  stock_scouts(q.nest,2)
+  director(12,3)
+  q.seen,q.nearest,q.shallow_in_sight={},{},{}
+  return q
 end
 -- Distance from p to the line stretch of a tested row.
 local function stretch_gap(q,row,p)
@@ -766,11 +782,7 @@ function perimeter_gap.update(q,tick)
     check(kind_count(status,'recon_returned','trail')==1,'the scout did not return home',status)
     check(q.probed,'the scout never followed the defended line')
     local book=bases.book(s,q.nest)
-    local gap
-    for _,w in ipairs(book.weak_points or {}) do
-      local x=w.position.x-q.o.x
-      if w.span>=24 and x>=q.gap.from-4 and x<=q.gap.to+4 then gap=w end
-    end
+    local gap=filed_gap(book,q)
     check(gap,'the undefended stretch was not reported as a weak point',book.weak_points)
     local behind=card(book,q.objective.unit_number)
     check(behind and behind.delivered,'the objective behind the gap was not reported',book.cards)
@@ -793,6 +805,160 @@ function perimeter_gap.update(q,tick)
       or 'not covered on the base game: rocket-turret needs Space Age'
     pass{weak_point={x=gap.position.x-q.o.x,span=gap.span},objective=behind.id,depths=depths,
       gun_depth='Lua spec only',rocket_depth=rocket,ended=notes.trail.ended,ticks=tick-q.start}
+  end
+end
+
+-- 6c. A gap raid (R86, R89): on the line of 6b a trail scout files the gap
+-- and the objective behind it, and a fixture controller chooses the lead
+-- through the gap. On the leg to the gap the group fights with attack_area
+-- whose radius never reaches into the reach of a turret the base has seen,
+-- and it answers fire there: an unscouted gun turret on its way opens fire
+-- and the group attacks it. No member enters seen reach on that leg. The
+-- objective behind the gap is hit and the hits are paid to the lead. No scout
+-- is lost. A weak point lies at least 8 + 12 tiles outside the reach of every
+-- turret covering its line, so its leg keeps the full radius 16 here; the
+-- narrower radius of R86 comes only from seen turrets off the line.
+local gap_raid={}
+function gap_raid.setup(tick)
+  local q,s=defended_line({x=-4880,y=4912},3)
+  stock_scouts(q.nest,2)
+  local d=director(40,3)
+  d.maturity=100
+  q.leg={commands=0,radius={},clearance=math.huge,closest={},states={}}
+  return q
+end
+-- Distance from p to the reach of a seen turret (negative inside it).
+local function outside_reach(p,t) return distance(p,t.position)-t.reach end
+function gap_raid.update(q,tick)
+  local s=engagements.state()
+  local d=storage.fed_director
+  d.credits=math.max(d.credits,40)
+  plume(game.surfaces.nauvis,q.cells)
+  if q.stage=='recon' then
+    local id=pick('^trail:'..q.nest.unit_number..':')
+    if id then q.trail,q.stage=id,'out' end
+  elseif q.stage=='out' then
+    local op,mid=mission(q.trail)
+    if op then q.op,q.mid,q.scout,q.stage=op,mid,op.scout,'trip' end
+  elseif q.stage=='trip' then
+    if follow(q) then return end
+    local status=counts()
+    check(kind_count(status,'recon_returned','trail')==1 and q.scout.valid,'the trail scout did not return home',status)
+    local book=bases.book(s,q.nest)
+    local gap=filed_gap(book,q)
+    check(gap,'the undefended stretch was not reported as a weak point',book.weak_points)
+    local behind=card(book,q.objective.unit_number)
+    check(behind and behind.delivered and behind.weak_point,'the objective behind the gap was not reported through it',behind)
+    q.weak_point,q.stage={x=gap.position.x-q.o.x,y=gap.position.y-q.o.y,span=gap.span},'lead'
+  elseif q.stage=='lead' then
+    local target=q.objective.unit_number
+    local id=pick('^lead:',function(id)
+      return tonumber(id:match('^lead:%d+:(%d+):'))==target and id:find(':via:',1,true)~=nil
+    end)
+    if id then q.lead,q.stage=id,'lead-out' end
+  elseif q.stage=='lead-out' then
+    local op,mid=mission(q.lead)
+    if op then
+      check(op.spec.final_position and op.spec.approach and op.spec.approach.weak_point,'the lead does not march through the gap',op.spec)
+      check(d.booked[mid]~=nil and d.recon_booked[mid]==nil,'the lead was not booked as a front',d.booked)
+      -- The turrets the base has seen, as the gap leg's command reads them.
+      q.seen_turrets={}
+      for _,t in ipairs(bases.book(s,q.nest).defenses) do
+        q.seen_turrets[#q.seen_turrets+1]={name=t.name,position={x=t.position.x,y=t.position.y},reach=t.reach}
+      end
+      check(#q.seen_turrets>0,'the base has seen no turret of the line')
+      q.op,q.mid,q.size,q.mustered,q.stage=op,mid,op.cost,op.large_lead==true,'gap'
+    end
+  elseif q.stage=='gap' then
+    local marching=follow(q)
+    local op=q.op
+    check(marching,'the lead ended on its way to the gap',q.leg.last)
+    if op.field_notes.next_position then
+      q.leg.ended=tick-q.start
+      check(q.leg.commands>0,'the gap leg was never commanded to fight')
+      check(q.picket and (q.picket_fired or 0)>0,'the unscouted turret never fired on the gap leg',q.picket_state)
+      check(q.answered,'the group did not answer fire on the gap leg',q.picket_state)
+      q.stage='goal'
+      return
+    end
+    local g=op.group
+    if not g.valid then return end
+    local cmd=g.command
+    if cmd and cmd.type==defines.command.attack_area then
+      local clearance=math.huge
+      for _,t in ipairs(q.seen_turrets) do clearance=math.min(clearance,outside_reach(cmd.destination,t)) end
+      check(cmd.radius<=clearance,'the gap leg command reaches into seen turret reach',{radius=cmd.radius,clearance=clearance})
+      check(cmd.distraction==defines.distraction.by_enemy,'the gap leg does not answer fire',{distraction=cmd.distraction})
+      q.leg.commands=q.leg.commands+1
+      q.leg.radius[tostring(cmd.radius)]=true
+      q.leg.clearance=math.min(q.leg.clearance,clearance)
+      q.leg.destination={x=cmd.destination.x-q.o.x,y=cmd.destination.y-q.o.y}
+      -- The unscouted turret: 30 tiles ahead of the group on its way, five
+      -- to the side, at least 50 tiles short of the gap, one magazine.
+      local to=distance(g.position,cmd.destination)
+      if not q.picket and to>=90 then
+        local f=30/to
+        local ux,uy=(cmd.destination.x-g.position.x)/to,(cmd.destination.y-g.position.y)/to
+        local p={x=g.position.x+(cmd.destination.x-g.position.x)*f-uy*5,y=g.position.y+(cmd.destination.y-g.position.y)*f+ux*5}
+        p=game.surfaces.nauvis.find_non_colliding_position('gun-turret',p,8,1)
+        check(p,'no ground for the unscouted turret')
+        q.picket=build(game.surfaces.nauvis,'gun-turret',p,'player')
+        q.picket.insert{name='firearm-magazine',count=1}
+        q.picket_state={placed=tick-q.start,at={x=p.x-q.o.x,y=p.y-q.o.y}}
+      end
+    end
+    q.leg.states[tostring(g.state)]=true
+    check(op.field_notes.stage=='out','the lead turned home on its way to the gap',q.leg.last)
+    if op.command_point then
+      q.leg.last={tick=tick-q.start,stage=op.field_notes.stage,state=g.state,command=cmd and cmd.type,walked=op.walk_completed,
+        centre=distance(g.position,op.command_point),carrier=op.scout.valid and distance(op.scout.position,op.command_point) or nil,
+        members=#g.members}
+    end
+    if q.picket then
+      if q.picket.valid then
+        local stack=q.picket.get_inventory(defines.inventory.turret_ammo)[1]
+        local ammo=stack.valid_for_read and stack.ammo or 0
+        local health=q.picket.health
+        if ammo<10 and not q.picket_fired then q.picket_fired=tick-q.start end
+        if health<q.picket.max_health then q.answered=q.answered or tick-q.start end
+        q.picket_state.health,q.picket_state.ammo=health,ammo
+      else
+        q.answered=q.answered or tick-q.start
+        q.picket_fired=q.picket_fired or tick-q.start
+        q.picket_state.destroyed=q.picket_state.destroyed or tick-q.start
+      end
+    end
+    for _,u in ipairs(g.members) do
+      for i,t in ipairs(q.seen_turrets) do
+        q.leg.closest[i]=math.min(q.leg.closest[i] or math.huge,outside_reach(u.position,t))
+      end
+    end
+  elseif q.stage=='goal' then
+    local marching=follow(q)
+    local op=s.operations[q.mid]
+    if op and op.objective==q.objective then q.stage='attack' q.adopted=tick-q.start return end
+    check(marching,'the lead ended without handing over to an attack')
+  elseif q.stage=='attack' then
+    local status=counts()
+    if kind_count(status,'paid_objective_hits','lead')>0 then
+      local lost=0
+      for _,row in pairs(status.by_kind.recon_lost or {}) do lost=lost+row end
+      check(lost==0 and q.scout.valid,'a scout was lost',status.by_kind.recon_lost)
+      local closest,near={},math.huge
+      for i,t in ipairs(q.seen_turrets) do
+        closest[#closest+1]={turret=t.name,x=t.position.x-q.o.x,y=t.position.y-q.o.y,outside_reach=q.leg.closest[i]}
+        near=math.min(near,q.leg.closest[i] or math.huge)
+      end
+      check(near>0,'a member walked into seen turret reach on the gap leg',closest)
+      local radii={}
+      for r in pairs(q.leg.radius) do radii[#radii+1]=tonumber(r) end
+      table.sort(radii)
+      return pass{weak_point=q.weak_point,lead=q.lead,size=q.size,mustered=q.mustered,leg={commands=q.leg.commands,radius=radii,
+        clearance=q.leg.clearance,destination=q.leg.destination,closest_member_outside_reach=near,ended=q.leg.ended,
+        states=q.leg.states},picket=q.picket_state,picket_fired=q.picket_fired,answered=q.answered,adopted=q.adopted,
+        hits=kind_count(status,'paid_objective_hits','lead'),seen_turrets=closest,ticks=tick-q.start}
+    end
+    check(s.operations[q.mid],'the adopted attack ended without a paid hit')
   end
 end
 
@@ -1080,6 +1246,7 @@ local variants={
   ['blocked-path']={blocked_path,8000},
   ['lost-routes']={lost_routes,24000},
   ['perimeter-gap']={perimeter_gap,16000},
+  ['gap-raid']={gap_raid,30000},
   ['end-to-end']={end_to_end,16000},
   ['stock-starvation']={stock_starvation,16000},
   ['hatch-ground']={hatch_ground,8000},
