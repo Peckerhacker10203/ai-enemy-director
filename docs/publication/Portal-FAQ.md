@@ -21,7 +21,7 @@ On Medium and above, a nest that measures your pollution can send a scout up the
 
 ## How do I stop enemy scouts?
 
-Deny them information. A scout on the pollution trail keeps at least 8 tiles beyond the reach of every turret it has seen (16 once its base has lost scouts on every heading), and it turns home the first time it is hit. Behind a complete line it sees:
+Deny them information. A scout on the pollution trail plans every walk at least 8 tiles beyond the reach of every turret it has seen (16 once its base has lost scouts on every heading), and it turns home the first time it is hit. Behind a complete line it sees:
 
 - about 14 tiles behind gun turrets,
 - about 8 tiles behind laser turrets,

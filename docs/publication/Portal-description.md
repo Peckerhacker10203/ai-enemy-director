@@ -5,7 +5,7 @@ Mod portal texts for upload. Two fields, limits checked on 2026-11-30:
 - Description: Markdown. The same page documents no maximum length for "description"
   ("Long description of the mod in markdown format"), and https://wiki.factorio.com/Mod_portal_API lists no limit either.
 Paste the text between SUMMARY and DESCRIPTION into the portal's Summary field (415 characters),
-and everything after DESCRIPTION into the Description field (4,121 characters).
+and everything after DESCRIPTION into the Description field (4,132 characters).
 -->
 
 <!-- SUMMARY -->
@@ -25,7 +25,7 @@ Enemy colonies on Nauvis scout before they strike. Pale scouts follow your pollu
 
 ## How to stop the scouts
 
-Deny them information. A scout on the pollution trail keeps at least 8 tiles beyond the reach of every turret it has seen, so a complete line hides what lies behind it: about 14 tiles behind gun turrets, 8 behind lasers, 2 behind flamethrowers and nothing behind rocket turrets. Close the gaps, keep outposts covered and hunt scouts with robots, vehicles, spidertrons or your own gun. A killed scout reports nothing.
+Deny them information. A scout on the pollution trail plans every walk at least 8 tiles beyond the reach of every turret it has seen, so a complete line hides what lies behind it: about 14 tiles behind gun turrets, 8 behind lasers, 2 behind flamethrowers and nothing behind rocket turrets. Close the gaps, keep outposts covered and hunt scouts with robots, vehicles, spidertrons or your own gun. A killed scout reports nothing.
 
 ## Start playing
 

@@ -26,7 +26,7 @@ A nest short of ranged attackers can hatch green **reserve spitters** with a med
 
 ## How to stop the scouts
 
-Deny them information. A scout on the pollution trail keeps at least 8 tiles beyond the reach of every turret it has seen, so a complete line hides what lies behind it:
+Deny them information. A scout on the pollution trail plans every walk at least 8 tiles beyond the reach of every turret it has seen, so a complete line hides what lies behind it:
 
 | Turret line | What a scout sees behind it |
 | --- | --- |
