@@ -509,7 +509,16 @@ function planner.model_operation(offer,tick,options,gate)
     if order then order.followed=order.recommended and order.recommended[chosen]==true;order.recommended=nil end
     s.proposed_order=nil
     s.proposed,s.proposed_wait_key,s.proposed_alarm=nil,nil,nil
-    if not offer or not snapshot then return end
+    -- A chosen reconnaissance option that does not launch is counted by its
+    -- kind, whatever stopped it.
+    local recon_chosen
+    for _,v in ipairs(snapshot or {}) do
+      if v.id==chosen and kinds.is_recon(v.kind) then recon_chosen=v.kind end
+    end
+    if not offer or not snapshot then
+      if recon_chosen then funnel.count("recon_unlaunched",1,recon_chosen) end
+      return
+    end
     if chosen=='wait' then
       session.applied("operation")
       if alarm then alarm.held_at_damage=alarm.damage end
@@ -625,6 +634,7 @@ function planner.model_operation(offer,tick,options,gate)
     local id,count,class=apply()
     -- A chosen lead that does not launch is counted, whatever stopped it.
     if lead_chosen and not id then funnel.count("leads_unlaunched",1,"lead") end
+    if recon_chosen and not id then funnel.count("recon_unlaunched",1,recon_chosen) end
     return id,count,class
   end
   local draft=s.awaiting_plan

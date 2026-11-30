@@ -3,8 +3,9 @@ local funnel={}
 -- Support counts of the scouting and raid funnel. They never steer a decision.
 -- Every launched party ends in one outcome: reconnaissance returned, lost,
 -- timed out or failed; a lead (counted as mustered) confirmed or failed; an
--- operation ended. A chosen lead that never launches is unlaunched.
-local KEYS={"recon_launched","recon_returned","recon_lost","recon_timeout","recon_failed","cards_delivered",
+-- operation ended. A chosen lead or reconnaissance option that never
+-- launches is unlaunched.
+local KEYS={"recon_launched","recon_returned","recon_lost","recon_timeout","recon_failed","recon_unlaunched","cards_delivered",
   "leads_offered","leads_chosen","leads_unlaunched","leads_mustered","leads_departed","leads_confirmed","leads_failed",
   "raids_launched","raids_ended","paid_objective_hits",
   "command_failures","command_reissues","lost_routes","escorts_offered","escorts_launched",

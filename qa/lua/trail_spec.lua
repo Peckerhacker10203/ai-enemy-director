@@ -414,6 +414,41 @@ do
 end
 print("PASS a trail takes a stocked scout, plans its budget and releases the scout")
 
+-- A chosen trail whose scout finds no ground to walk out over, as on the
+-- megabase island, does not launch: the scout stays stocked, the recon
+-- credits stay in the bank and the funnel counts the trail as unlaunched.
+do
+  local w=world('medium')
+  local u=w.scout(w.nest,3)
+  local planner=require('campaign.operation_planner')
+  local session=require('inference.map_session')
+  local funnel=require('field.funnel')
+  local opts={brain='off',difficulty='medium',experience=false}
+  local state=storage.fed_director
+  state.recon_credits,state.grace_until=3,0
+  -- One reconnaissance place rotates between the trail and frontier scouting;
+  -- a menu without the trail is withdrawn and drafted again.
+  local id,pending,tick='trail:'..w.nest.unit_number..':scent',nil,180
+  while not (pending and pending.options[id]) do
+    if pending then session.cancel('operation','front') end
+    tick=tick+60
+    assert(tick<=600,"no menu offered the trail")
+    planner.model_operation(assert(budget.offer(state,w.rules,tick,0,false)),tick,opts)
+    pending=storage.fed_link.pending['operation:front']
+  end
+  tick=tick+1
+  session.receive{source_port=10,player_index=1,tick=tick,payload=helpers.table_to_json{v=1,kind='choice',world='w',
+    session='s',role='operation',group='front',request=pending.request,generation=pending.generation,option=id}}
+  w.f.map.entity_prototype_collides=function() return true end
+  assert(not planner.model_operation(assert(budget.offer(state,w.rules,tick+1,0,false)),tick+1,opts),"a trail without ground launched")
+  local c=funnel.status()
+  assert(c.recon_unlaunched==1 and c.by_kind.recon_unlaunched.trail==1 and c.recon_launched==0,
+    "the chosen trail that did not launch was not counted")
+  assert(state.recon_credits==3 and brood.take_scout(w.nest)==u and next(w.s.missions)==nil,
+    "the unlaunched trail spent its credit or kept its scout")
+end
+print("PASS a chosen trail that does not launch is counted as unlaunched")
+
 -- Every other reconnaissance kind takes a stocked scout of its nest first and
 -- an ordinary unit when none is stocked; the scout goes back to stock after.
 do
