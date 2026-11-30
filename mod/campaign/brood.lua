@@ -50,7 +50,7 @@ end
 -- Combat, scout and assault clutches share the stock limits: eight clutches,
 -- 96 animals with their eggs and 16 per nest. A nest holds one clutch of each
 -- kind. The room is the size of the largest clutch the nest could start.
-local function clutch_room(s,jobs,nest)
+local function clutch_load(s,nest)
   local clutches,eggs,here=0,0,s.local_count[nest.unit_number] or 0
   for _,list in ipairs{s.jobs,s.scout_jobs,s.assault_jobs or {}} do
     for id,j in pairs(list) do
@@ -58,6 +58,11 @@ local function clutch_room(s,jobs,nest)
       if id==nest.unit_number then here=here+j.remaining end
     end
   end
+  return clutches,eggs,here
+end
+
+local function clutch_room(s,jobs,nest)
+  local clutches,eggs,here=clutch_load(s,nest)
   if jobs[nest.unit_number] or clutches>=8 then return 0 end
   return math.max(0,math.min(96-s.stock_size-eggs,16-here))
 end
@@ -345,11 +350,22 @@ function brood.assault_role(nest)
   return list and units.role(list[1])
 end
 
--- The largest assault clutch the nest could start now.
-function brood.assault_room(nest)
+-- The largest assault clutch the nest could start now. While the scout
+-- stock is below its minimum, an assault leaves the next scout clutch its
+-- room: one clutch slot, one scout batch of the stock and, at the nursery,
+-- one scout batch of the nest's own room.
+function brood.assault_room(nest,rules,nursery)
   local s=storage.fed_brood or unborn
-  if not local_nest(nest) then return 0 end
-  return clutch_room(s,s.assault_jobs or {},nest)
+  if not local_nest(nest) or (s.assault_jobs or {})[nest.unit_number] then return 0 end
+  local clutches,eggs,here=clutch_load(s,nest)
+  local slots,stock,own=8-clutches,96-s.stock_size-eggs,16-here
+  if scout_stock(s)<rules.scout_minimum then
+    local batch=nodes.scout.batch
+    slots,stock=slots-1,stock-batch
+    if nest==nursery then own=own-batch end
+  end
+  if slots<1 then return 0 end
+  return math.max(0,math.min(stock,own))
 end
 
 -- Eggs queued in the clutches of one assault.
@@ -362,10 +378,10 @@ end
 
 -- Starts an assault clutch of up to count units at the nest, paid from the
 -- main bank. Returns the clutch size and its due tick.
-function brood.start_assault(nest,count,tick,rules,id)
+function brood.start_assault(nest,count,tick,rules,id,nursery)
   local s=state(tick)
   s.assault_jobs=s.assault_jobs or {}
-  count=math.min(count,brood.assault_room(nest))
+  count=math.min(count,brood.assault_room(nest,rules,nursery))
   local list=count>0 and spawn_list(nest,count)
   if not list or not budget.spend_brood(storage.fed_director,count,tick,rules) then return 0 end
   local cooldown=nest.prototype.spawn_cooldown

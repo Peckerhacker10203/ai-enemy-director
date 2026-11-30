@@ -73,7 +73,7 @@ local function world(o)
     state.income_tick=tick
     brood.update(tick,rules,nests[1])
     local offer=w.offer(tick)
-    assault.update(s,tick,offer)
+    assault.update(s,tick,offer,nests[1])
     assault.consider(s,tick,offer)
     return offer
   end
@@ -130,8 +130,9 @@ end
 print('PASS early: a small bank fields a small assault of six after the minimum gathering time')
 
 -- Late game: at maturity 100 a group may take 30. Ten free units, a bank of
--- 180 and two nests: 16 big biters hatch at the first nest (its room) and 4
--- at the second, and the assault is ready at the cap of 30.
+-- 180 and two nests: 14 big biters hatch at the first nest (its room less
+-- the scout clutch it keeps as the nursery) and 6 at the second, and the
+-- assault is ready at the cap of 30.
 do
   local w=world{credits=180,maturity=100,free=10,evolution=.9,nests={'biter-spawner','biter-spawner'}}
   w.step(200)
@@ -139,15 +140,18 @@ do
   equal(a.floor,7,'late floor')
   w.step(260)
   equal(brood.assault_eggs(a.base),20,'late clutches')
-  equal(storage.fed_brood.assault_jobs[w.nests[1].unit_number].remaining,16,'first nest clutch')
-  equal(storage.fed_brood.assault_jobs[w.nests[2].unit_number].remaining,4,'second nest clutch')
-  -- Four units at the evolution-0.9 cooldown of 171 ticks are due at 944,
-  -- sixteen at 2,996.
+  equal(storage.fed_brood.assault_jobs[w.nests[1].unit_number].remaining,14,'first nest clutch')
+  equal(storage.fed_brood.assault_jobs[w.nests[2].unit_number].remaining,6,'second nest clutch')
+  -- Six units at the evolution-0.9 cooldown of 171 ticks are due at 1,286,
+  -- fourteen at 2,654.
   w.step(1000)
   w.step(3000)
   for _,record in pairs(storage.fed_brood.stock) do equal(record.unit.name,'big-biter','late evolution spawn') end
-  -- The second nest's hatchlings guard their own nest, which also sends them.
+  -- The second nest keeps two of its six home: two more hatch to the cap.
   w.step(6060)
+  equal(a.state,'gathering','an assault short of its cap was ready')
+  w.step(6420)
+  w.step(6480)
   equal(a.state,'ready','a late assault at the cap')
   equal(a.count,30,'late assault size')
 end
@@ -247,3 +251,19 @@ do
   assert(memory and #memory.order==1,'the homecoming lead recorded no trial')
 end
 print('PASS the survivors of a mustered lead who come home feed the raid trials')
+
+-- A full assault never stops scout hatching (review I1): below the scout
+-- minimum the nursery keeps room for one scout clutch, and the brood keeps a
+-- clutch slot and a scout batch of its stock.
+do
+  local w=world{credits=180,maturity=100,free=10}
+  w.step(200)
+  w.step(260)
+  local a=w.assault()
+  equal(storage.fed_brood.assault_jobs[w.nests[1].unit_number].remaining,14,'assault clutch at the nursery')
+  w.state.recon_credits=2
+  assert(brood.ensure_scouts(260,w.rules,w.nests[1]),'an assault filled the nursery and stopped scout hatching')
+  equal(brood.assault_room(w.nests[1],w.rules,w.nests[1]),0,'room left after the scout clutch')
+  assert(a.state=='gathering','the scene lost its assault')
+end
+print('PASS a full assault leaves the nursery room for the next scout clutch')

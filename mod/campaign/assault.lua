@@ -131,7 +131,7 @@ end
 -- Hatch toward the target: what the bank can still hatch and book, within the
 -- brood room, split by the learned mix of the goal over the nests whose own
 -- spawn has the wanted role, nearest the origin first.
-local function breed(s,a,tick,rules,count,eggs,cap)
+local function breed(s,a,tick,rules,count,eggs,cap,nursery)
   local credits=storage.fed_director.credits
   local want=math.min(cap-count-eggs,math.floor((credits-count-eggs)/2))
   if want<=0 then return end
@@ -145,13 +145,13 @@ local function breed(s,a,tick,rules,count,eggs,cap)
     local pick
     for pass=1,2 do
       for _,n in ipairs(members) do
-        if not used[n.unit_number] and brood.assault_room(n)>0 and (pass==2 or brood.assault_role(n)==role) then pick=n break end
+        if not used[n.unit_number] and brood.assault_room(n,rules,nursery)>0 and (pass==2 or brood.assault_role(n)==role) then pick=n break end
       end
       if pick then break end
     end
     if not pick then return end
     used[pick.unit_number]=true
-    local started,due,list=brood.start_assault(pick,want,tick,rules,a.base)
+    local started,due,list=brood.start_assault(pick,want,tick,rules,a.base,nursery)
     if started>0 then
       want=want-started
       a.due=math.max(a.due or 0,due)
@@ -164,10 +164,10 @@ end
 
 -- The largest group fundable now: free units, eggs, and what the bank can
 -- still hatch and book within the brood room, up to the per-group maximum.
-local function target_size(s,a,rules,count,eggs)
+local function target_size(s,a,rules,count,eggs,nursery)
   local cap=rules.saving_limit or 0
   local room=0
-  for _,n in ipairs(living_members(s,bases.get(s,a.base))) do room=room+brood.assault_room(n) end
+  for _,n in ipairs(living_members(s,bases.get(s,a.base))) do room=room+brood.assault_room(n,rules,nursery) end
   local fundable=math.max(0,math.floor((storage.fed_director.credits-count-eggs)/2))
   return math.min(cap,count+eggs+math.min(room,fundable))
 end
@@ -190,9 +190,10 @@ local function track(s,a,tick)
   close(s,a,tick)
 end
 
--- Once every 60 ticks with the current offer: gather, mark ready, follow
--- launched assaults to their end, cancel what can no longer go.
-function assault.update(s,tick,rules)
+-- Once every 60 ticks with the current offer and the scout nursery: gather,
+-- mark ready, follow launched assaults to their end, cancel what can no
+-- longer go.
+function assault.update(s,tick,rules,nursery)
   local root=storage.fed_assaults
   if not (root and next(root.bases)) then return end
   local unit_group=game.map_settings.unit_group
@@ -211,9 +212,9 @@ function assault.update(s,tick,rules)
         local count=free(s,a,tick,rules)
         local eggs=brood.assault_eggs(id)
         if a.state=='gathering' then
-          breed(s,a,tick,rules,count,eggs,rules.saving_limit or 0)
+          breed(s,a,tick,rules,count,eggs,rules.saving_limit or 0,nursery)
           eggs=brood.assault_eggs(id)
-          a.count,a.goal=count,target_size(s,a,rules,count,eggs)
+          a.count,a.goal=count,target_size(s,a,rules,count,eggs,nursery)
           local gathered=tick-a.started
           local full=eggs==0 and count>=a.goal
           if count>=a.floor and gathered>=unit_group.min_group_gathering_time

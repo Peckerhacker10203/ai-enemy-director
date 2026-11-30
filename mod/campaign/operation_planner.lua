@@ -659,7 +659,7 @@ function planner.model_operation(offer,tick,options,gate)
   -- Assaults gather, get ready and are followed on the planner's minute;
   -- a base may start one after the draft below has seen its leads.
   if tick%60==0 and offer then
-    assault.update(s,tick,offer)
+    assault.update(s,tick,offer,scout_nursery(s,tick))
     assault.consider(s,tick,offer)
   end
   if tick%60~=0 or not offer or not link.roles or link.roles.operation~="ready" then return end
