@@ -136,7 +136,7 @@ do
     looks=looks+1
     local d2=(x-300)^2+y^2
     local water=lake and d2>30^2 and d2<=70^2
-    return {collides_with=function(layer) return water and layer=='player' end}
+    return {name=water and 'deepwater' or 'grass-1',collides_with=function(layer) return water and layer=='player' end}
   end
   storage.fed_director=w.state
   budget.advance(w.state,w.rules,120,w.s)

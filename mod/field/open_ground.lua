@@ -48,21 +48,39 @@ local function pop(heap)
   return top
 end
 
--- A generated tile is ground when it shares no collision layer with the scout.
-local function ground(surface,layers,x,y)
-  if not surface.is_chunk_generated{x=math.floor(x/32),y=math.floor(y/32)} then return false end
-  local tile=surface.get_tile(x,y)
-  for layer in pairs(layers) do
-    if tile.collides_with(layer) then return false end
+-- A generated tile is ground when it shares no collision layer with the
+-- scout. A search reads each chunk's state and each tile kind's layers once;
+-- its chunks lie within four chunks of the nest's.
+local function reader(surface,layers,ox,oy)
+  local chunks,kinds={},{}
+  local hx,hy=math.floor(ox/32),math.floor(oy/32)
+  return function(x,y)
+    local cx,cy=math.floor(x/32),math.floor(y/32)
+    local k=(cx-hx)*16+cy-hy
+    local generated=chunks[k]
+    if generated==nil then
+      generated=surface.is_chunk_generated{x=cx,y=cy}
+      chunks[k]=generated
+    end
+    if not generated then return false end
+    local tile=surface.get_tile(x,y)
+    local name=tile.name
+    local open=kinds[name]
+    if open==nil then
+      open=true
+      for layer in pairs(layers) do
+        if tile.collides_with(layer) then open=false break end
+      end
+      kinds[name]=open
+    end
+    return open
   end
-  return true
 end
 
 -- True when ground leads from the nest's tile 96 tiles out.
 function open_ground.leaves(nest)
-  local surface=nest.surface
-  local layers=prototypes.entity[units.nodes.scout.name].collision_mask.layers
   local ox,oy=math.floor(nest.position.x),math.floor(nest.position.y)
+  local ground=reader(nest.surface,prototypes.entity[units.nodes.scout.name].collision_mask.layers,ox,oy)
   local seen={}
   local function key(dx,dy) return (dx+span)*(2*span+1)+dy+span end
   local heap={{d2=0,x=0,y=0}}
@@ -75,7 +93,7 @@ function open_ground.leaves(nest)
       local k=key(x,y)
       if not seen[k] then
         seen[k]=true
-        if ground(surface,layers,ox+x,oy+y) then push(heap,{d2=x*x+y*y,x=x,y=y}) end
+        if ground(ox+x,oy+y) then push(heap,{d2=x*x+y*y,x=x,y=y}) end
       end
     end
   end

@@ -19,7 +19,7 @@ local function watched(p)
   end
 end
 local surface={name="nauvis",index=1,is_chunk_generated=function() return true end,
-  get_tile=function() return {collides_with=function() return false end} end}
+  get_tile=function() return {name='grass-1',collides_with=function() return false end} end}
 surface.get_pollution=function(p) watched(p) return air(p) end
 surface.entity_prototype_collides=function(name,p)
   watched(p)
