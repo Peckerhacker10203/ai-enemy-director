@@ -69,14 +69,19 @@ local function remove(wave)
   s.marked[wave.id]=nil
 end
 
--- Bound: above 256 records the oldest wave sent at a target (ties by
--- unique_id) is released once its current order completes.
+-- Bound: above 256 records the oldest wave is released once its current
+-- order completes: the oldest sent at a target, else the oldest in any phase
+-- (ties by unique_id).
 local function bound(s)
-  local oldest
+  local sent,any
   for _,id in ipairs(ordered.keys(s.records)) do
     local wave=s.records[id]
-    if SENT[wave.phase] and not wave.release_due and (not oldest or wave.adopted<oldest.adopted) then oldest=wave end
+    if not wave.release_due then
+      if SENT[wave.phase] and (not sent or wave.adopted<sent.adopted) then sent=wave end
+      if not any or wave.adopted<any.adopted then any=wave end
+    end
   end
+  local oldest=sent or any
   if oldest then oldest.release_due='bound' end
 end
 
@@ -89,7 +94,7 @@ function waves.register(group,base,tick)
     slots=slots+waves.slots(unit)
   end
   local wave={id=group.unique_id,group=group,registration=script.register_on_object_destroyed(group),base=base,
-    adopted=tick,slots=slots,members=members,phase='adopted',steps={},step=1,order_tick=tick,stale=0}
+    adopted=tick,slots=slots,members=members,phase='adopted',steps={},step=1,order_tick=tick,completed=tick,stale=0}
   s.records[wave.id]=wave
   s.registrations[wave.registration]=wave.id
   return wave
@@ -177,7 +182,9 @@ end
 -- after the second re-issue failed the wave takes its next step.
 local function recover(wave,tick)
   local outcome=retry.update(wave,tick,function()
-    give(wave,wave.steps[wave.step],tick)
+    local step=wave.steps[wave.step]
+    if not step then return false end
+    give(wave,step,tick)
     return true
   end)
   if outcome=='exhausted' then return next_step(wave,tick) end
@@ -200,7 +207,7 @@ function waves.on_command_completed(event)
   local s=storage.fed_waves
   local wave=s and s.records[event.unit_number]
   if not (wave and wave.group.valid and not wave.group.command) then return false end
-  wave.stale=0
+  wave.stale,wave.completed=0,event.tick
   if wave.waiting and not wave.release_due then recover(wave,event.tick)
   elseif event.result==defines.behavior_result.success then proceed(wave,event.tick)
   else failed(wave,event.tick) end
@@ -305,16 +312,23 @@ end
 
 local function check(wave,tick)
   local g=wave.group
-  if not g.valid then return remove(wave) end
+  if not g.valid then
+    if next(wave.members)==nil then return waves.dead(wave,tick) end
+    return remove(wave)
+  end
   recount(wave)
   if next(wave.members)==nil then return waves.dead(wave,tick) end
   if wave.slots<1 then return waves.dissolve(wave,'small') end
-  if (g.state==defines.group_state.finished and not g.command) or tick-wave.order_tick>=STALE then
-    wave.stale=wave.stale+1
+  -- Stale: finished without a command, or 3,600 ticks without a completed order
+  -- since the last completion or the last stale verdict. Only a completion
+  -- resets the count, so a wave stale twice in a row had none in between.
+  local quiet=math.max(wave.completed,wave.stale_tick or wave.completed)
+  if (g.state==defines.group_state.finished and not g.command) or tick-quiet>=STALE then
+    wave.stale,wave.stale_tick=wave.stale+1,tick
+    if wave.phase=='home' then return waves.dissolve(wave,'home_unreachable') end
     if wave.stale>=STALE_LIMIT then return waves.release(wave,'stale') end
     return proceed(wave,tick)
   end
-  wave.stale=0
 end
 
 -- Safety net, every 15-tick slot: every wave a member event marked, plus at

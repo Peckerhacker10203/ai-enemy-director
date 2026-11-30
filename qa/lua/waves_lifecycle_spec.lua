@@ -179,7 +179,7 @@ print('PASS every completion in every phase gives exactly one next order in the 
 
 -- Wave death: the last tracked member dying or leaving marks the wave, and the
 -- next 15-tick check finds it dead outside the 4-record budget.
-for _,how in ipairs{'died','removed'} do
+for _,how in ipairs{'died','removed','vanished'} do
   local s=fresh()
   for i=1,10 do waves.register(group(i),1,0).order_tick=0 end
   local last=unit()
@@ -188,12 +188,14 @@ for _,how in ipairs{'died','removed'} do
   waves.advance(wave,0)
   s.cursor=0
   rawset(g,'list',{})
-  if how=='died' then waves.entity_died{entity=last,tick=10}
-  else waves.unit_removed{group=g,unit=last,tick=10} end
+  if how=='removed' then waves.unit_removed{group=g,unit=last,tick=10}
+  else waves.entity_died{entity=last,tick=10} end
+  -- The engine may drop the emptied group before the next check.
+  if how=='vanished' then rawset(g,'valid',false) end
   assert(s.marked[50] and not wave.members[last.unit_number],how..': the member event did not mark the wave')
   assert(waves.poll(15,{})==5,how..': the marked wave was not checked beside the 4-record budget')
   assert(not s.records[50] and wave.phase=='dead' and not s.marked[50],how..': the dead wave kept its record')
-  assert(g.valid and g.destroyed==0,how..': a dead wave group was destroyed')
+  assert(g.destroyed==0,how..': a dead wave group was destroyed')
   -- The later on_object_destroyed only cleans up; an unknown one does nothing.
   waves.on_destroyed{registration_number=wave.registration,useful_id=50,tick=60}
   assert(not s.registrations[wave.registration] and not s.records[50])
@@ -234,38 +236,61 @@ do
 end
 print('PASS the poll touches 4 records per slot in unique_id order and drops invalid groups')
 
--- Stale: finished without a command, or 3,600 ticks without a completion;
--- stale twice in a row releases the wave home, or in place without a home.
+-- Stale: finished without a command, or 3,600 ticks without a completed
+-- order; only a completion resets the count, so a stuck wave polled in every
+-- 15-tick slot is released at its second verdict. A stale walk home ends in
+-- place as home_unreachable.
 do
   local s=fresh()
   local g=group(30)
   local wave=waves.register(g,1,0)
   wave.phase='dispatched'
-  wave.steps={walk(-60),walk(-120),walk(-180)}
+  wave.steps={walk(-60),walk(-120),walk(-180),walk(-240)}
   waves.advance(wave,0)
   rawset(g,'state',defines.group_state.finished)
   g.command=nil
   waves.poll(15,{})
   assert(wave.stale==1 and wave.step==2 and g.command.destination.x==-120,'a finished group without a command was not stale')
   rawset(g,'state',defines.group_state.moving)
-  waves.poll(30,{})
-  assert(wave.stale==0,'a moving wave stayed stale')
-  waves.poll(15+3600,{})
-  assert(wave.stale==1 and wave.step==3,'3,600 ticks without a completion were not stale')
-  waves.poll(15+7200,{})
-  assert(wave.phase=='home' and s.released.stale==1,'a wave stale twice was not released')
-  assert(g.command.type==defines.command.go_to_location and g.command.destination.x==53 and g.valid)
+  complete(g,'success',20)
+  assert(wave.stale==0 and wave.step==3,'a completion did not reset the stale count')
+  local seen={}
+  for tick=30,15000,15 do
+    local step,phase=wave.step,wave.phase
+    waves.poll(tick,{})
+    if wave.step~=step or wave.phase~=phase then seen[#seen+1]=tick..':'..wave.phase..':'..wave.step end
+    if not s.records[30] then break end
+  end
+  local trace=table.concat(seen,' ')
+  assert(trace=='3630:dispatched:4 7230:home:1 10830:released:1',trace)
+  assert(s.released.stale==1 and s.released.home_unreachable==1 and not g.valid and g.destroyed==1,
+    'a stuck wave was not released as stale and dissolved after its stale walk home')
   s=fresh()
   g=group(31)
   wave=waves.register(g,nil,0)
   wave.steps={walk(-60),walk(-120),walk(-180)}
   waves.advance(wave,0)
-  waves.poll(3600,{})
-  waves.poll(7200,{})
+  for tick=15,8000,15 do waves.poll(tick,{}) end
   assert(not g.valid and s.released.stale==1 and s.released.home_unreachable==1 and not s.records[31],
     'a stale wave without a home was not dissolved in place')
 end
 print('PASS a wave stale twice in a row is released')
+
+-- A completion before the first step (the group's own vanilla order) gets
+-- exactly one order and no script error: the failed order cannot be re-issued,
+-- so the wave walks home.
+do
+  fresh()
+  local g=group(32)
+  waves.register(g,1,0)
+  complete(g,'fail',10)
+  assert(g.command.type==defines.command.stop and g.command.ticks_to_wait==60)
+  local orders=g.orders
+  complete(g,'success',70)
+  assert(g.orders==orders+1 and g.command.type==defines.command.go_to_location and g.command.destination.x==53,
+    'a failed order with no step of its own was not followed by the walk home')
+end
+print('PASS a failed order before the first step sends the wave home')
 
 -- Release: the walk home, destroy() on its completion; in place with no
 -- living member nest or after two failed walks home.
@@ -334,6 +359,27 @@ do
   assert(oldest.phase=='home' and s.released.bound==1 and oldest.group.command.destination.x==53)
 end
 print('PASS above 256 records the oldest dispatched wave is released when its order completes')
+
+-- The bound always holds: with no wave sent at a target, the oldest wave in
+-- any phase is released when its current order completes.
+do
+  local s=fresh()
+  local oldest
+  for i=1,256 do
+    local wave=waves.register(group(3000+i),1,300-i)
+    wave.phase='holding'
+    wave.hold_deadline=99999
+    wave.steps={{type='stop',ticks=600},walk(-60)}
+    waves.advance(wave,0)
+    if i==256 then oldest=wave end
+  end
+  waves.register(group(4000),1,400)
+  assert(oldest.release_due=='bound','with no dispatched wave the bound released nothing')
+  for id,wave in pairs(s.records) do assert(wave==oldest or not wave.release_due,'wave '..id..' was chosen too') end
+  complete(oldest.group,'success',500)
+  assert(oldest.phase=='home' and s.released.bound==1)
+end
+print('PASS above 256 records the oldest wave of any phase goes when no wave is dispatched')
 
 -- Switches under load (Review Focus 1): the map switched off, reference mode
 -- or peaceful mode dissolves every wave in place in that tick; no group stays
