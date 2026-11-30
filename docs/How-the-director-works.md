@@ -23,7 +23,7 @@ Every attack the Director plans starts with something a living enemy saw. A scou
 <details>
 <summary>Trail scouting in detail</summary>
 
-- **Origin.** The wave census already reads pollution at each nest's own position. The most polluted nests with a scout in stock take turns as trail origins, so no single nest holds the place.
+- **Origin.** The wave census already reads pollution at each nest's own position. The most polluted nests with a scout in stock take turns as trail origins, so no single nest holds the place. Only a nest whose ground leads three legs, 96 tiles, away can be an origin: a nest on an island or on a shore that water closes sends no trail scouts. A trail that cannot start, escorted or not, is not offered again from that nest for 30 seconds.
 - **Legs.** The first leg leaves toward the most polluted of twelve probe points around the nest, one every 30 degrees, skipping recently lost headings; an escorted scout instead sets out along its lost route. After that, at each leg end the scout compares the pollution where it stands with five probe points 32 tiles out, from 60 degrees left to 60 degrees right, all within its vision. It never turns more than 90 degrees from its mean outbound heading. Two legs without a rise end the outbound trip.
 - **Caution.** A leg is acceptable only if its planned path stays at least reach + 8 tiles from every turret seen on this trip. A newly visible turret cancels the current leg on the spot. When every heading has a recent loss, the margin grows to 16 tiles. Targets are observed from where they become visible; the scout does not approach them, and it turns home the first time it is hit.
 - **Probing.** Along a defended line the scout moves in 16-tile steps, up to eight per side, toward the side with more pollution first. It records every turret it sees and delivers weak points and turret positions as dated observations.
@@ -37,7 +37,7 @@ Knowledge belongs to an enemy base, not to a single nest. A new nest joins the b
 
 ## Reconnaissance has its own budget
 
-Scouting never takes a raid front and never delays the next raid. The colony gains one recon credit every 30 seconds of game time. Each scouting trip costs one recon credit and a clutch of two scouts costs two. While the stock, eggs included, is below its minimum, two credits are held back for the next clutch, so scouting cannot starve it. Only escorts are paid from wave credits, like any raid unit.
+Scouting never takes a raid front and never delays the next raid. The colony gains one recon credit every 30 seconds of game time. Each scouting trip costs one recon credit and a clutch of two scouts costs two. While the stock, eggs included, holds fewer scouts than one clutch or the minimum, whichever is smaller, and a clutch could start, the clutch's two credits are held back. Scouting trips spend only the credits above them, so they cannot starve a colony short of scouts. Only escorts are paid from wave credits, like any raid unit.
 
 | | Easy | Medium | Hard | Nightmare |
 | --- | ---: | ---: | ---: | ---: |

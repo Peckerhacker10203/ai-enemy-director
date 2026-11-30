@@ -1,6 +1,6 @@
 {
   "game": "2.1.25",
-  "mod": "0.11.21",
+  "mod": "0.20.21 pre-release (922ebd7)",
   "mod_sha256": "d05cab49881fc35b0832d3cab74f51492962d0c48fadbcc38b968fd8c514407f",
   "seed": 104729,
   "scenario": "scout-loop/perimeter-gap",

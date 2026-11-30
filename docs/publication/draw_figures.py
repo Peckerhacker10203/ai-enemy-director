@@ -229,13 +229,15 @@ def scouting_loop(trace):
     first, flame, laser, last = rows
     name(first, at((first["positions"][0][0] + first["positions"][-1][0]) / 2, 0)[0], above(first), "mm")
     # Flamethrower and laser labels share one line above the taller flamethrower reach.
+    # The east gun label joins that line at the right edge, so the weak point's label
+    # can sit below the east reach, right of the gap, where it crosses no outline.
     name(flame, at(flame["positions"][-1][0], 0)[0], above(flame), "rm")
     name(laser, at(laser["positions"][0][0], 0)[0] + 20, above(flame), "lm")
-    name(last, box[2] - 10, at(0, last["positions"][0][1] + last["reach"])[1] + 14, "rm")
+    name(last, box[2] - 10, above(flame), "rm")
     x, y = at(*objective["at"])
     text(d, x + 12, y, f'Objective: {objective["name"].replace("-", " ")}, tied to the gap', 19, weight="SemiBold")
-    x, y = at(*weak["to"])
-    text(d, x + 6, y + 20, f'Weak point · {weak["span"]} tiles', 19, weight="SemiBold")
+    x, y = at(weak["to"][0], last["positions"][0][1] + last["reach"])
+    text(d, x + 18, y + 12, f'Weak point · {weak["span"]} tiles', 19, weight="SemiBold")
     x, y = at(*trace["nest"])
     text(d, x + 14, y, "Nest", 19, weight="SemiBold")
     # Each number sits beside its part of the path, offset in tiles.

@@ -848,8 +848,9 @@ function planner.model_operation(offer,tick,options,gate)
   end
   -- Fronts come first, then one place for reconnaissance, then building and
   -- nursery while room remains. A trail or an escort takes the reconnaissance
-  -- place while one is available: short scouts never reach a distant factory. Rotate competing missions inside each pool on
-  -- subsequent drafts so a permanent easy target cannot hide every other opportunity.
+  -- place while one is available: short scouts never reach a distant factory.
+  -- Rotate competing missions inside each pool on subsequent drafts so a
+  -- permanent easy target cannot hide every other opportunity.
   table.sort(raids,function(a,b)
     if a.rank~=b.rank then return a.rank<b.rank end
     if a.risk~=b.risk then return (a.risk or 999)<(b.risk or 999) end
