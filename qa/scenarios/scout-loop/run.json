@@ -7,6 +7,7 @@
   {"name":"lost-routes","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"medium","fed-dynamic-pauses":false}},
   {"name":"perimeter-gap","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"medium","fed-dynamic-pauses":false}},
   {"name":"gap-raid","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"medium","fed-dynamic-pauses":false}},
+  {"name":"trail-home","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"medium","fed-dynamic-pauses":false}},
   {"name":"end-to-end","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"medium","fed-dynamic-pauses":false}},
   {"name":"stock-starvation","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"medium","fed-dynamic-pauses":false}},
   {"name":"hatch-ground","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"medium","fed-dynamic-pauses":false}},

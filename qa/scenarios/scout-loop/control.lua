@@ -808,6 +808,58 @@ function perimeter_gap.update(q,tick)
   end
 end
 
+-- 6d. The way home keeps the margin (R95): on the line of 6b the trail scout
+-- probes the line and walks home. At every tick of its way home (trail
+-- points and the walk to the nest) the variant records how far the scout
+-- stands outside each turret's reach + the trip's margin, for every turret
+-- the trip has seen, and asserts it never stands inside.
+local trail_home={}
+function trail_home.setup(tick)
+  local q,s=defended_line({x=-5904,y=-5872},0)
+  stock_scouts(q.nest,2)
+  director(12,3)
+  q.closest,q.ticks_home={},0
+  return q
+end
+function trail_home.update(q,tick)
+  plume(game.surfaces.nauvis,q.cells)
+  if q.stage=='recon' then
+    local id=pick('^trail:'..q.nest.unit_number..':')
+    if id then q.trail,q.stage=id,'out' end
+  elseif q.stage=='out' then
+    local op,mid=mission(q.trail)
+    if op then q.op,q.mid,q.scout,q.stage=op,mid,op.scout,'trip' end
+  elseif q.stage=='trip' then
+    if follow(q) then
+      local notes=q.op.field_notes
+      local t=notes.trail
+      if q.scout.valid and t and (notes.stage=='back' or notes.stage=='home') then
+        q.ticks_home=q.ticks_home+1
+        local p=q.scout.position
+        for _,turret in ipairs(t.turrets) do
+          local key=tostring(turret.id)
+          local outside=distance(p,turret.position)-(turret.reach+t.margin)
+          local row=q.closest[key]
+          if not row or outside<row.outside then
+            q.closest[key]={outside=outside,turret=turret.name,at={x=p.x-q.o.x,y=p.y-q.o.y},stage=notes.stage,tick=tick-q.start}
+          end
+        end
+      end
+      return
+    end
+    local status=counts()
+    check(kind_count(status,'recon_returned','trail')==1 and q.scout.valid,'the trail scout did not return home',status)
+    check(q.ticks_home>0,'the scout never walked home')
+    local worst
+    for _,row in pairs(q.closest) do if not worst or row.outside<worst.outside then worst=row end end
+    check(worst,'the scout saw no turret on its way home')
+    check(worst.outside>=0,"the scout stood inside a seen turret's reach + margin on its way home",worst)
+    local seen=0
+    for _ in pairs(q.closest) do seen=seen+1 end
+    pass{ticks_home=q.ticks_home,turrets_seen=seen,closest=worst,ended=q.op.field_notes.trail.ended,ticks=tick-q.start}
+  end
+end
+
 -- 6c. A gap raid (R86, R89): on the line of 6b a trail scout files the gap
 -- and the objective behind it, and a fixture controller chooses the lead
 -- through the gap. On the leg to the gap the group fights with attack_area
@@ -1247,6 +1299,7 @@ local variants={
   ['lost-routes']={lost_routes,24000},
   ['perimeter-gap']={perimeter_gap,16000},
   ['gap-raid']={gap_raid,30000},
+  ['trail-home']={trail_home,16000},
   ['end-to-end']={end_to_end,16000},
   ['stock-starvation']={stock_starvation,16000},
   ['hatch-ground']={hatch_ground,8000},
