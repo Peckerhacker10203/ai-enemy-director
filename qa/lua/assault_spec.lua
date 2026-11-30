@@ -290,7 +290,7 @@ do
   equal(storage.fed_brood.assault_jobs[w.nests[1].unit_number].remaining,14,'assault clutch at the nursery')
   w.state.recon_credits=2
   assert(brood.ensure_scouts(260,w.rules,w.nests[1]),'an assault filled the nursery and stopped scout hatching')
-  equal(brood.assault_room(w.nests[1],w.rules,w.nests[1]),0,'room left after the scout clutch')
+  equal(brood.assault_room(w.nests[1],w.nests[1]),0,'room left after the scout clutch')
   assert(a.state=='gathering','the scene lost its assault')
 end
 print('PASS a full assault leaves the nursery room for the next scout clutch')
@@ -480,3 +480,30 @@ do
   assert(not w.s.missions[id],'a large lead spread around its nest after a finished walk home stood until its deadline')
 end
 print('PASS a muster counts around its group, and a finished walk home brings a spread large lead home')
+
+-- R85: the steady state. The scout stock is at its minimum (two scouts at
+-- the nursery), an assault fills the nursery, a scout dies: a scout clutch
+-- still starts and the clutch price is still held back.
+do
+  local w=world{credits=180,maturity=100,free=10}
+  w.state.recon_credits=2
+  assert(brood.ensure_scouts(100,w.rules,w.nests[1]),'the scene could not start its scout clutch')
+  w.state.recon_credits=0
+  brood.update(700,w.rules,w.nests[1])
+  local scouts={}
+  for _,record in pairs(storage.fed_brood.stock) do
+    if require('campaign.brood_units').is_scout(record.unit.name) then scouts[#scouts+1]=record.unit end
+  end
+  equal(#scouts,2,'scouts at the minimum')
+  w.step(720)
+  w.step(780)
+  local job=assert(storage.fed_brood.assault_jobs[w.nests[1].unit_number],'no assault clutch at the nursery')
+  equal(job.remaining,12,'the assault clutch at a nursery holding two scouts')
+  w.step(780+12*360)
+  scouts[1].valid=false
+  brood.update(780+12*360+60,w.rules,w.nests[1])
+  assert(brood.scout_reserve(w.rules,w.nests[1])>0,'the clutch price was not held back after a scout died')
+  w.state.recon_credits=2
+  assert(brood.ensure_scouts(780+12*360+60,w.rules,w.nests[1]),'a full nursery stopped the scout clutch after a scout died')
+end
+print('PASS an assault keeps the scout clutch room at any scout stock')

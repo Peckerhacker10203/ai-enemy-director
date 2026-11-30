@@ -350,20 +350,18 @@ function brood.assault_role(nest)
   return list and units.role(list[1])
 end
 
--- The largest assault clutch the nest could start now. While the scout
--- stock is below its minimum, an assault leaves the next scout clutch its
--- room: one clutch slot, one scout batch of the stock and, at the nursery,
--- one scout batch of the nest's own room.
-function brood.assault_room(nest,rules,nursery)
+-- The largest assault clutch the nest could start now. An assault always
+-- leaves the next scout clutch its room (R85): one clutch slot, one scout
+-- batch of the stock and, at the nursery, one scout batch of the nest's own
+-- room. Assault units hold that room until they die, so the reserve holds
+-- whatever the scout stock is now.
+function brood.assault_room(nest,nursery)
   local s=storage.fed_brood or unborn
   if not local_nest(nest) or (s.assault_jobs or {})[nest.unit_number] then return 0 end
   local clutches,eggs,here=clutch_load(s,nest)
-  local slots,stock,own=8-clutches,96-s.stock_size-eggs,16-here
-  if scout_stock(s)<rules.scout_minimum then
-    local batch=nodes.scout.batch
-    slots,stock=slots-1,stock-batch
-    if nest==nursery then own=own-batch end
-  end
+  local batch=nodes.scout.batch
+  local slots,stock,own=8-clutches-1,96-s.stock_size-eggs-batch,16-here
+  if nest==nursery then own=own-batch end
   if slots<1 then return 0 end
   return math.max(0,math.min(stock,own))
 end
@@ -381,7 +379,7 @@ end
 function brood.start_assault(nest,count,tick,rules,id,nursery)
   local s=state(tick)
   s.assault_jobs=s.assault_jobs or {}
-  count=math.min(count,brood.assault_room(nest,rules,nursery))
+  count=math.min(count,brood.assault_room(nest,nursery))
   local list=count>0 and spawn_list(nest,count)
   if not list or not budget.spend_brood(storage.fed_director,count,tick,rules) then return 0 end
   local cooldown=nest.prototype.spawn_cooldown

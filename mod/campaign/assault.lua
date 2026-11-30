@@ -166,7 +166,7 @@ local function breed(s,a,tick,rules,count,eggs,cap,nursery,credits)
     local pick
     for pass=1,2 do
       for _,n in ipairs(members) do
-        if not used[n.unit_number] and brood.assault_room(n,rules,nursery)>0 and (pass==2 or brood.assault_role(n)==role) then pick=n break end
+        if not used[n.unit_number] and brood.assault_room(n,nursery)>0 and (pass==2 or brood.assault_role(n)==role) then pick=n break end
       end
       if pick then break end
     end
@@ -188,7 +188,7 @@ end
 local function target_size(s,a,tick,rules,count,eggs,nursery,credits)
   local cap=rules.saving_limit or 0
   local room=0
-  for _,n in ipairs(breeding_members(s,a,tick,rules)) do room=room+brood.assault_room(n,rules,nursery) end
+  for _,n in ipairs(breeding_members(s,a,tick,rules)) do room=room+brood.assault_room(n,nursery) end
   local fundable=math.max(0,math.floor((credits-count-eggs)/2))
   return math.min(cap,count+eggs+math.min(room,fundable))
 end
