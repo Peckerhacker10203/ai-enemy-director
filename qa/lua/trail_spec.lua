@@ -546,9 +546,13 @@ print("PASS a dissolved group re-forms around its living scout and keeps the tri
 -- to the next point, and the party never stands without a command.
 do
   local retry=require('field.command_retry')
-  local function homebound(w)
+  -- The fixture's defines lack the engine's group states and walk results.
+  local function engine_states()
     defines.group_state=defines.group_state or {moving=1,finished=4}
     defines.behavior_result=defines.behavior_result or {fail=1,success=2,deleted=3}
+  end
+  local function homebound(w)
+    engine_states()
     local u=w.scout(w.nest,3)
     local id=assert(missions.launch(w.s,trails(w,w.nest,200)[1],w.rules,200),'the trail did not launch')
     local op=w.s.missions[id]
@@ -602,17 +606,37 @@ do
     missions.update(w.s,tick,w.rules)
   end
   assert(op.id==first and near(op.destination,point(64)),'a scout that kept moving was re-formed')
-  -- (c) A party whose last walk ended with no next order gets one.
+  -- (c) A party whose last walk ended with no next order gets one, at most
+  -- every 60 ticks. Only a trail or an escort party gets it.
+  local function idle(w,op,tick)
+    op.group.command,op.group.state=nil,defines.group_state.finished
+    missions.update(w.s,tick,w.rules)
+    return op.group.command
+  end
   w=world('hard')
   u,op=homebound(w)
   op.approaches=3
-  op.group.command,op.group.state=nil,defines.group_state.finished
   op.group.position,u.position=point(64+12),point(64+17)
-  missions.update(w.s,1000,w.rules)
-  assert(op.group.command and op.group.command.destination.x==64,'a trail party stood without a command')
+  local command=idle(w,op,1000)
+  assert(command and command.destination.x==64,'a trail party stood without a command')
+  assert(not idle(w,op,1059),'a trail party was walked again 59 ticks after its last idle walk')
+  command=idle(w,op,1060)
+  assert(command and command.destination.x==64,'a trail party stood without a command 60 ticks after its last idle walk')
+  -- A short scouting party that stands without an order is left to its own
+  -- arrival rules: no idle walk.
+  w=world('hard')
+  engine_states()
+  for _=1,4 do w.f.guard(w.nest,'small-biter') end
+  w.scout(w.nest,3)
+  local v={source='intel',nest=w.nest,kind='scout',position=point(60),id='scout:'..w.nest.unit_number..':t',
+    pursuit='scout:t',label='scout',limit=1}
+  local id=assert(missions.launch(w.s,v,w.rules,200),'the scouting trip did not launch')
+  op=w.s.missions[id]
+  op.approaches=3
+  assert(not idle(w,op,1000),'a short scouting party was given an idle walk')
   intel.eligible=eligible
 end
-print("PASS a trail scout lagging behind its group passes its trail points, a stalled party re-forms, none idles")
+print("PASS a trail scout lagging behind its group passes its trail points, a stalled party re-forms, a standing trail party walks again at most every 60 ticks")
 
 -- The base dissolves while its trail is out: the trip ends as origin
 -- unavailable, without a loss and without an error.
