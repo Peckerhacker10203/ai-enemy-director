@@ -511,7 +511,7 @@ local function play(w,from,to,trip)
     local live={}
     for id in pairs(w.live) do live[id]=1 end
     budget.release_missing(w.account,{},live)
-    local offer=budget.offer(w.account,w.rules,tick,0,false,size(w.live),brood.scout_reserve(w.rules))
+    local offer=budget.offer(w.account,w.rules,tick,0,false,size(w.live),brood.scout_reserve(w.rules,w.nests[1]))
     if offer and offer.recon_open then
       assert(budget.book_recon(w.account,tick,1,offer),'an offered recon place was not booked')
       w.live[tick]=tick+(trip or 600)
@@ -536,7 +536,7 @@ do
   local job=storage.fed_brood.scout_jobs[id]
   assert(job and job.funnel=='scouts_hatched_auto','the minimum clutch did not start within two periods')
   equal(w.account.recon_credits,0,'the clutch did not take the reserved credits')
-  equal(brood.scout_reserve(w.rules),0,'queued eggs did not lift the reserve')
+  equal(brood.scout_reserve(w.rules,w.nests[1]),0,'queued eggs did not lift the reserve')
   play(w,3675,4260)
   equal(scout_count(w),2,'the stock did not reach the Medium minimum')
   play(w,4275,4*1800)
@@ -551,7 +551,7 @@ do
     local w=world(row[1],true)
     play(w,15,row[3])
     assert(scout_count(w)>=row[2],row[1]..' did not reach its scout minimum')
-    equal(brood.scout_reserve(w.rules),0,row[1]..' kept a reserve at its minimum')
+    equal(brood.scout_reserve(w.rules,w.nests[1]),0,row[1]..' kept a reserve at its minimum')
   end
 end
 print('PASS Easy and Nightmare reach their scout minimum under continuous reconnaissance')
@@ -561,7 +561,7 @@ print('PASS Easy and Nightmare reach their scout minimum under continuous reconn
 -- the credits above the reserve.
 do
   local w=planning()
-  local reserve=brood.scout_reserve(w.rules)
+  local reserve=brood.scout_reserve(w.rules,w.nests[1])
   equal(reserve,2,'an empty Medium stock reserved no clutch price')
   w.account.income_tick=600
   w.account.recon_credits=2
@@ -587,7 +587,7 @@ do
   play(w,15,4260)
   equal(scout_count(w),2,'the stock did not reach the Medium minimum')
   brood.scouts(w.nests[1])[1].valid=false
-  equal(brood.scout_reserve(w.rules),2,'a lost scout did not re-reserve the clutch price')
+  equal(brood.scout_reserve(w.rules,w.nests[1]),2,'a lost scout did not re-reserve the clutch price')
   local launched=w.launches
   play(w,4275,4*1800+60)
   equal(w.launches,launched,'reconnaissance spent the re-reserved clutch price')
@@ -596,3 +596,26 @@ do
   equal(scout_count(w),3,'the survivor and a clutch of two did not restock the colony')
 end
 print('PASS a lost scout re-reserves the clutch price until its replacement starts')
+
+-- Ruling R72: the reserve holds only while a clutch could start. A peaceful
+-- map, no nursery, model missions off or a full brood leave nothing reserved,
+-- so reconnaissance spends its credits; the reserve returns with the hatching.
+do
+  local w=world('medium',true)
+  local nest=w.nests[1]
+  equal(brood.scout_reserve(w.rules,nest),2,'an empty stock at a hatching nursery reserved nothing')
+  nest.surface.peaceful_mode=true
+  equal(brood.scout_reserve(w.rules,nest),0,'a peaceful map that hatches no clutch kept the reserve')
+  play(w,15,1860)
+  equal(w.launches,1,'the peaceful map held back the first recon credit')
+  nest.surface.peaceful_mode=false
+  equal(brood.scout_reserve(w.rules,nest),2,'the reserve did not return once the map hatches again')
+  equal(brood.scout_reserve(w.rules,nil),0,'a colony without a nursery kept the reserve')
+  w.rules.model_missions=false
+  equal(brood.scout_reserve(w.rules,nest),0,'model missions off kept the reserve')
+  w.rules.model_missions=true
+  local s=storage.fed_brood
+  for i=1,8 do s.jobs[1000+i]={remaining=1} end
+  equal(brood.scout_reserve(w.rules,nest),0,'a brood without room for a clutch kept the reserve')
+end
+print('PASS the clutch price is reserved only while a clutch could start')

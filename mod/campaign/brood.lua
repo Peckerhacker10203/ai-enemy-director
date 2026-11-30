@@ -175,10 +175,16 @@ local function scout_stock(s)
   return count
 end
 
+-- A scout clutch could start at the nest but for its price: model missions
+-- run, the nest is a living local nest on a map that lets it hatch, and the
+-- brood has room for the clutch.
+local function scout_place(s,nest,rules)
+  return rules.model_missions and local_nest(nest) and stock_room(s,s.scout_jobs,nest,nodes.scout)
+end
+
 local function scout_room(s,nest,rules)
   local node=nodes.scout
-  return rules.model_missions and local_nest(nest) and stock_room(s,s.scout_jobs,nest,node)
-    and storage.fed_director.recon_credits>=node.batch*node.price
+  return scout_place(s,nest,rules) and storage.fed_director.recon_credits>=node.batch*node.price
 end
 
 local function start_scouts(s,nest,tick,rules,funnel_key)
@@ -270,10 +276,13 @@ function brood.scout_option(nest,tick,rules)
 end
 
 -- Recon credits that only a scout clutch may spend: its price while the stock,
--- queued eggs included, is below the minimum, so reconnaissance cannot starve it.
-function brood.scout_reserve(rules)
+-- queued eggs included, is below the minimum and a clutch could start at the
+-- nursery, so reconnaissance cannot starve it. Where no clutch can start, such
+-- as on a peaceful map, nothing is held back.
+function brood.scout_reserve(rules,nursery)
   local node=nodes.scout
-  return scout_stock(storage.fed_brood or unborn)<rules.scout_minimum and node.batch*node.price or 0
+  local s=storage.fed_brood or unborn
+  return scout_stock(s)<rules.scout_minimum and scout_place(s,nursery,rules) and node.batch*node.price or 0
 end
 
 function brood.choose_scouts(nest,tick,rules)

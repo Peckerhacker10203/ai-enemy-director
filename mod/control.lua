@@ -347,7 +347,7 @@ script.on_nth_tick(15, function(event)
   budget.release_missing(state, live, live_recon)
   if options.reference and event.tick % 60 ~= 0 then return end
   local offer, gate = budget.offer(state, rules, event.tick, table_size(live), engagements.has_alarm(event.tick),
-    table_size(live_recon), brood.scout_reserve(rules))
+    table_size(live_recon), brood.scout_reserve(rules,planner.scout_nursery(event.tick)))
   local id,count,class
   if options.reference then
     -- Reference play has no reconnaissance. It plans fronts only.

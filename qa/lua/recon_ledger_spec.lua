@@ -198,8 +198,11 @@ do
   local returning={}
   package.loaded['field.missions']={update=function() updates=updates+1 return returning end,
     suspend=function() end,attacker=function() end,migrate=function() end}
+  -- The scouts hatch at a living local nest, so an empty stock reserves the clutch price (R64, R72).
+  game.forces.enemy.get_evolution_factor=function() return 0 end
+  local nursery={valid=true,active=true,unit_number=9,name='biter-spawner',surface={name='nauvis'},force=game.forces.enemy}
   package.loaded['campaign.operation_planner']={try_operation=function() fronts_planned=fronts_planned+1 end,
-    model_operation=function(offer) offered=offer end}
+    model_operation=function(offer) offered=offer end,scout_nursery=function() return nursery end}
   dofile('mod/control.lua')
   initialize()
   local state=storage.fed_director
