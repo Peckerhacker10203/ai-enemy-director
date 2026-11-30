@@ -97,6 +97,7 @@ do
   local via=s.missions[id]
   assert(via.group.command.type==defines.command.attack_area and via.group.command.radius==12,
     'the approach leg fought into seen turret reach: radius '..tostring(via.group.command.radius))
+  assert(via.command_radius==12,'the party does not name its fighting area for arrival')
   book.defenses={}
   missions.suspend(s,2100)
   -- A mission saved before deadlines were planned has none. The migration

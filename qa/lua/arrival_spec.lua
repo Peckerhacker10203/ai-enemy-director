@@ -37,6 +37,19 @@ w.scout.position=point(114.5)
 assert(not arrival.reached(w,waypoint,false),'14.5 tiles from a waypoint is not arrival')
 w.scout.position,w.group.position=point(109.5),point(111)
 assert(not arrival.reached(w,waypoint,false),'a group centre 11 tiles out does not widen the waypoint radius')
+-- R89 (2.0.77 gap-raid scenario): a 14-unit lead fighting its way to a gap
+-- with attack_area radius 16 finished its walk with the centre 10.36 and the
+-- carrier 14.07 tiles from the point. The engine moves it no further, so the
+-- fighting area is its arrival; a walk without one keeps 10 and 14.
+local gap=party(114.07,110.36)
+gap.walk_completed=true
+assert(not arrival.reached(gap,waypoint,false),'a walk without a fighting area widens to 10 and 14 only')
+gap.command_radius=16
+assert(arrival.reached(gap,waypoint,false),'the measured end of a fighting walk at a gap is arrival')
+gap.scout.position=point(116.5)
+assert(not arrival.reached(gap,waypoint,false),'16.5 tiles is beyond the fighting area')
+gap.scout.position,gap.group.position=point(114.07),point(116.5)
+assert(not arrival.reached(gap,waypoint,false),'a group centre outside the fighting area does not widen the radius')
 local dead=party(0)
 dead.scout.valid=false
 assert(not arrival.reached(dead,home,true),'a dead scout never arrives')

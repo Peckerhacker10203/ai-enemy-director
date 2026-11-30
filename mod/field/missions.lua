@@ -56,9 +56,11 @@ local function march(op,point)
     op.walk_from={x=op.scout.position.x,y=op.scout.position.y}
   end
   if fighting(op) then
-    op.group.set_command{type=defines.command.attack_area,destination=op.command_point,radius=fight_area(op,point),
+    op.command_radius=fight_area(op,point)
+    op.group.set_command{type=defines.command.attack_area,destination=op.command_point,radius=op.command_radius,
       distraction=defines.distraction.by_enemy}
   else
+    op.command_radius=nil
     op.group.set_command{type=defines.command.go_to_location,destination=op.command_point,radius=2,
       distraction=defines.distraction.none}
   end
