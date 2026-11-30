@@ -15,7 +15,7 @@ Date: 2026-11-30
   Changes:
     - Reconnaissance has its own slots (Easy 1, Medium 2, Hard 2, Nightmare 3) and its own recon credits: one every 30 seconds, up to 4, 6, 8 or 10. A scouting trip costs one credit and a clutch of two scouts costs two. Scouting no longer takes a raid front, counts as a raid in progress or delays the next raid.
     - While the scout stock is below its minimum, the price of the next clutch is held back, so steady scouting can no longer starve the stock.
-    - Long-range scouts start only from nests whose ground leads away from them. A polluted nest on an island no longer spends its scouts on trails that cannot leave it.
+    - When a base can send a long-range scout, the colony offers that trail ahead of short scouting trips.
     - A scout brings home every building it saw, up to 24 per trip, ranked by the turrets it saw covering each one. It no longer turns back at its first sighting: it turns home when it sees an unguarded building worth attacking, when its time runs short or when its route ends. Walls and turrets are no longer reported as raid targets.
     - Scouting parties, escorts included, no longer stop to fight on their walks.
     - When your combat mods change, a base forgets the weak points and turret sightings it measured under the old weapons.
@@ -28,12 +28,14 @@ Date: 2026-11-30
     - Fixed missions and raids being cut short by time spent mustering or travelling. Missions get a deadline from their planned route, and a raid's attack time starts with its attack order.
     - Fixed long trips running out of time on the way home. Timing windows now use the pace enemy groups actually keep, not their top speed.
     - Fixed nests forgetting what their scouts had reported on maps with many nests. Nests with active missions or fresh reports are never forgotten.
+    - Fixed nests that a scout cannot walk away from, such as nests on islands, wasting their scouts on long-range trips. Such nests no longer offer long-range scouting, and a long-range trip that cannot start is not offered again from that nest for 30 seconds.
     - Fixed brood animals whose home nest died staying in the colony's stock for good, which slowly filled it in long games. They now move to the nearest living nest of their base.
   Info:
     - This is the Factorio 2.1 edition of the 0.20 update, for Factorio 2.1.25 and later 2.1 patches.
     - Solo players and multiplayer hosts must download the new Windows host ZIP 0.20.21 from GitHub Releases and run its Start.cmd. The 0.11 host does not work with 0.20. Joining players need only the game mod.
     - Back up your save before updating. Saves from 0.11 keep their scouts in flight, recalls, bookings, credits and sightings. Walls and turrets that 0.11 kept as raid targets are dropped.
-    - Mother Brain stays optional and off by default. Saved Mother Brain API keys keep working. They move to the new name automatically from the next host update on, once both host versions the setup keeps carry it. If you copied a host data folder into a second installation, enter the API key again in that copy after its first start.
+    - Mother Brain stays optional and off by default. Saved Mother Brain API keys keep working. They move to the new name automatically from the next host update on, once both host versions the setup keeps carry it.
+    - A Mother Brain API key entered after updating is not visible to a restored 0.11 host; updating again restores it. If you copied a host data folder into a second installation, enter the API key again in that copy after its first start.
 ---------------------------------------------------------------------------------------------------
 Version: 0.20.20
 Date: 2026-11-30
@@ -51,7 +53,7 @@ Date: 2026-11-30
   Changes:
     - Reconnaissance has its own slots (Easy 1, Medium 2, Hard 2, Nightmare 3) and its own recon credits: one every 30 seconds, up to 4, 6, 8 or 10. A scouting trip costs one credit and a clutch of two scouts costs two. Scouting no longer takes a raid front, counts as a raid in progress or delays the next raid.
     - While the scout stock is below its minimum, the price of the next clutch is held back, so steady scouting can no longer starve the stock.
-    - Long-range scouts start only from nests whose ground leads away from them. A polluted nest on an island no longer spends its scouts on trails that cannot leave it.
+    - When a base can send a long-range scout, the colony offers that trail ahead of short scouting trips.
     - A scout brings home every building it saw, up to 24 per trip, ranked by the turrets it saw covering each one. It no longer turns back at its first sighting: it turns home when it sees an unguarded building worth attacking, when its time runs short or when its route ends. Walls and turrets are no longer reported as raid targets.
     - Scouting parties, escorts included, no longer stop to fight on their walks.
     - When your combat mods change, a base forgets the weak points and turret sightings it measured under the old weapons.
@@ -64,12 +66,14 @@ Date: 2026-11-30
     - Fixed missions and raids being cut short by time spent mustering or travelling. Missions get a deadline from their planned route, and a raid's attack time starts with its attack order.
     - Fixed long trips running out of time on the way home. Timing windows now use the pace enemy groups actually keep, not their top speed.
     - Fixed nests forgetting what their scouts had reported on maps with many nests. Nests with active missions or fresh reports are never forgotten.
+    - Fixed nests that a scout cannot walk away from, such as nests on islands, wasting their scouts on long-range trips. Such nests no longer offer long-range scouting, and a long-range trip that cannot start is not offered again from that nest for 30 seconds.
     - Fixed brood animals whose home nest died staying in the colony's stock for good, which slowly filled it in long games. They now move to the nearest living nest of their base.
   Info:
     - This is the Factorio 2.0 edition of the 0.20 update, for Factorio 2.0.77.
     - Solo players and multiplayer hosts must download the new Windows host ZIP 0.20.20 from GitHub Releases and run its Start.cmd. The 0.11 host does not work with 0.20. Joining players need only the game mod.
     - Back up your save before updating. Saves from 0.11 keep their scouts in flight, recalls, bookings, credits and sightings. Walls and turrets that 0.11 kept as raid targets are dropped.
-    - Mother Brain stays optional and off by default. Saved Mother Brain API keys keep working. They move to the new name automatically from the next host update on, once both host versions the setup keeps carry it. If you copied a host data folder into a second installation, enter the API key again in that copy after its first start.
+    - Mother Brain stays optional and off by default. Saved Mother Brain API keys keep working. They move to the new name automatically from the next host update on, once both host versions the setup keeps carry it.
+    - A Mother Brain API key entered after updating is not visible to a restored 0.11 host; updating again restores it. If you copied a host data folder into a second installation, enter the API key again in that copy after its first start.
 ---------------------------------------------------------------------------------------------------
 Version: 0.11.21
 Date: 2026-11-29
