@@ -5,7 +5,7 @@ Mod portal texts for upload. Two fields, limits checked on 2026-11-30:
 - Description: Markdown. The same page documents no maximum length for "description"
   ("Long description of the mod in markdown format"), and https://wiki.factorio.com/Mod_portal_API lists no limit either.
 Paste the text between SUMMARY and DESCRIPTION into the portal's Summary field (415 characters),
-and everything after DESCRIPTION into the Description field (3,975 characters).
+and everything after DESCRIPTION into the Description field (4,016 characters).
 -->
 
 <!-- SUMMARY -->
@@ -16,7 +16,7 @@ Enemy colonies on Nauvis scout before they strike. Pale scouts follow your pollu
 
 ## What changes in your game
 
-- **Scouts find the factory.** On Medium and above, polluted nests send scouts up the pollution trail, up to about 380 tiles out. Scouts are fast, fragile and harmless, see 40 tiles and keep clear of every turret they have seen.
+- **Scouts find the factory.** On Medium and above, polluted nests send scouts up the pollution trail, up to about 380 tiles out. Scouts are fast, fragile and harmless and see 40 tiles. On the trail they keep clear of every turret they have seen.
 - **Walls get searched.** At a defended line a scout looks for a stretch of 24 tiles or more that no turret covers, or a building no turret protects.
 - **Sightings become raids.** A delivered sighting can draw a full-size raid if the group can reach the target within 60 seconds of the delivery. The group confirms its target on arrival and turns back if a turret now covers the gap.
 - **Losses teach the colony.** A base avoids the heading where it lost a scout for five minutes. After two losses, the next scout can come with up to four escorts.
@@ -25,7 +25,7 @@ Enemy colonies on Nauvis scout before they strike. Pale scouts follow your pollu
 
 ## How to stop the scouts
 
-Deny them information. A scout keeps at least 8 tiles beyond the reach of every turret it has seen, so a complete line hides what lies behind it: about 14 tiles behind gun turrets, 8 behind lasers, 2 behind flamethrowers and nothing behind rocket turrets. Close the gaps, keep outposts covered and hunt scouts with robots, vehicles, spidertrons or your own gun. A killed scout reports nothing.
+Deny them information. A scout on the pollution trail keeps at least 8 tiles beyond the reach of every turret it has seen, so a complete line hides what lies behind it: about 14 tiles behind gun turrets, 8 behind lasers, 2 behind flamethrowers and nothing behind rocket turrets. Close the gaps, keep outposts covered and hunt scouts with robots, vehicles, spidertrons or your own gun. A killed scout reports nothing.
 
 ## Start playing
 

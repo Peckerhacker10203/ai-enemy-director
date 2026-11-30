@@ -26,7 +26,7 @@ A nest short of ranged attackers can hatch green **reserve spitters** with a med
 
 ## How to stop the scouts
 
-Deny them information. A scout keeps at least 8 tiles beyond the reach of every turret it has seen, so a complete line hides what lies behind it:
+Deny them information. A scout on the pollution trail keeps at least 8 tiles beyond the reach of every turret it has seen, so a complete line hides what lies behind it:
 
 | Turret line | What a scout sees behind it |
 | --- | --- |
@@ -40,7 +40,7 @@ Close every stretch of 24 tiles or more that no turret covers, and keep outposts
 <details>
 <summary>Where these numbers come from</summary>
 
-A scout sees 40 tiles. Base-game turret reach is 18 tiles for the gun turret, 24 for the laser, 30 for the flamethrower and 36 for the rocket turret, and 40 − (reach + 8) is how far a scout sees past the line. Modded turrets count with their own reach. When every heading a base could take has a recent loss, its scouts keep 16 tiles instead of 8. The scout has 15 health, deals no damage and never joins native attacks. A trail scout turns home the first time it is hit.
+A scout sees 40 tiles. Base-game turret reach is 18 tiles for the gun turret, 24 for the laser, 30 for the flamethrower and 36 for the rocket turret, and 40 − (reach + 8) is how far a trail scout sees past the line. Modded turrets count with their own reach. When every heading a base could take has a recent loss, its trail scouts keep 16 tiles instead of 8. Shorter scouting trips, such as Easy's, walk straight to their waypoint without this margin. The scout has 15 health, deals no damage and never joins native attacks. A trail scout turns home the first time it is hit.
 
 </details>
 
