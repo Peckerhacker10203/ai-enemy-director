@@ -161,6 +161,23 @@ local function lead_raid(moved)
   local counts=funnel.status()
   assert(counts.leads_chosen>=1 and counts.leads_mustered>=1 and counts.leads_departed>=1,'Lead funnel steps not counted')
   local confirmed=counts.leads_confirmed
+  -- R81: a lead fights its way in like a vanilla attack group.
+  local command=trip.group.command
+  assert(command.type==defines.command.attack_area and command.distraction==defines.distraction.by_enemy
+    and command.radius==trips.fight_radius,'a lead marched without fighting')
+  if moved=='fight' then
+    -- Its walk ended short of the goal: it does not stand without a command.
+    trip.group.command,trip.approaches=nil,3
+    for _,u in ipairs(trip.group.members) do u.position=point(100) end
+    trips.update(s,1020,rules)
+    assert(s.missions[gid]==trip and trip.group.command and trip.group.command.type==defines.command.attack_area,
+      'a launched lead stood without a command')
+    -- Wherever the fight took it, the lead confirms its goal once it sees it.
+    for _,u in ipairs(trip.group.members) do u.position=point(120) end
+    trips.update(s,1050,rules)
+    assert(s.operations[gid] and s.operations[gid].objective==target,'a lead that saw its goal 30 tiles away did not attack it')
+    return
+  end
   if moved=='carrier' then
     -- The carrier dies on the march: the next paid member carries the lead on.
     local carrier=trip.scout
@@ -197,6 +214,7 @@ end
 lead_raid(false)
 lead_raid(true)
 lead_raid('carrier')
+lead_raid('fight')
 print('PASS a lead takes the normal raid capacity, launches 5 without a muster, outlives its carrier and confirms its goal on arrival')
 
 -- The 2.1 megabase: every lead marched one to four recruits through 20 or

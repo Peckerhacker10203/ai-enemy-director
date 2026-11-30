@@ -1028,7 +1028,9 @@ function intel.step(s,op,unit,tick,arrived,rules)
       return {position=point(op.nest.position)}
     end
   end
-  if op.large_lead and notes.stage=="out" then
+  -- A lead with a dated report confirms its goal once its carrier sees it,
+  -- wherever the fight took the group (R81).
+  if v.kind=="lead" and v.report and notes.stage=="out" then
     local report=v.report
     if tick>v.fresh_until then
       notes.stage="home"

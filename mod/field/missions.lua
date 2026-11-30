@@ -25,17 +25,29 @@ local function near(a,b,radius)
   return x*x+y*y<=radius*radius
 end
 
--- Parties walk past what they see; an assault (R77) fights its way in as a
--- vanilla attack group does: distraction by_enemy attacks the nearer enemy
--- entities on its way, turrets and walls included.
+-- An outbound lead or assault fights its way in as a vanilla attack group
+-- does (R81): attack_area at its point, distraction by_enemy, so the group
+-- attacks the enemies in its way and around the point. Every other walk,
+-- and a lead's way home, passes by what it sees.
+local fight_radius=16
+missions.fight_radius=fight_radius
+local function fighting(op)
+  return op.spec.kind=='lead' and op.field_notes and op.field_notes.stage=='out'
+end
+
 local function march(op,point)
   op.command_point={x=point.x,y=point.y}
   op.walk_completed=nil
   if kinds.follows_trail(op.spec.kind) and op.scout.valid then
     op.walk_from={x=op.scout.position.x,y=op.scout.position.y}
   end
-  op.group.set_command{type=defines.command.go_to_location,destination=op.command_point,radius=2,
-    distraction=op.spec.assault and defines.distraction.by_enemy or defines.distraction.none}
+  if fighting(op) then
+    op.group.set_command{type=defines.command.attack_area,destination=op.command_point,radius=fight_radius,
+      distraction=defines.distraction.by_enemy}
+  else
+    op.group.set_command{type=defines.command.go_to_location,destination=op.command_point,radius=2,
+      distraction=defines.distraction.none}
+  end
   op.group.start_moving()
 end
 
@@ -148,7 +160,8 @@ local function owned(op)
   end
   local command=g.command
   if not command then return true end
-  return command.type==defines.command.go_to_location and command.destination and near(command.destination,op.command_point or op.destination,0.01)
+  local walk=command.type==defines.command.go_to_location or command.type==defines.command.attack_area and fighting(op)
+  return walk and command.destination and near(command.destination,op.command_point or op.destination,0.01)
 end
 
 missions.owned=owned
@@ -462,7 +475,7 @@ function missions.update(s,tick,rules)
         elseif op.spec.kind=='relay' then
           op.field_notes.stage,op.field_notes.route_failed='home',true
           walk_home(s,op,unit)
-        else
+        elseif op.spec.kind~='lead' then
           op.field_notes.stop={x=unit.position.x,y=unit.position.y}
         end
       end
@@ -512,9 +525,12 @@ function missions.update(s,tick,rules)
       elseif not arrived and not result and not retry.pending(op) then
         close_distance(op,unit,tick)
       end
-      -- A trail party never stands without a command: one whose walk ended
-      -- with no next order walks to its point again, at most every 60 ticks.
-      if not result and s.missions[id]==op and kinds.follows_trail(op.spec.kind) and not stop
+      -- A trail party or a launched lead never stands without a command: one
+      -- whose walk ended with no next order walks to its point again, at most
+      -- every 60 ticks (R73, R81). A lead that cannot reach its point keeps
+      -- trying until its deadline instead of standing still.
+      local idle_kind=kinds.follows_trail(op.spec.kind) or op.spec.kind=='lead' and not (op.battle and op.battle.muster)
+      if not result and s.missions[id]==op and idle_kind and not stop
           and op.group.valid and not op.group.command and not retry.pending(op)
           and not (op.idle_walk and tick-op.idle_walk<60) then
         op.idle_walk=tick
