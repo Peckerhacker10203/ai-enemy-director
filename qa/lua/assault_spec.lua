@@ -251,9 +251,13 @@ do
   -- A unit the engine adds to the gathering muster group leaves it again;
   -- the paid party keeps its group (2.1 megabase: 35 paid, 36 members).
   local stray=w.f.guard(w.nests[1],'small-biter')
+  storage.fed_brood=storage.fed_brood or {research=4,research_tick=0,unlocked={},jobs={},scout_jobs={},assault_jobs={},stock={},stock_size=0,local_count={},born=0,spent=0,research_spent=0,failed=0}
+  storage.fed_brood.stock[stray.unit_number]={unit=stray,origin=w.nests[1].unit_number,home=w.nests[1]}
   op.group.add_member(stray)
   missions.update(w.s,250,w.rules)
   assert(w.s.missions[id]==op and stray.commandable.parent_group==nil,'a foreign member ended the muster lead')
+  -- A released brood-stock unit waits at its nest again (review M6).
+  assert(require('campaign.brood_units').standby(stray,stray.commandable.command),'a released stock unit lost its wait order')
   -- Mustered, an assault fights its way in: it turns on what attacks it.
   local muster=op.battle.muster.point
   for _,u in ipairs(op.group.members) do u.position=point(muster.x,muster.y) end

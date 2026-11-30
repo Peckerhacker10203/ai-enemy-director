@@ -426,6 +426,8 @@ local function shed(op)
       if own then
         own.add_member(member)
         own.destroy()
+        -- A brood-stock unit goes back to waiting at its nest.
+        if units.origin(member) and not member.commandable.parent_group then units.wait_at_nest(member) end
       end
     end
   end
