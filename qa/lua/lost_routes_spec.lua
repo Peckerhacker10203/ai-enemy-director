@@ -313,8 +313,9 @@ do
 end
 print('PASS a lost escort is not followed by another escort on the same route')
 
--- A living scout whose deadline passes away from home counts as timed out:
--- the base records the route, but no frontier cell is marked overdue.
+-- A living scout whose deadline passes away from home walks home; when the
+-- walk home also runs out it counts as timed out: the base records the
+-- route, but no frontier cell is marked overdue.
 do
   local w=world()
   local scout=w.scout()
@@ -322,6 +323,8 @@ do
   local id=missions.launch(w.s,assert(w.offered('trail',200,offer)),offer,200)
   local op=w.s.missions[id]
   scout.position=point(20)
+  -- R83: out of time it walks home first; the deadline of that walk ends it away.
+  assert(missions.update(w.s,op.deadline,offer)[id] and op.overtime,'a trail out of time did not walk home')
   assert(not missions.update(w.s,op.deadline,offer)[id] and not w.s.missions[id],'the trip outlived its deadline')
   equal(counted('recon_timeout','trail'),1,'recon_timeout')
   equal(counted('recon_lost','trail'),0,'recon_lost')

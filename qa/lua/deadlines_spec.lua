@@ -60,11 +60,28 @@ do
   courier.position={x=150,y=0}
   assert(missions.update(s,1000+3600,rules)[id],'a long trip outlives the old fixed 3,600 ticks')
   assert(missions.update(s,op.deadline-1,rules)[id])
-  assert(not missions.update(s,op.deadline,rules)[id] and not s.missions[id],'the trip ends at its own deadline')
+  -- R83: out of time, the trip walks home under a deadline for that walk;
+  -- only a second deadline away ends it.
+  local first=op.deadline
+  assert(missions.update(s,first,rules)[id] and op.overtime and op.field_notes.stage=='home' and op.deadline>first,
+    'a trip out of time did not walk home')
+  assert(not missions.update(s,op.deadline,rules)[id] and not s.missions[id],'the trip ends at its second deadline away')
   assert(notes[#notes]:find('mission deadline',1,true),'the deadline keeps its reason')
   local book=require('field.bases').book(s,nest)
   assert(not book.overdue_scouts,'a living scout that ran out of time marked its frontier overdue')
   assert(storage.fed_funnel.by_kind.recon_timeout.scout==1 and #book.lost_routes==1,'the timeout left no lost route')
+  -- Out of time but home after all: a timeout, no loss and no lost route.
+  spec={source='intel',kind='scout',id='late',nest=nest,position={x=300,y=0},limit=1}
+  id=missions.launch(s,spec,rules,1500)
+  op=s.missions[id]
+  courier.position={x=150,y=0}
+  assert(missions.update(s,op.deadline,rules)[id] and op.overtime,'the second trip did not walk home')
+  courier.position={x=op.destination.x,y=op.destination.y}
+  party_group.position=courier.position
+  missions.update(s,op.deadline-1,rules)
+  assert(not s.missions[id],'the late trip did not end at home')
+  assert(storage.fed_funnel.by_kind.recon_timeout.scout==2 and not (storage.fed_funnel.by_kind.recon_lost or {}).scout
+    and #book.lost_routes==1,'a late trip that came home counted as a loss or left a lost route')
   courier_speed=.3
   spec={source='intel',kind='lead',id='via',nest=nest,position={x=100,y=0},final_position={x=100,y=100},limit=1}
   id=missions.launch(s,spec,rules,2000)
@@ -83,8 +100,10 @@ do
   assert(saved.deadline==2200+3600,'a saved mission keeps the old 3,600-tick limit')
   courier.position={x=150,y=0}
   assert(missions.update(s,5799,rules)[id])
-  assert(not missions.update(s,5800,rules)[id] and not s.missions[id] and notes[#notes]:find('mission deadline',1,true),
-    'a migrated mission ends at its migrated deadline')
+  -- At its migrated deadline it walks home (R83); the deadline of that walk ends it.
+  assert(missions.update(s,5800,rules)[id] and saved.overtime,'a migrated mission did not walk home at its migrated deadline')
+  assert(not missions.update(s,saved.deadline,rules)[id] and not s.missions[id] and notes[#notes]:find('mission deadline',1,true),
+    'a migrated mission does not end at the deadline of its walk home')
 end
 
 -- A large lead's muster keeps its own window: the march is scheduled when the
@@ -310,6 +329,22 @@ do
   assert(id and s.operations[id].known_danger and s.operations[id].known_danger.turret_seen,
     'a raid from another member of the base lacked the danger note')
   s.operations[id]=nil
+end
+-- R83, the lost 2.0 scout trip: the engine dropped the carrier from its
+-- party (it fell behind) and gave it a wander order. The trip takes its
+-- living carrier back in and goes on; it is not lost.
+do
+  local rules={recruit_limit=1,difficulty='medium'}
+  local spec={source='intel',kind='scout',id='dropped',nest=nest,position={x=120,y=0},limit=1}
+  local id=missions.launch(s,spec,rules,40000)
+  local op=s.missions[id]
+  courier.position={x=60,y=0}
+  for i,u in ipairs(party_group.members) do if u==courier then table.remove(party_group.members,i) break end end
+  courier.commandable.parent_group=nil
+  courier.commandable.command={type=defines.command.wander,radius=10}
+  missions.update(s,40060,rules)
+  assert(s.missions[id]==op and courier.commandable.parent_group==party_group,'a living carrier dropped from its party was lost')
+  missions.suspend(s,40100)
 end
 bridge.record=record
 print('PASS deadlines per phase: missions by planned path, operations by travel and attack window')

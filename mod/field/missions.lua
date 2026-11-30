@@ -330,7 +330,8 @@ end
 local function finish(s,op,tick,outcome,reason)
   local kind=op.spec.kind
   if kinds.is_recon(kind) then
-    if outcome=='success' and (at_home(op) or kind=='relay') then funnel.count("recon_returned",1,kind)
+    -- A trip that ran out of time and still came home timed out; it is no loss.
+    if outcome=='success' and (at_home(op) or kind=='relay') then funnel.count(op.overtime and "recon_timeout" or "recon_returned",1,kind)
     elseif reason=='carrier lost' or (reason=='mission deadline' and not at_home(op)) then
       intelligence.record_loss(s,op,tick)
     else funnel.count("recon_failed",1,kind) end
@@ -433,6 +434,13 @@ function missions.update(s,tick,rules)
         end
       end
     end
+    -- A carrier the engine dropped from its party (it fell behind) is taken
+    -- back in: an alive scout is never lost while its party stands (R83).
+    if not op.large_lead and op.group.valid and unit.valid and (unit.health or 0)>0 and unit.commandable
+        and not unit.commandable.parent_group then
+      op.group.add_member(unit)
+      if unit.commandable.parent_group==op.group then steady(op) end
+    end
     if op.large_lead and op.battle.muster and op.group.valid and not op.group.command then shed(op) end
     if not op.group.valid and regroup(op,unit,tick) then
       regrouped[#regrouped+1]={old=id,op=op}
@@ -458,7 +466,14 @@ function missions.update(s,tick,rules)
         schedule(op,point,nil,tick)
       end
     elseif tick>=op.deadline then
-      result={outcome='failure',reason='mission deadline'}
+      -- Reconnaissance out of time walks home once, under a deadline for the
+      -- walk home; only a second deadline away ends it (R83).
+      if kinds.is_recon(op.spec.kind) and op.field_notes and not homeward(op) and not op.overtime then
+        op.overtime=true
+        op.field_notes.stage='home'
+        walk_home(s,op,unit)
+        schedule(op,unit.position,nil,tick)
+      else result={outcome='failure',reason='mission deadline'} end
     elseif op.leave_after then
       if tick>=op.leave_after then
         walk(op,op.first_leg)
