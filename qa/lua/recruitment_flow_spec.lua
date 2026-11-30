@@ -33,4 +33,34 @@ assert(calls==9)
 for i=1,12 do birth(i*600) end
 assert(#s.recruitment_flow==6 and s.recruitment_flow[1].start_tick==4200)
 groups.eligible=old
+
+-- Ruling T16-R1: fairness (tech.allowed) gates only the units the Director
+-- creates. A role biter a nest hatched on its own is recruitable before any
+-- turret exists: recruitment never consults the fairness gate. The role unit
+-- is named through the brood_units lookups, whatever the role names are.
+do
+  local born=require("campaign.brood_units")
+  local tech=require("campaign.brood_technology")
+  local role,branch,allowed=born.role,born.branch,tech.allowed
+  born.role=function(name) if name=="role-biter" then return "melee" end return role(name) end
+  born.branch=function(name) if name=="role-biter" then return "runner" end return branch(name) end
+  tech.allowed=function() error("recruitment consulted the fairness gate for a nest-hatched unit") end
+  storage={}
+  local surface={}
+  local nest={valid=true,unit_number=70,force="enemy",surface=surface,position={x=0,y=0}}
+  local biter={valid=true,type="unit",name="role-biter",unit_number=71,force="enemy",active=true,position={x=3,y=0},
+    ai_settings={join_attacks=true,allow_try_return_to_spawner=true},commandable={spawner=nest}}
+  surface.find_entities_filtered=function() return {biter} end
+  surface.create_unit_group=function()
+    local g={members={}}
+    g.add_member=function(u) u.commandable.parent_group=g g.members[#g.members+1]=u end
+    g.destroy=function() end
+    return g
+  end
+  assert(groups.eligible(biter,nest),"a nest-hatched role biter was not eligible before any turret")
+  assert(#groups.free_units(nest)==1,"a nest-hatched role biter was not free before any turret")
+  local group,first,count=groups.recruit(nest,1,0)
+  assert(group and first==biter and count==1,"a nest-hatched role biter was not recruited before any turret")
+  born.role,born.branch,tech.allowed=role,branch,allowed
+end
 return true
