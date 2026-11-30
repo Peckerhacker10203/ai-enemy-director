@@ -1283,6 +1283,44 @@ do
 end
 print("PASS a scout with no clear way home goes around instead of walking into a seen turret's reach")
 
+-- Home, the go-around's heading (db608c1, M-1): a trail that went east, north
+-- and east again, legs at (32, 0), (32, -32) and (64, -32); a gun at (48, -10),
+-- seen on the way, blocks every straight walk home from (64, -32), where the
+-- scout stands outside its reach + 8. The go-around turns from the heading to
+-- the next point home, (32, -32), never from the heading to the nest and
+-- never from the trail point the scout stands on.
+local function bent_trail()
+  local s,u,op=fixture()
+  local t=op.field_notes.trail
+  t.legs={point(32),point(32,-32),point(64,-32)}
+  t.turrets={{id=999,name="gun-turret",position=point(48,-10),reach=18}}
+  u.position=point(64,-32)
+  return s,u,op,t
+end
+-- The angle between the walk from the scout and the heading to the point.
+local function off_heading(u,p,goal)
+  local a=math.atan2(p.y-u.position.y,p.x-u.position.x)
+  local b=math.atan2(goal.y-u.position.y,goal.x-u.position.x)
+  return math.abs((math.deg(a-b)+180)%360-180)
+end
+do
+  -- Walking home from (64, -32) toward (32, -32).
+  local s,u,op,t=bent_trail()
+  op.field_notes.stage,t.ended,t.back='back','budget',3
+  local result=step(s,op,u,100,true)
+  assert(result and result.position and not near(result.position,u.position),"The scout has no way home")
+  assert(walk_clear(t,u.position,result.position),"The go-around crosses a seen turret's reach + 8")
+  assert(off_heading(u,result.position,t.legs[2])<=30+1e-6,
+    "The go-around does not turn from the heading to the next point home: "..off_heading(u,result.position,t.legs[2]))
+  -- Turning home where it stands on its newest trail point.
+  s,u,op,t=bent_trail()
+  result=trail.return_home(op,u,'budget')
+  assert(result and result.position and not near(result.position,u.position),"The scout has no way home")
+  assert(off_heading(u,result.position,t.legs[2])<=30+1e-6,
+    "The go-around after turning home does not head for the next point home: "..off_heading(u,result.position,t.legs[2]))
+end
+print("PASS a scout that goes around heads for its next point home, also right after it turns home")
+
 -- Home, the last walk: from the trail point at 35 to the nest past a gun at
 -- (30, 27), seen on the way out. The scout drifts to (40, 10), inside the
 -- gun's reach + 8, and its straight way on comes closer: the walk to the nest
