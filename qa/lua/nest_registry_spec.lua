@@ -68,7 +68,9 @@ do
   end
   for id in pairs(witnessing) do assert(s.index[id],'a witnessing nest left the registry') end
   consistent(s)
-  assert(total/600<=4,'eviction is not amortized constant: '..total/600)
+  -- Per insert: the evicted entry, its queue neighbor, the new entry's base
+  -- members and the queue end it joins, plus the slot write: at most 6 reads.
+  assert(total/600<=6,'eviction is not amortized constant: '..total/600)
 end
 
 -- An alarm a nest raises and a hit it observes are witnessed at that tick.
@@ -99,9 +101,63 @@ do
   consistent(s)
 end
 
+-- Eviction is least recently witnessed per base: a witness at one member
+-- witnesses its whole base, and a nest joining a witnessed base takes the
+-- base's time. A long-silent base loses its nest before an active base's
+-- members that never witnessed anything themselves.
+do
+  local _,s,spawn,_,bases=world()
+  local registry=require('field.nest_registry')
+  local silent=spawn(1)
+  local active,quiet_mate=spawn(2),spawn(2,10)
+  assert(bases.of(s,active)==bases.of(s,quiet_mate),'the active base did not form')
+  registry.witness(s,silent.unit_number,10)
+  for i=3,LIMIT-2 do registry.witness(s,spawn(i).unit_number,500) end
+  registry.witness(s,active.unit_number,1000)
+  local late=spawn(2,20)
+  assert(bases.of(s,late)==bases.of(s,active) and s.nests[s.index[late.unit_number]].witnessed==1000,
+    'a nest joining a witnessed base did not take its time')
+  game.tick=1000
+  registry.witness(s,spawn(LIMIT+1).unit_number,1000)
+  assert(not s.index[silent.unit_number],'the long-silent base kept its nest')
+  assert(s.index[quiet_mate.unit_number] and s.index[late.unit_number],'an active base lost a member first')
+  consistent(s)
+end
+
+-- With 400 of 512 entries protected at the old end, eviction stays amortized
+-- constant: a walk passes the protected run once and moves it behind the
+-- newest entry, so it is passed again only after the 112 unprotected entries
+-- went. Per insert that adds 400/112 (about 3.6) reads on average to the
+-- same inserts without protection; the bound allows one read more.
+do
+  local function average(protect)
+    local _,s,spawn=world()
+    local registry=require('field.nest_registry')
+    local nests={}
+    for i=1,LIMIT do
+      nests[i]=spawn(i)
+      registry.witness(s,nests[i].unit_number,i)
+    end
+    s.missions={}
+    for i=1,protect do s.missions[i]={base=require('field.bases').of(s,nests[i]).id} end
+    local total,inserts=0,336
+    for i=1,inserts do
+      game.tick=LIMIT+i
+      total=total+visits(s,function() registry.witness(s,spawn(LIMIT+i).unit_number,LIMIT+i) end)
+    end
+    for i=1,protect do assert(s.index[nests[i].unit_number],'a protected entry was evicted') end
+    consistent(s)
+    return total/inserts
+  end
+  local free,held=average(0),average(400)
+  assert(held<=free+400/112+1,'eviction with a protected run is not amortized constant: '..held..' against '..free)
+end
+
 -- A base whose notebook holds a card younger than report_ticks keeps its
 -- nests through 10,000 spawn events while it is the least recently witnessed;
--- once the card ages out it goes. Every other nest witnesses on arrival.
+-- once the card ages out it goes within one turn of the queue, since each
+-- protected pass moved it to the newest end. Every other nest witnesses on
+-- arrival.
 do
   local f,s,spawn,_,bases=world()
   local intel=require('field.intelligence')
@@ -122,7 +178,11 @@ do
   consistent(s)
   local id=bases.of(s,guarded).id
   game.tick=bases.report_ticks+1
-  arrive(LIMIT+10001)
+  local inserts=0
+  while s.index[guarded.unit_number] and inserts<LIMIT do
+    inserts=inserts+1
+    arrive(LIMIT+10000+inserts)
+  end
   assert(not s.index[guarded.unit_number] and not s.bases[id],'an expired card still protected its base')
   consistent(s)
 end

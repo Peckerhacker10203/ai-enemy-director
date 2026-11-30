@@ -1,14 +1,18 @@
 -- The nest registry: s.nests is a dense array of at most 512 entries and
 -- s.index maps a nest's unit number to its slot. remember is the only path
--- that writes either. A full registry evicts its least recently witnessed
--- entry: the one whose last delivery or observation (registry.witness) lies
--- furthest back, where an entry never witnessed counts as older than every
--- witnessed one and such entries go in the order they were registered. Two
--- queues keep that order: s.queues.fresh holds the entries never witnessed,
--- by registration, and s.queues.seen the witnessed ones, by witness tick; an
--- entry links to its neighbors by unit number (e.older, e.newer). The new nest
--- takes the evicted slot in place, so the array stays dense, its length never
--- shrinks and every cursor over it stays valid.
+-- that writes either. A full registry evicts from its least recently
+-- witnessed base (spec 5.2.1): a delivery or observation at one member
+-- (registry.witness) witnesses every member of its base at that tick, and a
+-- nest that joins a witnessed base takes the base's time. A base never
+-- witnessed counts as older than every witnessed one; its nests go in the
+-- order they were registered. Two queues keep that order: s.queues.fresh
+-- holds the entries never witnessed, by registration, and s.queues.seen the
+-- witnessed ones, by witness tick; an entry links to its neighbors by unit
+-- number (e.older, e.newer). The eviction walk moves the protected entries it
+-- passes to the newest end of their queue, so a protected run is passed over
+-- once per turn instead of on every insert. The new nest takes the evicted
+-- slot in place, so the array stays dense, its length never shrinks and every
+-- cursor over it stays valid.
 local contacts=require('field.contact_map')
 local bases=require('field.bases')
 local budget=require('campaign.wave_budget')
@@ -32,6 +36,20 @@ local function append(s,name,e)
   q.newest=e.id
 end
 
+-- Places e right after the entry before in that entry's queue.
+local function insert_after(s,before,e)
+  local q=s.queues[before.queue]
+  e.queue,e.older,e.newer=before.queue,before.id,before.newer
+  if before.newer then entry_of(s,before.newer).older=e.id else q.newest=e.id end
+  before.newer=e.id
+end
+
+-- The entry and every other member of its base (at most 16).
+local function base_entries(s,e)
+  local base=bases.get(s,e.base)
+  return base and bases.members(s,base) or {e}
+end
+
 -- The queues; a registry from before witness dates lines its entries up as
 -- never witnessed, in slot order.
 local function queues(s)
@@ -42,14 +60,29 @@ local function queues(s)
   return s.queues
 end
 
--- The nest delivered or observed something at the tick.
+-- The nest delivered or observed something at the tick; its whole base
+-- witnessed it. Costs one move per member, at most 16.
 function registry.witness(s,unit_number,tick)
   local e=entry_of(s,unit_number)
   if not e then return end
   queues(s)
-  unlink(s,e)
-  e.witnessed=tick
-  append(s,'seen',e)
+  for _,member in ipairs(base_entries(s,e)) do
+    unlink(s,member)
+    member.witnessed=tick
+    append(s,'seen',member)
+  end
+end
+
+-- A new entry joins its base's place: right after the member last witnessed,
+-- with that time, or else at the newest end of the never-witnessed queue.
+local function enqueue(s,e)
+  local mate
+  for _,member in ipairs(base_entries(s,e)) do
+    if member~=e and member.witnessed and (not mate or member.witnessed>mate.witnessed) then mate=member end
+  end
+  if not mate then return append(s,'fresh',e) end
+  e.witnessed=mate.witnessed
+  insert_after(s,mate,e)
 end
 
 -- Bases that an active mission, operation, colony job or commanded wave
@@ -84,7 +117,9 @@ end
 -- at the least recently witnessed entry. An entry whose nest is gone is freed
 -- on sight. A living entry is protected while it stands in the scent list
 -- (the trail origins), or while its base has an active job, a commanded wave
--- or a card younger than report_ticks.
+-- or a card younger than report_ticks. The protected run the walk passed
+-- moves as one block to the newest end of its queue, so every entry is read
+-- at most once per walk and the block costs two more reads.
 local function victim(s,tick)
   local busy,fresh,scented=busy_bases(s),{},{}
   local director=storage.fed_director
@@ -94,14 +129,25 @@ local function victim(s,tick)
     if fresh[base.id]==nil then fresh[base.id]=recent_card(base.book,tick) end
     return fresh[base.id]
   end
-  local q=queues(s)
+  local all=queues(s)
   for _,name in ipairs{'fresh','seen'} do
-    local id=q[name].oldest
+    local q=all[name]
+    local first,passed
+    local id=q.oldest
     while id do
       local e=entry_of(s,id)
-      if not contacts.is_nest(e.nest) then return e end
       local base=bases.get(s,e.base)
-      if not (scented[e.id] or (base and protected(base))) then return e end
+      if not contacts.is_nest(e.nest) or not (scented[e.id] or (base and protected(base))) then
+        if passed then
+          -- The protected run first..passed moves behind the newest entry.
+          local newest=entry_of(s,q.newest)
+          newest.newer,first.older=first.id,newest.id
+          passed.newer,q.newest=nil,passed.id
+          e.older,q.oldest=nil,e.id
+        end
+        return e
+      end
+      first,passed=first or e,e
       id=e.newer
     end
   end
@@ -131,8 +177,8 @@ function registry.remember(s,nest,tick)
   end
   local entry={id=id,nest=nest,targets={}}
   s.nests[slot],s.index[id]=entry,slot
-  append(s,'fresh',entry)
   bases.assign(s,entry)
+  enqueue(s,entry)
   return entry
 end
 

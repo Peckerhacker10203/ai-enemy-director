@@ -216,9 +216,15 @@ do
   assert(not s.index[nests[4].unit_number],'the least recently witnessed unprotected entry stayed')
   arrive(90100)
   assert(not s.index[nests[5].unit_number] and s.index[nests[1].unit_number])
+  -- The protected entries the walk passed moved behind the newest entry, so
+  -- the wave's base goes in its turn, within one pass over the queue.
   waves.dissolve_all('disabled')
   s.missions={}
-  arrive(90200)
+  local inserts=0
+  while s.index[nests[1].unit_number] and inserts<registry.limit do
+    inserts=inserts+1
+    arrive(90200+100*inserts)
+  end
   assert(not s.index[nests[1].unit_number],'a base kept its protection after its wave went')
   s.missions={}
 end
