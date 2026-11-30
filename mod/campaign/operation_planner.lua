@@ -510,13 +510,17 @@ function planner.model_operation(offer,tick,options,gate)
     s.proposed_order=nil
     s.proposed,s.proposed_wait_key,s.proposed_alarm=nil,nil,nil
     -- A chosen reconnaissance option that does not launch is counted by its
-    -- kind, whatever stopped it.
+    -- kind, whatever stopped it; a trail holds its origin's trail offers.
     local recon_chosen
     for _,v in ipairs(snapshot or {}) do
-      if v.id==chosen and kinds.is_recon(v.kind) then recon_chosen=v.kind end
+      if v.id==chosen and kinds.is_recon(v.kind) then recon_chosen=v end
+    end
+    local function unlaunched()
+      funnel.count("recon_unlaunched",1,recon_chosen.kind)
+      intelligence.trail_unlaunched(s,recon_chosen,tick)
     end
     if not offer or not snapshot then
-      if recon_chosen then funnel.count("recon_unlaunched",1,recon_chosen) end
+      if recon_chosen then unlaunched() end
       return
     end
     if chosen=='wait' then
@@ -634,7 +638,7 @@ function planner.model_operation(offer,tick,options,gate)
     local id,count,class=apply()
     -- A chosen lead that does not launch is counted, whatever stopped it.
     if lead_chosen and not id then funnel.count("leads_unlaunched",1,"lead") end
-    if recon_chosen and not id then funnel.count("recon_unlaunched",1,recon_chosen) end
+    if recon_chosen and not id then unlaunched() end
     return id,count,class
   end
   local draft=s.awaiting_plan

@@ -556,14 +556,24 @@ local function origin_for(s,base,position,rules,spare)
 end
 
 -- A trail leaves on Medium and above from a nest in the scent list that has
--- a stocked scout. The trail is the nest's own, whatever its base knows.
+-- a stocked scout. The trail is the nest's own, whatever its base knows. An
+-- origin whose chosen trail did not launch offers none for one credit period.
 local function scented(s,n,tick,rules)
   local director=storage and storage.fed_director
   if rules.difficulty=='easy' or not director or not brood.take_scout(n) then return false end
   for _,e in ipairs(budget.scent_origins(director,s,tick)) do
-    if e.nest==n then return true end
+    if e.nest==n then return not (e.trail_held_until and tick<e.trail_held_until) end
   end
   return false
+end
+
+-- A chosen trail or escort that did not launch holds the trail offers of its
+-- origin for one credit period, on the origin's registry entry.
+function intel.trail_unlaunched(s,v,tick)
+  if not (kinds.follows_trail(v.kind) and v.nest.valid) then return end
+  local slot=s.index[v.nest.unit_number]
+  local entry=slot and s.nests[slot]
+  if entry and entry.nest==v.nest then entry.trail_held_until=tick+budget.income_period end
 end
 
 -- A card a trail scout saw through a weak point is approached through that

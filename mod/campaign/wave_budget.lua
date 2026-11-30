@@ -19,6 +19,7 @@ local opening_size = 6
 local recruitment=require('field.recruitment')
 local open_ground=require('field.open_ground')
 local colonies=require('campaign.colonies')
+director.income_period=income_period
 
 function director.rules(options)
   local tier = difficulty[options.difficulty] or difficulty.medium

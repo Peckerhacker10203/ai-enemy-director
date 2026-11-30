@@ -419,6 +419,7 @@ print("PASS a trail takes a stocked scout, plans its budget and releases the sco
 -- A chosen trail whose scout finds no ground to walk out over, as on the
 -- megabase island, does not launch: the scout stays stocked, the recon
 -- credits stay in the bank and the funnel counts the trail as unlaunched.
+-- Its origin then offers no trail for one credit period (R71).
 do
   local w=world('medium')
   local u=w.scout(w.nest,3)
@@ -428,8 +429,8 @@ do
   local opts={brain='off',difficulty='medium',experience=false}
   local state=storage.fed_director
   state.recon_credits,state.grace_until=3,0
-  -- One reconnaissance place rotates between the trail and frontier scouting;
-  -- a menu without the trail is withdrawn and drafted again.
+  -- The trail takes the reconnaissance place once the scent list holds the
+  -- nest; a menu without the trail is withdrawn and drafted again.
   local id,pending,tick='trail:'..w.nest.unit_number..':scent',nil,180
   while not (pending and pending.options[id]) do
     if pending then session.cancel('operation','front') end
@@ -448,8 +449,19 @@ do
     "the chosen trail that did not launch was not counted")
   assert(state.recon_credits==3 and brood.take_scout(w.nest)==u and next(w.s.missions)==nil,
     "the unlaunched trail spent its credit or kept its scout")
+  w.f.map.entity_prototype_collides=function() return false end
+  local held=tick+1+1800
+  for _,at in ipairs{tick+2,held-1} do
+    equal(#trails(w,w.nest,at),0,"the origin offered a trail "..(at-tick-1).." ticks after an unlaunched one")
+  end
+  local entry=w.s.nests[w.s.index[w.nest.unit_number]]
+  equal(entry.trail_held_until,held,"the hold on the registry entry")
+  equal(#trails(w,w.nest,held),1,"the origin offered no trail once the credit period passed")
+  -- A save from before the hold has none: the trail is offered.
+  entry.trail_held_until=nil
+  equal(#trails(w,w.nest,tick+2),1,"an origin without a hold offered no trail")
 end
-print("PASS a chosen trail that does not launch is counted as unlaunched")
+print("PASS a chosen trail that does not launch is counted as unlaunched and holds its origin's trails")
 
 -- Every other reconnaissance kind takes a stocked scout of its nest first and
 -- an ordinary unit when none is stocked; the scout goes back to stock after.
