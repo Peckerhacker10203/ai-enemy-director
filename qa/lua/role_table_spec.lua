@@ -28,8 +28,20 @@ same(roles.FACTOR.tank,1.5,"tank slots")
 local factors=0
 for _ in pairs(roles.FACTOR) do factors=factors+1 end
 same(factors,2,"slot factors")
+-- The sealed copy builds the same table as the required one.
+local function equal(a,b,what)
+  if type(a)~="table" or type(b)~="table" then same(a,b,what) return end
+  for key,value in pairs(a) do equal(value,b[key],what.."."..tostring(key)) end
+  for key in pairs(b) do assert(a[key]~=nil,what.."."..tostring(key).." only in the required copy") end
+end
 for _,role in ipairs(roles.ROLES) do
-  for tier=1,5 do same(sealed.name(role,tier),roles.name(role,tier),"sealed "..role.." tier "..tier) end
+  same(sealed.chassis(role),roles.chassis(role),"sealed "..role.." chassis")
+  for tier=1,6 do
+    local what="sealed "..role.." tier "..tier
+    for _,read in ipairs{"name","row","price","anchor","strong","weak"} do
+      equal(sealed[read](role,tier),roles[read](role,tier),what.." "..read)
+    end
+  end
 end
 
 local function row(hp,speed,damage,cooldown,range,min_range,cost,resist)
@@ -174,16 +186,17 @@ for _,role in ipairs(roles.ROLES) do
         if kind=="fire" then same(entry.flat,0,what.." fire flat (R3)") end
         if entry.percent<0 then same(entry.flat,0,what.." "..kind.." weakness flat") end
       end
-      local resisted,named={},{}
+      local resisted,high,named={},{},{}
       for _,kind in ipairs(TURRET) do
         local entry=got.resist[kind]
         if entry and (entry.flat>0 or entry.percent>0) then resisted[#resisted+1]=kind end
+        if entry and entry.percent>=30 then high[#high+1]=kind end
         if entry and entry.percent<0 then named[#named+1]=kind end
       end
       local strong,weak=roles.strong(role,tier),roles.weak(role,tier)
-      same(joined(strong),joined(resisted),what.." strong")
+      same(joined(strong),joined(high),what.." strong")
       same(joined(weak),joined(named),what.." weak")
-      assert(#strong<=2,what.." resists more than two turret damage types (R4)")
+      assert(#resisted<=2,what.." resists more than two turret damage types (R4)")
       assert(NO_WEAKNESS[role] or #weak>=1,what.." has no named weakness (R4)")
       assert(got.range<24,what.." outranges the laser turret (R5)")
       if MELEE[role] then assert(got.range>=0.5 and got.range<=1.5,what.." melee range (R5)") end
@@ -198,33 +211,33 @@ for tier,range in ipairs{16,18,20,22,22} do same(roles.row("artillery",tier).ran
 for tier,range in ipairs{12,14,16,18,18} do same(roles.row("artillery",tier).min_range,range,"artillery min_range "..tier) end
 for tier,range in ipairs{13,14,15,16,16} do same(roles.row("spitter",tier).range,range,"spitter range "..tier) end
 
--- The role lines of design 5.3.2 at every tier. The fire-resistant biter
--- keeps the vanilla physical resistance of its tier, which the small biter
--- lacks.
+-- The role lines of design 5.3.2 at every tier. "Strong to" names only the
+-- types resisted by 30 % or more (ruling T12-c2): a tank from tier 3, the
+-- specialists from tier 2, the tier-5 scout and the behemoth spitters.
 local LINES={
-  tank={strong="physical,explosion",weak="laser,electric"},
-  runner={weak="electric"},
-  swarm={weak="fire,explosion"},
-  artillery={weak="explosion"},
-  mirror={strong="laser,electric",weak="physical"},
-  ceramic={strong="physical,fire",weak="explosion"},
-  scout={weak=""},
-  spitter={weak=""},
+  tank={strong={"","","physical,explosion","physical,explosion","physical,explosion"},weak="laser,electric"},
+  runner={strong={"","","","",""},weak="electric"},
+  swarm={strong={"","","","",""},weak="fire,explosion"},
+  artillery={strong={"","","","",""},weak="explosion"},
+  mirror={strong={"","laser,electric","laser,electric","laser,electric","laser,electric"},weak="physical"},
+  ceramic={strong={"","fire","fire","fire","fire"},weak="explosion"},
+  scout={strong={"","","","","physical,explosion"},weak=""},
+  spitter={strong={"","","","explosion","explosion"},weak=""},
+  biter={strong={"","","",""},weak=""},
 }
 for role,line in pairs(LINES) do
-  for tier=1,5 do
+  for tier=1,#line.strong do
     same(joined(roles.weak(role,tier)),line.weak,role.." tier "..tier.." weak line")
-    if line.strong and not (role=="ceramic" and tier==1) then
-      same(joined(roles.strong(role,tier)),line.strong,role.." tier "..tier.." strong line")
-    end
+    same(joined(roles.strong(role,tier)),line.strong[tier],role.." tier "..tier.." strong line")
   end
 end
-same(joined(roles.strong("ceramic",1)),"fire","ceramic tier 1 strong line")
 same(roles.strong("biter",5),nil,"no vanilla biter tier 5")
 same(roles.weak("tank",6),nil,"no tier 6")
 
 -- The counter matrix (design 5.3.5) at every tier: a weapon's worst role
--- resists its damage type, and each of its best roles has no more flat
+-- resists its damage type more than any other role does (no other role has
+-- more flat decrease or a higher percent; the vanilla biter, which no matrix
+-- row names, stays out), and each of its best roles has no more flat
 -- decrease and a lower percent than every worst role, so the weapon hurts
 -- them more at every hit size. Every turret damage type is best against some
 -- role (R4).
@@ -240,15 +253,21 @@ local function resistance(role,tier,kind)
   if not entry then return 0,0 end
   return entry.flat,entry.percent
 end
-same(#MATRIX,#TURRET,"every turret damage type in the matrix")
+local kinds={}
+for _,weapon in ipairs(MATRIX) do kinds[#kinds+1]=weapon.kind end
+same(joined(kinds),joined(TURRET),"the matrix names the five turret damage types")
 for _,weapon in ipairs(MATRIX) do
   assert(#weapon.best>0,weapon.kind.." is best against no role")
   for tier=1,5 do
     for _,worst in ipairs(weapon.worst) do
-      local listed=false
-      for _,kind in ipairs(roles.strong(worst,tier)) do listed=listed or kind==weapon.kind end
-      assert(listed,worst.." tier "..tier.." is not strong to "..weapon.kind)
       local flat,percent=resistance(worst,tier,weapon.kind)
+      assert(flat>0 or percent>0,worst.." tier "..tier.." does not resist "..weapon.kind)
+      for _,role in ipairs(roles.ROLES) do
+        if role~="biter" then
+          local f,p=resistance(role,tier,weapon.kind)
+          assert(f<=flat and p<=percent,role.." tier "..tier.." resists "..weapon.kind.." more than "..worst)
+        end
+      end
       for _,best in ipairs(weapon.best) do
         local f,p=resistance(best,tier,weapon.kind)
         assert(f<=flat and p<percent,weapon.kind.." is not best against "..best.." tier "..tier)
@@ -291,7 +310,9 @@ for _,role in ipairs(roles.ROLES) do
     local got=roles.row(role,tier)
     if got then
       same(got.tint1,PALETTE[role][tier],role.." tier "..tier.." tint1")
-      same(got.tint2,tier==5 and PALETTE[role].accent or nil,role.." tier "..tier.." tint2")
+      -- Tiers 1-4 take the role's tier-5 near-black as tint2 (ruling T12-c4).
+      local second=PALETTE[role][tier] and (tier==5 and PALETTE[role].accent or PALETTE[role][5])
+      same(got.tint2,second,role.." tier "..tier.." tint2")
     end
   end
 end
@@ -328,6 +349,12 @@ for _,role in ipairs(roles.ROLES) do
   end
 end
 same(names,44,"role-tier units")
+same(roles.anchor("artillery",5),"behemoth-spitter","artillery tier 5 anchor")
+same(roles.anchor("spitter",5),"behemoth-spitter","normal spitter tier 5 anchor")
+same(roles.anchor("swarm",2),"medium-biter","swarm tier 2 anchor")
+same(roles.anchor("scout",5),"behemoth-biter","scout tier 5 anchor")
+same(roles.chassis("artillery"),"spitter","artillery chassis")
+same(roles.chassis("mirror"),"biter","laser-resistant chassis")
 for _,name in ipairs{"fed-scout-biter","fed-runner-biter","fed-armored-biter","fed-siege-spitter",
   "fed-siege-ii-spitter","fed-reserve-spitter","fed-biter-5","small-worm-turret"} do
   same(roles.of(name),nil,name.." owner")

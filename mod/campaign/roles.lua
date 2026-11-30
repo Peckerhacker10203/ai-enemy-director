@@ -33,7 +33,12 @@ local SCALE={swarm=0.8}
 local TURRET_DAMAGE={"physical","laser","fire","explosion","electric"}
 
 local function r(flat,percent) return {flat=flat,percent=percent} end
+-- The percent from which a resistance is a strength the descriptions and
+-- fed-roles name; a smaller one shows only in the Factoriopedia.
+local STRONG=30
+
 local function resists(entry) return entry.flat>0 or entry.percent>0 end
+local function strength(entry) return entry.percent>=STRONG end
 local function weakness(entry) return entry.percent<0 end
 
 -- The vanilla Nauvis units as base/prototypes/entity/enemies.lua and
@@ -118,8 +123,10 @@ local TIERS={
 }
 
 -- Mask tints: hue = role, lightness falls from tier 1 to 4 (tint1); tier 5 is a
--- near-black tint1 with the role's accent as tint2. The vanilla biter and the
--- normal spitter's tiers 1-4 keep their vanilla tints.
+-- near-black tint1 with the role's accent as tint2. Tiers 1-4 take the role's
+-- near-black as tint2, so every tier pairs the role's two palette colors and
+-- the overlay darkens the edge the way vanilla's tint2 does. The vanilla biter
+-- and the normal spitter's tiers 1-4 keep their vanilla tints.
 local TINTS={
   scout={"#e3f0f4","#ccdadd","#b6c3c7","#a1adb1","#1d2527",accent="#ccdadd"},
   tank={"#5c6a76","#4a5661","#3b464f","#2d363d","#1f2429",accent="#4a5661"},
@@ -149,7 +156,7 @@ end
 -- R2: tier 5 is tier 4 with 150 % health, 125 % damage and 150 % pollution
 -- cost; each resisted damage type gains 10 percentage points, at most 70
 -- (R3); weaknesses and flat decreases stay. The scale grows by 1.1 but stays
--- within R6's 1.3, which the behemoth's 1.2 would otherwise pass.
+-- within R6's 1.3, which 1.2 x 1.1 = 1.32 would otherwise exceed.
 local function nightmare(four)
   local resist={}
   for kind,entry in pairs(four.resist) do
@@ -174,7 +181,7 @@ for _,role in ipairs(roles.ROLES) do
   names[role]={}
   for tier,row in ipairs(tiers) do
     row.tint1=tints[tier]
-    row.tint2=tier==5 and tints.accent or nil
+    row.tint2=row.tint1 and (tier==5 and tints.accent or tints[5])
     local name=unit_name(role,tier)
     names[role][tier]=name
     owners[name]={role=role,tier=tier}
@@ -196,6 +203,7 @@ function roles.of(name)
   local owner=owners[name]
   if owner then return owner.role,owner.tier end
 end
+function roles.chassis(role) return CHASSIS[role] end
 function roles.anchor(role,tier)
   return find(role,tier) and SIZES[math.min(tier,4)].."-"..CHASSIS[role]
 end
@@ -215,8 +223,9 @@ local function counters(role,tier,listed)
   end
   return types
 end
--- The turret damage types the unit resists (R4: at most two).
-function roles.strong(role,tier) return counters(role,tier,resists) end
+-- The turret damage types the unit resists by STRONG percent or more: the
+-- strengths a player should plan for. R4 counts every resisted type.
+function roles.strong(role,tier) return counters(role,tier,strength) end
 -- The unit's named weaknesses: turret damage types with a negative percent.
 function roles.weak(role,tier) return counters(role,tier,weakness) end
 return roles
