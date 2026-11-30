@@ -10,7 +10,7 @@ local f=dofile(qa_dir..'/front_fixture.lua')()
 f.enemy.index=2
 f.enemy.get_evolution_factor=function() return 0 end
 prototypes={item={},get_entity_filtered=function() return {} end,
-  entity={['small-biter']={collision_mask={layers={player=true}}}}}
+  entity={['small-biter']={collision_mask={layers={player=true}}},['fed-scout-biter']={collision_mask={layers={player=true}}}}}
 settings={global={['fed-experience']={value=true}}}
 storage.fed_compatibility=require('compat.rules').describe(script.active_mods,{})
 f.map.is_chunk_generated=function() return true end

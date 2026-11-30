@@ -32,7 +32,9 @@ game={forces={enemy=enemy}}
 local registry={nests={},index={}}
 local guards={}
 local calls=0
-local surface={name='nauvis',index=1,get_pollution=function() return pollute end}
+local surface={name='nauvis',index=1,get_pollution=function() return pollute end,is_chunk_generated=function() return true end,
+  get_tile=function() return {collides_with=function() return false end} end}
+prototypes={entity={['fed-scout-biter']={collision_mask={layers={player=true}}}}}
 surface.find_entities_filtered=function(query)
   assert(query.radius==20 and query.type=='unit' and query.limit<=48,'census must stay local and bounded')
   calls=calls+1
@@ -144,7 +146,7 @@ do
   local function peak(hot)
     local indexed={nests={},index={}}
     local map={name='nauvis',find_entities_filtered=function() return {} end,
-      get_pollution=function(p) return p.x==hot and 100 or 0 end}
+      get_pollution=function(p) return p.x==hot and 100 or 0 end,is_chunk_generated=surface.is_chunk_generated,get_tile=surface.get_tile}
     for id=1,120 do indexed.nests[id],indexed.index[id]={nest={valid=true,active=true,name='biter-spawner',unit_number=id,
       force=enemy,surface=map,position={x=id,y=0}}},id end
     local s=budget.new(0,rules)

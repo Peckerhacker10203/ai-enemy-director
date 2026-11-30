@@ -17,6 +17,7 @@ local scent_rows = 8
 local min_wave_spacing = 300
 local opening_size = 6
 local recruitment=require('field.recruitment')
+local open_ground=require('field.open_ground')
 local colonies=require('campaign.colonies')
 
 function director.rules(options)
@@ -115,9 +116,22 @@ local function scent_entry(registry,row,tick)
   if entry and current(row,tick) and usable(entry.nest) then return entry end
 end
 
--- The most polluted nests, best first, ties by unit number. The rows of the
--- nests a batch sampled are replaced by its readings; other rows stay while
--- they stand.
+-- A scout can walk away from the nest over its ground. Ground does not close
+-- once open; closed ground is read again with the census lifetime, so
+-- landfill can open an island.
+local function leaves(entry,tick)
+  local ground=entry.ground
+  if not (ground and (ground.open or current(ground,tick))) then
+    ground={tick=tick,open=open_ground.leaves(entry.nest)}
+    entry.ground=ground
+  end
+  return ground.open
+end
+
+-- The most polluted nests a scout can walk away from, best first, ties by
+-- unit number: a trail from an island or a closed shore never reaches the
+-- factory. The rows of the nests a batch sampled are replaced by its
+-- readings; other rows stay while they stand.
 local function rank_scent(state,registry,sampled,rows,tick)
   for _,row in ipairs(state.scent) do
     if not sampled[row.id] and scent_entry(registry,row,tick) then rows[#rows+1]=row end
@@ -126,8 +140,12 @@ local function rank_scent(state,registry,sampled,rows,tick)
     if a.value~=b.value then return a.value>b.value end
     return a.id<b.id
   end)
-  for i=#rows,scent_rows+1,-1 do rows[i]=nil end
-  state.scent=rows
+  local kept={}
+  for _,row in ipairs(rows) do
+    if #kept==scent_rows then break end
+    if leaves(scent_entry(registry,row,tick),tick) then kept[#kept+1]=row end
+  end
+  state.scent=kept
 end
 
 -- Remember local sightings across batches. With 512 registered nests the

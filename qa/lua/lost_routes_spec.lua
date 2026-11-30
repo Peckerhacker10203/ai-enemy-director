@@ -23,7 +23,7 @@ end
 local function world(guards)
   local f=fixture()
   prototypes={item={},get_entity_filtered=function() return {} end,
-    entity={['small-biter']={collision_mask={layers={player=true}}}}}
+    entity={['small-biter']={collision_mask={layers={player=true}}},['fed-scout-biter']={collision_mask={layers={player=true}}}}}
   storage.fed_compatibility=require('compat.rules').describe(script.active_mods,{})
   f.map.is_chunk_generated=function() return true end
   f.map.get_pollution=function(p) return math.max(0,p.x+50) end

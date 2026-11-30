@@ -12,7 +12,7 @@ for suite in ("control", "objectives", "recruitment_flow", "compat_rules", "enem
               "wave_economy", "native_economy", "defense_profile", "brood", "compat_brood", "directives", "planner_brood", "mass_fronts",
               "liquid_wait", "mobilization", "distant_front", "gameplay_versions", "turret_reaction", "target_choice", "purpose", "foot_search", "funnel", "recon_ledger", "menu_pools", "scent_origin",
               "sightings", "scout_unit", "arrival", "command_retry", "deadlines", "bases", "leads", "nest_registry",
-              "scout_stock", "trail", "perimeter", "lost_routes", "migration_011"):
+              "scout_stock", "trail", "perimeter", "lost_routes", "migration_011", "open_ground"):
     path = root / "qa/lua" / (suite + "_spec.lua")
     lua = LuaRuntime()
     lua.execute("package.path='mod/?.lua;'..package.path; script={active_mods={base='2.1.25'}}")

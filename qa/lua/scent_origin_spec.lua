@@ -14,7 +14,7 @@ local options={brain='off',difficulty='medium',experience=false,economy={start_c
 -- Nest i stands at x=i*100 and breathes levels[i]; its unit number is i.
 local function world(levels)
   local f=fixture()
-  prototypes={item={},get_entity_filtered=function() return {} end}
+  prototypes={item={},get_entity_filtered=function() return {} end,entity={['fed-scout-biter']={collision_mask={layers={player=true}}}}}
   storage.fed_compatibility=require('compat.rules').describe(script.active_mods,{})
   local air={}
   f.map.get_pollution=function(p) return air[p.x] or 0 end
@@ -122,6 +122,41 @@ do
   assert(w.s.nests[w.s.index[1]].air.value==100,'the income reading was not capped at 100')
 end
 print('PASS scent rows keep the raw reading')
+
+-- A polluted nest whose ground ends within three legs, here an island in a
+-- lake, is no long-scouting origin: a trail from it never reaches the
+-- factory. The next nests take the rows and scouts hatch at the best open
+-- one. Its ground is read once and again after the census lifetime, when
+-- landfill may have joined the island to the land.
+do
+  local w=world{0,0,90,40,20}
+  local lake=true
+  local looks=0
+  w.f.map.get_tile=function(x,y)
+    looks=looks+1
+    local d2=(x-300)^2+y^2
+    local water=lake and d2>30^2 and d2<=70^2
+    return {collides_with=function(layer) return water and layer=='player' end}
+  end
+  storage.fed_director=w.state
+  budget.advance(w.state,w.rules,120,w.s)
+  assert(ids(w.state.scent)=='4,5','an island nest became a scent origin')
+  assert(w.s.nests[w.s.index[3]].ground.open==false and w.s.nests[w.s.index[4]].ground.open==true,
+    'the ground of the nests was not kept on their registry entries')
+  assert(planner.scout_nursery(130).unit_number==4,'scouts would hatch on the island')
+  local read=looks
+  budget.advance(w.state,w.rules,240,w.s)
+  assert(looks==read and ids(w.state.scent)=='4,5','a later census read the known ground again')
+  lake=false
+  budget.advance(w.state,w.rules,120+lifetime-120,w.s)
+  assert(ids(w.state.scent)=='4,5','closed ground was read again within the census lifetime')
+  budget.advance(w.state,w.rules,120+lifetime,w.s)
+  assert(ids(w.state.scent)=='3,4,5','landfill did not open the island after the census lifetime')
+  local open=looks
+  budget.advance(w.state,w.rules,240+lifetime*2,w.s)
+  assert(looks==open,'open ground was read again')
+end
+print('PASS a nest a scout cannot walk away from is no scent origin')
 
 -- The planner visits nests through colony proposals, one call per origin place.
 local visits

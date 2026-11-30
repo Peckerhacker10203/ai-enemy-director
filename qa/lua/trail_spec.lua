@@ -70,7 +70,7 @@ local function gun(x,y) return building("ammo-turret","gun-turret",x,y,{is_build
 -- A scout waits three tiles east of the nest; pollution rises toward +x unless a scene says otherwise.
 local function fixture(field)
   game={forces={enemy=enemy,player=player,neutral={}}}
-  prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
+  prototypes={entity={['small-biter']={collision_mask={layers={player=true}}},['fed-scout-biter']={collision_mask={layers={player=true}}}}}
   defines={entity_status={working=1},command={attack=1,go_to_location=2}}
   storage={}
   units={}
@@ -344,7 +344,7 @@ bridge.record=function() end
 local function world(difficulty)
   local f=fixture2()
   prototypes={item={},get_entity_filtered=function() return {} end,
-    entity={['small-biter']={collision_mask={layers={player=true}}}}}
+    entity={['small-biter']={collision_mask={layers={player=true}}},['fed-scout-biter']={collision_mask={layers={player=true}}}}}
   storage.fed_compatibility=require('compat.rules').describe(script.active_mods,{})
   f.map.is_chunk_generated=function() return true end
   f.map.get_pollution=function(p) return math.max(0,p.x+50) end
