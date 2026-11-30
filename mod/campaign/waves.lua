@@ -43,6 +43,10 @@ local HOLD_TICKS={easy=1800,medium=3600,hard=5400,nightmare=7200}
 -- Regroup (5.2.7): half the dispatch slots lost within 1,200 ticks of the
 -- first casualty.
 local REGROUP_TICKS=1200
+-- No completed order for 18,000 ticks makes a wave stale even while it fights.
+local STALE_CEILING=18000
+-- A wave tries at most three targets for a staging point (5.2.5).
+local STAGING_TARGETS=3
 
 function waves.state()
   local s=storage.fed_waves
@@ -217,7 +221,7 @@ end
 -- 150 slots splits first, the second group 60 ticks behind.
 local function go(wave,tick)
   if wave.reserve then return walk_home(wave,tick) end
-  wave.phase='dispatched'
+  wave.phase,wave.first_casualty='dispatched',nil
   wave.step=wave.step+1
   local second=orders.split(wave,tick,waves.register,waves.slots)
   if second then
@@ -239,29 +243,54 @@ end
 
 local STAGED={staging=true,holding=true,regrouping=true}
 local HOLDING={holding=true}
+-- Waves merge only when they hold at staging points within 16 tiles.
+local MERGE_NEAR=16
 
 -- Another wave of the base in one of the phases with a staging point for
--- the same target sector (the lowest unique_id).
-local function fellow(wave,phases)
+-- the same target sector (the lowest unique_id); with near, only one whose
+-- staging point lies within that many tiles of the wave's.
+local function fellow(wave,phases,near)
   local s=waves.state()
   for _,id in ipairs(ordered.keys(s.records)) do
     local other=s.records[id]
     if other~=wave and other.base==wave.base and other.staging and phases[other.phase]
-        and other.target and other.target.sector==wave.target.sector then return other end
+        and other.target and other.target.sector==wave.target.sector
+        and (not near or (other.staging.x-wave.staging.x)^2+(other.staging.y-wave.staging.y)^2<=near^2) then
+      return other
+    end
+  end
+end
+
+-- The wave's own staging point: for the given target, else for the base's
+-- next candidates in the default order, at most three targets in all. The
+-- wave keeps the target it found one for; nil when none has one.
+local function own_staging(wave,target,tick)
+  local tried,taken=0,{}
+  local function try(t)
+    tried,taken[t.card.id],wave.target=tried+1,true,t
+    local corridor=orders.approach(storage.fed_combat,wave)
+    return corridor and corridor.staging
+  end
+  local point=try(target)
+  if point then return point end
+  for _,c in ipairs(targets.candidates(storage.fed_combat,wave.base,tick)) do
+    if tried>=STAGING_TARGETS then return end
+    if not taken[c.card.id] then
+      point=try(c)
+      if point then return point end
+    end
   end
 end
 
 -- The wave walks to the staging point of its target (5.2.5): the one a wave
--- of its base already uses for that sector, else its own. With no standable
--- staging point on any corridor it is released.
+-- of its base already uses for that sector, else its own; a target without
+-- one gives way to the next candidate. With no standable staging point for
+-- any of three targets the wave is released.
 local function stage(wave,target,tick,rules)
-  wave.target,wave.march=target,nil
+  wave.target,wave.march,wave.first_casualty,wave.staging=target,nil,nil,nil
   local other=fellow(wave,STAGED)
   if other then wave.target,wave.staging=other.target,other.staging
-  else
-    local corridor=orders.approach(storage.fed_combat,wave)
-    wave.staging=corridor and corridor.staging
-  end
+  else wave.staging=own_staging(wave,target,tick) end
   if not wave.staging then return waves.release(wave,'no_staging') end
   wave.hold_from=wave.adopted
   refresh(wave,rules,evolution())
@@ -312,7 +341,7 @@ end
 local function arrive(wave,tick)
   if wave.arrival=='reserve' then wave.reserve,wave.hold_from,wave.target_slots=true,tick,nil end
   wave.arrival=nil
-  local other=fellow(wave,HOLDING)
+  local other=fellow(wave,HOLDING,MERGE_NEAR)
   local stays=wave
   if other then
     local host,donor=other,wave
@@ -320,11 +349,13 @@ local function arrive(wave,tick)
     orders.merge(host,donor,tick)
     if host.group.valid then
       if not donor.group.valid or next(donor.members)==nil then
+        notes.absorb(host,donor)
         donor.phase='merged'
         remove(donor)
       end
       stays=host
     else
+      notes.absorb(donor,host)
       remove(host)
       stays=donor
     end
@@ -540,8 +571,12 @@ local function check(wave,tick)
   -- Stale: finished without a command, or 3,600 ticks without a completed order
   -- since the last completion or the last stale verdict. Only a completion
   -- resets the count, so a wave stale twice in a row had none in between.
+  -- A fighting group (state attacking_target or attacking_distraction, the
+  -- engine's state of the wave itself) is not stale until 18,000 ticks.
   local quiet=math.max(wave.completed,wave.stale_tick or wave.completed)
-  if (g.state==defines.group_state.finished and not g.command) or tick-quiet>=STALE then
+  local fighting=g.state==defines.group_state.attacking_target or g.state==defines.group_state.attacking_distraction
+  if (g.state==defines.group_state.finished and not g.command) or (tick-quiet>=STALE and not fighting)
+      or tick-quiet>=STALE_CEILING then
     wave.stale,wave.stale_tick=wave.stale+1,tick
     if wave.phase=='home' then return waves.dissolve(wave,'home_unreachable') end
     if wave.stale>=STALE_LIMIT then return waves.release(wave,'stale') end

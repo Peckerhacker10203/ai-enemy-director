@@ -31,6 +31,7 @@ local bases=require('field.bases')
 local registry=require('field.nest_registry')
 local ordered=require('field.ordered')
 local notes={call_radius={easy=96,medium=128,hard=160,nightmare=192},breach_limit=16}
+local CARDS,DEFENSES=intel.trip_cards,intel.trip_defenses
 
 local function distance(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 
@@ -169,6 +170,27 @@ function notes.deliver(s,wave,tick)
   registry.witness(s,nest.unit_number,tick)
   own.cards,own.breaches,own.deaths,own.repair,own.sightings_changed={},{},{},{},nil
   return true
+end
+
+-- A merged wave's notes go to the wave that took its units: cards and
+-- defense sightings merged newest first per id within the trip bounds,
+-- deaths summed, breaches added, the newer repair rate per class kept.
+function notes.absorb(into,from)
+  local a,b=notes.of(into),notes.of(from)
+  local function id(row) return row.id end
+  a.cards=bases.merge(a.cards,b.cards,CARDS,'seen',id)
+  a.defenses=bases.merge(a.defenses,b.defenses,DEFENSES,'seen',id)
+  a.sightings_changed=a.sightings_changed or b.sightings_changed
+  for _,sector in ipairs(ordered.keys(b.deaths)) do
+    local row=a.deaths[sector] or {}
+    a.deaths[sector]=row
+    for _,kind in ipairs(ordered.keys(b.deaths[sector])) do row[kind]=(row[kind] or 0)+b.deaths[sector][kind] end
+  end
+  for _,breach in ipairs(b.breaches) do a.breaches[#a.breaches+1]=breach end
+  for _,class in ipairs(ordered.keys(b.repair)) do
+    local rep,old=b.repair[class],a.repair[class]
+    if not old or old.tick<rep.tick then a.repair[class]=rep end
+  end
 end
 
 -- A wave that never came back: its dispatch slots count as deaths in the

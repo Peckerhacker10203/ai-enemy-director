@@ -8,7 +8,7 @@ dofile('mod/settings.lua')
 storage.enemy_director={enabled=true,recruitment='free-units',surface_scope='nauvis',admin_profiles=false,initialized_tick=0}
 storage.fed_host_options={['fed-brain-profile']='off',['fed-brain-images']=false}
 defines.behavior_result={fail=1,success=2,deleted=3}
-defines.group_state={gathering=0,moving=1,finished=4}
+defines.group_state={gathering=0,moving=1,attacking_distraction=2,attacking_target=3,finished=4}
 defines.compound_command={return_last=2}
 f.enemy.name,f.player.name='enemy','player'
 f.enemy.get_evolution_factor=function() return 0 end
@@ -163,9 +163,11 @@ do
   local wet=staging.corridors(s,base.id,{x=200,y=0},'small-biter',seen)
   assert(wet.direct and not wet.left and wet.right,'a flank on water was kept')
   water=function() return false end
-  -- Ground in an ungenerated chunk is no staging point.
+  -- Ground in an ungenerated chunk is no staging point: the search steps
+  -- back along the line, past both turrets' reach + 12, into the generated chunk.
   f.map.is_chunk_generated=function(c) return not (c.x==4 and c.y==0) end
-  assert(staging.point(s,base.id,{x=200,y=0},'small-biter',seen)==nil,'a staging point in an ungenerated chunk')
+  local back=staging.point(s,base.id,{x=200,y=0},'small-biter',seen)
+  assert(back and back.x==70 and back.y==0,'a staging point in an ungenerated chunk')
   f.map.is_chunk_generated=function() return true end
   -- Without the turret on the direct line the flanks are no less exposed.
   local plain=staging.corridors(s,base.id,{x=200,y=0},'small-biter',{seen[1]})
@@ -492,3 +494,159 @@ do
   assert(found,'the dissolving wave did not deliver first')
 end
 print('PASS a wave under 1 slot delivers inside the call radius before it dissolves')
+
+-- Fix round 1 (I1): the first clear point lies in a lake with land behind
+-- it on the line: the search steps back in 8-tile steps and stages there.
+-- A top candidate on a true island gives way to the next; three
+-- unstageable candidates release the wave, within a bounded number of
+-- position searches.
+do
+  reset()
+  local searches=0
+  local find=f.map.find_non_colliding_position
+  f.map.find_non_colliding_position=function(...) searches=searches+1 return find(...) end
+  book({card(41,200,0)},{gun(1,180,0)})
+  water=function(p) return p.x>=138 and p.x<=160 and math.abs(p.y)<=60 end
+  local g=vanilla(5,0,3)
+  local wave=gathered(g,0)
+  -- The first step back, 142, finds the shore at 137.
+  assert(wave.phase=='staging' and wave.staging.x==137 and wave.staging.y==0,'the lake did not move the staging point back')
+  never_on_water(g)
+  -- The steps never pass the base.
+  water=function(p) return p.x>=-12 end
+  assert(staging.point(s,base.id,{x=40,y=0},'small-biter',{})==nil,'the search stepped past the base')
+  reset()
+  -- The best card stands on an island; the second is reachable.
+  local island=card(42,0,-300)
+  island.purpose_rank=5
+  book({island,card(43,200,0)})
+  water=function(p) return p.y<-150 end
+  g=vanilla(5,0,3)
+  wave=gathered(g,0)
+  assert(wave.phase=='staging' and wave.target.card.id==43,'the wave did not stage for the next candidate')
+  never_on_water(g)
+  reset()
+  -- Three islands: released after at most three corridor searches, even
+  -- with a reachable fourth candidate.
+  book({card(44,0,-300,0),card(45,-300,0,0),card(46,0,300,0),card(51,100,0,0)})
+  for i=1,3 do base.book.cards[i].purpose_rank=3 end
+  water=function(p) return math.abs(p.x)>150 or math.abs(p.y)>150 end
+  g=vanilla(5,0,3)
+  searches=0
+  local released=waves.state().released.no_staging or 0
+  wave=gathered(g,0)
+  assert(wave.phase=='home' and waves.state().released.no_staging==released+1,'three unstageable candidates were not released')
+  -- Three corridor searches, then the home tile of the walk home.
+  assert(searches>0 and searches<=3*staging.searches+1,'adoption made '..searches..' position searches')
+  never_on_water(g)
+  f.map.find_non_colliding_position=find
+end
+print('PASS a lake steps the staging point back; an island target gives way to the next candidate, at most three')
+
+-- Fix round 1 (I2): a wave fighting at its goal is not stale; without a
+-- completed order for 18,000 ticks it is, whatever its state.
+do
+  reset()
+  book({card(47,200,0)},{gun(1,180,0)})
+  local g=vanilla(5,0,3)
+  local wave=gathered(g,0)
+  arrive(g,100)
+  complete(g,3600)
+  assert(wave.phase=='dispatched')
+  g.state=defines.group_state.attacking_target
+  for tick=3615,3600+5000,15 do waves.poll(tick,{}) end
+  assert(wave.phase=='dispatched' and wave.stale==0,'a fighting wave was sent home')
+  g.state=defines.group_state.attacking_distraction
+  for tick=8615,3600+17985,15 do waves.poll(tick,{}) end
+  assert(wave.phase=='dispatched' and wave.stale==0,'a wave under distraction was sent home')
+  waves.poll(3600+18000,{})
+  assert(wave.stale==1 and wave.phase=='home','18,000 ticks without a completion did not give the next step')
+end
+print('PASS a fighting wave is not stale until 18,000 ticks without a completed order')
+
+-- Fix round 1 (M1): a wave that took a casualty on its trail march and then
+-- staged regroups when half its dispatch slots die within 1,200 ticks of the
+-- first casualty of its real dispatch.
+do
+  reset()
+  book({})
+  local g=vanilla(5,0,6)
+  local wave=gathered(g,0)
+  assert(wave.march)
+  local u=table.remove(g.members)
+  u.valid=false
+  waves.entity_died{entity=u,damage_type={name='bullet'},tick=50}
+  u.commandable.parent_group=nil
+  waves.poll(60,{})
+  base.book.cards={card(48,200,0,40)}
+  base.book.defenses={gun(1,180,0)}
+  arrive(g,100)
+  assert(wave.phase=='staging' and wave.first_casualty==nil,'staging kept the march casualty')
+  arrive(g,200)
+  complete(g,3600)
+  assert(wave.phase=='dispatched' and wave.dispatch_slots==5)
+  move(g,{x=190,y=0})
+  for i,tick in ipairs{5000,5100,5200} do
+    local v=table.remove(g.members)
+    v.valid=false
+    waves.entity_died{entity=v,damage_type={name='bullet'},tick=tick}
+    v.commandable.parent_group=nil
+  end
+  waves.poll(5205,{})
+  assert(wave.phase=='regrouping','the re-dispatched wave did not regroup')
+  -- A casualty left from an earlier dispatch (a reserve that took a new
+  -- wave in carries one) does not count for the next dispatch.
+  reset()
+  book({card(52,200,0)},{gun(1,180,0)})
+  local h=vanilla(5,0,6)
+  local again=gathered(h,0)
+  arrive(h,100)
+  again.first_casualty=1
+  complete(h,3600)
+  assert(again.phase=='dispatched' and again.first_casualty==nil,'the dispatch kept an old casualty')
+  move(h,{x=190,y=0})
+  for _,tick in ipairs{5000,5100,5200} do
+    local v=table.remove(h.members)
+    v.valid=false
+    waves.entity_died{entity=v,damage_type={name='bullet'},tick=tick}
+    v.commandable.parent_group=nil
+  end
+  waves.poll(5205,{})
+  assert(again.phase=='regrouping','a dispatch after an old casualty did not regroup')
+end
+print('PASS the first casualty counts from the wave\'s own dispatch')
+
+-- Fix round 1 (M2, M3): a merged donor's notes go to the host, which
+-- delivers the donor's card later; holders 40 tiles apart do not merge.
+do
+  reset()
+  book({card(49,200,0)})
+  local hg=vanilla(5,0,5)
+  local host=gathered(hg,0)
+  arrive(hg,100)
+  local dg=vanilla(5,0,3)
+  local donor=gathered(dg,10)
+  notes.of(donor).cards={card(50,220,30,5)}
+  notes.of(donor).deaths={['nauvis/6,0']={bullet=2}}
+  notes.of(host).deaths={['nauvis/6,0']={bullet=1}}
+  arrive(dg,200)
+  assert(not dg.valid and host.slots==8,'the donor did not merge')
+  local carried=false
+  for _,c in ipairs(notes.of(host).cards) do carried=carried or c.id==50 end
+  assert(carried,'the donor card did not reach the host notes')
+  assert(notes.of(host).deaths['nauvis/6,0'].bullet==3,'the donor deaths were not summed')
+  move(hg,{x=5,y=0})
+  assert(notes.deliver(s,host,300))
+  local filed=false
+  for _,c in ipairs(base.book.cards) do filed=filed or c.id==50 end
+  assert(filed,'the host did not deliver the donor card')
+  -- A second wave staged 40 tiles away holds on its own.
+  local og=vanilla(5,0,3)
+  local other=gathered(og,400)
+  other.staging={x=host.staging.x,y=host.staging.y+40}
+  other.steps={{type='go_to',destination=other.staging,radius=8,distraction='by_damage'}}
+  waves.advance(other,400)
+  arrive(og,500)
+  assert(og.valid and other.phase=='holding' and host.slots==8,'holders 40 tiles apart merged')
+end
+print('PASS a merged donor\'s notes reach the base through the host; distant holders do not merge')

@@ -19,6 +19,8 @@ local fresh_ticks, report_ticks, lead_ticks = 1800, bases.report_ticks, 3600
 -- book keeps its dated defense sightings as base knowledge; no Phase 1 code
 -- reads them yet.
 local trip_cards, trip_defenses, book_cards, book_defenses, leads_per_base = 24, 64, 12, 128, 2
+-- A wave's notes keep the trip bounds when two waves merge.
+intel.trip_cards,intel.trip_defenses=trip_cards,trip_defenses
 -- Dated notebook lists keep their newest records within these limits.
 local dated={{'defenses',book_defenses},{'visits',12},{'radars',8},{'alarms',4},{'overdue_scouts',4},
   {'weak_points',8},{'lost_routes',8}}
