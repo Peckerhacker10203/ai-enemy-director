@@ -62,12 +62,18 @@ for key,c in pairs(graph.counters) do
 end
 print("PASS the counter-supply graph covers the fighting role units")
 
--- The runtime reads both tables only from the mod-data.
+-- The runtime reads both tables only from the mod-data. LuaModData.data
+-- copies the table on every read, so the role units are read once per
+-- prototype set.
 local units=require("campaign.brood_units")
 local tech=require("campaign.brood_technology")
 local groups=require("field.recruitment")
+local reads=0
+local fed_roles=setmetatable({},{__index=function(_,key)
+  if key=="data" then reads=reads+1 return roles end
+end})
 prototypes={entity={["small-worm-turret"]={attack_parameters={range=20}}},
-  mod_data={["fed-roles"]={data=roles},["fed-nauvis-counter-supply"]={data=graph}}}
+  mod_data={["fed-roles"]=fed_roles,["fed-nauvis-counter-supply"]={data=graph}}}
 local evolution=0.92
 local enemy={index=2,name="enemy",get_evolution_factor=function() return evolution end,
   get_friend=function() return false end,get_cease_fire=function() return false end}
@@ -96,6 +102,18 @@ assert(not units.is_siege("big-spitter") and not units.is_siege("fed-spitter-5")
 equal(units.role("fed-artillery-spitter-3"),"ranged","artillery fights at range")
 equal(units.role("fed-mirror-biter-4"),"melee","the laser-resistant biter fights in melee")
 equal(units.role("fed-scout-biter-5"),"recon","scouts serve reconnaissance")
+
+-- The sorted list of role units is built with that read and shared by every
+-- caller; a new prototype set builds it again.
+local list=units.names()
+assert(rawequal(units.names(),list),"every caller shares one role list")
+equal(#list,36,"role units: 31 fighting units and 5 scouts")
+for i=2,#list do assert(list[i-1]<list[i],"the role list is sorted: "..list[i-1].." before "..list[i]) end
+equal(reads,1,"fed-roles reads in one prototype set")
+prototypes={entity=prototypes.entity,mod_data=prototypes.mod_data}
+assert(not rawequal(units.names(),list),"a new prototype set builds a new role list")
+equal(reads,2,"fed-roles reads after a new prototype set")
+print("PASS fed-roles is read once per prototype set into one sorted role list")
 
 -- Only gun turrets: the gun (18) outranges artillery tier 1 (16) by 2 tiles,
 -- but not tiers 2-4 (18, 20, 22). Melee roles and normal spitters need the gun.

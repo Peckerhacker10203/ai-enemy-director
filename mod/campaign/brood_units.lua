@@ -20,11 +20,16 @@ function units.own(name) return name:sub(1,4)=="fed-" end
 
 -- The Director's role units come only from the fed-roles mod-data. It is read
 -- once per prototype set: LuaModData.data copies the table on every read, and
--- prototypes never change while a map runs.
-local source,catalog
+-- prototypes never change while a map runs. The sorted list of their names
+-- is built with it.
+local source,catalog,names
 local function rows()
   if source~=prototypes then
-    source,catalog=prototypes,prototypes.mod_data["fed-roles"].data.units
+    source,catalog,names=prototypes,prototypes.mod_data["fed-roles"].data.units,{}
+    for name in pairs(catalog) do
+      if units.own(name) then names[#names+1]=name end
+    end
+    table.sort(names)
   end
   return catalog
 end
@@ -35,14 +40,11 @@ function units.row(name)
   return name and units.own(name) and rows()[name] or nil
 end
 
--- The Director's role units by name.
+-- The Director's role units by name, sorted. Every caller shares the list
+-- and only reads it.
 function units.names()
-  local list={}
-  for name in pairs(rows()) do
-    if units.own(name) then list[#list+1]=name end
-  end
-  table.sort(list)
-  return list
+  rows()
+  return names
 end
 
 -- recon for scouts; otherwise the chassis decides: spitters fight at range, biters in melee.
