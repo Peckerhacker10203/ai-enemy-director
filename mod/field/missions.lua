@@ -386,9 +386,10 @@ local function regroup(op,unit,tick)
   return true
 end
 
--- A unit the engine adds to a gathering muster group is not paid for: it
--- leaves through a group of its own, which is released at once, so the paid
--- party keeps its group (seen on the 2.1 megabase: 35 paid, 36 members).
+-- A unit the engine adds to a muster group while it gathers (no command yet)
+-- is not paid for: it leaves through a group of its own, released at once,
+-- so the paid party keeps its group (2.1 megabase: 35 paid, 36 members).
+-- Once the party marches, a foreign member still means another owner.
 local function shed(op)
   for _,member in ipairs(op.group.members) do
     if member.valid and not op.recruits[member.unit_number] then
@@ -419,7 +420,7 @@ function missions.update(s,tick,rules)
         end
       end
     end
-    if op.large_lead and op.group.valid then shed(op) end
+    if op.large_lead and op.battle.muster and op.group.valid and not op.group.command then shed(op) end
     if not op.group.valid and regroup(op,unit,tick) then
       regrouped[#regrouped+1]={old=id,op=op}
     elseif not op.group.valid and unit.valid and (unit.health or 0)>0 then
