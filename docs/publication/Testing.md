@@ -105,6 +105,40 @@ dotnet run --project qa/ReflectionChecks/ReflectionChecks.csproj
 
 ## Results: scouting loop
 
-The release campaign measures the funnel on real maps with both engines and both local models: scouting missions launched, returned and lost, sightings per returning scout, leads offered, departed and confirmed, and hits by paid groups on their assigned objectives, along with the simulation cost of running the Director.
+The release campaign measures the funnel on real maps with both engines and both local models: scouting missions launched, returned and lost, sightings per returning scout, leads offered, departed and confirmed, and hits by paid groups on their assigned objectives, along with the simulation cost of running the Director. The final runs used the release archives of 0.20.20 and 0.20.21 in Dual mode on the GPU, with Mother Brain off, on an otherwise idle machine.
 
-<!-- RESULTS: scouting loop, filled from Task 18 -->
+- **Default map.** On Factorio 2.0.77, groups the colony paid for scored 173 hits on their assigned objectives in each of three identical runs; 0.11.20 scored 139. On 2.1.25 they scored 32 and 67; 0.11.21 scored 0. There the engine's own pollution group still gathers and attacks the outpost at tick 18,875 in the Director runs too: this version does not command vanilla groups, which is the next phase. Run-to-run variation on 2.1 follows model reply timing.
+- **Megabase.** No scout was lost on either engine: 14 launched, 13 came home and 1 was still out at the end. Assaults launched at the weakest seen sector, one of 37 units on 2.0.77 and two of 21 and 43 on 2.1.25. A fully defended megabase took no paid hits.
+- **Performance.** On the megabase the Director costs no more than run-to-run noise: Director minus vanilla is −0.11 ± 0.93 ms per tick for 0.20.21 and +0.12 ± 0.18 ms for 0.11.21, whole update.
+- **Mother Brain.** Off by default: in the mock check the endpoint received no request until the profile was switched on. Switched on, it got one plan request on 2.1.25, the game applied its focus order and a 24-unit raid hit the focus target.
+
+<details>
+<summary>Per-run numbers</summary>
+
+Default map, seed 113811, 108,000 ticks at speed 8:
+
+| Engine | Release | Paid objective hits (objective / lead) | Scouting trips launched / home / lost | Sightings delivered | Raids launched |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 2.0.77 | 0.20.20, runs 1–3 | 173 each (137 / 36) | 51 / 51 / 0 | 13 | 9 |
+| 2.0.77 | 0.11.20 | 139 | | | |
+| 2.1.25 | 0.20.21, run 1 | 32 (29 / 3) | 55 / 54 / 0, 1 timed out | 4 | 5 |
+| 2.1.25 | 0.20.21, run 2 | 67 (37 / 30) | 55 / 55 / 0 | 1 | 5 |
+| 2.1.25 | 0.11.21 | 0 | | | |
+
+Fully defended megabase, 30,000 ticks:
+
+| Engine | Scouting trips launched / home / lost | Sightings delivered | Leads offered / chosen | Assaults | Paid objective hits |
+| --- | ---: | ---: | ---: | --- | ---: |
+| 2.0.77 | 14 / 13 / 0, 1 still out | 59 | 19 / 1 | 37 units, under way at the end | 0 |
+| 2.1.25 | 14 / 13 / 0, 1 still out | 84 | 22 / 2 | 21 and 43 units, both repelled | 0 |
+
+Cost per tick on the 2.1.25 megabase, whole update with the game mod only, four rounds of 1,200 ticks in one session per release:
+
+| Release | Vanilla mean | Director mean | Director − vanilla per round | Mean ± sd |
+| --- | ---: | ---: | --- | ---: |
+| 0.20.21 | 22.51 ms | 22.41 ms | +0.75, +0.28, −0.03, −1.42 ms | −0.11 ± 0.93 ms |
+| 0.11.21 | 22.06 ms | 22.18 ms | +0.20, +0.30, +0.11, −0.12 ms | +0.12 ± 0.18 ms |
+
+Vanilla's own mean varies by up to 1.5 ms between rounds of one session.
+
+</details>
