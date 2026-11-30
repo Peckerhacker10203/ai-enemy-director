@@ -396,6 +396,31 @@ assert(not siege.valid and not storage.fed_brood.stock[78],"artillery tier 4 lea
 equal(storage.fed_brood.retired,2,"both units are retired")
 print("PASS a stocked unit stays below its evolution unlock and leaves when unfair")
 
+-- A 0.11.21 brood, as its state() built it: no scout or assault clutches and
+-- no hatch spots. Its 0.11 recall held back an armored biter, a tank tier 3
+-- now. It migrates the same way and plays on.
+local armored={valid=true,name="fed-tank-biter-3",unit_number=88,force=enemy,commandable={}}
+armored.commandable.set_command=function(c) armored.commandable.command=c end
+storage={fed_director={credits=5,income_tick=0,booked={},recon_credits=0,recon_booked={}},
+  fed_brood={research=2,research_tick=0,unlocked={ranged=true,runner=true,armored=true,stagger=true},
+    jobs={[85]={nest=hatchery,branch="runner",remaining=3,due=900,expires=2700}},
+    stock={[88]={unit=armored,origin=85,home=hatchery,quarantined=true}},stock_size=1,local_count={[85]=1},
+    born=7,spent=12,research_spent=18,failed=0,active="armored",warning=600,
+    project={branch="siege",action="research",due=12000,nest=hatchery}}}
+brood.migrate()
+local s11=storage.fed_brood
+assert(s11.unlocked.stagger and not s11.unlocked.ranged and not s11.unlocked.runner and not s11.unlocked.armored,
+  "the 0.11 branch research is dropped, the manoeuvre stays")
+assert(not s11.jobs and not s11.active and not s11.warning and not s11.project,
+  "the 0.11 branch clutches, active branch, warning and project go")
+equal(s11.failed,3,"the queued 0.11 eggs count as failed")
+assert(s11.scout_jobs and s11.assault_jobs and not s11.stock[88].quarantined,"the 0.11 brood gains both clutch kinds")
+equal(armored.commandable.command.type,defines.command.stop,"the held 0.11 unit waits at its nest")
+brood.update(12000,rules,hatchery)
+equal(s11.spots,7,"hatch spots count on from the 0.11 births")
+assert(armored.valid and s11.stock[88],"the fair 0.11 unit stays in the stock")
+print("PASS a 0.11 brood migrates the same way")
+
 -- The 0.20 siege brood setting is retired: settings.lua declares it no more,
 -- the locale names it no more and the map rules no longer read it.
 do
