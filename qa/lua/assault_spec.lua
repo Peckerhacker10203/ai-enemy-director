@@ -617,9 +617,10 @@ do
 end
 print('PASS an assault turns to the freshest card of its sector, then to the weakest approach, and ends with neither')
 
--- R82: a muster counts members within the map's group radius for its size
--- (1.5 * sqrt(size), between min_group_radius 5 and max_group_radius 30),
--- and lasts as long as its farthest recruit needs at the group pace.
+-- R82, R91: a muster counts members within the map's group radius for its
+-- size (1.5 * sqrt(size), at least 7 as before R82 and min_group_radius 5,
+-- at most max_group_radius 30), and lasts as long as its farthest recruit
+-- needs at the group pace.
 do
   local battle=require('field.battle')
   local w=world{credits=20,free=0}
@@ -634,7 +635,10 @@ do
     end
     return {cost=cost,group=g,recruits=recruits}
   end
-  equal((battle.at_muster(party(4,6),point(0,0))),3,'a member 6 tiles out of a group of 4 (radius 5)')
+  equal((battle.at_muster(party(4,8),point(0,0))),3,'a member 8 tiles out of a group of 4 (radius 7)')
+  equal((battle.at_muster(party(9,6.5),point(0,0))),9,'a member 6.5 tiles out of a group of 9 (radius 7)')
+  equal((battle.at_muster(party(100,15),point(0,0))),100,'a member 15 tiles out of a group of 100 (radius 15)')
+  equal((battle.at_muster(party(100,16),point(0,0))),99,'a member 16 tiles out of a group of 100 (radius 15)')
   equal((battle.at_muster(party(400,25),point(0,0))),400,'a member 25 tiles out of a group of 400 (radius 30)')
   local far=party(4,200)
   far.group.position=point(0,0)

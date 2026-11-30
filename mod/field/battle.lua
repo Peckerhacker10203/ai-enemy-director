@@ -458,12 +458,14 @@ battle.arrived=arrived
 
 -- A large group occupies a formation. Count the paid animals at the point,
 -- independently of the virtual group position and of detached reserves. The
--- radius grows with the square root of the group's size, as the members of
--- a gathered group spread on both engines (measured: 30 within 8.5, 41 and 43
--- within 9), between the map's own min_group_radius and max_group_radius (R82).
+-- radius is at least 7 tiles, as for every muster before R82, and the map's
+-- min_group_radius; for a large group it grows with the square root of its
+-- size, as the members of a gathered group spread on both engines
+-- (measured: 30 within 8.5, 41 and 43 within 9), up to the map's
+-- max_group_radius (R82, R91).
 function battle.at_muster(op,point)
   local limits=game.map_settings.unit_group
-  local radius=math.max(limits.min_group_radius,math.min(limits.max_group_radius,math.ceil(math.sqrt(op.cost or 1)*1.5)))
+  local radius=math.min(limits.max_group_radius,math.max(7,limits.min_group_radius,math.ceil(math.sqrt(op.cost or 1)*1.5)))
   local present,alive,injured=0,0,0
   for _,u in ipairs(op.group.members) do
     if u.valid and u.commandable.parent_group==op.group and
