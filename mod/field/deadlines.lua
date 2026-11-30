@@ -42,7 +42,12 @@ function deadlines.muster(units,point)
   for _,u in ipairs(units) do
     far=math.max(far,math.sqrt((u.position.x-point.x)^2+(u.position.y-point.y)^2))
   end
-  return math.max(MUSTER,#units>0 and math.ceil(far/deadlines.pace(units)) or 0)
+  return deadlines.muster_walk(far,#units>0 and deadlines.pace(units))
+end
+
+-- A muster whose farthest unit stands far tiles out and walks at the pace.
+function deadlines.muster_walk(far,pace)
+  return math.max(MUSTER,pace and math.ceil(far/pace) or 0)
 end
 
 -- A recall's return window: from where its group stands to its home tile at

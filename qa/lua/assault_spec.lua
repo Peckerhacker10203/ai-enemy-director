@@ -566,12 +566,17 @@ print('PASS an assault that cannot reach its floor goes before its card expires,
 
 -- The march an assault times is its lead's planned route: through the gap
 -- or approach its card is tied to (125 + 125 tiles here), at the deadline
--- estimate ceil(2,500 x 1.4) + 600 = 4,100.
+-- estimate ceil(2,500 x 1.4) + 600 = 4,100. The north card was seen through
+-- the scouted gap at (100, 75).
 do
   local w=world{credits=8,free=4,maturity=100}
+  w.book.weak_points={{id='100,75',position=point(100,75),span=30,seen=100}}
+  for _,c in ipairs(w.book.cards) do
+    if c.id==5002 then c.weak_point={id='100,75',position=point(100,75),seen=100} end
+  end
   w.step(240)
   local a=w.assault()
-  a.via={x=100,y=75}
+  equal(a.via and a.via.x,100,'the assault marches through the gap')
   w.step(300)
   local card
   for _,c in ipairs(w.book.cards) do if c.id==a.card then card=c end end
@@ -895,3 +900,46 @@ do
   assert(not next(b.jobs) and not next(b.scout_jobs) and not next(b.assault_jobs),'a clutch left unhatched')
 end
 print('PASS a hatchling never stands outside the spawning area or across water from its nest')
+
+-- Fix round 3, I-2 with M-4: base prototype speeds (data/base/prototypes/
+-- entity/enemies.lua): a medium biter walks 0.24, a medium spitter 0.165.
+-- The origin biter spawner hatches medium biters, its sibling spitter spawner
+-- ten tiles away medium spitters, and no unit is free. The march is timed at
+-- the spitters' group pace from the start, ceil(150 / 0.0825 x 1.4) + 600 =
+-- 3,146, so the window does not move when the sibling's clutch starts. A
+-- card that holds the minimum gathering, the muster and the march only at the
+-- biters' pace (2,350) is no start.
+local MEDIUM_BITER={unit='medium-biter',spawn_points={{evolution_factor=0,weight=1}}}
+local MEDIUM_SPITTER={unit='medium-spitter',spawn_points={{evolution_factor=0,weight=1}}}
+local function mixed(credits)
+  local w=world{credits=credits,free=-2,maturity=100,nests={'biter-spawner','spitter-spawner'}}
+  prototypes.entity['medium-biter']={speed=.24}
+  prototypes.entity['medium-spitter']={speed=.165}
+  w.nests[1].prototype.result_units={MEDIUM_BITER}
+  w.nests[2].prototype.result_units={MEDIUM_SPITTER}
+  return w
+end
+do
+  local w=mixed(40)
+  w.step(240)
+  local a=assert(w.assault(),'no assault on the mixed base')
+  w.step(300)
+  local card
+  for _,c in ipairs(w.book.cards) do if c.id==a.card then card=c end end
+  local window=240+36000+1200+3146+1800
+  equal(card.assault_until,window,'the window at the slowest pace before any clutch')
+  assert(brood.assault_eggs(a.base)>0,'the scene needs clutches')
+  local spitters=storage.fed_brood.assault_jobs[w.nests[2].unit_number]
+  assert(spitters and spitters.remaining>0,'the scene needs the sibling spitter clutch')
+  w.step(360)
+  equal(card.assault_until,window,'the window after the sibling clutch started')
+  -- Seen at -1,700: at the biters' pace each card holds the minimum
+  -- gathering, the muster and the march past 200 + 3,600 (north: 7,900 -
+  -- 1,200 - 2,350 = 4,350; east, from the sibling 140 tiles out: 4,466); at
+  -- the spitters' pace neither does (3,554 and 3,724).
+  w=mixed(40)
+  for _,c in ipairs(w.book.cards) do c.seen=-1700 end
+  w.step(200)
+  assert(not w.assault(),'an assault started on a card that holds only at the faster pace')
+end
+print('PASS an assault times its card once, at the slowest unit any member may hatch, and starts only where that holds')
