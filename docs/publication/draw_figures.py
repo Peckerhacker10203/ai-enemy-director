@@ -434,16 +434,20 @@ class TileView:
         image.paste(self.layer.resize(size, Image.LANCZOS), self.box[:2])
 
 
-def steps(d, box, title, rows):
-    # A numbered list of what happened, with each step's tick at the right.
+def steps(d, box, title, rows, below=False):
+    # A numbered list of what happened, each step's tick at the right or on a line below.
     plate(d, box, PANEL)
     text(d, box[0] + 16, box[1] + 24, title, 21, weight="SemiBold", color=AMBER)
     y = box[1] + 60
     for number, (what, when) in enumerate(rows, 1):
         marker(d, box[0] + 28, y, number)
         text(d, box[0] + 50, y, what, 19)
-        text(d, box[2] - 14, y, when, 19, color=SUBTLE, anchor="rm")
-        y += 30
+        if below:
+            text(d, box[0] + 50, y + 24, when, 17, color=SUBTLE)
+            y += 66
+        else:
+            text(d, box[2] - 14, y, when, 19, color=SUBTLE, anchor="rm")
+            y += 30
 
 
 def assault_panel(trace):
@@ -538,12 +542,85 @@ def assault_panel(trace):
     image.save(GALLERY / "assault.png", optimize=True)
 
 
+def way_home(trace):
+    gun, e, closest = trace["gun"], trace["events"], trace["closest"]
+    margin = gun["reach"] + gun["margin"]
+    assert closest["go_around"]["distance"] >= margin and closest["home_leg"]["distance"] >= margin
+    image, d = panel("The way home, around a turret",
+                     "A recorded engine test on a test map in Factorio 2.1.25: the scout backs out, then goes around.")
+    plate(d, (29, 205, 820, 600), RECESS, recessed=True)
+    view = TileView((31, 207, 818, 598), -48, -104, 38, -49)
+    color = REACH["gun-turret"][0]
+    view.shade([(gun["at"], gun["reach"])], color)
+    ring = [view.at(gun["at"][0] + margin * math.cos(math.radians(a / 2)), gun["at"][1] + margin * math.sin(math.radians(a / 2)))
+            for a in range(721)]
+    dashed(view.draw, ring, color, 2 * SUPER, 6 * SUPER, 5 * SUPER)
+    path = trace["path"]
+    before = [view.at(x, y) for t, x, y, _ in path if t <= e["gun_seen"]]
+    view.draw.line(before, fill=SUBTLE, width=2 * SUPER, joint="curve")
+    for a, b in ((e["gun_seen"], e["put_back"]), (e["left_the_spot"], e["delivered"] + 1)):
+        points = [view.at(x, y) for t, x, y, _ in path if a <= t <= b]
+        view.draw.line(points, fill=WHITE, width=3 * SUPER, joint="curve")
+    # The test puts the scout back where its back-out walk began.
+    walked = [p for p in path if p[0] < e["put_back"]][-1]
+    dashed(view.draw, [view.at(*walked[1:3]), view.at(*e["put_back_at"])], AMBER, 2 * SUPER, 4 * SUPER, 4 * SUPER)
+    view.disc(e["finished_group_at"], 1.2, outline=AMBER, width=2)
+    for key in ("go_around", "home_leg"):
+        dashed(view.draw, [view.at(*gun["at"]), view.at(*closest[key]["at"])], SUBTLE, SUPER, 4 * SUPER, 4 * SUPER)
+    view.square(gun["at"], 0.9 * view.scale, color)
+    view.paste(image)
+    x, y = view.px(gun["at"][0] - 2, gun["at"][1])
+    text(d, x, y, f'Gun · reach {gun["reach"]}', 19, weight="SemiBold", anchor="rm")
+    x, y = view.px(gun["at"][0] - margin - 1, gun["at"][1] - 2)
+    text(d, x, y, f'reach + {gun["margin"]} = {margin}', 17, color=SUBTLE, anchor="rm")
+    for key in ("go_around", "home_leg"):
+        p = closest[key]["at"]
+        mx, my = view.px((p[0] + gun["at"][0]) / 2, (p[1] + gun["at"][1]) / 2)
+        text(d, mx + 4, my - 12, f'{closest[key]["distance"]:.1f}', 17, weight="SemiBold", anchor="lm")
+    x, y = view.px(*e["finished_group_at"])
+    text(d, x + 14, y - 14, "its finished group", 17, color=SUBTLE)
+    exit_x, exit_y = view.px([x for t, x, y, _ in path if y <= -49][-1], -49)
+    text(d, exit_x + 10, exit_y - 14, "on to the nest", 17, color=SUBTLE)
+    gone = [p for p in path if p[0] <= e["go_around"]][-1]
+    around = [p for p in path if p[0] <= (e["go_around"] + e["home_leg"]) // 2][-1]
+    numbered = ((e["seen_at"], (-3, 0)), (walked[1:3], (-3, 0)), (e["put_back_at"], (3, 0)),
+                (gone[1:3], (3, 0)), (around[1:3], (3, 0)), (closest["home_leg"]["at"], (3, 0)))
+    for number, (p, (dx, dy)) in enumerate(numbered, 1):
+        marker(d, *view.px(p[0] + dx, p[1] + dy), number)
+    for i, (style, label) in enumerate((("before", "before the gun"), ("after", "after"), ("put", "put back by the test"))):
+        y = 228 + 24 * i
+        if style == "put":
+            dashed(d, [(48, y), (88, y)], AMBER, 2, 4, 4)
+        else:
+            d.line((48, y, 88, y), fill=SUBTLE if style == "before" else WHITE, width=2 if style == "before" else 3)
+        text(d, 96, y, label, 17, color=SUBTLE)
+
+    steps(d, (836, 205, 1250, 690), "What happened", [
+        (f'Sees a gun {e["gun_seen_distance"]:.1f} tiles away', f'tick {e["gun_seen"]:,} · inside the {margin}-tile margin'),
+        ("Backs out along its trail", f'ticks {e["gun_seen"]:,}–{e["put_back"]:,}'),
+        (f'Put back {e["group_distance_when_put_back"]:.1f} tiles behind its group',
+         f'tick {e["put_back"]:,} by the test · walks on at {e["left_the_spot"]:,}'),
+        (f'Turns to go around, {closest["go_around"]["distance"]:.1f} tiles away', f'tick {e["go_around"]:,} · never closer after that'),
+        ("Goes around the gun", f'ticks {e["go_around"]:,}–{e["home_leg"]:,}'),
+        ("Walks home and delivers", f'tick {e["delivered"]:,} · {closest["home_leg"]["distance"]:.1f} tiles at the closest'),
+    ], below=True)
+    plate(d, (29, 616, 820, 690), PANEL)
+    y = 640
+    for line in wrap(f'It never came closer than where it first saw the gun, never into its {gun["reach"]}-tile reach, '
+                     f'and once clear kept the {margin}-tile margin all the way home. A scout behind its group walks on.',
+                     19, 760):
+        text(d, 45, y, line, 19)
+        y += 24
+    image.save(GALLERY / "scout-way-home.png", optimize=True)
+
+
 if __name__ == "__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--font-dir",type=Path,help="Factorio data/core/fonts directory")
     parser.add_argument("--scout-trace",type=Path,default=GALLERY/"scouting-loop.json")
     parser.add_argument("--results",type=Path,default=GALLERY/"results.json")
     parser.add_argument("--assault-trace",type=Path,default=GALLERY/"assault.json")
+    parser.add_argument("--way-home-trace",type=Path,default=GALLERY/"scout-way-home.json")
     options=parser.parse_args()
     font_directory=options.font_dir
     GALLERY.mkdir(parents=True,exist_ok=True)
@@ -551,3 +628,4 @@ if __name__ == "__main__":
     scouting_loop(json.loads(options.scout_trace.read_bytes()))
     results(json.loads(options.results.read_bytes()))
     assault_panel(json.loads(options.assault_trace.read_bytes()))
+    way_home(json.loads(options.way_home_trace.read_bytes()))

@@ -33,6 +33,8 @@ Every attack the Director plans starts with something a living enemy saw. A scou
 - **Probing.** Along a defended line the scout moves in 16-tile steps, up to eight per side, toward the side with more pollution first. It records every turret it sees and delivers weak points and turret positions as dated observations.
 - **Budget and return.** The scout turns home when its elapsed time plus the walk back would exceed the mission budget, and returns along its own leg endpoints.
 
+![A trail scout's way home, recorded in an engine test on a test map: a gun turret appears 20.7 tiles from the scout, inside its 26-tile margin. The scout backs out, walks on when it is put back behind its group, goes around the gun at least 27.8 tiles away and walks home.](publication/gallery/scout-way-home.png)
+
 </details>
 
 ## Bases share what they learn

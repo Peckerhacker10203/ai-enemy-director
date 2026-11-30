@@ -142,7 +142,8 @@ if __name__ == "__main__":
     # Each panel and the page that shows it.
     expected_panels = {"decision-roles.png": ROOT/"README.md", "scouting-loop.png": ROOT/"README.md",
                        "results.png": ROOT/"docs/publication/Testing.md",
-                       "assault.png": ROOT/"docs/How-the-director-works.md"}
+                       "assault.png": ROOT/"docs/How-the-director-works.md",
+                       "scout-way-home.png": ROOT/"docs/How-the-director-works.md"}
     assert set(result["gallery"]) == set(expected_panels), result["gallery"]
     assert all(size == (1280, 720) for size in result["gallery"].values()), result["gallery"]
     for panel, page in expected_panels.items():
