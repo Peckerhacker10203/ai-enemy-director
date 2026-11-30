@@ -370,14 +370,17 @@ function assault.update(s,tick,rules,nursery)
           -- Full at its floor it goes after the minimum gathering time. At
           -- the maximum gathering time it goes with the floor it can reach
           -- this cycle (the bank and brood room may never reach seven early
-          -- in a game). On the last update its card holds, it re-aims at a
-          -- fresher card of its sector if one holds longer (R93); otherwise
-          -- it goes with the units present, whatever eggs are still due
-          -- (R84 revised), even before the minimum gathering time: the
-          -- witness window outranks vanilla's minimum gathering.
+          -- in a game). On the last update its card holds, an assault that
+          -- cannot go full at its floor, or whose card's last tick has
+          -- already passed, re-aims at a fresher card of its sector if one
+          -- holds longer (R93); otherwise it goes with the units present,
+          -- whatever eggs are still due (R84 revised), even before the
+          -- minimum gathering time: the witness window outranks vanilla's
+          -- minimum gathering.
           local maxed=gathered>=unit_group.max_group_gathering_time
           local last_update=tick+60>last
-          if last_update and not maxed and not (full and count>=a.floor) and reaim(s,a,base,tick,rules,unit_group,units) then
+          local going=full and count>=a.floor and tick<=last
+          if last_update and not maxed and not going and reaim(s,a,base,tick,rules,unit_group,units) then
             a.count=count
           else
             local late=maxed or last_update

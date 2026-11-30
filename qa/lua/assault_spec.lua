@@ -1034,3 +1034,42 @@ do
   equal(a.reaims,nil,'re-aims')
 end
 print('PASS a full assault goes on its last update instead of re-aiming')
+
+-- Fix round 4, N-1: a full assault whose card's last tick has passed cannot
+-- go, so on its last update it re-aims (R93) at a card of its sector that
+-- still holds instead of ending 'expired'. Early bank of 20: floor 6, full
+-- with six, ready at 3,840. At 7,380 its target 5002 is destroyed and it
+-- turns (R90) to the freshest card of the sector, 5003 (seen at 3,000), whose
+-- lead runs through the scouted gap at (100, 75): 246.5 tiles, march
+-- ceil(246.5 / 0.1 x 1.4) + 600 = 4,052, last tick 12,600 - 1,200 - 4,052 =
+-- 7,348, already past. 5004 (seen at 2,000, no gap, 141.4 tiles, march
+-- 2,580) holds to 11,600 - 3,780 = 7,820: the assault re-aims there and,
+-- full past its minimum gathering, goes on the next update.
+do
+  local w=world{credits=20,free=4}
+  w.book.weak_points={{id='100,75',position=point(100,75),span=30,seen=3000}}
+  w.step(240)
+  local a=w.assault()
+  for tick=300,3960,60 do w.step(tick) end
+  equal(a.state,'ready','the scene needs a full assault')
+  local far=w.card(5003,6,152,2)
+  far.seen,far.delivered=3000,4000
+  far.weak_point={id='100,75',position=point(100,75),seen=3000}
+  local near=w.card(5004,20,140,2)
+  near.seen,near.delivered=2000,4000
+  table.insert(w.book.cards,far)
+  table.insert(w.book.cards,near)
+  for tick=4020,7320,60 do w.step(tick) end
+  for i=#w.book.cards,1,-1 do if w.book.cards[i].id==5002 then table.remove(w.book.cards,i) end end
+  w.step(7380)
+  assert(storage.fed_assaults.bases[a.base]==a,'a full assault past its card\'s last tick ended although a card of its sector held')
+  equal(a.retargets,1,'retargets')
+  equal(a.reaims,1,'re-aims')
+  equal(a.card,5004,'the card of its sector that holds')
+  equal(a.state,'gathering','the state after the re-aim')
+  w.step(7440)
+  equal(a.state,'ready','the full re-aimed assault did not go on its new card')
+  equal(a.card,5004,'the card it goes for')
+  equal(counted('assaults_ready'),1,'assaults counted ready')
+end
+print('PASS a full assault past its card\'s last tick re-aims at a card of its sector that holds')
