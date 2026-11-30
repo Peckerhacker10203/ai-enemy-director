@@ -433,3 +433,41 @@ do
   planner.model_operation,budget.book,session.booked=plan,book,booked
 end
 print('PASS a front booking refused after launch is counted by its class')
+
+-- Commanded waves through the real event wiring: the wave layer answers a
+-- wave's completion before the party retry, and reference mode (in the
+-- setting event) or peaceful mode (at the next 15-tick slot) dissolves every
+-- wave in place.
+do
+  local waves=require('campaign.waves')
+  prototypes.mod_data={}
+  script.register_on_object_destroyed=function(object) return object.unique_id end
+  defines.behavior_result={fail=1,success=2,deleted=3}
+  setup()
+  local function wave(id)
+    local g={unique_id=id,valid=true,members={units[1]}}
+    g.set_command=function(c) g.command=c end
+    g.destroy=function() g.valid,g.command=false,nil end
+    local w=waves.register(g,nil,game.tick)
+    w.steps={{type='go_to',destination={x=-40,y=0},radius=8,distraction='none'},
+      {type='go_to',destination={x=-90,y=0},radius=8,distraction='none'}}
+    waves.advance(w,game.tick)
+    return w,g
+  end
+  local w,g=wave(901)
+  g.command=nil
+  handlers.on_ai_command_completed{unit_number=901,result=defines.behavior_result.success,tick=game.tick,was_distracted=false}
+  assert(w.step==2 and g.command.destination.x==-90,'a wave completion was not answered in its event')
+  assert(iface.status().waves.commanded==1,'the status lacks the commanded waves')
+  settings.global['fed-reference-mode'].value=true
+  handlers.on_runtime_mod_setting_changed{setting='fed-reference-mode',player_index=1}
+  assert(not g.valid and iface.status().waves.released.reference==1,'reference mode left a wave commanded')
+  settings.global['fed-reference-mode'].value=false
+  handlers.on_runtime_mod_setting_changed{setting='fed-reference-mode',player_index=1}
+  w,g=wave(902)
+  surface.peaceful_mode=true
+  step(game.tick+15-game.tick%15)
+  assert(not g.valid and iface.status().waves.released.peaceful==1,'peaceful mode left a wave commanded')
+  surface.peaceful_mode=false
+end
+print('PASS commanded waves are answered in their completion event and dissolved by reference or peaceful mode')

@@ -1,0 +1,377 @@
+-- Commanded waves (spec 5.2.2): vanilla attack groups the Director commands
+-- after they gather. A wave is tracked only by its group's unique_id in
+-- storage.fed_waves, with its own members by unit number; is_script_driven
+-- stays false on a commanded vanilla group and never names a wave.
+--
+-- * Next order in the completion event: the engine disbands a commanded group
+--   left without a command at its next update (16-299 ticks, measured), so
+--   every completion of a wave's order gives the next order in the same event:
+--   the next step, a renewed hold, a re-issue (waiting as a stop of at most 60
+--   ticks), the way home, or destroy(). The poll is only a safety net.
+-- * Death: the last tracked member dying or leaving marks the wave, and the
+--   next 15-tick check finds it dead outside the poll budget.
+--   on_object_destroyed arrives 43-56 ticks later and only cleans up.
+-- * Release = dissolve: a released wave walks home to its base's nearest
+--   living member nest and is destroyed there; with home out of reach, or when
+--   the map is switched off, it is destroyed in place. destroy() only unlinks
+--   the members, which then stand idle for vanilla to gather again.
+--   set_autonomous() is never used.
+local retry=require('field.command_retry')
+local limits=require('field.command_limits')
+local ordered=require('field.ordered')
+local bases=require('field.bases')
+local arrival=require('field.arrival')
+local orders=require('campaign.wave_orders')
+local waves={limit=256,poll_budget=4,stale_ticks=3600,stale_limit=2,home_radius=8}
+
+local LIMIT,BUDGET,STALE,STALE_LIMIT=waves.limit,waves.poll_budget,waves.stale_ticks,waves.stale_limit
+local SPACING=limits.spacing
+-- A released wave that failed its walk home twice is dissolved where it stands.
+local HOME_REISSUES=1
+-- Waves the Director has sent at a target; the oldest goes first above the bound.
+local SENT={dispatched=true,engaged=true,breach=true}
+
+function waves.state()
+  local s=storage.fed_waves
+  if not s then
+    s={records={},cursor=0,registrations={},marked={},released={}}
+    storage.fed_waves=s
+  end
+  return s
+end
+
+function waves.migrate()
+  waves.state()
+end
+
+-- Unit slots come from the fed-roles mod-data table; a unit it does not list
+-- (another mod's enemy) counts one slot. Prototypes never change at runtime,
+-- so the table is read once.
+local role_units
+function waves.slots(entity)
+  if role_units==nil then
+    local entry=prototypes.mod_data['fed-roles']
+    role_units=entry and entry.data.units or false
+  end
+  local row=role_units and role_units[entity.name]
+  return row and row.slots or 1
+end
+
+local function count(reason)
+  local released=waves.state().released
+  released[reason]=(released[reason] or 0)+1
+end
+
+-- The record goes; its registration stays until on_object_destroyed clears it.
+local function remove(wave)
+  local s=waves.state()
+  s.records[wave.id]=nil
+  s.marked[wave.id]=nil
+end
+
+-- Bound: above 256 records the oldest wave sent at a target (ties by
+-- unique_id) is released once its current order completes.
+local function bound(s)
+  local oldest
+  for _,id in ipairs(ordered.keys(s.records)) do
+    local wave=s.records[id]
+    if SENT[wave.phase] and not wave.release_due and (not oldest or wave.adopted<oldest.adopted) then oldest=wave end
+  end
+  if oldest then oldest.release_due='bound' end
+end
+
+function waves.register(group,base,tick)
+  local s=waves.state()
+  if table_size(s.records)>=LIMIT then bound(s) end
+  local members,slots={},0
+  for _,unit in ipairs(group.members) do
+    members[unit.unit_number]=true
+    slots=slots+waves.slots(unit)
+  end
+  local wave={id=group.unique_id,group=group,registration=script.register_on_object_destroyed(group),base=base,
+    adopted=tick,slots=slots,members=members,phase='adopted',steps={},step=1,order_tick=tick,stale=0}
+  s.records[wave.id]=wave
+  s.registrations[wave.registration]=wave.id
+  return wave
+end
+
+-- The point or target that names an order for command_retry: a compound
+-- order is named by its last step.
+local function order_key(step)
+  if step.type=='compound' then return order_key(step.commands[#step.commands]) end
+  if step.destination then return {x=step.destination.x,y=step.destination.y} end
+  return nil,step.target and step.target.unit_number
+end
+
+local function give(wave,step,tick)
+  wave.waiting=nil
+  wave.command_point,wave.target_id=order_key(step)
+  orders.issue(wave,step,tick)
+end
+
+-- The wave's lowest-numbered tracked member still in its group.
+local function leader(wave)
+  local best
+  for _,unit in ipairs(wave.group.members) do
+    if unit.valid and wave.members[unit.unit_number] and (not best or unit.unit_number<best.unit_number) then best=unit end
+  end
+  return best
+end
+
+local function home_tile(wave)
+  local s=storage.fed_combat
+  local base=bases.get(s,wave.base)
+  local unit=base and leader(wave)
+  local nest=unit and bases.home(s,base,unit)
+  return nest and arrival.home_point(nest,unit)
+end
+
+-- The wave walks home, or is dissolved in place when no home is in reach.
+local function walk_home(wave,tick)
+  local tile=home_tile(wave)
+  if not tile then return waves.dissolve(wave,'home_unreachable') end
+  wave.phase='home'
+  wave.steps,wave.step={{type='go_to',destination=tile,radius=waves.home_radius,distraction='by_damage'}},1
+  waves.advance(wave,tick)
+end
+
+-- Gives the wave its current step, or sends it home once its steps are done.
+function waves.advance(wave,tick)
+  local step=wave.steps[wave.step]
+  if not step then return walk_home(wave,tick) end
+  retry.forget(wave)
+  give(wave,step,tick)
+end
+
+local function next_step(wave,tick)
+  wave.step=wave.step+1
+  waves.advance(wave,tick)
+end
+
+-- A holding wave goes at its hold deadline with its next step.
+local function go(wave,tick)
+  wave.phase='dispatched'
+  next_step(wave,tick)
+end
+
+-- Arrived home: the group is unlinked and its units stand idle.
+local function finish(wave)
+  wave.phase='done'
+  remove(wave)
+  wave.group.destroy()
+end
+
+-- The wave's current order completed: a release falls due, the walk home
+-- ends, a hold is renewed until its deadline, or the next step follows.
+local function proceed(wave,tick)
+  if wave.release_due then return waves.release(wave,wave.release_due) end
+  if wave.phase=='home' then return finish(wave) end
+  if wave.phase=='holding' and wave.hold_deadline then
+    if tick<wave.hold_deadline then return waves.advance(wave,tick) end
+    return go(wave,tick)
+  end
+  next_step(wave,tick)
+end
+
+-- A failed order waits as a stop until command_retry allows its re-issue;
+-- after the second re-issue failed the wave takes its next step.
+local function recover(wave,tick)
+  local outcome=retry.update(wave,tick,function()
+    give(wave,wave.steps[wave.step],tick)
+    return true
+  end)
+  if outcome=='exhausted' then return next_step(wave,tick) end
+  if outcome=='reissued' then return end
+  wave.waiting=true
+  orders.issue(wave,{type='stop',ticks=SPACING-(tick-wave.retry.failed_at)},tick)
+end
+
+local function failed(wave,tick)
+  if wave.release_due then return waves.release(wave,wave.release_due) end
+  retry.failed(wave,'wave',tick)
+  if wave.phase=='home' and wave.retry.reissues>=HOME_REISSUES then return waves.dissolve(wave,'home_unreachable') end
+  recover(wave,tick)
+end
+
+-- Factorio clears a group's command before it reports the completion. A group
+-- that already holds a command reports an order it replaced, and a unit's own
+-- completion may carry the same number as a wave: neither is the wave's.
+function waves.on_command_completed(event)
+  local s=storage.fed_waves
+  local wave=s and s.records[event.unit_number]
+  if not (wave and wave.group.valid and not wave.group.command) then return false end
+  wave.stale=0
+  if wave.waiting and not wave.release_due then recover(wave,event.tick)
+  elseif event.result==defines.behavior_result.success then proceed(wave,event.tick)
+  else failed(wave,event.tick) end
+  return true
+end
+
+-- Adoption (Task 6) decides here which gathered vanilla groups become waves.
+function waves.on_gathered(event)
+end
+
+function waves.on_destroyed(event)
+  local s=storage.fed_waves
+  local id=s and s.registrations[event.registration_number]
+  if not id then return end
+  s.registrations[event.registration_number]=nil
+  local wave=s.records[id]
+  if wave and wave.registration==event.registration_number then remove(wave) end
+end
+
+local function lose(wave,unit)
+  local number=unit.unit_number
+  if not wave.members[number] then return end
+  wave.members[number]=nil
+  wave.slots=wave.slots-waves.slots(unit)
+  waves.state().marked[wave.id]=true
+end
+
+local function wave_of(group)
+  local s=storage.fed_waves
+  return s and group and group.valid and s.records[group.unique_id]
+end
+
+function waves.entity_died(event)
+  local commandable=event.entity.commandable
+  local wave=wave_of(commandable and commandable.parent_group)
+  if wave then lose(wave,event.entity) end
+end
+
+function waves.unit_removed(event)
+  local wave=wave_of(event.group)
+  if wave then lose(wave,event.unit) end
+end
+
+function waves.unit_added(event)
+  local wave=wave_of(event.group)
+  if not wave or wave.members[event.unit.unit_number] then return end
+  wave.members[event.unit.unit_number]=true
+  wave.slots=wave.slots+waves.slots(event.unit)
+end
+
+-- A dead wave's record goes; its notes or loss record are filed here.
+function waves.dead(wave,tick)
+  wave.phase='dead'
+  remove(wave)
+end
+
+-- Dissolve in place: the group is unlinked where it stands.
+function waves.dissolve(wave,reason)
+  count(reason)
+  wave.phase='released'
+  remove(wave)
+  if wave.group.valid then wave.group.destroy() end
+end
+
+function waves.release(wave,reason)
+  count(reason)
+  wave.release_due=nil
+  walk_home(wave,game.tick)
+end
+
+function waves.dissolve_all(reason)
+  local s=waves.state()
+  for _,id in ipairs(ordered.keys(s.records)) do waves.dissolve(s.records[id],reason) end
+end
+
+-- The Director commands waves only on an enabled map with free units, outside
+-- reference mode, on a Nauvis outside peaceful mode. Otherwise every wave is
+-- dissolved in place in this tick with the reason, and false is returned.
+function waves.switch(options)
+  local nauvis=game.surfaces.nauvis
+  local reason
+  if not (options and options.enabled and options.recruitment=='free-units') or game.simulation then reason='disabled'
+  elseif options.reference then reason='reference'
+  elseif not nauvis or nauvis.peaceful_mode then reason='peaceful' end
+  if not reason then return true end
+  if storage.fed_waves and next(storage.fed_waves.records) then waves.dissolve_all(reason) end
+  return false
+end
+
+-- The tracked members still in the group, and their slots.
+local function recount(wave)
+  local present,slots={},0
+  for _,unit in ipairs(wave.group.members) do
+    local number=unit.unit_number
+    if wave.members[number] then
+      present[number]=true
+      slots=slots+waves.slots(unit)
+    end
+  end
+  wave.members,wave.slots=present,slots
+end
+
+local function check(wave,tick)
+  local g=wave.group
+  if not g.valid then return remove(wave) end
+  recount(wave)
+  if next(wave.members)==nil then return waves.dead(wave,tick) end
+  if wave.slots<1 then return waves.dissolve(wave,'small') end
+  if (g.state==defines.group_state.finished and not g.command) or tick-wave.order_tick>=STALE then
+    wave.stale=wave.stale+1
+    if wave.stale>=STALE_LIMIT then return waves.release(wave,'stale') end
+    return proceed(wave,tick)
+  end
+  wave.stale=0
+end
+
+-- Safety net, every 15-tick slot: every wave a member event marked, plus at
+-- most 4 other records round-robin by unique_id. Returns the waves checked.
+function waves.poll(tick,rules)
+  local s=waves.state()
+  local checked,n={},0
+  for _,id in ipairs(ordered.keys(s.marked)) do
+    s.marked[id]=nil
+    checked[id]=true
+    local wave=s.records[id]
+    if wave then
+      check(wave,tick)
+      n=n+1
+    end
+  end
+  local ids={}
+  for _,id in ipairs(ordered.keys(s.records)) do
+    if not checked[id] then ids[#ids+1]=id end
+  end
+  local start=1
+  for i,id in ipairs(ids) do
+    if id>s.cursor then start=i break end
+  end
+  for i=0,math.min(BUDGET,#ids)-1 do
+    local id=ids[(start-1+i)%#ids+1]
+    s.cursor=id
+    local wave=s.records[id]
+    if wave then
+      check(wave,tick)
+      n=n+1
+    end
+  end
+  return n
+end
+
+-- Decisions due every 60 ticks: a holding wave past its hold deadline goes.
+function waves.decide(tick,rules)
+  local s=waves.state()
+  for _,id in ipairs(ordered.keys(s.records)) do
+    local wave=s.records[id]
+    if wave and wave.phase=='holding' and wave.hold_deadline and tick>=wave.hold_deadline then go(wave,tick) end
+  end
+end
+
+function waves.status()
+  local s=storage.fed_waves
+  local status={commanded=0,holding=0,engaged=0,breaches=0,released={}}
+  if not s then return status end
+  for _,wave in pairs(s.records) do
+    status.commanded=status.commanded+1
+    if wave.phase=='holding' then status.holding=status.holding+1
+    elseif wave.phase=='engaged' then status.engaged=status.engaged+1
+    elseif wave.phase=='breach' then status.breaches=status.breaches+1 end
+  end
+  for reason,n in pairs(s.released) do status.released[reason]=n end
+  return status
+end
+
+return waves
