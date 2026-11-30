@@ -812,11 +812,12 @@ end
 -- turret's reach + 8 tiles and that it reaches by a straight walk keeping
 -- reach + 8 from every seen turret; a scout inside that margin takes a walk
 -- that never comes closer than where it stands. Without such a point (R95)
--- a scout inside the margin backs out, and one outside goes around: a leg
--- toward the nest, turned as a trail leg turns, that keeps reach + 8; from
--- its end it chooses again. A straight walk to a point outside the margins
--- could cross a turret's reach. With no way at all the scout stands where it
--- is and judges again on the next update.
+-- a scout inside the margin backs out, and one outside goes around: a walk
+-- toward its next point home (the newest trail point ahead, else the nest),
+-- turned as a trail leg turns, a leg long or, closer in, a perimeter step
+-- long, that keeps reach + 8; from its end it chooses again. A straight walk
+-- to a point outside the margins could cross a turret's reach. With no way
+-- at all the scout stands where it is and judges again on the next update.
 local function homeward(op,unit)
   local notes=op.field_notes
   local t=notes.trail
@@ -833,11 +834,14 @@ local function homeward(op,unit)
   local way
   if retreat then way=back_out(t,unit)
   else
-    local nest=op.nest.position
-    local heading=math.deg(math.atan2(nest.y-here.y,nest.x-here.x))
-    for _,turn in ipairs(turns) do
-      local p=toward(here,heading+turn,leg)
-      if ground(unit,p) and not inside(t,p) and clear(t,here,p) then way=p break end
+    local next_point=t.back>1 and t.legs[t.back-1] or op.nest.position
+    local heading=math.deg(math.atan2(next_point.y-here.y,next_point.x-here.x))
+    for _,length in ipairs{leg,step} do
+      for _,turn in ipairs(turns) do
+        local p=toward(here,heading+turn,length)
+        if ground(unit,p) and not inside(t,p) and clear(t,here,p) then way=p break end
+      end
+      if way then break end
     end
   end
   t.home=way or point(here)
