@@ -240,7 +240,7 @@ do
   for _,u in ipairs(op.group.members) do u.position=point(muster.x,muster.y) end
   missions.update(w.s,300,w.rules)
   assert(not op.battle.muster and op.group.command,'the mustered assault did not advance')
-  equal(op.group.command.distraction,defines.distraction.by_damage,'assault walk distraction')
+  equal(op.group.command.distraction,defines.distraction.by_enemy,'assault walk distraction')
   op.field_notes.stage='home'
   op.destination=require('field.arrival').home_point(op.nest,op.scout)
   for _,u in ipairs(op.group.members) do u.position=point(op.destination.x,op.destination.y) end
