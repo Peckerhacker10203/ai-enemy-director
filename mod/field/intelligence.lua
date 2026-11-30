@@ -873,6 +873,23 @@ local function deliver_sightings(s,member,book,cards,defenses,from,tick,learn,ki
   for i=#defenses,1,-1 do record(book.defenses,defenses[i],kept.defenses) end
 end
 
+-- A commanded wave's scan (spec 5.7.1): the scout's card and defense rules
+-- from the observing member's own position, carried in the wave's notes as a
+-- trip carries them, best cards ranked from home. Returns the scan's defense
+-- sightings (with blind set when the scan was full).
+function intel.wave_scan(notes,unit,tick,home)
+  local cards,_,defenses=inspect(unit,tick,nil,nil,false,nil)
+  carry(notes,cards,defenses,home)
+  return defenses
+end
+
+-- Files a wave's cards and defense sightings at the member nest of its base,
+-- by the same rules as a returning scout's, ranked from the base anchor.
+function intel.file_sightings(s,nest,cards,defenses,tick)
+  local book,base=bases.book(s,nest)
+  deliver_sightings(s,nest,book,cards,defenses,base.anchor,tick,learning(),'wave')
+end
+
 local function deliver_home(s,book,anchor,notes,op,tick,learn)
   for _,visit in ipairs(notes.visits) do record(book.visits,visit,kept.visits) end
   if learn then

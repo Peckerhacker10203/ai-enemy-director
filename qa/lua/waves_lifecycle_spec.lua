@@ -24,7 +24,10 @@ game={tick=0,forces={enemy={name='enemy'}},surfaces={nauvis=surface}}
 local enemy=game.forces.enemy
 local nest={valid=true,name='biter-spawner',type='unit-spawner',unit_number=1,active=true,force=enemy,surface=surface,
   position={x=50,y=0}}
-storage.fed_combat={nests={{id=1,nest=nest,base=1}},index={[1]=1},bases={[1]={id=1,anchor={x=50,y=0},members={1}}}}
+storage.fed_combat={nests={{id=1,nest=nest,base=1}},index={[1]=1},
+  bases={[1]={id=1,anchor={x=50,y=0},members={1},book={cards={},defenses={},visits={},radars={},alarms={},connections={}}}}}
+settings={global={['fed-difficulty']={value='medium'}}}
+surface.find_entities_filtered=function() return {} end
 local waves=require('campaign.waves')
 local R=defines.behavior_result
 
@@ -40,7 +43,7 @@ end
 
 -- A vanilla group: reading members counts a touch, destroy() only unlinks.
 local function group(id,units)
-  local g={unique_id=id,valid=true,state=defines.group_state.moving,orders=0,destroyed=0,touched=0,list=units or {unit()}}
+  local g={unique_id=id,valid=true,position={x=0,y=0},state=defines.group_state.moving,orders=0,destroyed=0,touched=0,list=units or {unit()}}
   local proxy=setmetatable(g,{__index=function(t,k)
     if k=='members' then rawset(t,'touched',t.touched+1) return t.list end
     if k=='is_script_driven' then error('is_script_driven was read after adoption') end
@@ -179,8 +182,12 @@ print('PASS every completion in every phase gives exactly one next order in the 
 
 -- Wave death: the last tracked member dying or leaving marks the wave, and the
 -- next 15-tick check finds it dead outside the 4-record budget.
+local wave_notes=require('campaign.wave_notes')
+local file_loss=wave_notes.file_loss
 for _,how in ipairs{'died','removed','vanished'} do
   local s=fresh()
+  local losses=0
+  wave_notes.file_loss=function(...) losses=losses+1 return file_loss(...) end
   for i=1,10 do waves.register(group(i),1,0).order_tick=0 end
   local last=unit()
   local g=group(50,{last})
@@ -196,12 +203,14 @@ for _,how in ipairs{'died','removed','vanished'} do
   assert(waves.poll(15,{})==5,how..': the marked wave was not checked beside the 4-record budget')
   assert(not s.records[50] and wave.phase=='dead' and not s.marked[50],how..': the dead wave kept its record')
   assert(g.destroyed==0,how..': a dead wave group was destroyed')
+  assert(losses==1,how..': the dead wave did not file its loss record once')
   -- The later on_object_destroyed only cleans up; an unknown one does nothing.
   waves.on_destroyed{registration_number=wave.registration,useful_id=50,tick=60}
   assert(not s.registrations[wave.registration] and not s.records[50])
   waves.on_destroyed{registration_number=wave.registration,useful_id=50,tick=61}
   waves.on_destroyed{registration_number=424242,useful_id=1,tick=61}
-  assert(table_size(s.records)==10)
+  assert(table_size(s.records)==10 and losses==1,how..': on_object_destroyed filed a second loss')
+  wave_notes.file_loss=file_loss
 end
 print('PASS the last tracked member dying or leaving makes the wave dead at the next check')
 

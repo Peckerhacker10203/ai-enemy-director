@@ -25,6 +25,7 @@ local orders=require('campaign.wave_orders')
 local map_rules=require('campaign.map_rules')
 local budget=require('campaign.wave_budget')
 local adoption=require('campaign.wave_adoption')
+local notes=require('campaign.wave_notes')
 local waves={limit=256,poll_budget=4,stale_ticks=3600,stale_limit=2,home_radius=8}
 
 local LIMIT,BUDGET,STALE,STALE_LIMIT=waves.limit,waves.poll_budget,waves.stale_ticks,waves.stale_limit
@@ -171,8 +172,10 @@ local function go(wave,tick)
   next_step(wave,tick)
 end
 
--- Arrived home: the group is unlinked and its units stand idle.
-local function finish(wave)
+-- Arrived home: the wave delivers its notes, the group is unlinked and its
+-- units stand idle.
+local function finish(wave,tick)
+  notes.deliver(storage.fed_combat,wave,tick)
   wave.phase='done'
   remove(wave)
   wave.group.destroy()
@@ -182,7 +185,7 @@ end
 -- ends, a hold is renewed until its deadline, or the next step follows.
 local function proceed(wave,tick)
   if wave.release_due then return waves.release(wave,wave.release_due) end
-  if wave.phase=='home' then return finish(wave) end
+  if wave.phase=='home' then return finish(wave,tick) end
   if wave.phase=='holding' and wave.hold_deadline then
     if tick<wave.hold_deadline then return waves.advance(wave,tick) end
     return go(wave,tick)
@@ -262,7 +265,9 @@ end
 function waves.entity_died(event)
   local commandable=event.entity.commandable
   local wave=wave_of(commandable and commandable.parent_group)
-  if wave then lose(wave,event.entity) end
+  if not wave then return end
+  if wave.members[event.entity.unit_number] then notes.death(wave,event.entity,event.damage_type,event.tick) end
+  lose(wave,event.entity)
 end
 
 function waves.unit_removed(event)
@@ -280,8 +285,10 @@ function waves.unit_added(event)
   wave.slots=wave.slots+waves.slots(event.unit)
 end
 
--- A dead wave's record goes; its notes or loss record are filed here.
+-- A dead wave's record goes. It never came back, so the base learns only its
+-- loss record.
 function waves.dead(wave,tick)
+  notes.file_loss(storage.fed_combat,wave,tick)
   wave.phase='dead'
   remove(wave)
 end
@@ -337,6 +344,9 @@ local function check(wave,tick)
   recount(wave)
   if next(wave.members)==nil then return waves.dead(wave,tick) end
   if wave.slots<1 then return waves.dissolve(wave,'small') end
+  local s=storage.fed_combat
+  notes.observe(s,wave,tick)
+  notes.deliver(s,wave,tick)
   -- Stale: finished without a command, or 3,600 ticks without a completed order
   -- since the last completion or the last stale verdict. Only a completion
   -- resets the count, so a wave stale twice in a row had none in between.
