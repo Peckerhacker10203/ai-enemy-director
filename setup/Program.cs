@@ -114,10 +114,10 @@ internal static class Program
                     if (series==null || modDirectory==null) throw new ArgumentException("Select the game series and mod directory.");
                     install.RememberLaunch(legacy!.Value,hostPort ?? 61344,series,modDirectory);
                     return Success();
-                case "--start-host": install.StartHost(legacy,hostPort,series,modDirectory,()=>MigrateCredentials(install.Data)); return Success();
+                case "--start-host": install.StartHost(legacy,hostPort,series,modDirectory,()=>MigrateCredentials(install)); return Success();
                 case "--stop-host": Console.WriteLine(install.StopHost() ? "Stopped the model host." : "The model host is already stopped."); return Success();
                 case "--play":
-                    var game=install.StartHost(legacy,series==null ? null : 61344,series,modDirectory,()=>MigrateCredentials(install.Data));
+                    var game=install.StartHost(legacy,series==null ? null : 61344,series,modDirectory,()=>MigrateCredentials(install));
                     Installation.LaunchSteam(game.ModDirectory,game.Config); return Success();
                 case "--probe":
                 case "--install":
@@ -160,6 +160,7 @@ internal static class Program
         }
     }
 
-    static void MigrateCredentials(string data) =>
-        ProfileFile.MigrateOnStart(data,new WindowsProfileVault(),(operation,result,failure)=>HostSupport.Record(data,operation,result,failure));
+    static void MigrateCredentials(Installation install) =>
+        ProfileFile.MigrateOnStart(install.Data,new WindowsProfileVault(),install.KeptHostsAcceptProductCredentials,
+            (operation,result,failure)=>HostSupport.Record(install.Data,operation,result,failure));
 }

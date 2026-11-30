@@ -50,7 +50,6 @@ sealed record Profile(string Id, Uri Endpoint, string Model, int ContextTokens, 
     // Only recognizes Credential Manager targets written by releases before the product rename.
     const string LegacyCredentialPrefix = "GegnerKI";
     internal static string NewCredentialTarget(string id) => $"{CredentialPrefix}/{id}/{Guid.NewGuid():N}";
-    internal static readonly string[] CredentialScopes = [CredentialPrefix + "/", LegacyCredentialPrefix + "/"];
     internal static bool IsLegacyCredential(string target) => target.StartsWith(LegacyCredentialPrefix + "/", StringComparison.Ordinal);
     internal static bool OwnsCredential(string id, string target) =>
         OwnsCredential(CredentialPrefix, id, target) || OwnsCredential(LegacyCredentialPrefix, id, target);
