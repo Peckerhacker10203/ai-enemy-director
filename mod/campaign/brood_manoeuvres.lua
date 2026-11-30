@@ -3,7 +3,7 @@ local trials=require('campaign.brood_trials')
 local tactics={}
 
 function tactics.distinct_defense(front)
-  for _,class in ipairs{'sniper','plasma','cannon','rocket','capsule','repair','acid','lightning','railgun','tesla','artillery'} do
+  for _,class in ipairs{'railgun','tesla','artillery'} do
     if contacts.has(front,class) then return true end
   end
   return false
@@ -25,7 +25,7 @@ function tactics.routes(scout,target)
 end
 
 function tactics.evidenced(branch,effects,nest,target)
-  if branch=='breach-reserve' then return effects.blocked or effects.repair end
+  if branch=='breach-reserve' then return effects.repair end
   if not (effects.line or effects.area or effects.clustered_losses) or not (target and target.valid) then return false end
   local observers=nest.surface.find_entities_filtered{position=nest.position,radius=16,type='unit',force=nest.force,limit=8}
   table.sort(observers,function(a,b) return a.unit_number<b.unit_number end)
@@ -49,7 +49,7 @@ function tactics.current(op,scout,tick,rules)
   local recent=b.last_effect
   if recent and tick>=recent.seen and tick-recent.seen<=300 then effects[recent.kind]=true end
   if b.maneuver=='stagger' and (effects.area or effects.line or effects.clustered_losses) then return b.maneuver end
-  if b.maneuver=='breach-reserve' and (effects.blocked or effects.repair) then return b.maneuver end
+  if b.maneuver=='breach-reserve' and effects.repair then return b.maneuver end
 end
 
 return tactics

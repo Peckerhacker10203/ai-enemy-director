@@ -22,7 +22,7 @@ local function finite(n)
   return type(n)=="number" and n>=0 and n<math.huge
 end
 
-local effect_names={line=true,area=true,blocked=true,repair=true,mixed_finish=true,clustered_losses=true}
+local effect_names={line=true,area=true,repair=true,mixed_finish=true,clustered_losses=true}
 function trials.note(sector,front,kind,tick)
   local k=key(sector,front)
   if not k or front=="unknown" or front:find("+",1,true) or not effect_names[kind] or

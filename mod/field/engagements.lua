@@ -59,7 +59,7 @@ function engagements.report_contact(event)
   if dx*dx+dy*dy>sight*sight or observations.at_nest(nest,target) then return end
   local s=engagements.state()
   if not remember(s,nest,event.tick) then return end
-  intelligence.impact(s,nest,target,event.tick,scout)
+  intelligence.impact(s,nest,target,event.tick)
 end
 
 function engagements.on_damage(event)
@@ -247,17 +247,6 @@ function engagements.battle_damage(event)
   local s=storage.fed_combat
   if not s then return end
   local victim=event.entity
-  if (victim.type=='wall' or victim.type=='gate') and event.cause and event.cause.valid and
-      event.cause.type=='unit' and event.cause.force==game.forces.enemy then
-    local attacker=event.cause
-    local group=attacker.commandable and attacker.commandable.parent_group
-    local op=group and s.operations[group.unique_id]
-    local command=group and group.command
-    if op and groups.owned(op) and (not op.recruits or op.recruits[attacker.unit_number]) and command and
-        command.type==defines.command.attack and command.target==op.objective and victim~=op.objective then
-      battle.wall_hit(op,attacker,victim,event.tick)
-    end
-  end
   if victim.unit_number and victim.type~="unit" then
     for _,op in pairs(s.operations) do
       if op.trial and op.objective_id==victim.unit_number and engagements.owns_attacker(event.cause,victim)~=op

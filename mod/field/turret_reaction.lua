@@ -25,11 +25,6 @@ local function observed(unit,gun)
     unit.active and contacts.hostile(unit,gun) and
     distance(unit.position,gun.position)<=math.min(36,unit.prototype.vision_distance or 30)^2
 end
-local function present(u,row)
-  if row.gun then return observed(u,row.gun) end
-  return u.valid and u.active and u.force==game.forces.enemy and u.surface.index==row.surface and
-    distance(u.position,row.impact)<=math.min(36,u.prototype.vision_distance or 30)^2
-end
 
 -- Preserve the main command. Only unaffiliated engine patrols and engine-led
 -- groups can be temporarily distracted. A script-driven group owns its orders.
@@ -51,7 +46,7 @@ local function owner(unit)
 end
 
 local function witness(s,row,key,u)
-  if row.asked or #row.units>=max_witnesses or s.claims[u.unit_number] or not present(u,row) or (u.health or 0)<=0 or
+  if row.asked or #row.units>=max_witnesses or s.claims[u.unit_number] or not observed(u,row.gun) or (u.health or 0)<=0 or
       owner(u)~=row.owner then return end
   s.claims[u.unit_number]=key
   row.ids[#row.ids+1]=u.unit_number
@@ -59,11 +54,10 @@ local function witness(s,row,key,u)
 end
 
 local function remember_gun(row,gun)
-  if not gun then return end
   for _,g in ipairs(row.fire) do if g.id==gun.unit_number then return end end
   if #row.fire>=max_guns then row.crossfire=true return end
   local p=weapons.of(gun)
-  if not p.offensive or p.range<=0 then return end
+  if p.range<=0 then return end
   row.fire[#row.fire+1]={id=gun.unit_number,position=gun.position,range=p.range,gun=gun}
 end
 
@@ -76,17 +70,9 @@ function reaction.hit(event)
   local unit,gun=event.entity,event.cause
   if unit.type~='unit' or unit.force~=game.forces.enemy or unit.surface.name~='nauvis' or
       unit.surface.peaceful_mode or unit.surface.no_enemies_mode or (event.final_damage_amount or 1)<=0 then return end
-  local effect=event.damage_type and event.damage_type.name
-  if gun and gun.valid and observed(unit,gun) then
-    local p=weapons.of(gun)
-    if not p.offensive and not (weapons.mobile_enabled() and p.mobile) then
-      if gun.type=='land-mine' then effect='detonation' end
-      gun=nil
-    end
-  else gun=nil end
-  if not gun and (not effect or not (weapons.mobile_enabled() or weapons.active('combat-mechanics-overhaul'))) then return end
-  if not gun and event.force and (unit.force==event.force or unit.force.get_friend(event.force)
-      or unit.force.get_cease_fire(event.force)) then return end
+  -- Only a seen turret's fire opens an incident; a mine, a vehicle or an
+  -- unseen shooter does not.
+  if not (gun and gun.valid and observed(unit,gun) and weapons.of(gun).offensive) then return end
   if not storage.fed_turret_fire then storage.fed_turret_fire={active={},claims={},counters=new_counters()} end
   local s=storage.fed_turret_fire
   local counts=s.counters
@@ -111,8 +97,7 @@ function reaction.hit(event)
   local count=0
   for _ in pairs(s.active) do count=count+1 end
   if count>=max_incidents then counts.saturated=counts.saturated+1 return end
-  row={owner=id,gun=gun,surface=unit.surface.index,impact={x=unit.position.x,y=unit.position.y},effect=effect,
-    fire={},units={},ids={},seen=event.tick,rules=storage.fed_generation}
+  row={owner=id,gun=gun,fire={},units={},ids={},seen=event.tick,rules=storage.fed_generation}
   s.active[key]=row
   remember_gun(row,gun)
   witness(s,row,key,unit)
@@ -130,7 +115,7 @@ local function withdrawal(unit,row)
   local dx,dy=a.x-b.x,a.y-b.y
   local length=math.sqrt(dx*dx+dy*dy)
   local p=weapons.of(gun)
-  if length<0.01 or not p.offensive or p.range<=0 then return end
+  if length<0.01 or p.range<=0 then return end
   local advance=math.max(5,p.range*(gun.quality and gun.quality.range_multiplier or 1)+4-length)
   if advance>math.min(24,unit.prototype.vision_distance or 30) then return end
   local goal={x=a.x+dx*advance/length,y=a.y+dy*advance/length}
@@ -149,7 +134,7 @@ end
 
 local function shelter(unit,row)
   local p=unit.position
-  local a=row.gun and row.gun.position or row.impact
+  local a=row.gun.position
   local dx,dy=p.x-a.x,p.y-a.y
   local len=math.sqrt(dx*dx+dy*dy)
   if len<.1 then dx,dy,len=1,0,1 end
@@ -175,18 +160,18 @@ end
 local function choices(row)
   local valid={}
   local withdraw,strike,side=true,true,true
-  local special=not row.gun or weapons.of(row.gun).mobile or
-    (weapons.of(row.gun).known and (weapons.of(row.gun).turn_range<1 or weapons.of(row.gun).class=='plasma'))
+  local profile=weapons.of(row.gun)
+  local special=profile.known and profile.turn_range<1
   for _,u in ipairs(row.units) do
-    if present(u,row) and (u.health or 0)>0 and owner(u)==row.owner then
+    if observed(u,row.gun) and (u.health or 0)>0 and owner(u)==row.owner then
       local ai=u.commandable
       local individual,group=distraction_id(ai),distraction_id(ai.parent_group)
       local before=row.orders and row.orders[u.unit_number]
       if individual and group and (not row.asked or (before and individual==before.individual and group==before.group)) then
-        local dest=row.gun and withdrawal(u,row)
+        local dest=withdrawal(u,row)
         local safe=special and shelter(u,row)
         -- Offer a counterstrike only when already in personal attack range.
-        if not row.gun or not contacts.can_strike(u,row.gun) then strike=false end
+        if not contacts.can_strike(u,row.gun) then strike=false end
         if not dest then withdraw=false end
         if not safe then side=false end
         valid[#valid+1]={unit=u,point=dest,side=safe,individual=individual,group=group}
@@ -233,8 +218,7 @@ function reaction.update(tick,rules)
   for key,row in pairs(s.active) do
     if row.until_tick then
       if tick>=row.until_tick then forget(s,key,row) end
-    elseif (row.gun and (not row.gun.valid or row.gun.surface.peaceful_mode or row.gun.surface.no_enemies_mode)) or
-        (not row.gun and (not row.units[1] or not row.units[1].valid or row.units[1].surface.peaceful_mode or row.units[1].surface.no_enemies_mode)) or
+    elseif not row.gun.valid or row.gun.surface.peaceful_mode or row.gun.surface.no_enemies_mode or
         not link or not link.roles or link.roles.tactic~='ready' or storage.fed_generation~=row.rules or
         (row.asked and (link.session~=row.session or tick>row.asked+lifetime)) or
         (not row.asked and tick>row.seen+lifetime) then
@@ -267,14 +251,9 @@ function reaction.update(tick,rules)
         else
           local healthy=0
           for _,m in ipairs(members) do if m.unit.get_health_ratio and m.unit.get_health_ratio()>=0.5 then healthy=healthy+1 end end
-          local seen
-          if row.gun then
-            local profile=weapons.of(row.gun)
-            local detail=profile.standard and '' or (' ('..profile.class..')')
-            seen='The group saw '..row.gun.name..detail..' fire.'
-          else
-            seen='Local '..tostring(row.effect):sub(1,32)..' impact; source unknown.'
-          end
+          local profile=weapons.of(row.gun)
+          local detail=profile.standard and '' or (' ('..profile.class..')')
+          local seen='The group saw '..row.gun.name..detail..' fire.'
           local state=string.format("%s %d local survivors, %d at half health or higher. Preserve the group if continuing exposes it to further losses.",seen,#members,healthy)
           if bridge.request('tactic',key,row.rules,tick,lifetime,state,options,contacts.sector(members[1].unit.position)) then
             if row.blocked then s.counters.reopened=(s.counters.reopened or 0)+1 end

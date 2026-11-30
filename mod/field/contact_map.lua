@@ -302,47 +302,11 @@ function observations.safe_leg(scout,point,seen,terrain_from)
   return true
 end
 
--- Clip the sighted line segment against the observed collision box. Checking
--- wall centers alone misses oblique shots at corners and invents blocked gaps.
-local function intersect(a,b,box)
-  local lo,hi=0,1
-  for _,axis in ipairs{'x','y'} do
-    local v=b[axis]-a[axis]
-    local min,max=box.left_top[axis],box.right_bottom[axis]
-    if v==0 then
-      if a[axis]<min or a[axis]>max then return end
-    else
-      local x,y=(min-a[axis])/v,(max-a[axis])/v
-      lo,hi=math.max(lo,math.min(x,y)),math.min(hi,math.max(x,y))
-      if lo>hi then return end
-    end
-  end
-  if lo>0 and lo<1 then return lo end
-end
-function observations.blocking_wall(shooter,target)
-  if not weapons.active('combat-mechanics-overhaul') or not shooter.valid or not target.valid or
-    shooter.surface~=target.surface or distance2(shooter.position,target.position)>sight(shooter)^2 then return end
-  local worm=shooter.type=='turret' and shooter.name:find('worm',1,true)
-  if not worm and not (shooter.type=='unit' and shooter.name:find('spitter',1,true)) then return end
-  local enabled=settings.startup[worm and 'worm-spit-blockable' or 'spitter-spit-blockable']
-  if not enabled or not enabled.value or not weapons.of(shooter).projectile then return end
-  local best,first
-  for _,wall in ipairs(shooter.surface.find_entities_filtered{position=shooter.position,radius=sight(shooter),type={'wall','gate'},limit=48}) do
-    local mask=wall.prototype and wall.prototype.collision_mask
-    if wall~=target and observations.hostile(shooter,wall) and wall.bounding_box and
-        ((not mask and wall.type=='wall') or (mask and mask.layers and mask.layers.projectile)) and
-        (wall.type~='gate' or not wall.is_opened()) then
-      local t=intersect(shooter.position,target.position,wall.bounding_box)
-      if t and (not first or t<first or (t==first and wall.unit_number<best.unit_number)) then first,best=t,wall end
-    end
-  end
-  return best
-end
 function observations.can_strike(unit,target)
   local p=weapons.of(unit)
   local d=distance2(unit.position,target.position)
   local reach=math.min(p.range,p.flight_range or p.range)
-  return reach>0 and d<=reach^2 and d>=p.min_range^2 and not observations.blocking_wall(unit,target)
+  return reach>0 and d<=reach^2 and d>=p.min_range^2
 end
 
 -- A nest confirms only what it sees itself. Reports from beyond its sight
@@ -496,12 +460,11 @@ function observations.vehicles(op, scout, tick, chase_ticks)
   local p = scout.position
   local sight = math.min(36,scout.prototype.vision_distance or 30)
   local surface = scout.surface
-  local extended=weapons.mobile_enabled()
-  local cars = surface.find_entities_filtered{position=p,radius=sight,type=extended and weapons.carriers or "car",limit=8}
+  local cars = surface.find_entities_filtered{position=p,radius=sight,type="car",limit=8}
   local samples, options = {}, {}
   local defenses
   for _, car in ipairs(cars) do
-    if observations.hostile(scout,car) and (extended or car.get_driver()) then
+    if observations.hostile(scout,car) and car.get_driver() then
       local id, q = car.unit_number, car.position
       local dist = math.sqrt(distance2(p,q))
       local last = op.samples[id]
@@ -518,8 +481,7 @@ function observations.vehicles(op, scout, tick, chase_ticks)
               position=p,radius=sight,type={"ammo-turret","electric-turret","fluid-turret"},limit=12
             }
             if in_corridor(point,op) and not covered(point,defenses,scout) then
-              options[#options+1]={phase="intercept",entity=car,id="intercept/"..id,time=t,
-                label=extended and ('Intercept approaching observed '..car.name..' in '..math.ceil(t)..' ticks; armament unknown') or nil}
+              options[#options+1]={phase="intercept",entity=car,id="intercept/"..id,time=t}
             end
           end
         end

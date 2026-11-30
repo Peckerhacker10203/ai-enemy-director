@@ -1,11 +1,10 @@
 -- Profile keys isolate observations and host lessons across mod/setting changes.
 local bases=require('field.bases')
 local rules={}
--- 0.7.3 saves already use this value in their combat and Mother Brain memory keys.
+-- The Director's part of the profile in combat and Mother Brain memory keys.
 -- Advance it when Director changes the rules that interpret those observations.
-local director_rules_revision='0.7.3'
-local partners={RampantArsenalFork=true,['combat-mechanics-overhaul']=true,bobwarfare=true,
-  bobvehicleequipment=true,['alien-module']=true}
+-- 0.30 replaced the units that 0.20 trials were measured with.
+rules.REVISION='0.30'
 
 local function hash(text)
   local value=5381
@@ -22,11 +21,10 @@ local function flatten(value)
 end
 
 function rules.describe(active,startup)
-  local rows,integrations={},{}
+  local rows={}
   for name,version in pairs(active or {}) do
-    local revision=name=='factorio-enemy-director' and director_rules_revision or version
+    local revision=name=='factorio-enemy-director' and rules.REVISION or version
     rows[#rows+1]='mod/'..name..'='..revision
-    if partners[name] then integrations[name]=version end
   end
   for name,setting in pairs(startup or {}) do
     -- Older saves have no hatching key. Both neutral presets still use
@@ -35,7 +33,7 @@ function rules.describe(active,startup)
     if not neutral_hatching then rows[#rows+1]='setting/'..name..'='..flatten(setting.value) end
   end
   table.sort(rows)
-  return {signature='p1-'..hash(table.concat(rows,'\n')), integrations=integrations}
+  return {signature='p1-'..hash(table.concat(rows,'\n'))}
 end
 
 -- Preserve the witnessed objective and its date while its surroundings are
@@ -94,10 +92,11 @@ function rules.install(next_profile,existing)
     end
     -- Preserve the sighting and its age. A removed prototype cannot be a target.
     -- Weak points and dated defense sightings were measured with the old
-    -- weapon reaches; lost routes are only headings and stay.
+    -- weapon reaches; lost routes are only headings and stay. Hits still
+    -- carried home by a 0.20 combat-mod save belong to the old profile.
     for _,book in ipairs(bases.books(combat)) do
       forget_shooter(book.danger)
-      book.routes,book.approved,book.industry,book.opening=nil,nil,nil,nil
+      book.routes,book.approved,book.industry,book.opening,book.returning_hits=nil,nil,nil,nil,nil
       book.weak_points,book.defenses=nil,{}
       for i=#book.cards,1,-1 do
         if not retained_card(book.cards[i]) then table.remove(book.cards,i) end

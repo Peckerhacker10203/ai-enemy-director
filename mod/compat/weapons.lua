@@ -1,13 +1,6 @@
 -- A profile describes what a loaded device can do. It carries no information
 -- about a particular entity's magazines, equipment grid, energy or target.
 local weapons={}
-local verified={
-  RampantArsenalFork={['2.0']='1.1.1',['2.1']='1.2.0'},
-  ['combat-mechanics-overhaul']={['2.0']='0.7.2',['2.1']='0.8.0'},
-  bobwarfare={['2.0']='2.1.0',['2.1']='3.0.3'},
-  bobvehicleequipment={['2.0']='2.1.1',['2.1']='3.0.1'},
-  ['alien-module']={['2.0']='2.1.8',['2.1']='3.0.5'}
-}
 local stationary={turret=true,['ammo-turret']=true,['electric-turret']=true,['fluid-turret']=true,['artillery-turret']=true}
 local mobile={car=true,locomotive=true,['spider-vehicle']=true,['cargo-wagon']=true,
   ['fluid-wagon']=true,['artillery-wagon']=true}
@@ -39,48 +32,19 @@ function weapons.other_building_types()
   table.sort(other_buildings)
   return other_buildings
 end
-function weapons.active(name)
-  return script and script.active_mods and script.active_mods[name]~=nil or false
-end
 function weapons.carrier(kind) return mobile[kind] end
-function weapons.mobile_enabled()
-  return weapons.active('bobvehicleequipment') or weapons.active('bobwarfare') or weapons.active('RampantArsenalFork')
-end
 
-local arsenal={['rifle-ammo-turret']='rifle',['gun-ammo-turret']='gun',['shotgun-ammo-turret']='shotgun',
-  ['cannon-ammo-turret']='cannon',['rapid-cannon-ammo-turret']='cannon',['rocket-ammo-turret']='rocket',
-  ['rapid-rocket-ammo-turret']='rocket',['capsule-ammo-turret']='capsule',['medic-ammo-turret']='repair',
-  ['suppression-cannon-fluid-turret']='flame',['acid-cannon']='acid',['advanced-laser-electric-turret']='pulse',
-  ['lightning-electric-turret']='lightning',['advanced-beam-electric-turret']='beam',['lite-artillery-turret']='artillery',
-  ['mending-wall']='mending-wall',['mending-gate']='mending-gate',['reinforced-wall']='fortified-wall',
-  ['reinforced-gate']='fortified-gate',['acidProof-wall']='acid-wall',['electricProof-wall']='electric-wall',
-  ['laserProof-wall']='laser-wall',['explosionProof-wall']='blast-wall'}
 local base={['gun-turret']='gun',['laser-turret']='laser',['flamethrower-turret']='flame',
   ['artillery-turret']='artillery',['stone-wall']='wall',gate='gate'}
-local bob={['sniper-turret']='sniper',['plasma-turret']='plasma',['gun-turret']='gun',
-  ['laser-turret']='laser',['artillery-turret']='artillery'}
-local shapes={railgun='line',plasma='area',pulse='area',lightning='line',repair='support',artillery='artillery',
-  capsule='payload',rocket='payload',acid='pool',flame='stream',beam='beam',laser='beam',tesla='chain',
-  gun='magazine',sniper='magazine',rifle='magazine',cannon='magazine',shotgun='magazine'}
+local shapes={railgun='line',artillery='artillery',flame='stream',laser='beam',tesla='chain',gun='magazine'}
 local family={turret='emplacement',['ammo-turret']='ammo-emplacement',['electric-turret']='electric-emplacement',
   ['fluid-turret']='fluid-emplacement',['artillery-turret']='artillery',wall='wall',gate='gate',
   ['land-mine']='mine',['combat-robot']='drone'}
 local function identify(name,kind)
   if base[name] then return base[name],true end
-  if weapons.active('space-age') then
+  if script and script.active_mods and script.active_mods['space-age'] then
     if name=='railgun-turret' then return 'railgun',true end
     if name=='tesla-turret' then return 'tesla',true end
-  end
-  if weapons.active('RampantArsenalFork') then
-    local stem=name:match('^(.*)%-rampant%-arsenal$')
-    if stem and arsenal[stem] then return arsenal[stem],true end
-  end
-  if weapons.active('bobwarfare') then
-    local stem=name:match('^bob%-(.+)%-[1-5]$')
-    if stem and bob[stem] then return bob[stem],true end
-    if name=='bob-reinforced-wall' then return 'fortified-wall',true end
-    if name=='bob-reinforced-gate' then return 'fortified-gate',true end
-    if kind=='unit' and name:match('^bob%-robot%-.+%-drone$') then return 'drone',true end
   end
   return family[kind] or (mobile[kind] and kind) or 'unknown',false
 end
@@ -149,7 +113,7 @@ local function describe(p,name,kind)
   local class,known=identify(name,kind)
   local a=attack_for(p,kind)
   local result={class=class,kind=kind,known=known,standard=base[name]~=nil,stationary=stationary[kind] or false,
-    mobile=mobile[kind] or class=='drone' or false,offensive=stationary[kind] and class~='repair' or false,
+    mobile=mobile[kind] or class=='drone' or false,offensive=stationary[kind] or false,
     effect=shapes[class] or 'unknown',range=a and a.range or 0,min_range=a and a.min_range or 0,
     turn_range=a and a.turn_range or 1,cooldown=a and a.cooldown,delivery=a and a.type,
     ammo_categories=a and a.ammo_categories or {},visited={}}
@@ -196,16 +160,8 @@ end
 local published
 function weapons.summary()
   if published then return published end
-  local result={integrations={},known=0,generic=0,classes={},ammunition_categories={},mobile_weapons=0,
+  local result={known=0,generic=0,classes={},ammunition_categories={},mobile_weapons=0,
     mobile_platforms=0,mines=0,active_defense_equipment=0}
-  local base_version=script and script.active_mods and script.active_mods.base or ''
-  local series=base_version:match('^(%d+%.%d+)%.')
-  for name,versions in pairs(verified) do
-    if weapons.active(name) then
-      local active=script.active_mods[name]
-      result.integrations[name]={version=active,verified_version=active==versions[series]}
-    end
-  end
   if prototypes and prototypes.get_entity_filtered then
     local filters={}
     for _,kind in ipairs(weapons.defenses) do filters[#filters+1]={filter='type',type=kind} end

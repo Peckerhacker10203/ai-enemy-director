@@ -136,19 +136,16 @@ do
   assert(book.opening.seen==145 and book.opening.x==20 and not raid.battle.opening_hit)
   fighter.valid,goal.valid=false,false
 end
+-- A reported field hit is filed at its nest at once, also with a combat mod loaded.
 do
   local campaign=state()
   local receiver=bases.book(campaign,a)
-  storage={fed_compatibility={signature='p1-test',integrations={bobwarfare='2.1.0'}}}
-  local bearer=entity(973,'unit',point(70));bearer.force=enemy
+  storage={fed_compatibility=require('compat.rules').describe({base='2.1.25',bobwarfare='2.1.0'},{})}
   local target=entity(974,'radar',point(71))
-  intel.impact(campaign,a,target,90,bearer)
-  assert(#receiver.cards==0,'a distant field hit reached the nest before its witness')
+  intel.impact(campaign,a,target,90)
+  local card=receiver.cards[1]
+  assert(#receiver.cards==1 and card.id==974 and card.seen==90 and card.delivered==90,'a reported field hit was not filed at its nest')
   target.valid=false
-  bearer.position=point(2)
-  intel.observe(campaign,a,110,{experience=false})
-  assert(#receiver.cards==1 and receiver.cards[1].id==974 and receiver.cards[1].seen==90)
-  bearer.valid=false
   storage={}
 end
 local function proposal(s,n,tick,kind)

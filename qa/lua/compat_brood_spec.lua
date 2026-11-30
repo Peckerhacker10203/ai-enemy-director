@@ -87,12 +87,12 @@ end
 local rules={model_missions=true,experience=true,siege_trial=true,difficulty='nightmare'}
 storage={fed_director={credits=20,booked={}}}
 local sector,front='nauvis/0,0','F'
-trials.note(sector,front,'blocked',200)
+trials.note(sector,front,'repair',200)
 brood.update(200,rules)
 storage.fed_brood.research=24
 local function choose(id,t) return brood.choose(id,home,sector,front,t,rules) end
 assert(not choose('research-siege-ii',200))
-assert(choose('research-breach-reserve',200),'delivered wall interception unlocks a paid tactical study')
+assert(choose('research-breach-reserve',200),'delivered wall repair unlocks a paid tactical study')
 equal(storage.fed_brood.research,18)
 brood.update(2600,rules)
 assert(storage.fed_brood.unlocked['breach-reserve'])

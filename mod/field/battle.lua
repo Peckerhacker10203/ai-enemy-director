@@ -179,11 +179,11 @@ function battle.damage(op,event)
   b.damage_kind=event.damage_type and event.damage_type.name
   if cause and cause.valid and visible(witness,cause) and observations.hostile(witness,cause) then
     local p=weapons.of(cause)
-    if not p.offensive and not (weapons.mobile_enabled() and (p.mobile or p.class=='mine')) then return end
+    if not p.offensive then return end
     b.shot_tick=event.tick
     b.turret_seen=p.stationary
     b.source_class,b.source_name=p.class,cause.name
-    if p.effect=='line' or p.effect=='area' then evidence(op,p.effect,event.tick,witness,cause.position)
+    if p.effect=='line' then evidence(op,'line',event.tick,witness,cause.position)
     elseif p.class=='flame' and b.damage_kind=='fire' then evidence(op,'area',event.tick,witness,cause.position) end
   end
 end
@@ -219,23 +219,7 @@ local function stats(op,scout,tick)
   else
     b.last_health=nil
   end
-  local block=b.blocked_hit
-  if block and tick>block.tick then
-    if (op.hits or 0)==block.goal_hits and tick-block.tick<=90 and block.witness.valid then
-      evidence(op,'blocked',block.tick,block.witness,block.position)
-    end
-    b.blocked_hit=nil
-  end
   return b
-end
-
-function battle.wall_hit(op,shooter,wall,tick)
-  if op.model and visible(shooter,op.objective) and observations.blocking_wall(shooter,op.objective)==wall then
-    local b=state(op)
-    if not b.blocked_hit and b.last_progress~=tick then
-      b.blocked_hit={tick=tick,witness=shooter,position={x=wall.position.x,y=wall.position.y},goal_hits=op.hits or 0}
-    end
-  end
 end
 
 function battle.note_hit(op,tick,remaining)
@@ -436,7 +420,7 @@ function battle.condition(op,tick)
     local age=tick-b.last_hurt
     if age>=120 then text=text..' No recent incoming damage.'
     else text=text..string.format(' Recent incoming damage %.1f seconds ago.',age/60) end
-    if age<120 and (weapons.mobile_enabled() or weapons.active('combat-mechanics-overhaul') or b.source_class=='railgun') then
+    if age<120 and b.source_class=='railgun' then
       text=text..' Impact: '..(b.damage_kind or 'unknown damage')..'; '..(b.source_name and
         ('witness saw '..b.source_name..' ('..b.source_class..')') or 'source unknown')..'.'
     end

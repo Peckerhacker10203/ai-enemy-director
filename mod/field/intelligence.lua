@@ -20,7 +20,7 @@ local fresh_ticks, report_ticks, lead_ticks = 1800, bases.report_ticks, 3600
 -- reads them yet.
 local trip_cards, trip_defenses, book_cards, book_defenses, leads_per_base = 24, 64, 12, 128, 2
 -- Dated notebook lists keep their newest records within these limits.
-local dated={{'defenses',book_defenses},{'visits',12},{'radars',8},{'alarms',4},{'overdue_scouts',4},{'returning_hits',8},
+local dated={{'defenses',book_defenses},{'visits',12},{'radars',8},{'alarms',4},{'overdue_scouts',4},
   {'weak_points',8},{'lost_routes',8}}
 local kept={}
 for _,list in ipairs(dated) do kept[list[1]]=list[2] end
@@ -290,20 +290,12 @@ local function field_hit(book,anchor,n,id,name,kind,position,health,seen,deliver
     seen=seen,delivered=delivered,origin=n.unit_number,hops=0,trail={n.unit_number}},anchor,tick)
 end
 
-function intel.impact(s,n,target,tick,bearer)
-  -- A hit on a wall or turret is no card and never takes a returning-hit slot.
+function intel.impact(s,n,target,tick)
+  -- A hit on a wall or turret is no card.
   if contacts.role(target.type)=='defense' then return end
   local book,base=bases.book(s,n)
   if not book then return end
-  local profile=storage and storage.fed_compatibility
-  if profile and next(profile.integrations) then
-    if not (bearer and bearer.valid) then return end
-    book.returning_hits=book.returning_hits or {}
-    record(book.returning_hits,{id=bearer.unit_number,bearer=bearer,seen=tick,profile=profile.signature,
-      target=target.unit_number,name=target.name,kind=target.type,position=point(target.position),health=target.health},kept.returning_hits)
-  else
-    field_hit(book,base.anchor,n,target.unit_number,target.name,target.type,target.position,target.health,tick,tick,tick)
-  end
+  field_hit(book,base.anchor,n,target.unit_number,target.name,target.type,target.position,target.health,tick,tick,tick)
 end
 
 local function migrate_hits(entry,book,anchor,n,tick)
@@ -1198,21 +1190,10 @@ end
 
 function intel.observe(s,n,tick,rules)
   if not live(n) then return end
-  local book,base=bases.book(s,n)
+  local book=bases.book(s,n)
   local own=readings(s,n)
   if not book or (own.observed and tick-own.observed<60) then return end
   own.observed=tick
-  for i=#(book.returning_hits or {}),1,-1 do
-    local row=book.returning_hits[i]
-    local unit=row.bearer
-    if tick-row.seen>report_ticks or row.profile~=storage.fed_compatibility.signature or not unit.valid
-        or unit.force~=n.force or unit.surface~=n.surface or (unit.health or 0)<=0 then
-      table.remove(book.returning_hits,i)
-    elseif dist(unit.position,n.position)<=8^2 then
-      field_hit(book,base.anchor,n,row.target,row.name,row.kind,row.position,row.health,row.seen,tick,tick)
-      table.remove(book.returning_hits,i)
-    end
-  end
   if learning(rules) then experience.observe(book,own,n,tick) end
   local pollution=n.surface.get_pollution and n.surface.get_pollution(n.position)
   if pollution then

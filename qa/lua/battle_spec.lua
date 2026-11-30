@@ -449,9 +449,9 @@ do
   for i,u in ipairs(next.group.members) do u.name=i%2==1 and 'small-spitter' or 'small-biter';next.recruits[u.unit_number]=true end
   storage.fed_brood.maneuver='breach-reserve'
   local wall=entity(8172,'wall',12)
-  next.battle={last_effect={kind='blocked',seen=300}}
+  next.battle={last_effect={kind='repair',seen=300}}
   local bv,options=choice(next,'breach',300)
-  assert(bv and bv.typed_reserve,'confirmed wall interception calls up the paid reserve')
+  assert(bv and bv.typed_reserve,'confirmed wall repair calls up the paid reserve')
   take(next,'breach',300)
   for _,u in ipairs(next.group.members) do assert(u.name=='small-biter') end
   for _,u in ipairs(next.battle.reserve.group.members) do assert(u.name=='small-spitter') end

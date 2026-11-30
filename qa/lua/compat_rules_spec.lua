@@ -1,31 +1,34 @@
 local rules=require('compat.rules')
--- A save made by the released 0.7.3 mod already uses this profile in Lua and in host memory.
-local function package_profile(version,partner)
-  return rules.describe({base='2.0.77',['factorio-enemy-director']=version,bobwarfare=partner},{})
+-- The memory profile holds the Director's rules revision, never its package version.
+local function package_profile(version,warfare)
+  return rules.describe({base='2.0.77',['factorio-enemy-director']=version,bobwarfare=warfare},{})
 end
-local old_signature='p1-8e46460f'
-local existing={signature=old_signature}
+-- Saves of the released 0.7.3 to 0.20 mods use this profile in Lua and in host memory.
+rules.REVISION='0.7.3'
+assert(package_profile('0.20.20').signature=='p1-8e46460f','the profile hash changed for existing saves')
+rules.REVISION='0.30'
+local current=package_profile('0.30.20').signature
+local existing={signature=current}
 local learned={fronts={west={trials=2}}}
 storage={fed_generation=9,fed_compatibility=existing,fed_brood_trials=learned}
-assert(package_profile('0.7.3').signature==old_signature)
-local mods_without_partners={base='2.0.77',['factorio-enemy-director']='0.10.20'}
+assert(current~='p1-8e46460f','0.30 reused the 0.20 memory profile')
+local plain_mods={base='2.0.77',['factorio-enemy-director']='0.30.20'}
 local function hatching_profile(preset)
-  return rules.describe(mods_without_partners,{['fed-native-hatching']={value=preset}})
+  return rules.describe(plain_mods,{['fed-native-hatching']={value=preset}})
 end
 for _,neutral in ipairs{'map-default','medium'} do
   assert(not rules.install(hatching_profile(neutral),true),'default native hatching discarded an existing save memory profile')
   assert(storage.fed_brood_trials==learned and storage.fed_generation==9)
 end
-assert(hatching_profile('hard').signature~=old_signature,'modified birth intervals reused the original profile')
-assert(not rules.install(package_profile('0.7.4'),true),'packaging-only upgrade invalidated existing research')
+assert(hatching_profile('hard').signature~=current,'modified birth intervals reused the original profile')
+assert(not rules.install(package_profile('0.30.21'),true),'packaging-only upgrade invalidated existing research')
 assert(storage.fed_generation==9 and storage.fed_brood_trials==learned)
-assert(rules.memory_sector('nauvis/2,4','west')==rules.memory_sector('nauvis/2,4','west',old_signature))
-assert(package_profile('0.7.4','2.1.0').signature~=package_profile('0.7.4','2.1.1').signature)
+assert(rules.memory_sector('nauvis/2,4','west')==rules.memory_sector('nauvis/2,4','west',current))
+assert(package_profile('0.30.21','2.1.0').signature~=package_profile('0.30.21','2.1.1').signature)
 local active={base='2.0.77',bobwarfare='2.1.0',boblibrary='2.1.0'}
 local a=rules.describe(active,{['bobmods-warfare-robotupdate']={value=true}})
 local b=rules.describe({boblibrary='2.1.0',bobwarfare='2.1.0',base='2.0.77'},{['bobmods-warfare-robotupdate']={value=true}})
-assert(a.signature==b.signature and a.integrations.bobwarfare=='2.1.0')
-assert(not a.integrations.boblibrary and not a.integrations['alien-module'])
+assert(a.signature==b.signature)
 local changed=rules.describe(active,{['bobmods-warfare-robotupdate']={value=false}})
 assert(changed.signature~=a.signature)
 local trial={}; local op={trial=trial}
@@ -81,25 +84,14 @@ assert(#notes==2 and notes[1][6]==changed.signature and notes[2][6]==changed.sig
 
 local surface={name='nauvis'}
 local enemy={get_friend=function() return false end,get_cease_fire=function() return false end}
-local player={};game={forces={enemy=enemy,neutral={}}};script.active_mods.bobwarfare='2.1.0'
+local player={};game={forces={enemy=enemy,neutral={}}};script.active_mods['space-age']='2.0.77'
 op.model=true;op.nest={name='biter-spawner',valid=true,force=enemy,surface=surface,position={x=0,y=0}}
 trial.front,trial.sector='example','nauvis/1,1'
 local unit={valid=true,health=10,force=enemy,surface=surface,position={x=1,y=0},prototype={vision_distance=30}}
-local gun={name='bob-plasma-turret-1',type='electric-turret',valid=true,destructible=true,health=25,
+local gun={name='railgun-turret',type='ammo-turret',valid=true,destructible=true,health=25,
   force=player,surface=surface,position={x=3,y=0}}
 local battle=require('field.battle')
 battle.damage(op,{entity=unit,cause=gun,tick=51})
 op.battle.field_effects={area={bearer=unit,direct=false,seen=51}}
 battle.deliver_effects(op,52)
 assert(not storage.fed_brood_observations,'fresh or returning evidence from a pre-migration cohort cannot repopulate current memory')
-
-local function verification(base,warfare)
-  script.active_mods={base=base,bobwarfare=warfare}
-  prototypes={}
-  return require('compat.weapons').summary().integrations.bobwarfare.verified_version
-end
-assert(verification('2.0.77','2.1.0'),'tested 2.0 combination')
-assert(verification('2.1.25','3.0.3'),'tested 2.1 combination')
-assert(not verification('2.1.25','2.1.0'),'version tested on 2.0 only')
-assert(not verification('2.1.25','3.1.0'),'unverified update')
-assert(not verification('2.2.0','3.0.3'),'unverified game series')

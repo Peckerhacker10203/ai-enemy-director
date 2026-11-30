@@ -31,10 +31,9 @@ local function setup(map,tick)
   map.set_tiles(tiles)
   local s={start=tick}
   if script.test_arg=='production' then
-    local bob=script.active_mods.bobwarfare
-    s.ammo=assembly(map,18,0,bob and 'bob-bullet-magazine' or 'firearm-magazine')
+    s.ammo=assembly(map,18,0,'firearm-magazine')
     s.gun=assembly(map,12,0,'submachine-gun')
-    s.turret=assembly(map,12,6,bob and 'bob-gun-turret-2' or 'gun-turret')
+    s.turret=assembly(map,12,6,'gun-turret')
     s.civil=assembly(map,9,6,'copper-cable')
     s.idle=assembly(map,-12,0,'firearm-magazine')
     s.sub=place(map,'substation',16,3)

@@ -403,7 +403,7 @@ remote.add_interface("factorio-enemy-director", {
     result.assaults=assault.status()
     local profile=storage.fed_compatibility
     if profile then
-      result.compatibility={signature=profile.signature,integrations=profile.integrations,profiles=profile.profiles}
+      result.compatibility={signature=profile.signature,profiles=profile.profiles}
     end
     result.recent_decisions=storage.fed_recent_decisions
     result.raid_reviews=storage.fed_combat and storage.fed_combat.raid_reviews

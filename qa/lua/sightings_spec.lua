@@ -340,12 +340,6 @@ do
   intel.impact(s,n,gun(20,4),130)
   for i=1,12 do intel.impact(s,n,building("wall",20+i,-4),130+i) end
   assert(#book.cards==1 and book.cards[1].id==solar.unit_number,"A defense hit became a card")
-  -- With integrations, a defense hit takes no returning-hit slot either.
-  local profile=storage.fed_compatibility
-  storage.fed_compatibility={integrations={mod=true},signature="integrated"}
-  intel.impact(s,n,building("wall",20,-6),150,u)
-  assert(not book.returning_hits or #book.returning_hits==0,"A defense hit took a returning-hit slot")
-  storage.fed_compatibility=profile
 end
 -- A recent card within the origin's own 36 tiles is the nest's own objective
 -- raid and makes no lead; once its lead window has passed it is still searched.

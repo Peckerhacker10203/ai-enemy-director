@@ -83,20 +83,20 @@ replies[stale.key]={choice="withdraw",gen=stale.gen}
 update(1320)
 assert(w.commandable.distraction_command.destination.y==20,"new distraction order was overwritten")
 
--- A long-range hit may reveal the impact and a damage type, never the
--- position or identity of a shooter outside the surviving unit's view.
-script={active_mods={bobwarfare="2.1.0"}}
+-- Only a seen turret opens an incident. A hit from a shooter outside the
+-- surviving unit's view and a mine under it ask nothing, also with combat
+-- mods loaded.
+script={active_mods={bobwarfare="2.1.0",bobvehicleequipment="2.1.1",["combat-mechanics-overhaul"]="0.7.2"}}
 local far=f.entity("electric-turret","bob-plasma-turret-4",200,33,f.player)
 local witness=fighter(12)
 witness.position={x=92,y=33}
+local mine=f.entity("land-mine","land-mine",93,33,f.player)
+local asked=#packets
 reaction.hit{entity=witness,cause=far,tick=1800,final_health=30,final_damage_amount=5,damage_type={name='bob-plasma'}}
-update(1800)
-local hazard=packets[#packets]
-assert(hazard.state:find('source unknown',1,true) and not hazard.state:find(far.name,1,true)
-  and option(hazard,'leave-impact') and not option(hazard,'strike'),'unknown impact revealed its source or had no local response')
-replies[hazard.key]={choice='leave-impact',gen=hazard.gen}
+reaction.hit{entity=witness,cause=mine,tick=1801,final_health=25,final_damage_amount=5,damage_type={name='explosion'}}
 update(1810)
-assert(witness.commandable.distraction_command and witness.commandable.distraction_command.destination)
+assert(#packets==asked and not witness.commandable.distraction_command,'an unseen shooter or a mine opened an incident')
+mine.valid=false
 
 -- Check the entire native withdrawal before offering it. A second visible
 -- weapon covers the midpoint without covering either end.

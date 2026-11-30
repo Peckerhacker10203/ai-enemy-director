@@ -2,8 +2,7 @@
 
 To replay the combined integration check on Windows with an installed model cache:
 python qa/engine_model_run.py --factorio FACTORIO_EXE --zip GAME_ZIP --host-exe HOST_DLL
-    --installed-host MODEL_INSTALL --combat-mods PINNED_COMBAT_ZIP_DIRECTORY
-    --output PRIVATE_QA_DIRECTORY
+    --installed-host MODEL_INSTALL --output PRIVATE_QA_DIRECTORY
 Run the command on one line. Set DIRECTOR_TEST_DOTNET if the host needs a private .NET runtime.
 """
 import argparse
@@ -102,36 +101,6 @@ def stage(folder, archive, exe, large=False, joint=False, brain_profile=None, po
         activate_profile=brain_profile if defer_profile else None, fortified=fortified, shared_sector=shared_sector)
     write_json(folder/'run.json', config)
     return config
-
-
-def enable_combat_mods(folder, cfg, directory):
-    """Enable the five combat integrations and their dependencies."""
-    from compat_mods_matrix import SERIES_PINS
-    mods=folder/'world/mods'
-    series=cfg['game_version'].rsplit('.',1)[0]
-    pins=SERIES_PINS[series]
-    manifest=directory/'verified.json'
-    if manifest.is_file():
-        rows=json.loads(manifest.read_bytes())
-        if len(rows)!=len(pins) or {r['name'] for r in rows}!=set(pins):
-            raise ValueError('Expected the five combat mods and boblibrary in verified.json')
-        pins={r['name']:(r['version'],r['sha1']) for r in rows}
-    archives={name:(directory/f'{name}_{version}.zip',version,checksum)
-              for name,(version,checksum) in pins.items()}
-    cfg['combat_mods']={}
-    cfg['partner_sha1']={}
-    for name,(archive,version,checksum) in archives.items():
-        payload=archive.read_bytes()
-        if hashlib.sha1(payload).hexdigest()!=checksum:
-            raise ValueError(f'Unexpected archive checksum: {archive.name}')
-        (mods/archive.name).write_bytes(payload)
-        cfg['combat_mods'][name]=version
-        cfg['partner_sha1'][archive.name]=checksum
-    menu=json.loads((mods/'mod-list.json').read_bytes())
-    for row in menu['mods']:
-        if row['name'] in ('quality','recycler'): row['enabled']=True
-    menu['mods'].extend({'name':name,'enabled':True} for name in sorted(archives))
-    write_json(mods/'mod-list.json',menu)
 
 
 def joint_evidence(decisions, scene):
@@ -390,8 +359,6 @@ def run(folder, cfg, bundle, device, host_exe=None):
         workers = 1 if cfg.get('model_mode') == 'compact' else 2
         if info.get('game_exit') != 0 or len(result['gpu']) < workers:
             raise AssertionError(f'Clean engine exit or GPU confirmation for {workers} workers missing')
-        if cfg.get('combat_mods') and any(raw.get('active_mods',{}).get(n)!=v for n,v in cfg['combat_mods'].items()):
-            raise AssertionError('Game did not confirm the configured combat mod versions')
         if cfg.get('turret_fire'):
             counts,choice=raw['counters'],raw['choice']
             if not (raw['gun_damage']>0 and counts['observed']>0 and counts['asked']>0 and counts['applied']>0
@@ -461,7 +428,6 @@ if __name__=='__main__':
                         help='Also require a freely chosen, funded 3x60 order with physical hits at each objective')
     parser.add_argument('--fortified-fronts', action='store_true',
                         help='Require free 3x60 combat with normal damage across three regions of walled radar stations')
-    parser.add_argument('--combat-mods', type=Path, help='directory of verified Portal archives')
     parser.add_argument('--output', type=Path, default=ROOT/'out/engine-model', help='Parent directory for private QA runs')
     parser.add_argument('--factorio', type=Path)
     parser.add_argument('--host-exe', type=Path, help='Test the executable being shipped with an installed model cache')
@@ -500,8 +466,6 @@ if __name__=='__main__':
         (folder/'host-data').mkdir()
         write_json(folder/'host-data/profiles.json', selected)
         cfg['live_profile'] = True
-    if args.combat_mods:
-        enable_combat_mods(folder,cfg,args.combat_mods)
     if args.nest_defense or args.neighbor_defense or args.turret_fire:
         fixture='turret-fire.lua' if args.turret_fire else 'defense.lua'
         shutil.copy2(ROOT/'qa/engine-model'/fixture,folder/'world/mods/engine-model-scene_1.0.0/control.lua')

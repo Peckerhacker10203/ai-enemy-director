@@ -110,7 +110,7 @@ def main():
     cmd = [exe,"--config",cfg,"--mod-directory",mods]
     save_json(mod / "info.json", dict(name=fixture, version="1.0.0", factorio_version=series,
               title="Matched brood trials", author="QA", dependencies=["base", director]))
-    copyfile(Path(__file__).parent / "compat_mods_scenes/matched_waves.lua", mod / "control.lua")
+    copyfile(Path(__file__).parent / "matched-waves-scene.lua", mod / "control.lua")
     (mod/"trial-layout.lua").write_text(lua_table(LAYOUTS[args.layout]),encoding="ascii")
     save = folder / "trial.zip"
     print(folder, flush=True)
