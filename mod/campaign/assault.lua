@@ -16,8 +16,10 @@
 --   sector the freshest such card. The muster and march are estimated when
 --   the assault aims at a card, at the slowest unit any member may hatch or
 --   send and its farthest member, and again only when its origin nest is
---   replaced; the assault hatches only at the members that estimate saw, so
---   a change of units does not move the card's last tick.
+--   replaced, so a change of units does not move the card's last tick. The
+--   assault hatches only at the members that estimate saw but recruits from
+--   every member and neighbor allowed to send units, for more mass; the
+--   estimate does not bound units from nests it did not see.
 -- * Gathering, like a vanilla attack group (game.map_settings.unit_group,
 --   read at runtime so map settings and other mods apply): an assault gathers
 --   for at least min_group_gathering_time and is ready once its hatching is
@@ -234,8 +236,12 @@ end
 -- freshness), both at the group pace of the slowest unit it may march with:
 -- its free units, and what any of those members can hatch now or is
 -- hatching for it. The members it saw are the only ones the assault hatches
--- at. A unit freed later, or a slower unit that evolution opens to those
--- members, can still be slower than the estimate.
+-- at. It recruits from every member and neighbor allowed to send units, for
+-- more mass (ruled), so a unit the estimate never saw (freed later, from a
+-- nest it did not see, farther or slower), or a slower unit that evolution
+-- opens to those members, can make the lead arrive after its card's
+-- freshness: R87 confirms the target on sight, and a lead past its card's
+-- freshness turns home unconfirmed.
 local function estimate(s,a,tick,rules,units)
   local origin=a.nest.position
   local speed,far=math.huge,0
