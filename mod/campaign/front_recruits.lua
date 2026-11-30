@@ -162,17 +162,19 @@ end
 -- muster, so a lead without one takes at most six. A lead that walks into
 -- seen fire musters first and needs at least one recruit for every seen
 -- turret on its way; otherwise it is not sent ('exposed'). While the base
--- gathers an assault (R77) it sends no lead ('assault'); the ready assault's
--- lead needs the assault's floor instead.
+-- has an assault (R77) it sends no other lead into seen fire ('assault');
+-- an unguarded lead goes as an ordinary lead, and the ready assault's own
+-- lead needs the assault's floor.
 function front.lead_capacity(s,spec,tick,rules,cache)
   local base=bases.of(s,spec.nest)
   local gathering=base and storage.fed_assaults and storage.fed_assaults.bases[base.id]
-  if gathering and not (gathering.state=='ready' and gathering.card==spec.contact_id) then return 0,'assault' end
+  local own=gathering and gathering.state=='ready' and gathering.card==spec.contact_id
+  local exposure=intel.lead_exposure(s,spec,tick)
+  if gathering and not own and exposure>0 then return 0,'assault' end
   local count,units=front.capacity(s,spec.nest,spec.report,tick,rules,cache,spec.front)
   if not spec.report then count=math.min(6,count) end
   if count==0 then return 0 end
-  local exposure=intel.lead_exposure(s,spec,tick)
-  local floor=gathering and gathering.floor or math.max(7,exposure)
+  local floor=own and gathering.floor or math.max(7,exposure)
   if exposure>0 and (not spec.report or count<floor) then return 0,'exposed' end
   -- The group forms from the first selected units; only they march.
   local marching={}

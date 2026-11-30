@@ -313,3 +313,20 @@ do
   equal(second.count,0,'units the first assault claimed counted for the second')
 end
 print('PASS concurrent assaults keep each other\'s booking credits and claimed units')
+
+-- An unguarded lead still goes while the base gathers (review I4); a lead
+-- into seen fire waits for the assault.
+do
+  local w=world{credits=20,free=4}
+  w.step(200)
+  assert(w.assault(),'no assault')
+  w.book.cards[#w.book.cards+1]={id=5003,kind='assembling-machine',name='assembling-machine-2',position=point(-150,0),
+    origin=w.nests[1].unit_number,seen=250,delivered=250,hops=0,trail={},health=100,max_health=100,force_index=1,
+    purpose_rank=5,front='G0L0F0W0T0',risk=0,guns=0}
+  local open=assert(w.lead(300,5003),'the unguarded card yielded no lead')
+  assert(fronts.lead_capacity(w.s,open,300,w.offer(300),{})>0,'a gathering assault held back an unguarded lead')
+  local exposed=assert(w.lead(300,5002),'the assault card yielded no lead')
+  local count,refusal=fronts.lead_capacity(w.s,exposed,300,w.offer(300),{})
+  assert(count==0 and refusal=='assault','an exposed lead went while the base gathered')
+end
+print('PASS a gathering assault holds back only leads into seen fire')
