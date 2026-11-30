@@ -80,7 +80,7 @@ Yes. In PowerShell, from the extracted Windows host folder, run `.\Install-and-P
 
 ## What does it cost in UPS and host resources?
 
-**UPS** is the number of simulation updates Factorio completes per second; at 60 UPS a tick has about 16.7 ms. The game mod's Lua work, unit groups and pathfinding use part of that budget. To measure it on your own factory, compare disposable copies of the same save with and without the Director on the same engine, hardware and mods.
+**UPS** is the number of simulation updates Factorio completes per second; at 60 UPS a tick has about 16.7 ms. The game mod's Lua work, unit groups and pathfinding use part of that budget. To measure it on your own factory, compare disposable copies of the same save with and without the Director on the same engine, hardware and mods. On the release's test megabase the game mod's cost per tick stayed within run-to-run noise of the same save without it.
 
 **Model inference** runs in a separate process on the Windows host. It uses system memory and either a supported GPU or CPU time, and it can compete with the game for hardware. Factorio keeps simulating while the models answer and checks each choice again when it arrives. [Release measurements](https://github.com/Peckerhacker10203/ai-enemy-director-WIP-/blob/main/docs/publication/Testing.md#results-scouting-loop)
 
