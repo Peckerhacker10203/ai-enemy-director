@@ -168,7 +168,9 @@ do
   local solar=building("solar-panel",44,6)
   gun(48,2);gun(40,10)
   u.position=point(30)
-  assert(not step(s,op,u,60,false) and op.field_notes.stage=="out","A guarded plant should not end the walk")
+  -- R79: the walk may stop at a stand-off outside the guns' reach + 8; it does not end.
+  local r=step(s,op,u,60,false)
+  assert(op.field_notes.stage=="out" and (not r or r.position and op.field_notes.standoff),"A guarded plant should not end the walk")
   local cards=op.field_notes.cards
   assert(#cards==1 and cards[1].id==solar.unit_number and cards[1].guns==2,
     "Expected one guarded plant card, got "..table.concat(ids(cards),","))
@@ -178,7 +180,8 @@ do
   local s,u,op=fixture()
   gun(44,6);gun(46,6);gun(48,6)
   u.position=point(30)
-  assert(not step(s,op,u,60,false) and op.field_notes.stage=="out" and #op.field_notes.cards==0)
+  local r=step(s,op,u,60,false)
+  assert((not r or r.position and op.field_notes.standoff) and op.field_notes.stage=="out" and #op.field_notes.cards==0)
   local seen=op.field_notes.defenses
   assert(#seen==3,"Expected one sighting per turret")
   for _,row in ipairs(seen) do

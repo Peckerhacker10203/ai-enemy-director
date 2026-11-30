@@ -782,11 +782,12 @@ function intel.begin(s,op,tick)
   local baseline=op.nest.surface.get_pollution and op.nest.surface.get_pollution(p)
   op.field_notes={stage="out",visits={},cards={},defenses={},pollution=baseline,rising=own and own.rising}
   if not kinds.follows_trail(op.spec.kind) then
-    -- Every other scouting party led by a scout keeps the trail's caution
-    -- (R79): reach + margin from the base's current defense sightings and
-    -- from every turret it sees, observing a goal inside it from outside.
+    -- Every other scouting party keeps the trail's caution (R79), whether a
+    -- scout or an ordinary unit carries it: reach + margin from the base's
+    -- current defense sightings and from every turret it sees, observing a
+    -- goal inside it from outside.
     local scout=op.scout
-    if book and kinds.is_recon(op.spec.kind) and scout and scout.valid and units.is_scout(scout.name) then
+    if book and kinds.is_recon(op.spec.kind) and scout and scout.valid then
       local fresh={}
       for _,d in ipairs(book.defenses) do if tick-d.seen<=report_ticks then fresh[#fresh+1]=d end end
       local caution=trail.caution(fresh,book.lost_routes,tick)
@@ -1055,6 +1056,21 @@ function intel.step(s,op,unit,tick,arrived,rules)
       return
     end
   end
+  -- A scout can see useful ground before the engine finishes its group walk.
+  -- Keep a real witness and require the same return trip as a waypoint sighting.
+  if not arrived and tick%60==0 and rules and rules.alternate_route and
+      v.kind=="scout" and notes.stage=="out" and not v.shift_goal and not v.prediction then
+    local cards,_,defenses=inspect(unit,tick,op.nest.unit_number,nil,false,op.nest.position)
+    if #cards>0 or #defenses>0 then
+      carry(notes,cards,defenses,op.nest.position)
+      notes.bearer=unit.unit_number
+    end
+    -- Only news can end the walk. A known, unchanged target was reported already.
+    if enough(news(bases.book(s,op.nest),cards,tick),defenses) then
+      notes.stage="home"
+      return {position=point(op.nest.position)}
+    end
+  end
   -- A cautious party reads the turrets in view every 15 ticks on its way
   -- out, as a trail does; a turret that makes its walk unclear stops it at
   -- the farthest clear point toward its goal.
@@ -1069,21 +1085,6 @@ function intel.step(s,op,unit,tick,arrived,rules)
     if trail.caution_sight(caution,defenses) and not trail.clear(caution,unit.position,notes.standoff or goal) then
       notes.standoff=trail.stand_off(caution,unit.position,goal)
       return {position=point(notes.standoff)}
-    end
-  end
-  -- A scout can see useful ground before the engine finishes its group walk.
-  -- Keep a real witness and require the same return trip as a waypoint sighting.
-  if not arrived and tick%60==0 and rules and rules.alternate_route and
-      v.kind=="scout" and notes.stage=="out" and not v.shift_goal and not v.prediction then
-    local cards,_,defenses=inspect(unit,tick,op.nest.unit_number,nil,false,op.nest.position)
-    if #cards>0 or #defenses>0 then
-      carry(notes,cards,defenses,op.nest.position)
-      notes.bearer=unit.unit_number
-    end
-    -- Only news can end the walk. A known, unchanged target was reported already.
-    if enough(news(bases.book(s,op.nest),cards,tick),defenses) then
-      notes.stage="home"
-      return {position=point(op.nest.position)}
     end
   end
   if not arrived then return end

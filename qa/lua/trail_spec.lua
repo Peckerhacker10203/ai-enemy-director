@@ -760,6 +760,20 @@ do
   missions.update(w.s,6015,w.rules)
   gap=math.sqrt((op.destination.x-100)^2+(op.destination.y-4)^2)
   assert(gap>=26-0.01 and op.destination.x<75,'a turret seen on the walk did not stop the search outside reach + 8')
+  -- A search carried by an ordinary unit (no scout in stock) keeps the same
+  -- margin (2.1 megabase: two searches carried by spitters were lost).
+  w.s.missions[id]=nil
+  u.valid=false
+  storage.fed_brood.stock={}
+  for _=1,5 do w.f.guard(w.nest,'small-biter') end
+  gun.valid=false
+  book.defenses={{id=9900,name='gun-turret',type='ammo-turret',position=point(100,4),reach=18,seen=6000}}
+  v.id=v.id..':3'
+  id=assert(missions.launch(w.s,v,w.rules,6100),'the ordinary search did not launch')
+  op=w.s.missions[id]
+  assert(op.scout.name=='small-biter','the scene needs an ordinary carrier')
+  gap=math.sqrt((op.destination.x-100)^2+(op.destination.y-4)^2)
+  assert(gap>=26-0.01,"a search carried by an ordinary unit walked into a seen turret's reach + 8")
   intel.eligible=eligible
 end
-print("PASS a search led by a scout observes a goal under a seen turret from reach + 8 and delivers it")
+print("PASS a search observes a goal under a seen turret from reach + 8 and delivers it, whoever carries it")
