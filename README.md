@@ -22,11 +22,11 @@ A nest short of ranged attackers can hatch green **reserve spitters** with a med
 
 </details>
 
-<!-- FIGURE: the scouting loop on a real map (trail, weak point, raid), rendered from the Task 18 measurements -->
+![A scout trip recorded on a test map: the scout follows the rising pollution to a turret line, walks along it outside the reach of every gun, flamethrower and laser turret, looks through a 30-tile gap at a solar panel and walks home. Its report ties the panel to the gap, so a raid on the panel goes through the gap.](docs/publication/gallery/scouting-loop.png)
 
 ## How to stop the scouts
 
-Deny them information. A scout on the pollution trail keeps at least 8 tiles beyond the reach of every turret it has seen, so a complete line hides what lies behind it:
+Deny them information. A scout on the pollution trail plans every walk at least 8 tiles beyond the reach of every turret it has seen, so a complete line hides what lies behind it:
 
 | Turret line | What a scout sees behind it |
 | --- | --- |

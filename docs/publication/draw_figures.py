@@ -1,13 +1,20 @@
 """Render the AI Enemy Director gallery panels in Factorio's style with the game's own fonts."""
 import argparse
 from functools import lru_cache
+import json
+import math
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageColor, ImageDraw, ImageFont
 
 GALLERY = Path(__file__).with_name("gallery")
 BACKGROUND, FRAME, PANEL = "#242323", "#403e3d", "#484645"
 LIGHT, EDGE, RECESS = "#686564", "#272626", "#312f2e"
 WHITE, AMBER, SUBTLE = "#f5f2ed", "#ffdfae", "#cfcac2"
+# Turret reach hues, validated for color-vision separation on the map ground.
+REACH = {"gun-turret": ("#c98500", "Gun turrets"), "flamethrower-turret": ("#d55181", "Flamethrowers"),
+         "laser-turret": ("#3987e5", "Lasers")}
+NEST, SMOG, GRID = "#b5403a", "#6e5641", "#3a3837"
+SUPER = 4  # Maps are drawn at four times the panel resolution, then reduced.
 font_directory = None
 
 
@@ -79,10 +86,202 @@ def decisions():
     image.save(GALLERY / "decision-roles.png", optimize=True)
 
 
+def blend(start, end, share):
+    return tuple(round(a + (b - a) * share) for a, b in zip(ImageColor.getrgb(start), ImageColor.getrgb(end)))
+
+
+def smog(value, low, high):
+    return blend(RECESS, SMOG, 0.08 + 0.5 * (value - low) / (high - low))
+
+
+def wrap(value, size, width, weight="Regular"):
+    lines = [""]
+    for word in value.split():
+        trial = f"{lines[-1]} {word}".strip()
+        if lines[-1] and font(size, weight).getlength(trial) > width:
+            lines.append(word)
+        else:
+            lines[-1] = trial
+    return lines
+
+
+def dashed(draw, points, fill, width, dash, gap):
+    # The dash rhythm carries on across the corners of the polyline.
+    on, left = True, dash
+    for a, b in zip(points, points[1:]):
+        length, done = math.dist(a, b), 0.0
+        while done < length:
+            step = min(left, length - done)
+            if on:
+                draw.line([(a[0] + (b[0] - a[0]) * t / length, a[1] + (b[1] - a[1]) * t / length)
+                           for t in (done, done + step)], fill=fill, width=width)
+            done, left = done + step, left - step
+            if left <= 0:
+                on = not on
+                left = dash if on else gap
+
+
+def marker(draw, x, y, number):
+    draw.ellipse((x - 12, y - 12, x + 12, y + 12), fill=BACKGROUND, outline=WHITE, width=2)
+    text(draw, x, y, str(number), 17, weight="Bold", anchor="mm")
+
+
+def reach_edge(draw, discs, color, at):
+    # The outline of a reach area: the arcs of each disc that no other disc covers.
+    for center, reach in discs:
+        runs = [[]]
+        for step in range(721):
+            angle = math.radians(step / 2)
+            point = (center[0] + reach * math.cos(angle), center[1] + reach * math.sin(angle))
+            if any(math.dist(point, other) < r for other, r in discs if other != center):
+                runs.append([])
+            else:
+                runs[-1].append(at(*point))
+        for run in runs:
+            if len(run) > 1:
+                draw.line(run, fill=color, width=2 * SUPER, joint="curve")
+
+
+# The test map at one scale in tiles: pollution, turret reach, the reported gap and the scout's path.
+def scout_map(trace, west, north, scale, size):
+    def at(x, y):
+        return (x - west) * scale * SUPER, (y - north) * scale * SUPER
+
+    layer = Image.new("RGB", (size[0] * SUPER, size[1] * SUPER), RECESS)
+    m = ImageDraw.Draw(layer)
+    chunks = trace["pollution_chunks"]
+    low, high = min(v for *_, v in chunks), max(v for *_, v in chunks)
+    for x, y, value in chunks:
+        m.rectangle((*at(x, y), *at(x + 32, y + 32)), fill=smog(value, low, high))
+    # Chunk borders, as on the in-game map.
+    east, south = west + size[0] / scale, north + size[1] / scale
+    x = west + (chunks[0][0] - west) % 32
+    while x < east:
+        m.line((*at(x, north), *at(x, south)), fill=GRID, width=SUPER)
+        x += 32
+    y = north + (chunks[0][1] - north) % 32
+    while y < south:
+        m.line((*at(west, y), *at(east, y)), fill=GRID, width=SUPER)
+        y += 32
+    turrets = [(tuple(p), row["reach"], row["type"]) for row in trace["turrets"] for p in row["positions"]]
+    for kind, (color, _) in REACH.items():
+        cover = Image.new("L", layer.size, 0)
+        shape = ImageDraw.Draw(cover)
+        for (x, y), reach, _ in (t for t in turrets if t[2] == kind):
+            shape.ellipse((*at(x - reach, y - reach), *at(x + reach, y + reach)), fill=round(255 * 0.24))
+        layer = Image.composite(Image.new("RGB", layer.size, color), layer, cover)
+    m = ImageDraw.Draw(layer)
+    for kind, (color, _) in REACH.items():
+        reach_edge(m, [(p, reach) for p, reach, t in turrets if t == kind], color, at)
+    half = max(scale, 3) * SUPER
+    for p, _, kind in turrets:
+        x, y = at(*p)
+        m.rectangle((x - half, y - half, x + half, y + half), fill=REACH[kind][0], outline=EDGE, width=SUPER)
+    weak, objective, path = trace["weak_point"], trace["objective"], trace["path"]
+    ends = [at(*weak["from"]), at(*weak["to"])]
+    m.line(ends, fill=AMBER, width=5 * SUPER)
+    for x, y in ends:
+        m.line((x, y - 9 * SUPER, x, y + 9 * SUPER), fill=AMBER, width=2 * SUPER)
+    dashed(m, [at(*weak["at"]), at(*objective["at"])], AMBER, 2 * SUPER, 5 * SUPER, 5 * SUPER)
+    # The way home starts where the outbound path ends.
+    home = next(i for i, p in enumerate(path) if p[3] == "home")
+    dashed(m, [at(x, y) for _, x, y, _ in path[home - 1:]], SUBTLE, 2 * SUPER, 7 * SUPER, 5 * SUPER)
+    m.line([at(x, y) for _, x, y, _ in path[:home]], fill=WHITE, width=3 * SUPER, joint="curve")
+    x, y = at(*objective["at"])
+    m.rectangle((x - 6 * SUPER, y - 6 * SUPER, x + 6 * SUPER, y + 6 * SUPER), fill=AMBER, outline=EDGE, width=SUPER)
+    x, y = at(*trace["nest"])
+    m.ellipse((x - 8 * SUPER, y - 8 * SUPER, x + 8 * SUPER, y + 8 * SUPER), fill=NEST, outline=EDGE, width=SUPER)
+    return layer.resize(size, Image.LANCZOS)
+
+
+def scouting_loop(trace):
+    path, rows, weak, objective, trip = (trace[k] for k in ("path", "turrets", "weak_point", "objective", "trip"))
+    phases = ("trail", "line", "look", "home")
+    legs = {phase: [p for p in path if p[3] == phase] for phase in phases}
+    assert [p[3] for p in path] == [phase for phase in phases for _ in legs[phase]] and all(legs.values())
+    assert trip["ended"] == "objective" and not trip["entered_reach"]
+    assert objective["tied_to"] == weak["at"] and math.dist(weak["from"], weak["to"]) == weak["span"]
+    image, d = panel("The scouting loop",
+                     "A recorded scout trip on a test map: it follows the pollution and finds the one gap in the line.")
+    plate(d, (29, 205, 1250, 690), RECESS, recessed=True)
+    # The whole line fits the width; the nest sits at the bottom edge.
+    box = (31, 207, 1249, 689)
+    size = (box[2] - box[0], box[3] - box[1])
+    west = min(p[0] - row["reach"] for row in rows for p in row["positions"]) - 4
+    scale = size[0] / (max(p[0] + row["reach"] for row in rows for p in row["positions"]) + 4 - west)
+    north = trace["nest"][1] + 8 - size[1] / scale
+    image.paste(scout_map(trace, west, north, scale, size), box[:2])
+
+    def at(x, y):
+        return box[0] + (x - west) * scale, box[1] + (y - north) * scale
+
+    def name(row, x, y, anchor):
+        color, kind = REACH[row["type"]]
+        label = f'{kind} · reach {row["reach"]}'
+        width = font(19, "SemiBold").getlength(label)
+        start = {"lm": x, "mm": x - width / 2, "rm": x - width}[anchor]
+        d.rectangle((start - 20, y - 6, start - 8, y + 6), fill=color)
+        text(d, start, y, label, 19, weight="SemiBold")
+
+    def above(row):
+        return at(0, row["positions"][0][1] - row["reach"])[1] - 14
+
+    first, flame, laser, last = rows
+    name(first, at((first["positions"][0][0] + first["positions"][-1][0]) / 2, 0)[0], above(first), "mm")
+    # Flamethrower and laser labels share one line above the taller flamethrower reach.
+    name(flame, at(flame["positions"][-1][0], 0)[0], above(flame), "rm")
+    name(laser, at(laser["positions"][0][0], 0)[0] + 20, above(flame), "lm")
+    name(last, box[2] - 10, at(0, last["positions"][0][1] + last["reach"])[1] + 14, "rm")
+    x, y = at(*objective["at"])
+    text(d, x + 12, y, f'Objective: {objective["name"].replace("-", " ")}, tied to the gap', 19, weight="SemiBold")
+    x, y = at(*weak["to"])
+    text(d, x + 6, y + 20, f'Weak point · {weak["span"]} tiles', 19, weight="SemiBold")
+    x, y = at(*trace["nest"])
+    text(d, x + 14, y, "Nest", 19, weight="SemiBold")
+    # Each number sits beside its part of the path, offset in tiles.
+    stops = (legs["trail"][len(legs["trail"]) // 2], legs["line"][len(legs["line"]) // 2],
+             legs["look"][-1], legs["home"][-1])
+    for number, ((_, x, y, _), (dx, dy)) in enumerate(zip(stops, ((-14, 0), (0, 14), (-10, 10), (-14, -2))), 1):
+        marker(d, *at(x + dx, y + dy), number)
+    plate(d, (40, 378, 486, 680), PANEL)
+    text(d, 56, 400, "The scout's trip", 21, weight="SemiBold", color=AMBER)
+    for i, step in enumerate(("Out along the rising pollution", "Along the line, outside turret reach",
+                              "Looks into the gap, sees the objective", "Home along its own trail")):
+        marker(d, 68, 436 + 34 * i, i + 1)
+        text(d, 92, 436 + 34 * i, step, 19)
+    d.line((92, 575, 176, 575), fill=WHITE, width=3)
+    text(d, 186, 575, "out", 19, color=SUBTLE)
+    dashed(d, [(250, 575), (334, 575)], SUBTLE, 2, 7, 5)
+    text(d, 344, 575, "home", 19, color=SUBTLE)
+    for i in range(4):
+        d.rectangle((92 + 21 * i, 600, 112 + 21 * i, 620), fill=smog(i, 0, 3))
+    text(d, 186, 610, "pollution, low to high", 19, color=SUBTLE)
+    bar = 50 * scale
+    d.line((92, 650, 92 + bar, 650), fill=WHITE, width=3)
+    for x in (92, 92 + bar):
+        d.line((x, 643, x, 657), fill=WHITE, width=2)
+    text(d, 104 + bar, 650, "50 tiles · grid: 32-tile chunks", 19, color=SUBTLE)
+    plate(d, (906, 396, 1240, 680), PANEL)
+    text(d, 922, 418, "What it means", 21, weight="SemiBold", color=AMBER)
+    y = 452
+    for point in (f'It stayed out of turret reach, about {min(trip["closest_clearance"].values()):.0f} tiles '
+                  "clear at its closest, and still found the gap.",
+                  "The objective was reported with the gap: a raid on it goes through there.",
+                  "Counter: close every gap of 24 tiles or more and keep buildings out of the scout's "
+                  f'{trace["scout_vision"]}-tile sight.'):
+        for line in wrap(point, 19, 302):
+            text(d, 922, y, line, 19)
+            y += 24
+        y += 10
+    image.save(GALLERY / "scouting-loop.png", optimize=True)
+
+
 if __name__ == "__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--font-dir",type=Path,help="Factorio data/core/fonts directory")
+    parser.add_argument("--scout-trace",type=Path,default=GALLERY/"scouting-loop.json")
     options=parser.parse_args()
     font_directory=options.font_dir
     GALLERY.mkdir(parents=True,exist_ok=True)
     decisions()
+    scouting_loop(json.loads(options.scout_trace.read_bytes()))
