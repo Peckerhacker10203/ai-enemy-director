@@ -144,6 +144,21 @@ do
 end
 print("PASS the trip's goal card is carried first")
 
+-- R87: a lead without a dated report fighting 10 tiles from its card's
+-- target (attack_area) confirms it on sight and is handed over, so its hits
+-- are paid; it does not need to arrive at the card's position first.
+do
+  local s,u,op=fixture()
+  local goal=building("assembling-machine",48,0,2)
+  op.spec={source="intel",nest=n,kind="lead",position=point(48),id="lead:40:near",label="near",limit=1,
+    contact_id=goal.unit_number,seen=0,fresh_until=3600}
+  intel.begin(s,op,0)
+  u.position=point(38)
+  local r=step(s,op,u,90,false)
+  assert(r and r.attack==goal,"a lead without a report did not confirm its target on sight")
+end
+print("PASS a lead without a dated report confirms its target on sight")
+
 -- Mid-route: no number of minor sightings ends the walk. An unguarded
 -- worthwhile objective does.
 do

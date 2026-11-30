@@ -1029,26 +1029,30 @@ function intel.step(s,op,unit,tick,arrived,rules)
       return {position=point(op.nest.position)}
     end
   end
-  -- A lead with a dated report confirms its goal once its carrier sees it,
-  -- wherever the fight took the group (R81).
-  if v.kind=="lead" and v.report and notes.stage=="out" then
+  -- Every lead confirms its card's target once its carrier sees it, wherever
+  -- the fight took the group (R81, R87): a dated report is compared with the
+  -- sighting; a lead without one (its card near the nest) needs its target
+  -- seen at the card's position.
+  local current=tick<=(v.fresh_until or (v.seen or tick)+fresh_ticks)
+  if v.kind=="lead" and v.contact_id and notes.stage=="out" and (v.report or current) then
     local report=v.report
-    if tick>v.fresh_until then
+    local goal=report and report.position or v.final_position or v.position
+    if not current then
       notes.stage="home"
       return {position=point(op.nest.position)}
     end
     if (not v.approach or notes.next_position) and (arrived or tick%30==0)
-        and dist(unit.position,report.position)<=math.min(36,unit.prototype.vision_distance or 30)^2 then
+        and dist(unit.position,goal)<=math.min(36,unit.prototype.vision_distance or 30)^2 then
       local cards,entities,defenses=inspect(unit,tick,op.nest.unit_number,v.contact_id)
       local card=get(cards,v.contact_id)
       -- Water samples describe the observer's approach. The weapons and walls
       -- covering the goal can be compared from the two actual sightings.
-      if card and card.name==report.name and card.kind==report.type and
-          (not report.force_index or card.force_index==report.force_index) and dist(card.position,report.position)<=1 and
-          (v.front=="unknown" or contacts.same_destination(card.front,v.front)) then
+      if card and dist(card.position,goal)<=1 and (not report or card.name==report.name and card.kind==report.type and
+          (not report.force_index or card.force_index==report.force_index) and
+          (v.front=="unknown" or contacts.same_destination(card.front,v.front))) then
         return {attack=entities[card.id],reason="Paid scout confirmed the reported objective on site"}
       end
-      if arrived or dist(unit.position,report.position)<=16^2 then
+      if arrived or dist(unit.position,goal)<=16^2 then
         carry(notes,cards,defenses,op.nest.position,v.contact_id)
         notes.stage,notes.missing,notes.bearer="home",v.contact_id,unit.unit_number
         return {position=point(op.nest.position)}
