@@ -144,15 +144,16 @@ do
   equal(storage.fed_brood.assault_jobs[w.nests[1].unit_number].remaining,14,'first nest clutch')
   equal(storage.fed_brood.assault_jobs[w.nests[2].unit_number].remaining,6,'second nest clutch')
   -- Six units at the evolution-0.9 cooldown of 171 ticks are due at 1,286,
-  -- fourteen at 2,654.
-  w.step(1000)
-  w.step(3000)
+  -- fourteen at 2,654. Trail scouts keep the card current, so its window
+  -- takes the muster and the march throughout.
+  w.step(1000,true)
+  w.step(3000,true)
   for _,record in pairs(storage.fed_brood.stock) do equal(record.unit.name,'big-biter','late evolution spawn') end
   -- The second nest keeps two of its six home: two more hatch to the cap.
-  w.step(6060)
+  w.step(6060,true)
   equal(a.state,'gathering','an assault short of its cap was ready')
-  w.step(6420)
-  w.step(6480)
+  w.step(6420,true)
+  w.step(6480,true)
   equal(a.state,'ready','a late assault at the cap')
   equal(a.count,30,'late assault size')
 end
@@ -526,20 +527,55 @@ print('PASS an assault keeps the scout clutch room at any scout stock')
 
 -- R84: with no re-sighting the card holds 9,600 ticks, long before the
 -- 36,000 of the longest gathering. An assault that can reach only six goes
--- at the last update its card still holds for the muster and the march.
-do
+-- at the last update its card still holds for the muster and the march, as
+-- the lead times them: a muster of 1,200 ticks and the march deadline of
+-- 150 tiles at the group pace of 0.1, ceil(1,500 x 1.4) + 600 = 2,700. The
+-- card seen at 100 holds to 9,700, so the last tick is 5,800 and the last
+-- update 5,760. Income arriving within a clutch's 360 ticks of it (5,640)
+-- starts no clutch that could not hatch in time, and income after it
+-- (6,720) changes nothing: the assault goes with the six present (R84').
+for _,income in ipairs{false,5640,6720} do
   local w=world{credits=8,free=4,maturity=100}
   w.step(240)
   local a=w.assault()
   w.step(300)
   w.step(1080)
-  for tick=1140,6900,60 do w.step(tick) end
+  for tick=1140,5700,60 do
+    if tick==income then w.state.credits=w.state.credits+2 end
+    w.step(tick)
+  end
   equal(a.state,'gathering','an assault below its floor went before its card ran short')
-  w.step(6960)
+  equal(brood.assault_eggs(a.base),0,'a clutch that cannot hatch by the last update')
+  -- The held window: start, the longest gathering, the muster, the march
+  -- deadline and the model's 1,800 ticks (N1).
+  local card
+  for _,c in ipairs(w.book.cards) do if c.id==a.card then card=c end end
+  equal(card.assault_until,240+36000+1200+2700+1800,'the window the assault holds')
+  for tick=5760,7200,60 do
+    if tick==income then w.state.credits=w.state.credits+2 end
+    w.step(tick)
+  end
   equal(a.state,'ready','an assault below its floor was not sent before its card expired')
+  equal(a.ready,5760,'the last update the card holds')
   equal(a.count,6,'the reachable assault')
+  equal(fronts.lead_capacity(w.s,assert(w.lead(5760,5002)),5760,w.offer(5760),{}),6,'the lead the ready assault offers')
 end
-print('PASS an assault that cannot reach its floor goes before its card expires')
+print('PASS an assault that cannot reach its floor goes before its card expires, whatever income arrives late')
+
+-- The march an assault times is its lead's planned route: through the gap
+-- or approach its card is tied to (125 + 125 tiles here), at the deadline
+-- estimate ceil(2,500 x 1.4) + 600 = 4,100.
+do
+  local w=world{credits=8,free=4,maturity=100}
+  w.step(240)
+  local a=w.assault()
+  a.via={x=100,y=75}
+  w.step(300)
+  local card
+  for _,c in ipairs(w.book.cards) do if c.id==a.card then card=c end end
+  equal(card.assault_until,240+36000+1200+4100+1800,'the window of an assault through a gap')
+end
+print('PASS an assault times the march through its gap')
 
 -- R82: a muster counts members within the map's group radius for its size
 -- (1.5 * sqrt(size), between min_group_radius 5 and max_group_radius 30),

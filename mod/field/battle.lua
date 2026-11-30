@@ -482,10 +482,7 @@ end
 -- walk to the point at the group pace (R82).
 function battle.begin_muster(op,tick)
   local p=op.group.position
-  local far=0
-  for _,u in ipairs(op.group.members) do far=math.max(far,math.sqrt(distance(u.position,p))) end
-  local walk=#op.group.members>0 and math.ceil(far/deadlines.pace(op.group.members)) or 0
-  state(op).muster={point={x=p.x,y=p.y},deadline=tick+math.max(1200,walk)}
+  state(op).muster={point={x=p.x,y=p.y},deadline=tick+deadlines.muster(op.group.members,p)}
 end
 
 -- The engine gathers a muster group around its own centre, which can settle

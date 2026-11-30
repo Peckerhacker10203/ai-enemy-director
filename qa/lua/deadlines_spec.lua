@@ -359,3 +359,16 @@ do
 end
 bridge.record=record
 print('PASS deadlines per phase: missions by planned path, operations by travel and attack window')
+
+-- N1: a muster lasts 1,200 ticks, or as long as its farthest unit needs at
+-- the group pace; the assault's readiness and the lead's muster use this one
+-- estimate.
+do
+  local function unit(x,speed) return {position={x=x,y=0},prototype={speed=speed}} end
+  local p={x=0,y=0}
+  assert(deadlines.muster({},p)==1200,'an empty muster')
+  assert(deadlines.muster({unit(30,.2),unit(5,.2)},p)==1200,'a near muster')
+  assert(deadlines.muster({unit(300,.2),unit(5,.2)},p)==3000,'a muster shorter than its farthest unit walk')
+  assert(deadlines.muster({unit(30,.2),unit(5,.04)},p)==1500,'a muster not at its slowest unit pace')
+end
+print('PASS a muster lasts 1,200 ticks or the farthest unit walk at the group pace')
