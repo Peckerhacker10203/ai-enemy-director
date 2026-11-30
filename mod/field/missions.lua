@@ -323,10 +323,11 @@ local function finish(s,op,tick,outcome,reason)
     else funnel.count("recon_failed",1,kind) end
   elseif kind=='lead' then
     funnel.count("leads_failed",1,kind)
-    -- Survivors of a mustered lead who come home witnessed their march: its
-    -- trial is recorded as a raid's is, with no damage at the goal, so the
-    -- next raid or assault on that front can shift its mix.
-    if op.trial and at_home(op) then
+    -- Survivors of a mustered lead who come home after it took fire witnessed
+    -- its march: its trial is recorded as a raid's is, with no damage at the
+    -- goal, so the next raid or assault on that front can shift its mix. A
+    -- lead that turned home unengaged teaches nothing.
+    if op.trial and at_home(op) and ((op.deaths or 0)>0 or op.field_notes.hit) then
       local trial,report=op.trial,op.spec.report
       trial.observed,trial.damage,trial.destroyed=true,0,false
       trial.max_health,trial.initial_health=report.max_health,report.health
@@ -349,6 +350,7 @@ end
 -- released as on any abort. It counts as launched and failed, so every
 -- launched party has one outcome.
 function missions.refused(s,id,tick)
+  s.missions[id].refused=true
   missions.booked(s,id)
   finish(s,s.missions[id],tick,'failure','not booked')
 end

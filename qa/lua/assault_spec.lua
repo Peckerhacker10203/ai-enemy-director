@@ -193,12 +193,17 @@ do
   equal(a.state,'ready','ready')
   -- The lead launches and its party ends.
   w.s.missions=w.s.missions or {}
-  w.s.missions[777]={id=777,spec={kind='lead'},base=a.base,group={valid=true,members={}},deaths=0}
+  local trip={id=777,spec={kind='lead'},base=a.base,group={valid=true,members={}},deaths=0}
+  w.s.missions[777]=trip
   assault.launched(w.s,{kind='lead',nest=w.nests[1],contact_id=a.card},777,10)
   equal(a.state,'launched','launched')
   equal(counted('assaults_launched'),1,'assaults launched')
-  w.s.missions[777].deaths=4
-  w.s.missions[777]=nil
+  -- A regrouped party moves to a new id; the assault follows the party (review M4).
+  w.s.missions[777],trip.id,w.s.missions[778]=nil,778,trip
+  w.step(36230)
+  equal(a.state,'launched','an assault lost its regrouped party')
+  trip.deaths=4
+  w.s.missions[778]=nil
   w.step(36260)
   assert(not w.assault(),'an ended assault was kept')
   equal(counted('assaults_ended'),1,'assaults ended')
@@ -223,6 +228,13 @@ do
   local missions=require('field.missions')
   require('inference.map_session').record=function() end
   local w=world{credits=180,maturity=100,free=12,experience=true}
+  local function home(op,tick)
+    op.field_notes.stage='home'
+    op.destination=require('field.arrival').home_point(op.nest,op.scout)
+    for _,u in ipairs(op.group.members) do u.position=point(op.destination.x,op.destination.y) end
+    op.group.position=point(op.destination.x,op.destination.y)
+    missions.update(w.s,tick,w.rules)
+  end
   w.rules.experience=true
   storage.fed_assaults={bases={},next_after={[bases.of(w.s,w.nests[1]).id]=math.huge},log={},cancelled={}}
   w.book.defenses={}
@@ -241,14 +253,22 @@ do
   missions.update(w.s,300,w.rules)
   assert(not op.battle.muster and op.group.command,'the mustered assault did not advance')
   equal(op.group.command.distraction,defines.distraction.by_enemy,'assault walk distraction')
-  op.field_notes.stage='home'
-  op.destination=require('field.arrival').home_point(op.nest,op.scout)
-  for _,u in ipairs(op.group.members) do u.position=point(op.destination.x,op.destination.y) end
-  op.group.position=point(op.destination.x,op.destination.y)
-  missions.update(w.s,400,w.rules)
+  -- Home without taking fire: nothing to learn (review M10).
+  home(op,400)
   assert(not w.s.missions[id],'the lead did not end at home')
+  assert(not storage.fed_brood_trials,'an unengaged homecoming recorded a trial')
+  -- Home after losses: the trial is recorded.
+  for _=1,12 do w.f.guard(w.nests[1],'small-biter') end
+  v=assert(w.lead(500,5002),'no second lead')
+  offer=w.offer(500)
+  v.capacity=fronts.lead_capacity(w.s,v,500,offer,{})
+  v.limit=v.capacity
+  local again=assert(missions.launch(w.s,v,offer,500),'the second lead did not launch')
+  op=w.s.missions[again]
+  op.battle.muster,op.deadline,op.deaths=nil,10000,1
+  home(op,600)
   local memory=storage.fed_brood_trials
-  assert(memory and #memory.order==1,'the homecoming lead recorded no trial')
+  assert(memory and #memory.order==1,'the homecoming lead that took fire recorded no trial')
 end
 print('PASS the survivors of a mustered lead who come home feed the raid trials')
 
@@ -330,3 +350,43 @@ do
   assert(count==0 and refusal=='assault','an exposed lead went while the base gathered')
 end
 print('PASS a gathering assault holds back only leads into seen fire')
+
+-- Review M2, M3, M6, M11 and a refused booking.
+do
+  -- M2: no breeding while the colony holds to defense.
+  local w=world{credits=20,free=4}
+  w.step(200)
+  local a=w.assault()
+  local offer=w.offer(260)
+  offer.defense_only=true
+  assault.update(w.s,260,offer,w.nests[1])
+  equal(brood.assault_eggs(a.base),0,'an assault bred during defense only')
+  -- M11: an assault that the held window could no longer take through its
+  -- muster and march does not become ready (the card is not re-sighted).
+  w.step(320)
+  w.step(1100)
+  w.step(8200)
+  equal(a.state,'gathering','an assault became ready with no time left for its muster and march')
+  -- M3: no clutch at a member whose units the assault cannot count.
+  w=world{credits=180,maturity=100,free=10,evolution=.9,nests={'biter-spawner','biter-spawner'}}
+  local allowed=intel.report_allowed
+  intel.report_allowed=function(s,n,...) if n==w.nests[2] then return false end return allowed(s,n,...) end
+  w.step(200)
+  w.step(260)
+  intel.report_allowed=allowed
+  assert(not storage.fed_brood.assault_jobs[w.nests[2].unit_number],'an assault bred at a member it cannot count')
+  -- M6 and a refused booking: the outcome says refused and the base's
+  -- recurrence entry is pruned once it has passed.
+  a=w.assault()
+  a.state,a.ready='ready',260
+  w.s.missions=w.s.missions or {}
+  local trip={id=901,spec={kind='lead'},base=a.base,group={valid=true,members={}},deaths=0,refused=true}
+  assault.launched(w.s,{kind='lead',nest=w.nests[1],contact_id=a.card},901,10)
+  a.trip=trip
+  w.step(320)
+  equal(storage.fed_assaults.log[#storage.fed_assaults.log].outcome,'refused','outcome of a refused booking')
+  assert(storage.fed_assaults.next_after[a.base],'no recurrence entry')
+  w.step(320+1800)
+  assert(not storage.fed_assaults.next_after[a.base],'a passed recurrence entry was kept')
+end
+print('PASS assaults hatch nothing in defense, only at countable members, need muster time, log refusals and prune recurrence')

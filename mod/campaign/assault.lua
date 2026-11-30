@@ -36,9 +36,11 @@ local fronts=require('campaign.front_recruits')
 local colonies=require('campaign.colonies')
 local funnel=require('field.funnel')
 local ordered=require('field.ordered')
+local deadlines=require('field.deadlines')
 local assault={}
 
-local recur_ticks,log_rows=1800,16
+-- A large lead musters for up to 1,200 ticks before it marches (battle.begin_muster).
+local recur_ticks,log_rows,muster_ticks=1800,16,1200
 assault.recur_ticks=recur_ticks
 
 local function state()
@@ -130,7 +132,21 @@ end
 local function free(s,a,tick,rules,claimed,cache)
   local count,units=fronts.capacity(s,a.nest,a.report,tick,counting_rules(rules,claimed),cache,a.front)
   for _,u in ipairs(units) do claimed[u.unit_number]=true end
-  return count
+  return count,units
+end
+
+-- A member nest whose units the assault can count: its origin, or a member
+-- that may raid and report on the goal (the sources of front_recruits).
+local function countable(s,a,n,tick,rules)
+  return n==a.nest or (colonies.raid_allowed(n,tick,rules) and intel.report_allowed(s,n,a.report,tick,rules))
+end
+
+local function breeding_members(s,a,tick,rules)
+  local list={}
+  for _,n in ipairs(living_members(s,bases.get(s,a.base))) do
+    if countable(s,a,n,tick,rules) then list[#list+1]=n end
+  end
+  return list
 end
 
 -- Hatch toward the target: what the bank can still hatch and book, within the
@@ -139,7 +155,7 @@ end
 local function breed(s,a,tick,rules,count,eggs,cap,nursery,credits)
   local want=math.min(cap-count-eggs,math.floor((credits-count-eggs)/2))
   if want<=0 then return end
-  local members=living_members(s,bases.get(s,a.base))
+  local members=breeding_members(s,a,tick,rules)
   local function d(n) return (n.position.x-a.nest.position.x)^2+(n.position.y-a.nest.position.y)^2 end
   table.sort(members,function(x,y) return d(x)<d(y) or (d(x)==d(y) and x.unit_number<y.unit_number) end)
   local mix=fronts.mix(a.report,a.front,tick,rules)
@@ -168,18 +184,21 @@ end
 
 -- The largest group fundable now: free units, eggs, and what the bank can
 -- still hatch and book within the brood room, up to the per-group maximum.
-local function target_size(s,a,rules,count,eggs,nursery,credits)
+local function target_size(s,a,tick,rules,count,eggs,nursery,credits)
   local cap=rules.saving_limit or 0
   local room=0
-  for _,n in ipairs(living_members(s,bases.get(s,a.base))) do room=room+brood.assault_room(n,rules,nursery) end
+  for _,n in ipairs(breeding_members(s,a,tick,rules)) do room=room+brood.assault_room(n,rules,nursery) end
   local fundable=math.max(0,math.floor((credits-count-eggs)/2))
   return math.min(cap,count+eggs+math.min(room,fundable))
 end
 
+-- The launched party is followed by its own table: a regrouped party keeps
+-- it under a new id, and a lead handed over to an operation keeps its id.
 local function track(s,a,tick)
-  local operation=s.operations[a.op]
+  local trip=a.trip
+  local operation=s.operations[trip.id]
   if operation then a.operation=operation end
-  local op=(s.missions or {})[a.op] or operation
+  local op=(s.missions or {})[trip.id]==trip and trip or operation
   if op then
     a.hits=math.max(a.hits or 0,op.hits or 0)
     a.damage=math.max(a.damage or 0,op.damage or 0)
@@ -189,7 +208,8 @@ local function track(s,a,tick)
   -- The party's own death counts, on the march and after its handover.
   local deaths=(a.trip.deaths or 0)+(a.operation and a.operation.deaths or 0)
   funnel.count('assaults_ended',1,'lead')
-  note(a,{ended=tick,outcome=a.operation and 'attacked' or 'repelled',size=a.size,hits=a.hits or 0,damage=a.damage or 0,
+  local outcome=a.operation and 'attacked' or trip.refused and 'refused' or 'repelled'
+  note(a,{ended=tick,outcome=outcome,size=a.size,hits=a.hits or 0,damage=a.damage or 0,
     destroyed=a.destroyed or false,survivors=math.max(0,a.size-deaths)})
   close(s,a,tick)
 end
@@ -215,15 +235,20 @@ function assault.update(s,tick,rules,nursery)
       elseif tick-card.seen>bases.report_ticks then cancel(s,a,tick,'stale')
       else
         if not (a.nest.valid and a.nest.active) then a.nest=living_members(s,base)[1] end
-        card.assault_until=a.started+unit_group.max_group_gathering_time+recur_ticks
-        local count=free(s,a,tick,rules,claimed,cache)
+        local count,units=free(s,a,tick,rules,claimed,cache)
+        -- The window holds through the longest gathering, the muster and the
+        -- march, and 1,800 ticks for the operation model to choose it.
+        local length=math.sqrt((a.nest.position.x-a.report.position.x)^2+(a.nest.position.y-a.report.position.y)^2)
+        local march=#units>0 and math.ceil(length/deadlines.pace(units)) or 0
+        card.assault_until=a.started+unit_group.max_group_gathering_time+muster_ticks+march+recur_ticks
         local eggs=brood.assault_eggs(id)
         if a.state=='gathering' then
           local credits=storage.fed_director.credits-reserved
-          breed(s,a,tick,rules,count,eggs,rules.saving_limit or 0,nursery,credits)
+          -- No breeding while the colony holds to defense, as for all brood.
+          if not rules.defense_only then breed(s,a,tick,rules,count,eggs,rules.saving_limit or 0,nursery,credits) end
           credits=storage.fed_director.credits-reserved
           eggs=brood.assault_eggs(id)
-          a.count,a.goal=count,target_size(s,a,rules,count,eggs,nursery,credits)
+          a.count,a.goal=count,target_size(s,a,tick,rules,count,eggs,nursery,credits)
           local gathered=tick-a.started
           local full=eggs==0 and count>=a.goal
           -- Full at its floor it goes after the minimum gathering time; at
@@ -231,12 +256,15 @@ function assault.update(s,tick,rules,nursery)
           -- bank and brood room may never reach seven early in a game).
           local reachable=math.max(1,math.min(a.floor,a.goal))
           local late=gathered>=unit_group.max_group_gathering_time
-          if gathered>=unit_group.min_group_gathering_time and ((full and count>=a.floor) or (late and count>=reachable)) then
+          -- Ready only while the held window still takes the muster and the march.
+          local window=math.min(card.assault_until,card.seen+bases.report_ticks)
+          if gathered>=unit_group.min_group_gathering_time and tick+muster_ticks+march<=window
+              and ((full and count>=a.floor) or (late and count>=reachable)) then
             a.state,a.ready,a.floor=('ready'),tick,math.min(a.floor,count)
             funnel.count('assaults_ready',1,'lead')
           elseif late and eggs==0 then cancel(s,a,tick,'expired')
           end
-        elseif tick>a.started+unit_group.max_group_gathering_time+recur_ticks then cancel(s,a,tick,'expired')
+        elseif tick>card.assault_until then cancel(s,a,tick,'expired')
         else a.count=count end
         reserved=reserved+count+eggs
       end
@@ -249,6 +277,9 @@ end
 function assault.consider(s,tick,rules)
   if not rules.model_missions or rules.defense_only or (rules.saving_limit or 0)<1 then return end
   local root=storage.fed_assaults or {bases={},next_after={}}
+  for _,id in ipairs(ordered.keys(root.next_after)) do
+    if tick>=root.next_after[id] then root.next_after[id]=nil end
+  end
   for _,id in ipairs(ordered.keys(s.bases or {})) do
     local base=s.bases[id]
     local members=living_members(s,base)
