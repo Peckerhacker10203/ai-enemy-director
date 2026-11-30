@@ -75,6 +75,10 @@ class RolePaletteTests(unittest.TestCase):
         found = self.failures('"#2d363d","#1f2429"', '"#2d363d","#303030"')
         self.assertNotIn("FAIL tier 5 tint1", "\n".join(found))
 
+    def test_an_accent_on_a_vanilla_tint(self):
+        found = self.failures('"#27231e",accent="#ad7e2d"', '"#27231e",accent="#cc7300"')
+        self.assertIn("FAIL accent against vanilla: runner accent #cc7300 - small-spitter", "\n".join(found))
+
     def test_icons_alike_on_one_picture(self):
         found = self.failures('"#1f2429",accent="#4a5661"', '"#1f2429",accent="#ccdadd"')
         clash = [line for line in found if line.startswith("FAIL icons sharing __base__/graphics/icons/big-biter.png:")]

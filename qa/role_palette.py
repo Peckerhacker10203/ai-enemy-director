@@ -252,6 +252,12 @@ def failures(roles_path=ROLES, fixture_path=FIXTURE, factorio_data=None):
             found.append(f"FAIL tier 5 tint1: {role} {by_tier[5]} has L* {lab(rgb(by_tier[5]))[0]:.4f} > {DARK}")
     for first, second in itertools.combinations(sorted(accents.items()), 2):
         check("tier-5 accents", (f"{first[0]} accent", first[1]), (f"{second[0]} accent", second[1]), APART)
+    # Every accent against vanilla but the normal spitter's, which is the
+    # vanilla small spitter's own tint by design (design 5.4.1).
+    for role, accent in sorted(accents.items()):
+        if role != "spitter":
+            for unit, tint in sorted(vanilla.items()):
+                check("accent against vanilla", (f"{role} accent", accent), (unit, tint), APART)
     found += icon_failures(built_icons(roles_path), accents)
     return found
 
