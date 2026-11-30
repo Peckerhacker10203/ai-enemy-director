@@ -685,6 +685,14 @@ do
   for _,c in ipairs(w.book.cards) do c.seen=-2000 end
   w.step(200)
   assert(not w.assault(),'an assault started on cards too old for its gathering, muster and march')
+  -- A base whose weakest approach is unguarded (west, no seen turret, no
+  -- guns at the goal) sends it as an ordinary lead and starts no assault.
+  w=world{credits=20,free=4}
+  local open=w.card(5005,-150,0,1)
+  open.guns=0
+  table.insert(w.book.cards,open)
+  w.step(200)
+  assert(not w.assault(),'an assault started while the weakest approach is unguarded')
 end
 print('PASS an assault starts only on a card that still holds its gathering, muster and march, the freshest of the sector')
 

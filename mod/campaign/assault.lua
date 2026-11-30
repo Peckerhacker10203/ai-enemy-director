@@ -377,7 +377,10 @@ function assault.consider(s,tick,rules)
         local muster,march=lead_ticks(w.nest,w.final_position and w.position,w.report.position,units)
         return tick+game.map_settings.unit_group.min_group_gathering_time<=last_tick(card,tick,game.map_settings.unit_group,muster,march)
       end
-      local v,exposure=intel.weakest_approach(s,members[1],tick,rules,holds)
+      -- Only a base whose weakest approach lies in seen fire assaults; an
+      -- unguarded one goes as an ordinary lead.
+      local v,exposure=intel.weakest_approach(s,members[1],tick,rules)
+      if v and exposure>0 then v,exposure=intel.weakest_approach(s,members[1],tick,rules,holds) else v=nil end
       if v then v,exposure=intel.sector_approach(s,members[1],tick,rules,contacts.sector(v.report.position),holds) end
       if v and colonies.raid_allowed(v.nest,tick,rules) then
         root=state()
