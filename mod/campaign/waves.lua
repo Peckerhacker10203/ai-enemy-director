@@ -568,14 +568,19 @@ local function check(wave,tick)
   local s=storage.fed_combat
   notes.observe(s,wave,tick)
   notes.deliver(s,wave,tick)
-  -- Stale: finished without a command, or 3,600 ticks without a completed order
-  -- since the last completion or the last stale verdict. Only a completion
-  -- resets the count, so a wave stale twice in a row had none in between.
-  -- A fighting group (state attacking_target or attacking_distraction, the
-  -- engine's state of the wave itself) is not stale until 18,000 ticks.
+  -- Stale: finished without a command, or 3,600 ticks with neither a
+  -- completed order nor a visit that saw the group fight (state
+  -- attacking_target or attacking_distraction, the engine's state of the wave
+  -- itself), counted since the last completion or the last stale verdict.
+  -- Inside one attack_area the group passes through moving between targets,
+  -- so a seen fight refreshes this quiet clock. No completed order for
+  -- 18,000 ticks makes a wave stale in any state. Only a completion resets
+  -- the count, so a wave stale twice in a row had none in between.
+  if g.state==defines.group_state.attacking_target or g.state==defines.group_state.attacking_distraction then
+    wave.fought=tick
+  end
   local quiet=math.max(wave.completed,wave.stale_tick or wave.completed)
-  local fighting=g.state==defines.group_state.attacking_target or g.state==defines.group_state.attacking_distraction
-  if (g.state==defines.group_state.finished and not g.command) or (tick-quiet>=STALE and not fighting)
+  if (g.state==defines.group_state.finished and not g.command) or tick-math.max(quiet,wave.fought or quiet)>=STALE
       or tick-quiet>=STALE_CEILING then
     wave.stale,wave.stale_tick=wave.stale+1,tick
     if wave.phase=='home' then return waves.dissolve(wave,'home_unreachable') end

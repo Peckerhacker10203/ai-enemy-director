@@ -564,6 +564,31 @@ do
 end
 print('PASS a fighting wave is not stale until 18,000 ticks without a completed order')
 
+-- Ruling T9-I2b: inside one attack_area the group passes through moving
+-- between targets. A poll visit that sees the fight refreshes the quiet
+-- clock, so a wave alternating attacking and moving for 6,000 ticks without
+-- a completion stays; 3,600 ticks after the last seen fight it is stale.
+do
+  reset()
+  book({card(53,200,0)},{gun(1,180,0)})
+  local g=vanilla(5,0,3)
+  local wave=gathered(g,0)
+  arrive(g,100)
+  complete(g,3600)
+  assert(wave.phase=='dispatched')
+  for tick=3615,3600+6000,15 do
+    g.state=math.floor(tick/600)%2==0 and defines.group_state.attacking_target or defines.group_state.moving
+    waves.poll(tick,{})
+  end
+  assert(wave.phase=='dispatched' and wave.stale==0,'a wave between the targets of its fight was sent home')
+  g.state=defines.group_state.moving
+  for tick=9615,9600+3585,15 do waves.poll(tick,{}) end
+  assert(wave.stale==0,'a wave went stale before 3,600 ticks after its last seen fight')
+  waves.poll(9600+3600,{})
+  assert(wave.stale==1 and wave.phase=='home','3,600 ticks after the last seen fight the wave was not stale')
+end
+print('PASS a seen fight refreshes the quiet clock; 3,600 ticks after the last one the wave is stale')
+
 -- Fix round 1 (M1): a wave that took a casualty on its trail march and then
 -- staged regroups when half its dispatch slots die within 1,200 ticks of the
 -- first casualty of its real dispatch.
