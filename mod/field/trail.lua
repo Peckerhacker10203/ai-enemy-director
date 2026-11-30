@@ -37,7 +37,7 @@ local slack=1e-6
 
 -- The planned route: twelve legs out and the same trail back.
 trail.route=2*max_legs*leg
-local budget_ticks=deadlines.at(trail.route,scout_speed,0)
+local budget_ticks=deadlines.at(trail.route,deadlines.group_pace(scout_speed),0)
 trail.label=string.format("Send a scout along rising pollution, up to %d tiles, about %d s; 1 recon credit",
   max_legs*leg,math.floor(budget_ticks/60))
 trail.escort_label=string.format("Send a scout with up to %d escorts along the lost route; 1 recon credit and escort units",
@@ -773,12 +773,12 @@ function trail.return_home(op,unit,reason)
 end
 
 -- The walk home along the trail would end the mission budget: the deadline
--- less a 600-tick reserve. The party walks at its slowest member's speed.
+-- less a 600-tick reserve. The party walks at its group pace.
 local function spent(op,t,unit,tick)
   local path={unit.position}
   for i=#t.legs,1,-1 do path[#path+1]=t.legs[i] end
   path[#path+1]=op.origin
-  return tick+deadlines.length(path)/deadlines.slowest(op.group.members)*return_slack+return_margin>=op.deadline-reserve
+  return tick+deadlines.length(path)/deadlines.pace(op.group.members)*return_slack+return_margin>=op.deadline-reserve
 end
 
 -- One step of a trail scout, after intelligence has filed what it sees. On

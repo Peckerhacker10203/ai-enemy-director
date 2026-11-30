@@ -206,7 +206,7 @@ do
   assert(op.group.command.distraction==defines.distraction.none,'the escort may be distracted into a fight')
   local t=op.field_notes.trail
   assert(t.sent.heading==30 and t.margin==8,'the escort did not leave along the lost route')
-  equal(op.deadline,missions.deadline(trail.route,.2,600),'the escort walks at its slowest member')
+  equal(op.deadline,600+math.ceil(trail.route/(.2*.5)*1.4)+600,'the escort walks at the group pace of its slowest member')
   local account=storage.fed_director
   local credits,recon=account.credits,account.recon_credits
   assert(budget.book_recon(account,id,1,offer,count-1),'the escort was not booked')
@@ -247,12 +247,12 @@ do
   equal(count,3,'escorts sized by the bank')
   assert(budget.book_recon(storage.fed_director,id,1,offer,count-1) and storage.fed_director.credits==0,
     'the booking refused a group that formed')
-  -- The escort's budget counts the walk home at its slowest member's speed:
-  -- 140 tiles out at tick 4,980 leave time at the scout's own speed, not at
-  -- the escorts'.
+  -- The escort's budget counts the walk home at the group pace of its
+  -- slowest member: 140 tiles out at tick 9,600 leave time at the scout's
+  -- own pace, not at the escorts'.
   op=small.s.missions[id]
   op.scout.position=point(140)
-  assert(missions.update(small.s,4980,offer)[id],'the escort ended on its budget check')
+  assert(missions.update(small.s,9600,offer)[id],'the escort ended on its budget check')
   equal(op.field_notes.trail.ended,'budget','the escort did not turn home on its slowest member')
 end
 print('PASS the escort is one group of scout and ordinary units; only the scout carries notes')

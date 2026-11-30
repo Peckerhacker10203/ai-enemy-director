@@ -562,7 +562,7 @@ local function within_window(op,tick)
   if op.attack_started then return tick-op.attack_started<=OPERATION_TICKS end
   if op.battle and op.battle.muster then return true end
   op.travel_deadline=op.travel_deadline or deadlines.at(deadlines.length{op.group.position,op.destination},
-    deadlines.slowest(op.group.members),tick)
+    deadlines.pace(op.group.members),tick)
   return tick<=op.travel_deadline
 end
 

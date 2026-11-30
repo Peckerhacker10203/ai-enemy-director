@@ -82,7 +82,7 @@ local function fixture(field)
     valid=true,active=true,prototype={vision_distance=40,speed=.3},health=15}
   local spec={source="intel",kind="trail",nest=n,position=point(0),id="trail:40:scent",pursuit="trail:40",limit=1}
   local op={id=1,nest=n,spec=spec,origin=n.position,started=0,cost=1,scout=u,group={valid=true,members={u}},
-    deadline=deadlines.at(trail.route,.3,0)}
+    deadline=deadlines.at(trail.route,deadlines.group_pace(.3),0)}
   observer=u
   local start=intel.begin(s,op,0)
   observer=nil
@@ -224,13 +224,14 @@ do
 end
 print("PASS a trail blocked by terrain turns home")
 
--- The budget: elapsed + trail / speed x 1.25 + 300 >= deadline - 600 turns the scout home.
+-- The budget: elapsed + trail / group pace x 1.25 + 300 >= deadline - 600 turns the scout home.
+-- A lone 0.30 scout walks at a group pace of 0.15 tiles/tick.
 do
   for _,row in ipairs{{820,"out"},{821,"back"}} do
     local s,u,op=fixture()
-    op.deadline=2000
+    op.deadline=2279
     reach(s,op,u,1)
-    -- At the second leg end the trail home is 67 tiles: 67/0.3*1.25+300 = 579.2 ticks.
+    -- At the second leg end the trail home is 67 tiles: 67/0.15*1.25+300 = 858.4 ticks.
     reach(s,op,u,row[1])
     equal(op.field_notes.stage,row[2],"stage at tick "..row[1])
     if row[2]=="back" then equal(op.field_notes.trail.ended,"budget","reason") end
@@ -383,7 +384,7 @@ do
   far.position=point(3)
   local v=trails(w,w.nest,200)[1]
   assert(v and v.id=='trail:'..w.nest.unit_number..':scent' and v.limit==1,"the trail lost its identity")
-  equal(v.label,"Send a scout along rising pollution, up to 384 tiles, about 69 s; 1 recon credit","trail label")
+  equal(v.label,"Send a scout along rising pollution, up to 384 tiles, about 129 s; 1 recon credit","trail label")
   w.scout(w.plain,303)
   equal(#trails(w,w.plain,200),0,"a nest outside the scent list offered a trail")
   local easy=world('easy')
@@ -402,7 +403,8 @@ do
   assert(id and count==1,"the trail did not launch")
   local op=w.s.missions[id]
   assert(op.scout==u and u.commandable.parent_group==op.group,"the trail did not take the stocked scout")
-  equal(op.deadline,deadlines.at(trail.route,.3,200),"trail deadline")
+  -- Twelve legs out and back, 768 tiles at the group pace 0.15: 7,168 ticks + 600.
+  equal(op.deadline,200+7768,"trail deadline")
   assert(op.field_notes.trail and near(op.destination,point(35)),"the first leg does not lead up the gradient")
   assert(#brood.scouts(w.nest)==0,"a scout in a party was still offered")
   missions.wounded(w.s,u)

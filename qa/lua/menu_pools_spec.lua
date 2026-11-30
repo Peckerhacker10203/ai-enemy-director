@@ -486,6 +486,16 @@ do
   local count=fronts.lead_capacity(nil,spec,0,{},{})
   fronts.capacity=capacity
   assert(count==6,'a slow unit that would not march rejected the lead: '..count)
+  -- The march is timed at the group pace: 150 tiles at half of 0.3 take
+  -- 1,000 ticks after the 90-tick muster, not 500.
+  fronts.capacity=function() return 6,{fast,fast,fast,fast,fast,fast} end
+  spec.fresh_until=1089
+  local late=fronts.lead_capacity(nil,spec,0,{},{})
+  spec.fresh_until=1090
+  local timely=fronts.lead_capacity(nil,spec,0,{},{})
+  fronts.capacity=capacity
+  assert(late==0,'a lead that arrives after its window at the group pace was offered: '..late)
+  assert(timely==6,'a lead that arrives within its window at the group pace was rejected: '..timely)
 end
 print('PASS lead capacity counts the travel of the units that march')
 

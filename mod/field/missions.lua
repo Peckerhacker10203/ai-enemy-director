@@ -137,7 +137,7 @@ local function schedule(op,from,departure,tick)
     if op.spec.final_position then path[#path+1]=op.spec.final_position end
   end
   path[#path+1]=op.origin
-  op.deadline=missions.deadline(deadlines.length(path),deadlines.slowest(op.group.members),tick)
+  op.deadline=missions.deadline(deadlines.length(path),deadlines.pace(op.group.members),tick)
 end
 
 -- A party led by a stocked scout forms only with the scout in it; the scout
@@ -255,7 +255,7 @@ function missions.launch(s,spec,rules,tick)
   else walk(op,departure) end
   -- A muster keeps its own deadline; the march is scheduled when it ends. A
   -- trail plans its whole route: twelve legs out and the trail back.
-  if kinds.follows_trail(spec.kind) then op.deadline=missions.deadline(trail.route,deadlines.slowest(group.members),tick)
+  if kinds.follows_trail(spec.kind) then op.deadline=missions.deadline(trail.route,deadlines.pace(group.members),tick)
   elseif not large then schedule(op,op.origin,departure,tick) end
   if lead then
     funnel.count("leads_mustered",1,"lead")

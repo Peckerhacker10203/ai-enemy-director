@@ -5,6 +5,7 @@ local colonies=require("campaign.colonies")
 local brood=require("campaign.brood")
 local assembly=require('campaign.assembly_point')
 local bases=require('field.bases')
+local deadlines=require('field.deadlines')
 local front={}
 
 function front.enabled(rules)
@@ -148,9 +149,7 @@ local function travel_ticks(spec,units)
   local from=spec.nest.position
   local length=math.sqrt(distance(from,spec.position))
   if spec.final_position then length=length+math.sqrt(distance(spec.position,spec.final_position)) end
-  local speed=math.huge
-  for _,unit in ipairs(units) do speed=math.min(speed,unit.prototype.speed or .1) end
-  return math.ceil(length/math.max(.001,speed))
+  return math.ceil(length/deadlines.pace(units))
 end
 
 -- A lead is a raid of normal capacity that must arrive within the window

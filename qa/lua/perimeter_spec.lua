@@ -76,7 +76,7 @@ local function fixture(field,routes)
     valid=true,active=true,prototype={vision_distance=40,speed=.3},health=15}
   local spec={source="intel",kind="trail",nest=n,position=point(0),id="trail:40:scent",pursuit="trail:40",limit=1}
   local op={id=1,nest=n,spec=spec,origin=n.position,started=0,cost=1,scout=u,group={valid=true,members={u}},
-    deadline=deadlines.at(trail.route,.3,0)}
+    deadline=deadlines.at(trail.route,deadlines.group_pace(.3),0)}
   observer=u
   local start=intel.begin(s,op,0)
   observer=nil
@@ -454,7 +454,7 @@ local function return_ticks(op,u)
   local path={u.position}
   for i=#t.legs,1,-1 do path[#path+1]=t.legs[i] end
   path[#path+1]=op.origin
-  return deadlines.length(path)/.3*1.25+300
+  return deadlines.length(path)/deadlines.group_pace(.3)*1.25+300
 end
 -- A deadline the budget check at the given tick finds spent.
 local function spent_at(op,u,tick) op.deadline=tick+math.floor(return_ticks(op,u))+600 end

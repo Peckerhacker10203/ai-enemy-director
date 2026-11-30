@@ -36,21 +36,27 @@ package.loaded['field.intelligence']=setmetatable({eligible=function() return tr
 package.loaded['campaign.colonies']={observe=function() end,deliver=function() end,raid_allowed=function() return true end}
 local missions=require('field.missions')
 
--- The formula: a 300-tile round trip at speed 0.2 takes 1,500 ticks, with
+-- The formula: a 300-tile round trip at a pace of 0.2 takes 1,500 ticks, with
 -- 40% slack and a 600-tick margin 2,700. No trip gets more than 18,000.
 assert(missions.deadline(300,.2,0)==2700)
 assert(missions.deadline(300,.2,1000)==3700)
 assert(missions.deadline(5000,.1,100)==18100,'a very long trip is capped at 18,000 ticks')
+-- The engine walks a group at half its slowest member's speed (measured), so
+-- a party's pace is half that speed: a lone 0.30 scout walks 0.15 tiles/tick.
+local deadlines=require('field.deadlines')
+assert(deadlines.group_pace(.3)==.15,'the group pace of a 0.30 scout is not 0.15')
+assert(deadlines.pace{{prototype={speed=.3}},{prototype={speed=.2}}}==.1,'a party walks at the group pace of its slowest member')
 
 -- A mission's deadline covers its planned straight legs, out and home, at
--- the slowest member's speed; it replaces the fixed 3,600-tick limit. A
--- living scout that runs out of time no longer marks its frontier overdue.
+-- the group pace of its slowest member; it replaces the fixed 3,600-tick
+-- limit. A living scout that runs out of time no longer marks its frontier
+-- overdue.
 do
   local rules={recruit_limit=1,difficulty='medium'}
   local spec={source='intel',kind='scout',id='far',nest=nest,position={x=300,y=0},limit=1}
   local id=missions.launch(s,spec,rules,1000)
   local op=s.missions[id]
-  assert(op.deadline==1000+math.ceil(600/.2*1.4)+600,'a 600-tile round trip at speed 0.2 gets 4,800 ticks')
+  assert(op.deadline==1000+math.ceil(600/.1*1.4)+600,'a 600-tile round trip of a 0.2 unit gets 9,000 ticks')
   courier.position={x=150,y=0}
   assert(missions.update(s,1000+3600,rules)[id],'a long trip outlives the old fixed 3,600 ticks')
   assert(missions.update(s,op.deadline-1,rules)[id])
@@ -62,7 +68,7 @@ do
   courier_speed=.3
   spec={source='intel',kind='lead',id='via',nest=nest,position={x=100,y=0},final_position={x=100,y=100},limit=1}
   id=missions.launch(s,spec,rules,2000)
-  assert(s.missions[id].deadline==2000+math.ceil((200+math.sqrt(20000))/.3*1.4)+600,
+  assert(s.missions[id].deadline==2000+math.ceil((200+math.sqrt(20000))/.15*1.4)+600,
     'an approach leg to the final position counts toward the planned path')
   missions.suspend(s,2100)
   -- A mission saved before deadlines were planned has none. The migration
@@ -105,7 +111,7 @@ do
   end
   member.position={x=1,y=40}
   assert(missions.update(s,1150,rules)[op.id] and not op.battle.muster and g.command.destination.x==81)
-  assert(op.deadline==1150+math.ceil((80+math.sqrt(81^2+40^2))/.2*1.4)+600,
+  assert(op.deadline==1150+math.ceil((80+math.sqrt(81^2+40^2))/.1*1.4)+600,
     'the march is scheduled from the muster point when the muster ends')
   member.position={x=40,y=40}
   assert(missions.update(s,2000,rules)[op.id],'the lead still marches past a deadline that counted the muster')
@@ -172,8 +178,8 @@ do
 end
 
 -- Before its first attack command an operation walks under a travel window:
--- the outbound distance at the slowest member's speed, with the mission slack
--- and margin.
+-- the outbound distance at the group pace of its slowest member, with the
+-- mission slack and margin.
 do
   local factory=f.entity('assembling-machine','assembling-machine-2',61,0,f.player)
   local member,g=walker(1,0)
@@ -186,7 +192,7 @@ do
   assert(orders.apply_order(op,1,{side,base},side.id,0) and not op.attack_started)
   s.operations[op.id]=op
   combat.update(10,rules)
-  assert(op.travel_deadline==10+math.ceil(60/.2*1.4)+600,'the travel window covers the outbound distance')
+  assert(op.travel_deadline==10+math.ceil(60/.1*1.4)+600,'the travel window covers the outbound distance')
   assert(op.attack_started==10 and g.command.target==factory,'the attack command then opens the attack window')
   local late=f.entity('assembling-machine','assembling-machine-2',61,8,f.player)
   local member2,g2=walker(1,8)
@@ -204,9 +210,9 @@ do
   s.operations[op.id]=nil
 end
 -- A recall is judged by its own return window: from where the group stands to
--- its home tile at the slowest member's speed. A raid 250 tiles out that
--- retreats walks home past 900 ticks and past its attack window, and fails
--- its return only when that window ends.
+-- its home tile at the group pace of its slowest member. A raid 250 tiles out
+-- that retreats walks home past 900 ticks and past its attack window, and
+-- fails its return only when that window ends.
 do
   local factory=f.entity('assembling-machine','assembling-machine-2',254,0,f.player)
   local member,g=walker(250,0)
@@ -219,12 +225,12 @@ do
   s.operations[op.id]=op
   local back={phase='retreat',id='retreat',point={x=0,y=0}}
   assert(orders.apply_order(op,op.generation+1,{back},back.id,3000))
-  assert(op.battle.return_by==3000+math.ceil(250/.2*1.4)+600,'the return window does not cover the walk home')
-  for _,tick in ipairs{3800,3901,5349} do
+  assert(op.battle.return_by==3000+math.ceil(250/.1*1.4)+600,'the return window does not cover the walk home')
+  for _,tick in ipairs{3800,3901,5350,7099} do
     combat.update(tick,rules)
     assert(s.operations[op.id],'the retreat ended before its return window at tick '..tick)
   end
-  combat.update(5350,rules)
+  combat.update(7100,rules)
   assert(not s.operations[op.id] and notes[#notes]:find('End: return failed.',1,true),
     'a recall past its return window did not end as a failed return')
 end

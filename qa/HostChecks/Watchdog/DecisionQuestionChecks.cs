@@ -30,7 +30,7 @@ internal static class DecisionQuestionChecks
             options.Remove(coordinator);
         }
         // Phase 1 reconnaissance and scout breeding beside a raid comparison keep the industry question.
-        const string trail = "Send a scout along rising pollution, up to 384 tiles, about 69 s; 1 recon credit";
+        const string trail = "Send a scout along rising pollution, up to 384 tiles, about 129 s; 1 recon credit";
         options.Add("trail:7:scent", trail);
         options.Add("incubate-scout", "Breed 2 scouts for 2 recon credits in 10 s");
         Check(comparison, compare: true);
