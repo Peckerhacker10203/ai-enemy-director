@@ -78,7 +78,6 @@ function world.get()
     difficulty = settings.global['fed-difficulty'].value,
     native_map_pacing = settings.global['fed-native-map-pacing'] and settings.global['fed-native-map-pacing'].value or false,
     economy = read_economy(),
-    siege_trial = settings.global['fed-siege-trial'] and settings.global['fed-siege-trial'].value or false,
     dynamic_pauses = settings.global['fed-dynamic-pauses'].value,
     feints = settings.global['fed-feints'].value,
     experience = settings.global['fed-experience'].value,

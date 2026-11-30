@@ -73,4 +73,3 @@ for i,option in ipairs(require('campaign.wave_settings')) do
   }
 end
 data:extend(wave_settings)
-require('campaign.brood_settings')
