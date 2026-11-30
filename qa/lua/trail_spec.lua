@@ -551,10 +551,11 @@ do
     defines.group_state=defines.group_state or {moving=1,finished=4}
     defines.behavior_result=defines.behavior_result or {fail=1,success=2,deleted=3}
   end
-  local function homebound(w)
+  local function homebound(w,offered)
     engine_states()
     local u=w.scout(w.nest,3)
-    local id=assert(missions.launch(w.s,trails(w,w.nest,200)[1],w.rules,200),'the trail did not launch')
+    local v=offered and offered(w) or trails(w,w.nest,200)[1]
+    local id=assert(missions.launch(w.s,v,w.rules,200),'the '..v.kind..' did not launch')
     local op=w.s.missions[id]
     local t=op.field_notes.trail
     t.legs={point(32),point(64),point(96),point(128)}
@@ -622,6 +623,25 @@ do
   assert(not idle(w,op,1059),'a trail party was walked again 59 ticks after its last idle walk')
   command=idle(w,op,1060)
   assert(command and command.destination.x==64,'a trail party stood without a command 60 ticks after its last idle walk')
+  -- An escort party, offered after two close losses, walks again the same way.
+  local function escort(w)
+    for _=1,4 do w.f.guard(w.nest,'small-biter') end
+    w.rules.recruit_limit=6
+    local sector=require('field.contact_map').sector(w.nest.position)
+    require('field.bases').book(w.s,w.nest).lost_routes={{heading=30,sector=sector,seen=150},{heading=0,sector=sector,seen=100}}
+    for _,v in ipairs(intel.propose(w.s,w.nest,200,w.rules)) do if v.kind=='escort' then return v end end
+    error('no escort was offered after two close losses')
+  end
+  w=world('hard')
+  u,op=homebound(w,escort)
+  assert(op.spec.kind=='escort' and #op.group.members>1,'the escort party did not form')
+  op.approaches=3
+  op.group.position,u.position=point(64+12),point(64+17)
+  command=idle(w,op,1000)
+  assert(command and command.destination.x==64,'an escort party stood without a command')
+  assert(not idle(w,op,1059),'an escort party was walked again 59 ticks after its last idle walk')
+  command=idle(w,op,1060)
+  assert(command and command.destination.x==64,'an escort party stood without a command 60 ticks after its last idle walk')
   -- A short scouting party that stands without an order is left to its own
   -- arrival rules: no idle walk.
   w=world('hard')
