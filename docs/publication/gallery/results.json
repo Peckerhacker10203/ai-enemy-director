@@ -1,5 +1,5 @@
 {
-  "models": "Dual mode on the GPU: Liquid d1-2B for operations, Laya 421M for tactics; Mother Brain off",
+  "models": "Default and megabase runs: Dual mode on the GPU, Liquid d1-2B for operations, Laya 421M for tactics; Mother Brain off. The performance rounds ran without models.",
   "default": {
     "map": "Default outpost test, seed 113811, 108,000 ticks at speed 8",
     "measure": "paid objective hits: hits by groups the colony paid for on the objective they were sent against",
@@ -28,7 +28,7 @@
   "performance": {
     "engine": "2.1.25",
     "map": "the megabase",
-    "measure": "whole update per tick, Director arm minus vanilla arm, four rounds of 1,200 ticks, game mod only",
+    "measure": "whole update per tick in benchmark mode, Director arm minus vanilla arm, four rounds of 1,200 ticks, game mod only without the host (no model decisions)",
     "releases": [
       {"release": "0.20.21", "vanilla_mean_ms": 22.514, "director_minus_vanilla_ms": [0.746, 0.28, -0.031, -1.419]},
       {"release": "0.11.21", "vanilla_mean_ms": 22.063, "director_minus_vanilla_ms": [0.202, 0.298, 0.107, -0.121]}

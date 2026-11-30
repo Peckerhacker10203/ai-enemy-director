@@ -298,7 +298,7 @@ def signed(value):
 
 def results(data):
     image, d = panel("Release measurements",
-                     "Final runs of 0.20.20 and 0.20.21 with both local models, beside earlier runs of the previous release.")
+                     "Final 0.20 runs beside earlier 0.11 runs: maps with both local models, cost without the host.")
     plate(d, (29, 205, 693, 690), RECESS, recessed=True)
     text(d, 50, 233, "Default map · paid objective hits", 25, weight="SemiBold", color=AMBER)
     swatch(d, 50, 268, CURRENT, "0.20, this release")
@@ -368,11 +368,11 @@ def results(data):
     def at(ms):
         return centre + ms / span * (right - left) / 2
 
-    d.line((centre, 540, centre, 606), fill=LIGHT, width=2)
+    d.line((centre, 536, centre, 598), fill=LIGHT, width=2)
     for ms, label in ((-1, "−1 ms"), (0, "vanilla"), (1, "+1 ms")):
-        d.line((at(ms), 600, at(ms), 606), fill=LIGHT, width=2)
-        text(d, at(ms), 620, label, 17, color=SUBTLE, anchor="mm")
-    y = 558
+        d.line((at(ms), 592, at(ms), 598), fill=LIGHT, width=2)
+        text(d, at(ms), 611, label, 17, color=SUBTLE, anchor="mm")
+    y = 552
     for row, color in zip(cost["releases"], (CURRENT, PREVIOUS)):
         rounds = row["director_minus_vanilla_ms"]
         mean = sum(rounds) / len(rounds)
@@ -382,11 +382,12 @@ def results(data):
         for end in (mean - sd, mean + sd):
             d.line((at(end), y - 7, at(end), y + 7), fill=color, width=2)
         d.ellipse((at(mean) - 6, y - 6, at(mean) + 6, y + 6), fill=color, outline=RECESS, width=2)
-        y += 30
+        y += 28
     vanilla = min(row["vanilla_mean_ms"] for row in cost["releases"])
-    for i, line in enumerate(wrap("Director minus vanilla, whole update: mean ± sd of four 1,200-tick rounds. "
-                                  f"Vanilla itself takes about {vanilla:.0f} ms per tick.", 17, 500)):
-        text(d, 730, 648 + 21 * i, line, 17, color=SUBTLE)
+    for i, line in enumerate(wrap("Director minus vanilla, whole update, game mod only without the host: mean ± sd "
+                                  f"of four 1,200-tick rounds. Vanilla itself takes about {vanilla:.0f} ms per tick.",
+                                  17, 500)):
+        text(d, 730, 634 + 20 * i, line, 17, color=SUBTLE)
     image.save(GALLERY / "results.png", optimize=True)
 
 
