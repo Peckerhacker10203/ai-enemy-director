@@ -35,6 +35,24 @@ MEGA_DIAGNOSTICS = Path(__file__).with_name("paired-megabase-diagnostics.lua")
 MARKER = b"\n-- PAIRED CAMPAIGN OBSERVER\n"
 
 
+def native_finishes(diagnostics):
+    """Each native group finish near the outpost: a group still valid when it finishes gathering attacks; one
+    the engine dissolves at that moment arrives invalid and does not. Records from before this rule hold valid
+    groups only."""
+    return [dict(tick=e["tick"], attack=e.get("valid", True), members=e.get("members"))
+            for e in (diagnostics or {}).get("group_events", [])
+            if e["event"] == "finished_gathering" and not e.get("script_driven")]
+
+
+def native_attack_line(finishes):
+    """The report's verdict on the native attacks at their finish, read beside the paid hits."""
+    if not finishes:
+        return "native attack at finish: no (no native group finished gathering)"
+    return "native attack at finish: " + ", ".join(
+        f"{'yes' if f['attack'] else 'no'} (tick {f['tick']}" + (f", {f['members']} members)" if f["attack"] else ", dissolved)")
+        for f in finishes)
+
+
 def ports(kind, count):
     with ExitStack() as opened:
         sockets = [opened.enter_context(socket.socket(socket.AF_INET, kind)) for _ in range(count)]
@@ -389,6 +407,8 @@ def run(args):
                 key = "megabase_diagnostics" if name == "paired-megabase.json" else "standard_diagnostics"
                 cfg[key] = await_output(out, server, name, 30,
                                                            finished=lambda d: d.get("complete") is True)
+                if key == "standard_diagnostics":
+                    cfg["native_finishes"] = native_finishes(cfg[key])
         log = (out / "game.log").read_text(errors="replace")
         cfg["loaded_mods"] = sorted(re.findall(r"(?m)^\s*[\d.]+ Checksum of ([^:\n]+): \d+\s*$", log))
         expected = ["base", "factorio-enemy-director"] if mod_loaded else ["base"]
@@ -436,6 +456,9 @@ def run(args):
             cfg["observed_ups_after_warmup"] = (warm[-1]["ticks"] - warm[0]["ticks"]) / delta
         write_json(out / "result.json", cfg)
         print(args.arm, cfg.get("success"), cfg.get("error", ""), flush=True)
+        if "native_finishes" in cfg:
+            hits = ((cfg.get("observations") or {}).get("director") or {}).get("paid_objective_hits")
+            print(f"paid hits: {hits}; {native_attack_line(cfg['native_finishes'])}", flush=True)
 
 
 def main():

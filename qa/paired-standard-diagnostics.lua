@@ -25,10 +25,17 @@ do
   local function group_event(e,kind)
     local d=storage.paired_extended
     local g=e.group
-    if not d or d.complete or not (g and g.valid and g.surface.name=="nauvis" and g.force.name=="enemy") then return end
+    if not d or d.complete then return end
+    -- A native group the engine dissolves as it finishes gathering arrives
+    -- already invalid: it does not attack. Its finish is recorded all the same.
+    if kind=="finished_gathering" and not (g and g.valid) then
+      d.group_events[#d.group_events+1]={tick=e.tick,event=kind,valid=false}
+      return
+    end
+    if not (g and g.valid and g.surface.name=="nauvis" and g.force.name=="enemy") then return end
     local dist=near(g.position,d.position)
     if dist>128 then return end
-    d.group_events[#d.group_events+1]={tick=e.tick,event=kind,id=g.unique_id,members=#g.members,
+    d.group_events[#d.group_events+1]={tick=e.tick,event=kind,valid=true,id=g.unique_id,members=#g.members,
       distance_to_gun=dist,script_driven=g.is_script_driven,state=label(defines.group_state,g.state)}
   end
   hook(defines.events.on_unit_group_created,function(e) group_event(e,"created") end)
