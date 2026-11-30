@@ -12,6 +12,15 @@ local state_names={}
 for name,value in pairs(defines.group_state) do state_names[value]=name end
 local result_names={}
 for name,value in pairs(defines.behavior_result) do result_names[value]=name end
+local command_names={}
+for name,value in pairs(defines.command) do command_names[value]=name end
+local function kinds(c)
+  local name=command_names[c.type]
+  if c.type~=defines.command.compound then return name end
+  local inner={}
+  for _,sub in ipairs(c.commands) do inner[#inner+1]=command_names[sub.type] end
+  return name..'('..table.concat(inner,',')..')'
+end
 
 local function variant() return script.test_arg end
 local function at(o,x,y) return {x=o.x+x,y=o.y+y} end
@@ -172,39 +181,31 @@ function p0_command.update(q,tick)
   if progress>=16 then
     q.m.final=snapshot(q.group)
     pass(q)
+    return
   end
   check(q,tick-q.commanded<3600,'the group did not move 16 tiles toward its destination in 3600 ticks')
 end
 
--- 2'. A wave the Director releases dissolves in place, with no set_autonomous():
--- within 600 ticks every former member is idle and in no group.
+-- 2'. A wave the Director releases dissolves, with no set_autonomous(): within
+-- 600 ticks every former member is idle and in no group. Three samples:
+-- destroy() after a walk away completes, destroy() while a walk is still
+-- running (dissolve in place), and destroy() after a walk home completes.
 -- is_script_driven is logged for the record only.
-local p0_release={needs=1,limit=10000,quiet=true}
-function p0_release.taken(q,group,_,tick)
+local function walk_out(q,group,tick,length)
   q.group=group
-  q.wave=group.unique_id
-  go_to(group,at(group.position,-24,0),4)
+  q.home=point(group.position)
+  go_to(group,at(group.position,-length,0),4)
   q.m.after_command=snapshot(group)
   q.commanded=tick
 end
-function p0_release.completed(q,event)
-  if q.released then return end
-  check(q,event.result==defines.behavior_result.success,'the walk before the release did not succeed')
+local function release(q,tick)
   q.units=by_unit_number(q.group.members)
   q.m.before_release=snapshot(q.group)
+  q.m.before_release.command=q.group.has_command and q.group.command and kinds(q.group.command) or 'none'
   q.group.destroy()
-  q.released=event.tick
-  q.m.released=event.tick-q.commanded
+  q.released=tick
+  q.m.released=tick-q.commanded
   q.m.group_valid_after_release=q.group.valid
-end
-local command_names={}
-for name,value in pairs(defines.command) do command_names[value]=name end
-local function kinds(c)
-  local name=command_names[c.type]
-  if c.type~=defines.command.compound then return name end
-  local inner={}
-  for _,sub in ipairs(c.commands) do inner[#inner+1]=command_names[sub.type] end
-  return name..'('..table.concat(inner,',')..')'
 end
 -- The former members by state: an idle unit is in no group and has no order
 -- other than the engine's own idle order, wander.
@@ -223,7 +224,7 @@ local function former(q)
   end
   return {alive=alive,in_a_group=grouped,busy=busy,orders=orders}
 end
-function p0_release.update(q,tick)
+local function dissolved(q,tick)
   if not q.released then
     check(q,q.group.valid,'the group became invalid before its release')
     check(q,tick-q.commanded<3600,'the walk before the release did not complete in 3600 ticks')
@@ -245,7 +246,48 @@ function p0_release.update(q,tick)
   check(q,tick-q.released<WAIT,'the former members were not all idle and out of any group within 600 ticks')
 end
 
--- 3. A group held with renewed stop orders keeps 95 % of its members for 7,200 ticks.
+local p0_release={needs=1,limit=10000,quiet=true,update=dissolved}
+function p0_release.taken(q,group,_,tick) walk_out(q,group,tick,24) end
+function p0_release.completed(q,event)
+  if q.released then return end
+  check(q,event.result==defines.behavior_result.success,'the walk before the release did not succeed')
+  release(q,event.tick)
+end
+
+-- Dissolve in place: the release lands while the walk still runs.
+local IN_PLACE=30
+local p0_release_in_place={needs=1,limit=10000,quiet=true}
+function p0_release_in_place.taken(q,group,_,tick) walk_out(q,group,tick,64) end
+function p0_release_in_place.update(q,tick)
+  if not q.released and tick==q.commanded+IN_PLACE then
+    check(q,q.group.valid,'the group became invalid before its release')
+    local state=state_names[q.group.state]
+    check(q,q.group.has_command and (state=='moving' or state=='pathfinding'),
+      'the walk was not running when the group was released ('..state..')')
+    release(q,tick)
+    return
+  end
+  dissolved(q,tick)
+end
+
+-- The walk home completes, then the release.
+local p0_release_home={needs=1,limit=10000,quiet=true,update=dissolved}
+function p0_release_home.taken(q,group,_,tick) walk_out(q,group,tick,24) end
+function p0_release_home.completed(q,event)
+  if q.released then return end
+  check(q,event.result==defines.behavior_result.success,'a walk before the release did not succeed')
+  if not q.homeward then
+    q.homeward=event.tick
+    q.m.homeward=event.tick-q.commanded
+    go_to(q.group,q.home,4)
+    return
+  end
+  q.m.home_distance=round(distance(q.group.position,q.home))
+  release(q,event.tick)
+end
+
+-- 3. A group held with renewed stop orders keeps 95 % of the members it was
+-- held with for 7,200 ticks.
 local p0_hold={needs=1,limit=14000}
 function p0_hold.taken(q,group,_,tick)
   q.group=group
@@ -259,6 +301,8 @@ function p0_hold.completed(q,event)
     check(q,event.result==defines.behavior_result.success,'the walk to the staging point did not succeed')
     q.holding=event.tick
     q.m.held=snapshot(q.group)
+    q.held={}
+    for _,u in ipairs(q.group.members) do q.held[u.unit_number]=true end
     q.m.min_members=q.m.held.members
     q.m.renewals={}
   end
@@ -271,7 +315,9 @@ function p0_hold.update(q,tick)
     return
   end
   keep_holding(q,q.group,tick)
-  local members=#q.group.members
+  -- Only the units held at the start count, so a recruit cannot hide a loss.
+  local members=0
+  for _,u in ipairs(q.group.members) do if q.held[u.unit_number] then members=members+1 end end
   q.m.min_members=math.min(q.m.min_members,members)
   if tick-q.holding>=HOLD_TICKS then
     q.m.final=snapshot(q.group)
@@ -394,9 +440,11 @@ function p0_compound.update(q,tick)
   pass(q)
 end
 
--- 6'. All members killed by script damage: the 15-tick member check marks the
--- wave, tracked by unique_id, dead within 15 ticks of the last death, and
--- on_object_destroyed later arrives with the registration number.
+-- 6'. All members killed by script damage. The wave is tracked by unique_id
+-- and its members by unit number; on_entity_died removes each dead member, and
+-- the 15-tick member check marks the wave dead once none is left, within 15
+-- ticks of the last death. on_object_destroyed later arrives with the
+-- registration number.
 local p0_destroyed={needs=1,limit=8000,quiet=true}
 function p0_destroyed.taken(q,group,_,tick)
   q.group=group
@@ -405,23 +453,24 @@ function p0_destroyed.taken(q,group,_,tick)
   q.registration=script.register_on_object_destroyed(group)
   q.m.group=snapshot(group)
   q.m.registration=q.registration
-  q.roster={}
-  for _,u in ipairs(group.members) do q.roster[u.unit_number]=true end
+  q.roster,q.tracked={},0
+  for _,u in ipairs(group.members) do q.roster[u.unit_number]=true q.tracked=q.tracked+1 end
+  q.m.tracked=q.tracked
+  q.m.deaths=0
   q.kill_at=tick+60
 end
 function p0_destroyed.died(q,event)
-  if q.roster and q.roster[event.entity.unit_number] then q.last_death=event.tick end
+  local number=event.entity.unit_number
+  if not (q.roster and q.roster[number]) then return end
+  q.roster[number]=nil
+  q.tracked=q.tracked-1
+  q.m.deaths=q.m.deaths+1
+  q.last_death=event.tick
 end
 function p0_destroyed.destroyed(q,event)
   if event.registration_number~=q.registration then return end
   q.m.event={after_last_death=q.last_death and event.tick-q.last_death,useful_id=event.useful_id,
     commandable=event.type==defines.target_type.commandable}
-end
--- The Director's member check: a wave is dead when its group is gone or has no living member.
-local function wave_dead(q)
-  if not q.group.valid then return true end
-  for _,u in ipairs(q.group.members) do if u.valid and u.health>0 then return false end end
-  return true
 end
 function p0_destroyed.update(q,tick)
   if tick==q.kill_at then
@@ -432,12 +481,17 @@ function p0_destroyed.update(q,tick)
     return
   end
   if not q.last_death then return end
-  if tick%15==0 and not q.m.dead_after and wave_dead(q) then q.m.dead_after=tick-q.last_death end
+  -- The Director's member check: the wave is dead when no tracked member is left.
+  if tick%15==0 and not q.m.dead_after and q.tracked==0 then
+    q.m.dead_after=tick-q.last_death
+    q.m.group_at_mark=q.group.valid and #q.group.members or 'invalid'
+    check(q,not q.group.valid or #q.group.members==0,'no tracked member is left but the group still has members')
+    check(q,q.m.deaths==q.m.killed,'the deaths seen by on_entity_died differ from the members killed')
+  end
   if not q.m.dead_after then
     check(q,tick-q.last_death<=15,'the member check did not mark the wave dead within 15 ticks of the last death')
     return
   end
-  check(q,q.m.dead_after<=15,'the member check marked the wave dead later than 15 ticks after the last death')
   local event=q.m.event
   if not event then
     check(q,tick-q.last_death<1200,'on_object_destroyed did not arrive within 1200 ticks of the last death')
@@ -448,22 +502,39 @@ function p0_destroyed.update(q,tick)
 end
 
 -- Next order rule: a commanded group that gets its next command inside
--- on_ai_command_completed stays valid across 3 consecutive completions; the
--- same group left without a new command is disbanded.
-local CHAIN=3
+-- on_ai_command_completed stays valid for as long as that goes on, here for at
+-- least 600 ticks from the first completion, longer than any disband delay
+-- measured without a new order; the same group then left without a new command
+-- is disbanded within 600 ticks. The legs alternate between two points 48 tiles
+-- apart, so the group stays on the cleared ground and every leg is a real walk:
+-- a go_to_location with radius 4 completes when the group is about 10 tiles
+-- short (measured), so points 16 tiles apart would complete without a step.
 local p0_next_order={needs=1,limit=12000,quiet=true}
-local function leg(q) go_to(q.group,at(q.group.position,-16,0),4) end
+local function leg(q)
+  q.legs=q.legs+1
+  go_to(q.group,q.legs%2==1 and q.near or q.far,4)
+end
 function p0_next_order.taken(q,group,_,tick)
   q.group=group
+  q.near=at(group.position,-16,0)
+  q.far=at(group.position,-64,0)
+  q.legs=0
   q.m.completions={}
   leg(q)
   q.commanded=tick
 end
 function p0_next_order.completed(q,event)
   check(q,event.result==defines.behavior_result.success,'a leg did not succeed')
-  check(q,q.group.valid,'the group was invalid at a completion')
   q.m.completions[#q.m.completions+1]=event.tick-q.commanded
-  if #q.m.completions<=CHAIN then leg(q) else q.left=event.tick end
+  q.first=q.first or event.tick
+  if event.tick-q.first<WAIT then
+    leg(q)
+    return
+  end
+  q.left=event.tick
+  q.m.legs=q.legs
+  q.m.renewals=#q.m.completions-1
+  q.m.renewed_span=event.tick-q.first
 end
 function p0_next_order.update(q,tick)
   if not q.left then
@@ -475,7 +546,6 @@ function p0_next_order.update(q,tick)
     check(q,tick-q.left<WAIT,'the group left without a new command was not disbanded within 600 ticks')
     return
   end
-  q.m.renewed=CHAIN
   q.m.disbanded_after=tick-q.left
   pass(q)
 end
@@ -550,6 +620,8 @@ end
 local variants={
   ['p0-command']=p0_command,
   ['p0-release']=p0_release,
+  ['p0-release-in-place']=p0_release_in_place,
+  ['p0-release-home']=p0_release_home,
   ['p0-hold']=p0_hold,
   ['p0-merge']=p0_merge,
   ['p0-compound']=p0_compound,
@@ -639,5 +711,6 @@ script.on_nth_tick(1,function(event)
     return
   end
   row.update(q,tick)
+  if q.done then return end
   check(q,tick-q.start<row.limit,'timed out')
 end)

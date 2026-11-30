@@ -1,6 +1,8 @@
 [
   {"name":"p0-command","runtimeGlobalSettings":{"fed-map-enabled":false}},
   {"name":"p0-release","runtimeGlobalSettings":{"fed-map-enabled":false}},
+  {"name":"p0-release-in-place","runtimeGlobalSettings":{"fed-map-enabled":false}},
+  {"name":"p0-release-home","runtimeGlobalSettings":{"fed-map-enabled":false}},
   {"name":"p0-hold","runtimeGlobalSettings":{"fed-map-enabled":false}},
   {"name":"p0-merge","runtimeGlobalSettings":{"fed-map-enabled":false}},
   {"name":"p0-compound","runtimeGlobalSettings":{"fed-map-enabled":false}},
