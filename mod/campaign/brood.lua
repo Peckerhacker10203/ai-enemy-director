@@ -275,14 +275,17 @@ function brood.scout_option(nest,tick,rules)
   end
 end
 
--- Recon credits that only a scout clutch may spend: its price while the stock,
--- queued eggs included, is below the minimum and a clutch could start at the
--- nursery, so reconnaissance cannot starve it. Where no clutch can start, such
--- as on a peaceful map, nothing is held back.
+-- Recon credits that only a scout clutch may spend: its price until one
+-- clutch's worth of scouts, at most the minimum, is stocked or queued, while a
+-- clutch could start at the nursery, so reconnaissance cannot starve the first
+-- clutch. Topping the stock up to the minimum then competes with
+-- reconnaissance. Where no clutch can start, such as on a peaceful map,
+-- nothing is held back.
 function brood.scout_reserve(rules,nursery)
   local node=nodes.scout
   local s=storage.fed_brood or unborn
-  return scout_stock(s)<rules.scout_minimum and scout_place(s,nursery,rules) and node.batch*node.price or 0
+  return scout_stock(s)<math.min(rules.scout_minimum,node.batch) and scout_place(s,nursery,rules)
+    and node.batch*node.price or 0
 end
 
 function brood.choose_scouts(nest,tick,rules)

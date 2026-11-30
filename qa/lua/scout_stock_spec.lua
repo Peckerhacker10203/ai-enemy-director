@@ -545,16 +545,27 @@ do
 end
 print('PASS continuous reconnaissance at one credit per period still hatches the minimum stock')
 
--- Easy keeps one scout, Nightmare three; Nightmare re-reserves after its first clutch.
+-- Easy keeps one scout. Ruling R74: the reserve funds one clutch, so Nightmare
+-- (minimum three) reserves only until its first clutch of two is queued and
+-- then launches reconnaissance at the next credit; a stock that falls below
+-- one clutch reserves again.
 do
-  for _,row in ipairs{{'easy',1,3660+600},{'nightmare',3,2*3600+60+600}} do
-    local w=world(row[1],true)
-    play(w,15,row[3])
-    assert(scout_count(w)>=row[2],row[1]..' did not reach its scout minimum')
-    equal(brood.scout_reserve(w.rules,w.nests[1]),0,row[1]..' kept a reserve at its minimum')
-  end
+  local easy=world('easy',true)
+  play(easy,15,3660+600)
+  assert(scout_count(easy)>=1,'easy did not reach its scout minimum')
+  equal(brood.scout_reserve(easy.rules,easy.nests[1]),0,'easy kept a reserve at its minimum')
+  local w=world('nightmare',true)
+  play(w,15,3600)
+  equal(w.launches,0,'nightmare spent the reserved price of its first clutch')
+  play(w,3615,3660+600)
+  equal(scout_count(w),2,'the first nightmare clutch did not hatch')
+  equal(brood.scout_reserve(w.rules,w.nests[1]),0,'nightmare kept a reserve after one clutch')
+  play(w,3660+615,5400+60)
+  equal(w.launches,1,'nightmare did not launch reconnaissance at the credit after its first clutch')
+  brood.scouts(w.nests[1])[1].valid=false
+  equal(brood.scout_reserve(w.rules,w.nests[1]),2,'a stock below one clutch did not reserve again')
 end
-print('PASS Easy and Nightmare reach their scout minimum under continuous reconnaissance')
+print('PASS Easy reaches its minimum; Nightmare reserves for one clutch, then reconnoitres')
 
 -- Below the minimum, credits up to the reserve open no recon place: the menu
 -- offers no reconnaissance, only Liquid's top-up, and a booking may spend only
