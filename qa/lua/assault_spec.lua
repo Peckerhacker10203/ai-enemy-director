@@ -286,3 +286,30 @@ do
   equal(a.floor,6,'floor at ready')
 end
 print('PASS an assault that can reach only six goes with six at the maximum gathering time')
+
+-- Concurrent assaults share one account (review I3): a second base 70 tiles
+-- away gathers too. The first assault keeps the credits its army needs for
+-- booking and claims its free units; the second neither spends them nor
+-- counts the first base's units, which its sources would otherwise include.
+do
+  local w=world{credits=30,free=4,maturity=100}
+  local other=w.f.entity('unit-spawner','biter-spawner',70,0,w.f.enemy)
+  other.prototype.result_units={SMALL}
+  other.prototype.spawn_cooldown={min=150,max=360}
+  combat.on_spawned{spawner=other}
+  local book=bases.book(w.s,other)
+  assert(book~=w.book,'the scene needs two bases')
+  book.cards={{id=6001,kind='assembling-machine',name='assembling-machine-2',position=point(70,150),origin=other.unit_number,
+    seen=100,delivered=100,hops=0,trail={},health=100,max_health=100,force_index=1,purpose_rank=5,front='G1L0F0W0T0',risk=1,guns=1}}
+  book.defenses={{id=9101,name='gun-turret',type='ammo-turret',position=point(74,80),reach=18,seen=100}}
+  w.step(200)
+  w.step(260)
+  local root=storage.fed_assaults
+  local first,second=root.bases[bases.of(w.s,w.nests[1]).id],root.bases[bases.of(w.s,other).id]
+  assert(first and second,'the scene needs two gathering assaults')
+  local booked=0
+  for _,a in pairs(root.bases) do booked=booked+a.count+brood.assault_eggs(a.base) end
+  assert(w.state.credits>=booked,'concurrent assaults bred more than the bank can book: '..w.state.credits..' for '..booked)
+  equal(second.count,0,'units the first assault claimed counted for the second')
+end
+print('PASS concurrent assaults keep each other\'s booking credits and claimed units')

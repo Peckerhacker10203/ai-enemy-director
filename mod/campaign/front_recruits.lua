@@ -82,7 +82,8 @@ local function supply(s,origin,target,tick,rules,cache)
   end
   for _,bin in ipairs(choices) do
     for _,u in ipairs(bin.free) do
-      if sources_by_unit[u.unit_number].id==bin.nest.unit_number then
+      -- Units another assault claimed are not this nest's to send.
+      if sources_by_unit[u.unit_number].id==bin.nest.unit_number and not (rules.claimed and rules.claimed[u.unit_number]) then
         local role=brood.is_siege(u.name) and "siege" or brood.role(u.name)
         bin[role][#bin[role]+1]=u
         bin.remaining=bin.remaining+1

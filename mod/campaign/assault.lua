@@ -116,23 +116,27 @@ local function front_active(s,base)
   return false
 end
 
-local function counting_rules(rules)
+local function counting_rules(rules,claimed)
   local r={}
   for k,v in pairs(rules) do r[k]=v end
   r.recruit_limit=rules.saving_limit or rules.recruit_limit
+  r.claimed=claimed
   return r
 end
 
--- Free units the base can send now for the assault's goal, at most the per-group maximum.
-local function free(s,a,tick,rules)
-  return (fronts.capacity(s,a.nest,a.report,tick,counting_rules(rules),{},a.front))
+-- Free units the base can send now for the assault's goal, at most the
+-- per-group maximum, leaving the units earlier assaults claimed; the counted
+-- units are claimed in turn. One update scans each nest once (the cache).
+local function free(s,a,tick,rules,claimed,cache)
+  local count,units=fronts.capacity(s,a.nest,a.report,tick,counting_rules(rules,claimed),cache,a.front)
+  for _,u in ipairs(units) do claimed[u.unit_number]=true end
+  return count
 end
 
 -- Hatch toward the target: what the bank can still hatch and book, within the
 -- brood room, split by the learned mix of the goal over the nests whose own
 -- spawn has the wanted role, nearest the origin first.
-local function breed(s,a,tick,rules,count,eggs,cap,nursery)
-  local credits=storage.fed_director.credits
+local function breed(s,a,tick,rules,count,eggs,cap,nursery,credits)
   local want=math.min(cap-count-eggs,math.floor((credits-count-eggs)/2))
   if want<=0 then return end
   local members=living_members(s,bases.get(s,a.base))
@@ -164,11 +168,11 @@ end
 
 -- The largest group fundable now: free units, eggs, and what the bank can
 -- still hatch and book within the brood room, up to the per-group maximum.
-local function target_size(s,a,rules,count,eggs,nursery)
+local function target_size(s,a,rules,count,eggs,nursery,credits)
   local cap=rules.saving_limit or 0
   local room=0
   for _,n in ipairs(living_members(s,bases.get(s,a.base))) do room=room+brood.assault_room(n,rules,nursery) end
-  local fundable=math.max(0,math.floor((storage.fed_director.credits-count-eggs)/2))
+  local fundable=math.max(0,math.floor((credits-count-eggs)/2))
   return math.min(cap,count+eggs+math.min(room,fundable))
 end
 
@@ -192,11 +196,14 @@ end
 
 -- Once every 60 ticks with the current offer and the scout nursery: gather,
 -- mark ready, follow launched assaults to their end, cancel what can no
--- longer go.
+-- longer go. Gathering and ready assaults share one account, in base order:
+-- the credits an earlier one needs to book its army (free units and eggs)
+-- and the free units it counted are not this one's.
 function assault.update(s,tick,rules,nursery)
   local root=storage.fed_assaults
   if not (root and next(root.bases)) then return end
   local unit_group=game.map_settings.unit_group
+  local claimed,reserved,cache={},0,{}
   for _,id in ipairs(ordered.keys(root.bases)) do
     local a=root.bases[id]
     local base=bases.get(s,id)
@@ -209,12 +216,14 @@ function assault.update(s,tick,rules,nursery)
       else
         if not (a.nest.valid and a.nest.active) then a.nest=living_members(s,base)[1] end
         card.assault_until=a.started+unit_group.max_group_gathering_time+recur_ticks
-        local count=free(s,a,tick,rules)
+        local count=free(s,a,tick,rules,claimed,cache)
         local eggs=brood.assault_eggs(id)
         if a.state=='gathering' then
-          breed(s,a,tick,rules,count,eggs,rules.saving_limit or 0,nursery)
+          local credits=storage.fed_director.credits-reserved
+          breed(s,a,tick,rules,count,eggs,rules.saving_limit or 0,nursery,credits)
+          credits=storage.fed_director.credits-reserved
           eggs=brood.assault_eggs(id)
-          a.count,a.goal=count,target_size(s,a,rules,count,eggs,nursery)
+          a.count,a.goal=count,target_size(s,a,rules,count,eggs,nursery,credits)
           local gathered=tick-a.started
           local full=eggs==0 and count>=a.goal
           -- Full at its floor it goes after the minimum gathering time; at
@@ -229,6 +238,7 @@ function assault.update(s,tick,rules,nursery)
           end
         elseif tick>a.started+unit_group.max_group_gathering_time+recur_ticks then cancel(s,a,tick,'expired')
         else a.count=count end
+        reserved=reserved+count+eggs
       end
     end
   end
