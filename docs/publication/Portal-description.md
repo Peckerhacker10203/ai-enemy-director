@@ -5,14 +5,14 @@ Mod portal texts for upload. Two fields, limits checked on 2026-11-30:
 - Description: Markdown. The same page documents no maximum length for "description"
   ("Long description of the mod in markdown format"), and https://wiki.factorio.com/Mod_portal_API lists no limit either.
 Paste the text between SUMMARY and DESCRIPTION into the portal's Summary field (415 characters),
-and everything after DESCRIPTION into the Description field (4,043 characters).
+and everything after DESCRIPTION into the Description field (4,102 characters).
 -->
 
 <!-- SUMMARY -->
 Enemy colonies on Nauvis scout before they strike. Pale scouts follow your pollution to the factory, search your turret line for gaps and carry what they saw home, and the colony turns each report into a full raid. Two local AI models choose targets and react under fire, and Factorio checks every order. Joining players need only the mod; solo players and hosts run the models on Windows. For Factorio 2.0 and 2.1.
 
 <!-- DESCRIPTION -->
-**The biters on Nauvis start scouting.** A pale scout follows your pollution to the factory, walks along your turret line looking for a hole and runs home with what it saw. Soon after, a full raid marches through that gap. Close the gap, catch the scout or keep the factory out of sight: each changes what the colony knows.
+**The biters on Nauvis start scouting.** A pale scout follows your pollution to the factory, walks along your turret line looking for a hole and runs home with what it saw. Soon after, a full raid marches through that gap. Close the gap, catch the scout or keep the factory out of sight: each changes what the colony knows. Ordinary Factorio attacks continue alongside the Director.
 
 ## What changes in your game
 
