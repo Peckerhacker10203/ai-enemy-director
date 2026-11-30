@@ -28,7 +28,7 @@ Deny them information. A scout on the pollution trail keeps at least 8 tiles bey
 - about 2 tiles behind flamethrower turrets,
 - nothing behind rocket turrets.
 
-Stretches of at least 24 tiles that lie more than 8 tiles outside every seen turret's reach, and buildings no seen turret covers, are exactly what scouts report. Close those gaps and keep outposts inside coverage. Combat robots, vehicles, spidertrons and you can still catch a scout, and a killed scout reports nothing. Its base avoids that heading for five minutes, and after two losses on similar headings the next scout may come with up to four ordinary units that absorb fire but do not fight.
+Stretches of at least 24 tiles between two seen turrets that lie at least 8 tiles outside every seen turret's reach, and buildings no seen turret covers, are what scouts report; open ground beyond the last turret they saw is not. Close those gaps and keep outposts inside coverage. Combat robots, vehicles, spidertrons and you can still catch a scout, and a killed scout reports nothing. Its base avoids that heading for five minutes, and after two losses on similar headings the next scout may come with up to four ordinary units that absorb fire but do not fight.
 
 ## What should I expect on Default or Death world?
 
@@ -56,7 +56,7 @@ The Director keeps the map's native attack pacing by default. Two optional setti
 - The green **reserve spitter** has a medium spitter's reach. From 30% evolution, a nest short of ranged attackers can hatch a clutch of four. An early, supplied gun turret outranges it.
 - The amber **runner biter** has 30% more speed and 20% less health than a big biter.
 - The blue **armored biter** has 45% more health and 20% less speed.
-- The violet **siege spitter** is a slower big spitter with longer reach, from 80% evolution and only with **Allow siege brood** enabled. A warning announces its range at least 90 seconds before the first eggs can hatch. On Hard and Nightmare with a supported combat mod, **Siege Range II** adds two tiles of reach, subject to a fresh counter-turret check.
+- The violet **siege spitter** is a slower big spitter with longer reach, from 80% evolution and only with **Allow siege brood** enabled. A warning announces its range at least 90 seconds before the first eggs can hatch. On Hard and Nightmare with Rampant Arsenal (Fork), Combat Mechanics Overhaul, Bob's Warfare or Bob's Vehicle Equipment, **Siege Range II** adds two tiles of reach, subject to a fresh counter-turret check.
 
 A variant unlocks only when every hostile player force can field a stationary turret that outranges it by at least two tiles. Your exposed outpost may still need that turret, ammunition and power. A turret whose manual priority list covers only the parent species may pass over the new brood: select the turret and run `/enemy-director-target-families`, or bind **Include enemy variants in selected turret priorities**. It extends the existing priorities and preserves circuit-controlled lists.
 
