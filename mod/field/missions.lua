@@ -25,6 +25,8 @@ local function near(a,b,radius)
   return x*x+y*y<=radius*radius
 end
 
+-- Parties walk past what they see; an assault (R77) fights its way in,
+-- as a vanilla attack group does, and turns on what attacks it.
 local function march(op,point)
   op.command_point={x=point.x,y=point.y}
   op.walk_completed=nil
@@ -32,7 +34,7 @@ local function march(op,point)
     op.walk_from={x=op.scout.position.x,y=op.scout.position.y}
   end
   op.group.set_command{type=defines.command.go_to_location,destination=op.command_point,radius=2,
-    distraction=defines.distraction.none}
+    distraction=op.spec.assault and defines.distraction.by_enemy or defines.distraction.none}
   op.group.start_moving()
 end
 

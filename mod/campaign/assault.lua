@@ -178,13 +178,13 @@ local function track(s,a,tick)
     a.hits=math.max(a.hits or 0,op.hits or 0)
     a.damage=math.max(a.damage or 0,op.damage or 0)
     a.destroyed=a.destroyed or op.lethal_hit==true
-    a.survivors=op.group and op.group.valid and #op.group.members or 0
+    a.deaths=op.deaths or 0
     a.adopted=a.adopted or s.operations[a.op]~=nil
     return
   end
   funnel.count('assaults_ended',1,'lead')
   note(a,{ended=tick,outcome=a.adopted and 'attacked' or 'repelled',size=a.size,hits=a.hits or 0,damage=a.damage or 0,
-    destroyed=a.destroyed or false,survivors=a.survivors or 0})
+    destroyed=a.destroyed or false,survivors=a.size-(a.deaths or 0)})
   close(s,a,tick)
 end
 

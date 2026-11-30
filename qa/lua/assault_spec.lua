@@ -226,10 +226,16 @@ do
   v.capacity,v.limit=fronts.lead_capacity(w.s,v,200,offer,{}),nil
   v.limit=v.capacity
   assert(v.capacity>6,'the scene needs a muster lead, got '..tostring(v.capacity))
+  v.assault=true
   local id=assert(missions.launch(w.s,v,offer,200),'the muster lead did not launch')
   local op=w.s.missions[id]
   assert(op.trial,'a muster lead without a trial')
-  op.battle.muster,op.deadline=nil,10000
+  -- Mustered, an assault fights its way in: it turns on what attacks it.
+  local muster=op.battle.muster.point
+  for _,u in ipairs(op.group.members) do u.position=point(muster.x,muster.y) end
+  missions.update(w.s,300,w.rules)
+  assert(not op.battle.muster and op.group.command,'the mustered assault did not advance')
+  equal(op.group.command.distraction,defines.distraction.by_enemy,'assault walk distraction')
   op.field_notes.stage='home'
   op.destination=require('field.arrival').home_point(op.nest,op.scout)
   for _,u in ipairs(op.group.members) do u.position=point(op.destination.x,op.destination.y) end

@@ -809,6 +809,7 @@ function planner.model_operation(offer,tick,options,gate)
                 else count_reason(review,refusal and 'lead_'..refusal or 'lead_no_capacity') end
                 local gathered=count>0 and assault.of(s,spec.nest)
                 if gathered then
+                  spec.assault=true
                   spec.label=string.format("Assault with %d on reported %s (%s) at %d,%d, the weakest seen approach (%d seen guns); confirm on arrival",
                     count,spec.report.name,spec.purpose or spec.report.type,math.floor(spec.report.position.x),
                     math.floor(spec.report.position.y),gathered.exposure)
