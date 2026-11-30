@@ -98,7 +98,7 @@ To send schematic maps, enable vision in the host profile and **Share observed s
 
 ## What data leaves the computer?
 
-Setup downloads model and runtime files from their upstream publishers. The local models process game observations on the host. If the host enables Mother Brain, the selected endpoint receives a compact game report and, if separately enabled, a sketch of observed positions. Its operator can receive and retain this material. API credentials stay in Windows Credential Manager, and admins select approved profiles by alias.
+Setup downloads model and runtime files from their upstream publishers. The local models process game observations on the host. If the host enables Mother Brain, the selected endpoint receives a compact game report and, if separately enabled, a sketch of observed positions. Its operator can receive and retain this material. With **Use past experience** enabled, Mother Brain also keeps lessons from reported outcomes in a world-specific memory on the host, which the Profiles window manages. API credentials stay in Windows Credential Manager, and admins select approved profiles by alias.
 
 ## Can I add a combat mod to an existing save?
 
