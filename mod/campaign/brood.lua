@@ -311,7 +311,7 @@ end
 -- order), so assault strength grows with evolution from small to behemoth
 -- units. Only units with a known melee or ranged role are hatched. A unit
 -- costs one main-bank credit and takes the nest's spawn cooldown at the
--- current evolution (spawn_cooldown.max at 0 down to .min at 1).
+-- current evolution (spawn_cooldown.min at 0, .max at 1).
 local function spawn_weight(points,evolution)
   local before,after
   for _,p in ipairs(points) do
@@ -386,7 +386,9 @@ function brood.start_assault(nest,count,tick,rules,id,nursery)
   if not list or not budget.spend_brood(storage.fed_director,count,tick,rules) then return 0 end
   local cooldown=nest.prototype.spawn_cooldown
   local evolution=nest.force.get_evolution_factor(nest.surface)
-  local due=tick+math.ceil(count*(cooldown.max-(cooldown.max-cooldown.min)*evolution))
+  -- At runtime spawn_cooldown.min is the cooldown at evolution 0 and .max at
+  -- evolution 1 (2.0.77 and 2.1.25 read min=360, max=150 for biter spawners).
+  local due=tick+math.ceil(count*(cooldown.min+(cooldown.max-cooldown.min)*evolution))
   s.spent=s.spent+count
   s.assault_jobs[nest.unit_number]={nest=nest,units=list,remaining=count,due=due,expires=due+1800,assault=id}
   return count,due,list

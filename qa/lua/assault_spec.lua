@@ -42,7 +42,7 @@ local function world(o)
   for i,kind in ipairs(o.nests or {'biter-spawner'}) do
     local n=f.entity('unit-spawner',kind,(i-1)*10,0,f.enemy)
     n.prototype.result_units=o.spawn or (kind=='spitter-spawner' and {SPIT} or {SMALL,BIG})
-    n.prototype.spawn_cooldown={min=150,max=360}
+    n.prototype.spawn_cooldown={min=360,max=150}
     combat.on_spawned{spawner=n}
     nests[i]=n
   end
@@ -316,7 +316,7 @@ do
   local w=world{credits=30,free=4,maturity=100}
   local other=w.f.entity('unit-spawner','biter-spawner',70,0,w.f.enemy)
   other.prototype.result_units={SMALL}
-  other.prototype.spawn_cooldown={min=150,max=360}
+  other.prototype.spawn_cooldown={min=360,max=150}
   combat.on_spawned{spawner=other}
   local book=bases.book(w.s,other)
   assert(book~=w.book,'the scene needs two bases')
