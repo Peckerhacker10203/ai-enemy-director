@@ -14,6 +14,8 @@ WHITE, AMBER, SUBTLE = "#f5f2ed", "#ffdfae", "#cfcac2"
 REACH = {"gun-turret": ("#c98500", "Gun turrets"), "flamethrower-turret": ("#d55181", "Flamethrowers"),
          "laser-turret": ("#3987e5", "Lasers")}
 NEST, SMOG, GRID = "#b5403a", "#6e5641", "#3a3837"
+# Release hues for the results panel, validated for color-vision separation on the recess.
+CURRENT, PREVIOUS = "#c98500", "#3987e5"
 SUPER = 4  # Maps are drawn at four times the panel resolution, then reduced.
 font_directory = None
 
@@ -278,12 +280,123 @@ def scouting_loop(trace):
     image.save(GALLERY / "scouting-loop.png", optimize=True)
 
 
+def bar(draw, x, y, length, color):
+    # A thin bar on its baseline, rounded only at its data end.
+    if length >= 1:
+        draw.rounded_rectangle((x, y - 11, x + length, y + 11), radius=min(4, length / 2), fill=color,
+                               corners=(False, True, True, False))
+
+
+def swatch(draw, x, y, color, label):
+    draw.rectangle((x, y - 7, x + 14, y + 7), fill=color)
+    text(draw, x + 24, y, label, 19, color=SUBTLE)
+
+
+def signed(value):
+    return f'{"−" if value < 0 else "+"}{abs(value):.2f}'
+
+
+def results(data):
+    image, d = panel("Release measurements",
+                     "Final runs of 0.20.20 and 0.20.21 with both local models, beside the previous release.")
+    plate(d, (29, 205, 693, 690), RECESS, recessed=True)
+    text(d, 50, 233, "Default map · paid objective hits", 25, weight="SemiBold", color=AMBER)
+    swatch(d, 50, 268, CURRENT, "0.20, this release")
+    swatch(d, 270, 268, PREVIOUS, "0.11, previous release")
+    engines = data["default"]["engines"]
+    top = max(run for e in engines for side in ("director", "baseline") for run in e[side]["runs"])
+    left, scale, y = 214, 280 / top, 312
+    rows = []
+    for e in engines:
+        text(d, 50, y, f'Factorio {e["engine"]}', 22, weight="SemiBold")
+        y += 38
+        director, baseline = e["director"], e["baseline"]
+        if len(set(director["runs"])) == 1:
+            runs = director["runs"]
+            rows.append((y, director["release"], runs[0], CURRENT,
+                         f'{runs[0]} in all {len(runs)} runs' if len(runs) > 1 else str(runs[0])))
+            y += 38
+        else:
+            for number, run in enumerate(director["runs"], 1):
+                rows.append((y, f'{director["release"]} · run {number}', run, CURRENT, str(run)))
+                y += 38
+        rows.append((y, baseline["release"], baseline["runs"][0], PREVIOUS, str(baseline["runs"][0])))
+        y += 50
+    d.line((left, rows[0][0] - 19, left, rows[-1][0] + 19), fill=LIGHT, width=2)
+    for row_y, label, value, color, value_label in rows:
+        text(d, 66, row_y, label, 20, color=SUBTLE)
+        bar(d, left + 1, row_y, value * scale, color)
+        text(d, left + value * scale + 10, row_y, value_label, 20)
+    native = next(e for e in engines if "native_group_attack_tick" in e)
+    note = (f'On {native["engine"]} the engine\'s own pollution group also gathers and attacks the outpost at '
+            f'tick {native["native_group_attack_tick"]:,} in every run. Variation between runs there follows '
+            "model reply timing.")
+    y = rows[-1][0] + 48
+    for line in wrap(note, 19, 610):
+        text(d, 50, y, line, 19, color=SUBTLE)
+        y += 24
+
+    plate(d, (709, 205, 1250, 478), RECESS, recessed=True)
+    megabase = data["megabase"]["engines"]
+    text(d, 730, 233, "Megabase · fully defended", 25, weight="SemiBold", color=AMBER)
+    scouts = {tuple(sorted(e["scouts"].items())) for e in megabase}
+    assert len(scouts) == 1, scouts
+    scouts = megabase[0]["scouts"]
+    text(d, 730, 272, f'{scouts["lost"]} scouts lost', 30, weight="Bold")
+    text(d, 730, 304, f'Each engine: {scouts["launched"]} out, {scouts["home"]} home, '
+         f'{scouts["still_out"]} still out at the end.', 19, color=SUBTLE)
+    text(d, 730, 338, "Assaults at the weakest seen sector, in units", 20, weight="SemiBold")
+    top = max(a["units"] for e in megabase for a in e["assaults"])
+    left, scale, y = 820, 200 / top, 370
+    for e in megabase:
+        text(d, 746, y, e["engine"], 20, color=SUBTLE)
+        for a in e["assaults"]:
+            bar(d, left + 1, y, a["units"] * scale, CURRENT)
+            text(d, left + a["units"] * scale + 10, y, f'{a["units"]} · {a["outcome"]}', 20)
+            y += 30
+    d.line((left, 370 - 15, left, y - 15), fill=LIGHT, width=2)
+    hits = sum(e["paid_objective_hits"] for e in megabase)
+    text(d, 730, y + 4, f'{hits} paid hits within {data["megabase"]["ticks"]:,} ticks.', 19, color=SUBTLE)
+
+    plate(d, (709, 494, 1250, 690), RECESS, recessed=True)
+    cost = data["performance"]
+    text(d, 730, 520, f'Cost per tick · megabase on {cost["engine"]}', 25, weight="SemiBold", color=AMBER)
+    left, right, span = 970, 1226, 1.5
+    centre = (left + right) / 2
+
+    def at(ms):
+        return centre + ms / span * (right - left) / 2
+
+    d.line((centre, 540, centre, 606), fill=LIGHT, width=2)
+    for ms, label in ((-1, "−1 ms"), (0, "vanilla"), (1, "+1 ms")):
+        d.line((at(ms), 600, at(ms), 606), fill=LIGHT, width=2)
+        text(d, at(ms), 620, label, 17, color=SUBTLE, anchor="mm")
+    y = 558
+    for row, color in zip(cost["releases"], (CURRENT, PREVIOUS)):
+        rounds = row["director_minus_vanilla_ms"]
+        mean = sum(rounds) / len(rounds)
+        sd = math.sqrt(sum((r - mean) ** 2 for r in rounds) / (len(rounds) - 1))
+        text(d, 730, y, f'{row["release"]}   {signed(mean)} ± {sd:.2f} ms', 20)
+        d.line((at(mean - sd), y, at(mean + sd), y), fill=color, width=2)
+        for end in (mean - sd, mean + sd):
+            d.line((at(end), y - 7, at(end), y + 7), fill=color, width=2)
+        d.ellipse((at(mean) - 6, y - 6, at(mean) + 6, y + 6), fill=color, outline=RECESS, width=2)
+        y += 30
+    vanilla = min(row["vanilla_mean_ms"] for row in cost["releases"])
+    for i, line in enumerate(wrap("Director minus vanilla, whole update: mean ± sd of four 1,200-tick rounds. "
+                                  f"Vanilla itself takes about {vanilla:.0f} ms per tick.", 17, 500)):
+        text(d, 730, 648 + 21 * i, line, 17, color=SUBTLE)
+    image.save(GALLERY / "results.png", optimize=True)
+
+
 if __name__ == "__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--font-dir",type=Path,help="Factorio data/core/fonts directory")
     parser.add_argument("--scout-trace",type=Path,default=GALLERY/"scouting-loop.json")
+    parser.add_argument("--results",type=Path,default=GALLERY/"results.json")
     options=parser.parse_args()
     font_directory=options.font_dir
     GALLERY.mkdir(parents=True,exist_ok=True)
     decisions()
     scouting_loop(json.loads(options.scout_trace.read_bytes()))
+    results(json.loads(options.results.read_bytes()))
