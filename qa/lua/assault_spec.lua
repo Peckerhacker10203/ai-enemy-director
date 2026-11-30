@@ -390,3 +390,39 @@ do
   assert(not storage.fed_assaults.next_after[a.base],'a passed recurrence entry was kept')
 end
 print('PASS assaults hatch nothing in defense, only at countable members, need muster time, log refusals and prune recurrence')
+
+-- The planner wiring (review M8): the draft updates and offers the ready
+-- assault as "Assault with N" within the host contract; chosen, it launches
+-- through missions.launch, the assault follows it, and the party marches
+-- with the vanilla distraction.
+do
+  local planner=require('campaign.operation_planner')
+  local session=require('inference.map_session')
+  local missions=require('field.missions')
+  local w=world{credits=20,free=4}
+  for _,tick in ipairs{240,300,1080,3900} do
+    game.tick=tick
+    w.state.income_tick=tick
+    brood.update(tick,w.rules,w.nests[1])
+    planner.model_operation(w.offer(tick),tick,w.opts)
+    storage.fed_link.pending={}
+  end
+  local a=assert(w.assault(),'the planner started no assault')
+  equal(a.state,'ready','the planner did not make the assault ready')
+  planner.model_operation(w.offer(3960),3960,w.opts)
+  local spec
+  for _,v in ipairs(w.s.proposed or {}) do if v.kind=='lead' and v.contact_id==a.card then spec=v end end
+  assert(spec and spec.assault and spec.label:find('Assault with 6',1,true),'the ready assault was not offered as an assault')
+  dofile('qa/lua/host_contract.lua')(w.s.proposed,'assault draft')
+  local pending=storage.fed_link.pending['operation:front']
+  session.receive{source_port=10,player_index=1,tick=3906,payload=helpers.table_to_json{v=1,kind='choice',world='w',
+    session='s',role='operation',group='front',request=pending.request,generation=pending.generation,option=spec.id}}
+  local id=planner.model_operation(w.offer(3975),3975,w.opts)
+  assert(id and w.s.missions[id],'the chosen assault did not launch')
+  equal(a.state,'launched','the assault did not follow its launched lead')
+  -- Six march at once, without a muster.
+  local op=w.s.missions[id]
+  assert(not op.large_lead,'an assault of six mustered')
+  equal(op.group.command.distraction,defines.distraction.by_enemy,'the launched assault walk distraction')
+end
+print('PASS the planner offers a ready assault within the host contract and launches it with the vanilla distraction')
