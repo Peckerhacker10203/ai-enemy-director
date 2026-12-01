@@ -273,20 +273,6 @@ settings.global['fed-map-enabled'].value=true
 settings.global['fed-reference-mode'].value=false
 for _,u in ipairs(units) do u.commandable.parent_group=nil end
 group=nil
--- Nightmare may spend a short leg on a second visible radar. Removing the
--- rule or ending the leg immediately removes it from the current action mask.
-local op={model=true,kind='objective',objective=targets[1],objective_id=101,origin=nest.position,
-  destination=targets[1].position,started=600,retry_intercept=0,samples={}}
-local orders=require('field.squad_orders')
-local rules=require('campaign.wave_budget').rules{difficulty='nightmare',feints=true}
-local possible=orders.candidates(op,units[1],690,rules)
-assert(find({options=possible},'feint/102'))
-op.phase,op.since='feint',690
-local expired=orders.candidates(op,units[1],795,rules)
-for _,v in ipairs(expired) do assert(v.phase~='feint','bounded feint did not end') end
-op.phase,op.feint_done='objective',false
-rules.feint=false
-for _,v in ipairs(orders.candidates(op,units[1],810,rules)) do assert(v.phase~='feint') end
 print('PASS normal mod lifecycle, operational defense, memory and host addressing')
 
 -- Follow a Liquid-selected scout through the actual callbacks, including

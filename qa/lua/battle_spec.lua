@@ -55,9 +55,9 @@ local function operation(target,nestx)
   end
   return {group=g,id=g.unique_id,model=true,scout=g.members[1],origin=n.position,nest=n,kind='objective',
     objective=target,objective_id=target.unit_number,objective_name=target.name,destination=target.position,
-    cost=4,deaths=0,hits=0,damage=0,generation=0,samples={},started=0,retry_intercept=0}
+    cost=4,deaths=0,hits=0,damage=0,generation=0,started=0}
 end
-local rules={reserve=true,alternate_route=false,front_limit=3,chase_ticks=120}
+local rules={reserve=true,alternate_route=false,front_limit=3}
 local function choice(op,phase,tick)
   local opts=orders.candidates(op,op.scout,tick,rules)
   for _,v in ipairs(opts) do if v.phase==phase then return v,opts end end

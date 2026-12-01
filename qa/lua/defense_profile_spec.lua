@@ -90,20 +90,3 @@ local generic_profile=weapons.of(mod_turret)
 assert(generic_profile.offensive and not generic_profile.known,'generic player-owned turret has a real attack')
 local key,risk,cover=contacts.front_key(observer,gun,{mod_turret})
 assert(risk>=1 and cover>=1 and key:find('emplacement',1,true),'unknown gun contributes measured coverage')
-local spitter=entity('unit',0,0,18)
-spitter.name,spitter.force='medium-spitter',own
-
--- The end of both detours is outside this short-range gun. Both approach
--- segments still enter its observed range before reaching the wall.
-local narrow=device(9,'gun-turret','ammo-turret',6,0,4)
-local obstacle=device(10,'stone-wall','wall',12,0,0)
-obstacle.bounding_box={left_top={x=11.6,y=-.4},right_bottom={x=12.4,y=.4}}
-surface.find_entities_filtered=function(filter)
-  if filter.type[2]=='cliff' then return {obstacle} end
-  if filter.type[2]=='gate' then return {} end
-  return {narrow,obstacle}
-end
-surface.entity_prototype_collides=function() return false end
-assert(not contacts.side_waypoint(spitter,{x=25,y=0}),'a clear destination led the group across a visible firing sector')
-assert(not require('field.local_experience').check_approach(spitter,{shape='',position={x=12,y=4}}),
-  'a past scout report led the group across a newly visible firing sector')

@@ -2,7 +2,6 @@ local observations = require("field.contact_map")
 local weapons=require('compat.weapons')
 local trials=require('campaign.brood_trials')
 local losses=require('field.loss_observations')
-local foot_search=require('field.foot_search')
 local groups = require("field.recruitment")
 local flow=require('field.recruitment_flow')
 local arrival=require('field.arrival')
@@ -173,7 +172,6 @@ function battle.damage(op,event)
     b.fire_at={x=unit.position.x,y=unit.position.y}
   end
   local cause=event.cause
-  if (event.final_damage_amount or 0)>0 then foot_search.observe(op,witness,event) end
   b.source_class,b.source_name=nil,nil
   b.damage_kind=event.damage_type and event.damage_type.name
   if cause and cause.valid and visible(witness,cause) and observations.hostile(witness,cause) then

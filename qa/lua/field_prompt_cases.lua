@@ -50,10 +50,10 @@ local function op(cost,alive,injured,hits,age)
   return {id=g.unique_id,group=g,scout=g.members[1],nest=site(),objective=target,objective_id=target.unit_number,
     cost=cost,hits=hits,deaths=cost-alive,damage=hits*4,origin={x=0,y=0},destination=target.position,
     phase='objective',kind='objective',model=true,battle={last_hurt=age and tick-age},started=1000,
-    route_checked=true,retry_intercept=0,generation=1,sector='nauvis/0,0',samples={}}
+    generation=1,sector='nauvis/0,0'}
 end
 
-local rules={reserve=true,alternate_route=false,front_limit=2,chase_ticks=120}
+local rules={reserve=true,alternate_route=false,front_limit=2}
 for i,v in ipairs({
     {'supply',2,1,0,1,'continue'},{'supply',2,2,2,1,'retreat'},
     {'settle',4,3,3,3,'retreat'},{'settle',4,4,1,3,'continue'}}) do

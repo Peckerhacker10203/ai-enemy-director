@@ -1041,16 +1041,6 @@ function intel.sample_combat(op,unit,tick)
   if learning() then experience.sample(op,unit,tick) end
 end
 
-function intel.tactical_approach(op,unit,tick,rules)
-  local s=storage and storage.fed_combat
-  if not s or not op.model or not unit or not unit.valid or not learning(rules) or not op.destination then return end
-  local book=bases.book(s,op.nest)
-  local a=book and experience.approved(book,op.objective_id,tick)
-  if not a or dist(a.goal,op.destination)>1 or op.learned_reached==a.seen then return end
-  if dist(unit.position,a.position)<=3.5^2 then op.learned_reached=a.seen;return end
-  if experience.check_approach(unit,a) then return a end
-end
-
 function intel.outcome(s,op,tick,outcome)
   local book=bases.book(s,op.nest)
   if book and learning() then

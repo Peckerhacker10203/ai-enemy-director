@@ -193,15 +193,14 @@ end
 
 -- Operations: a defense that exhausts its re-issues ends with path_failed.
 do
-  local rules={reserve=true,alternate_route=false,chase_ticks=180,difficulty='medium',front_limit=1}
+  local rules={reserve=true,alternate_route=false,difficulty='medium',front_limit=1}
   local factory=f.entity('assembling-machine','assembling-machine-2',10,0,f.player)
   local member=f.guard(nest,'medium-biter')
   local g=f.map.create_unit_group{position=member.position,force=f.enemy}
   g.add_member(member)
   local op={id=g.unique_id,group=g,scout=member,nest=nest,origin=nest.position,model=true,
     recruits={[member.unit_number]='melee'},cost=1,started=2000,hits=0,damage=0,deaths=0,kind='defend',
-    generation=0,objective=factory,objective_id=factory.unit_number,destination=factory.position,
-    samples={},retry_intercept=0}
+    generation=0,objective=factory,objective_id=factory.unit_number,destination=factory.position}
   s.operations[op.id]=op
   local opts=orders.candidates(op,member,2000,rules)
   assert(orders.apply_order(op,1,opts,opts[#opts].id,2000) and g.command.target==factory)
@@ -244,8 +243,7 @@ do
   g.add_member(member)
   local op={id=g.unique_id,group=g,scout=member,nest=nest,origin=nest.position,model=true,
     recruits={[member.unit_number]='melee'},cost=1,started=3000,hits=0,damage=0,deaths=0,kind='defend',
-    generation=0,objective=factory,objective_id=factory.unit_number,destination=factory.position,
-    samples={},retry_intercept=0}
+    generation=0,objective=factory,objective_id=factory.unit_number,destination=factory.position}
   s.operations[op.id]=op
   local base={phase='objective',entity=factory,id='objective/'..factory.unit_number}
   local side={phase='detour',entity=factory,id='detour/'..factory.unit_number,point={x=5,y=5}}
@@ -255,7 +253,6 @@ do
     complete(op,'fail',tick)
     assert(retry.update(op,tick+60,orders.reissue)=='reissued')
   end
-  op.waypoint=side.point
   assert(orders.apply_order(op,op.generation+1,{side,base},side.id,3150) and g.command.destination.x==5)
   assert(orders.apply_order(op,op.generation+1,{side,base},base.id,3160) and g.command.target==factory)
   g.command=nil

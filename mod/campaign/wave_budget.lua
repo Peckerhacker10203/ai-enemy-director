@@ -1,10 +1,10 @@
 local director = {}
 
 local difficulty = {
-  easy =      {fronts=1, recon=1, recon_cap=4,  scouts=1, chase=120, recovery=120, route=false, reserve=false, feint=false},
-  medium =    {fronts=1, recon=2, recon_cap=6,  scouts=2, chase=180, recovery=90,  route=true,  reserve=false, feint=false},
-  hard =      {fronts=2, recon=2, recon_cap=8,  scouts=2, chase=240, recovery=60,  route=true,  reserve=true,  feint=false},
-  nightmare = {fronts=3, recon=3, recon_cap=10, scouts=3, chase=300, recovery=30,  route=true,  reserve=true,  feint=true}
+  easy =      {fronts=1, recon=1, recon_cap=4,  scouts=1, recovery=120, route=false, reserve=false},
+  medium =    {fronts=1, recon=2, recon_cap=6,  scouts=2, recovery=90,  route=true,  reserve=false},
+  hard =      {fronts=2, recon=2, recon_cap=8,  scouts=2, recovery=60,  route=true,  reserve=true},
+  nightmare = {fronts=3, recon=3, recon_cap=10, scouts=3, recovery=30,  route=true,  reserve=true}
 }
 
 local contacts = require("field.contact_map")
@@ -30,11 +30,9 @@ function director.rules(options)
     recon_limit = tier.recon,
     recon_cap = tier.recon_cap,
     scout_minimum = tier.scouts,
-    chase_ticks = tier.chase,
     recovery_ticks = tier.recovery * 60,
     alternate_route = tier.route,
     reserve = tier.reserve,
-    feint = tier.feint and options.feints == true,
     dynamic_pauses = options.dynamic_pauses
   }
   for _,option in ipairs(wave_settings) do

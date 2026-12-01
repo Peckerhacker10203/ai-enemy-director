@@ -161,7 +161,7 @@ local function start(s,rules,tick,nest,target,model,group,first,count)
   local op = {
     id=group.unique_id, group=group, scout=first, nest=nest, origin=nest.position,
     destination=target.position, objective=target, objective_id=target.unit_number,
-    kind="defend", objective_name=target.name:sub(1,48), started=tick, generation=0, samples={}, retry_intercept=0,
+    kind="defend", objective_name=target.name:sub(1,48), started=tick, generation=0,
     model=model, cost=count, sector=observations.sector(nest.position), damage=0, hits=0, nest_hit=true,
     recruits={}, deaths=0
   }
@@ -329,15 +329,12 @@ local function model_order(op, options, tick)
     if v.id==op.choice_id then current=v end
     local label
     if v.label then label=v.label
-    elseif v.phase=="intercept" then label="Intercept approaching occupied car in "..math.ceil(v.time).." ticks"
-    elseif v.phase=="feint" then label="Feint toward second visible radar for up to 90 ticks"
-    elseif v.phase=="detour" then label="Take visible side route around obstruction"
     elseif v.phase=="defend" then label="Protect the threatened nest"
     else label="Continue to observed "..objective_name end
     public[#public+1]={id=v.id,label=label}
     signature[#signature+1]=v.id
   end
-  -- Restore a legal base order immediately when a detour or intercept expires.
+  -- Restore a legal base order immediately when the current order expires.
   if not current then
     local base=options[#options]
     orders.apply_order(op,op.generation+1,options,base.id,tick)
@@ -396,9 +393,7 @@ local function finish(s,op,tick,reason)
   if op.nest.valid then battle.deliver_danger(bases.book(s,op.nest),op,tick) end
   local note=string.format("%s damage goal. %d units committed, %d observed recruit deaths. %d observed objective hits, %.1f damage, %s. End: %s.",
     op.kind,op.cost,op.deaths or 0,op.hits,op.damage,op.lethal_hit and "lethal hit" or "no confirmed kill",reason)
-  local counts=op.tactical_counts or {}
-  note=note..string.format(" Objective %s. Interceptions %d, detours %d, feints %d.",
-    op.objective_name or "unrecorded",counts.intercept or 0,counts.detour or 0,counts.feint or 0)
+  note=note..string.format(" Objective %s.",op.objective_name or "unrecorded")
   local b=op.battle or {}
   note=note..string.format(" Last order %s. Repairs seen %d. Later effect unknown.",op.phase or "unknown",b.repairs or 0)
   if b.rescue_result then
@@ -484,12 +479,6 @@ function engagements.update(tick, rules)
         model_order(op,options,tick)
       else
         local choice = options[1]
-        -- Stay on the same vehicle while the existing intercept is still valid.
-        if op.phase == "intercept" then
-          for _, option in ipairs(options) do
-            if option.id == op.choice_id then choice=option break end
-          end
-        end
         if choice.id ~= op.choice_id then orders.apply_order(op,op.generation+1,options,choice.id,tick) end
       end
       active[id] = paid_strength(op)

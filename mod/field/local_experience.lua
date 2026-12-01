@@ -41,17 +41,6 @@ function experience.approved(book,target,tick)
   if a and a.target==target and a.goal and a.side and a.shape and tick>=a.seen and tick-a.seen<=1800 then return a end
 end
 
--- nil denotes terrain that the observer cannot check yet. false records a
--- local contradiction. Other units may occupy the immediate gathering ring.
-function experience.check_approach(unit,a)
-  if dist(unit.position,a.position)>(sight(unit)-8)^2 then return end
-  local now=signature(unit,a.position)
-  if not now then return false end
-  if now~=a.shape then return false,"changed" end
-  if dist(unit.position,a.position)<=3.5^2 then return true end
-  return contacts.safe_leg(unit,a.position,nil,5)
-end
-
 function experience.sample(op,unit,tick)
   if not op.model or op.kind=="defend" or not unit or not unit.valid or not op.objective
     or not op.objective.valid or not contacts.is_objective(op.objective)

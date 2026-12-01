@@ -204,7 +204,7 @@ do
   for i=1,3 do g.add_member(idle[i]) end
   local op={id=g.unique_id,group=g,scout=idle[1],nest=nest,origin=nest.position,kind='defend',model=true,
     objective=attacker,objective_id=attacker.unit_number,objective_name='character',target=attacker,target_id=attacker.unit_number,
-    destination=attacker.position,cost=3,deaths=0,hits=0,damage=0,generation=0,samples={},started=1900,retry_intercept=0,
+    destination=attacker.position,cost=3,deaths=0,hits=0,damage=0,generation=0,started=1900,
     sector='nauvis/0,0',recruits={}}
   for i=1,3 do op.recruits[idle[i].unit_number]=true end
   local s=combat.state()

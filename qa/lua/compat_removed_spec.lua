@@ -100,11 +100,6 @@ local tank={valid=true,destructible=true,health=100,unit_number=31,type='car',na
   position={x=20,y=0},get_driver=function() end}
 local queried={}
 surface.find_entities_filtered=function(f) queried[#queried+1]=f.type return {tank} end
-local scout={valid=true,position={x=0,y=0},surface=surface,force=own,prototype={vision_distance=30,speed=0.3}}
-local op={samples={},origin={x=0,y=0},destination={x=40,y=0}}
-contacts.vehicles(op,scout,10,600)
-tank.position={x=18,y=0}
-assert(#contacts.vehicles(op,scout,20,600)==0 and queried[1]=='car','an empty vehicle became an intercept option')
 local nest={position={x=0,y=0},surface=surface,force=own}
 local readings={}
 require('field.local_experience').observe({routes={},alarms={},connections={}},readings,nest,30)

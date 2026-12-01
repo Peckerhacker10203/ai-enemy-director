@@ -36,7 +36,7 @@ local function nest(id,x)
 end
 local a,b,c,d=nest(10,0),nest(11,96),nest(12,192),nest(13,640)
 local unit=entity(30,'unit',point(0)); unit.force=enemy
-local rules={reserve=true,alternate_route=true,feint=true,difficulty='nightmare'}
+local rules={reserve=true,alternate_route=true,difficulty='nightmare'}
 local bases=require('field.bases')
 local function state()
   local s={nests={{id=10,nest=a},{id=11,nest=b},{id=12,nest=c},{id=13,nest=d}},index={[10]=1,[11]=2,[12]=3,[13]=4}}
@@ -316,51 +316,6 @@ unit.position=a.position
 assert(intel.step(s,probe,unit,9000,true).outcome=='success')
 local tested=assert(bases.book(s,a).approved,'the tested alternative was not filed')
 assert(distance(tested.position,alternate.position)<1,'the base forgot the physically tested alternate waypoint')
--- A locally revalidated field report is also a selectable normal battle order.
-do
-  local orders=require("field.squad_orders")
-  storage={fed_combat=s}
-  surface.entity_prototype_collides=function() return false end
-  local op={id=501,model=true,kind="objective",objective=goal,objective_id=goal.unit_number,
-    generation=0,scout=unit,origin=a.position,nest=a,destination=goal.position,started=9000,
-    route_checked=true,retry_intercept=100000}
-  local function route(t)
-    for _,choice in ipairs(orders.candidates(op,unit,t,rules)) do
-      if choice.learned then return choice end
-    end
-  end
-  unit.position=point(68,16)
-  local choice=assert(route(9002),"Laya lacks the actually scouted side approach")
-  assert(distance(choice.point,alternate.position)<1 and choice.label:find("south"))
-  unit.position=point(-30,0)
-  assert(not route(9003),"remote waypoint became a tactical order without a local check")
-  unit.position=point(68,16)
-  op.nest=b;assert(not route(9004),"different origin silently learned the route");op.nest=a
-  local stranger=entity(701,"mining-drill",goal.position)
-  op.objective,op.objective_id=stranger,stranger.unit_number
-  assert(not route(9005),"other target inherited a tested route")
-  op.objective,op.objective_id=goal,goal.unit_number
-  local wall=entity(702,"wall",point(74,14))
-  assert(not route(9006),"rebuilt entrance still offered")
-  wall.valid=false
-  surface.entity_prototype_collides=function(_,p) return p.x>71 end
-  assert(not route(9007),"approach through occupied terrain still offered")
-  surface.entity_prototype_collides=function() return false end
-  assert(route(9008))
-  local group={unique_id=501,valid=true,is_script_driven=true,force=enemy,surface=surface,
-    set_command=function(cmd) op.applied=cmd end,start_moving=function() end}
-  defines.command={go_to_location=2,attack=3};defines.distraction={none=0}
-  op.group=group
-  wall.valid=true
-  assert(not orders.apply_order(op,1,{choice},choice.id,9009),"delayed choice overrode a changed passage")
-  wall.valid=false
-  assert(orders.apply_order(op,1,{choice},choice.id,9010) and distance(op.applied.destination,alternate.position)<1)
-  op.group=nil
-  unit.position=alternate.position;assert(not route(9011),"kept aiming at reached waypoint")
-  unit.position=point(68,16);assert(not route(9012),"U-turn to completed waypoint")
-  op.learned_reached=nil;assert(not route(11000),"expired report was reused")
-  storage={}
-end
 goal.valid=false
 
 -- A fresh look at the very same blocked approach can contradict a route lesson.
