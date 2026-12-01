@@ -11,9 +11,8 @@ local funnel=require("field.funnel")
 local arrival=require("field.arrival")
 local limits=require("field.command_limits")
 local bases=require("field.bases")
-local brood={record=trials.record,roster=trials.roster,role=units.role,is_siege=units.is_siege,siege_limit=units.siege_limit,
+local brood={role=units.role,is_siege=units.is_siege,siege_limit=units.siege_limit,
   birth_cost=units.birth_cost,origin=units.origin}
-function brood.mix(sector,front,tick,target) return trials.evidence(sector,front,tick,target).ranged end
 
 -- Whether the fairness rule (tech.allowed to hatch, tech.kept to stay) fields
 -- a role branch or manoeuvre now. The check runs at most once per caller, and
@@ -108,11 +107,10 @@ function brood.options(nest,sector,front,tick,rules,target,refresh)
   local result={}
   if not rules or not rules.model_missions or not rules.experience or rules.defense_only
     or not local_nest(nest) or not storage.fed_director or not trials.learning() then return result end
-  local e=trials.evidence(sector,front,tick,target)
   local effects=trials.effects(sector,front,tick)
-  -- A bounded view can tune tomorrow's roster against the same machine, but it
-  -- cannot certify a new swarm-wide research branch.
-  if e.partial or (e.samples==0 and not next(effects)) then return result end
+  -- A manoeuvre answers a field effect witnessed at this front. A bounded
+  -- view files none, so it cannot certify a swarm-wide research branch.
+  if not next(effects) then return result end
   local s=state(tick)
   local fair=fairness(tech.allowed,nest.force,refresh)
   local hard=rules.difficulty=="hard" or rules.difficulty=="nightmare"
@@ -655,9 +653,11 @@ function brood.update(tick,rules,nursery)
   progress_project(s,tick,rules,fair)
 end
 
-function brood.status(sector,front,tick,compact)
+-- The brood's state and the composition trials: of one base's front when a
+-- base is given, else of every front; none when compact.
+function brood.status(base,front,tick,compact)
   local e={}
-  if not compact then e=sector and trials.evidence(sector,front,tick) or trials.summary(tick) end
+  if not compact then e=base and trials.evidence(base,front,tick) or trials.summary(tick) end
   local s=storage.fed_brood or {}
   local queued=0
   for _,jobs in ipairs{s.scout_jobs or {},s.assault_jobs or {}} do
@@ -669,9 +669,8 @@ function brood.status(sector,front,tick,compact)
   end
   return {research=s.research or 0,active=s.active or "none",maneuver=s.maneuver or "none",unlocked=unlocked,queued=queued,
     born=s.born or 0,stock=s.stock_size or 0,spent=s.spent or 0,research_spent=s.research_spent or 0,
-    failed=s.failed or 0,retired=s.retired or 0,comparisons=e.comparisons,ranged=e.ranged,samples=e.samples,fronts=e.fronts,
-    preferred_ranged=e.preferred_ranged,melee_wins=e.melee_wins,ranged_wins=e.ranged_wins,balanced_wins=e.balanced_wins,
-    latest_comparison=e.latest_comparison,project=s.project and (s.project.action.."-"..s.project.branch),
+    failed=s.failed or 0,retired=s.retired or 0,samples=e.samples,fronts=e.fronts,successes=e.successes,
+    failures=e.failures,project=s.project and (s.project.action.."-"..s.project.branch),
     due=s.project and s.project.due}
 end
 

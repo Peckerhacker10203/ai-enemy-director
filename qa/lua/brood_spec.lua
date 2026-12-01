@@ -39,14 +39,6 @@ local function step(tick)
   game.tick=tick
   brood.update(tick,rules)
 end
-local function trial(start,ranged,damage,dm,dr,patch)
-  local r={sector=sector,front=front,objective="radar",target_id=815,started=start,
-    melee=60-ranged,ranged=ranged,dead_melee=dm,dead_ranged=dr,cost=60,
-    approach_losses=math.floor(dm/2),engaged_losses=dm-math.floor(dm/2),
-    damage=damage,max_health=100,destroyed=false,observed=true}
-  for k,v in pairs(patch or {}) do r[k]=v end
-  return brood.record(r,start+300)
-end
 local function count(list,name)
   local n=0
   for _,u in ipairs(list) do if (u.name or u)==name then n=n+1 end end
@@ -59,14 +51,6 @@ assert(brood.role("unknown-spitter")==nil and brood.role("big-spitter")=="ranged
 assert(brood.role("fed-runner-biter-3")=="melee" and brood.role("fed-artillery-spitter-2")=="ranged")
 assert(brood.role("fed-reserve-spitter")==nil,"the 0.20 brood is retired")
 assert(brood.is_siege("fed-artillery-spitter-3") and brood.siege_limit(60)==7 and brood.siege_limit(7)==0)
-assert(not trial(100,30,5,22,2,{observed=false}))
-assert(not trial(150,30,5,22,2,{uncertain=true}))
-assert(not trial(160,30,5,101,2))
-assert(not trial(180,30,5,22,2,{max_health=0}))
-assert(trial(200,30,10,22,2))
-assert(not trial(200,30,10,22,2))
-assert(brood.mix(sector,front,510)==0.75, "run a ranged trial after the baseline")
-assert(brood.mix(sector,"rebuilt",510)==0.5)
 
 -- An assault clutch hatches the nest's own spawn, role units included while fair.
 local spawn=brood.assault_spawn(nest,1)
@@ -98,36 +82,18 @@ assert(not roster.standby(births[1],births[2].commandable.command))
 spawn=brood.assault_spawn(nest,1)
 assert(count(spawn,"fed-artillery-spitter-3")==0,"an unfair role unit does not march with an assault")
 
-assert(trial(2100,45,80,11,3,{cost=120}))
-assert(trial(2401,45,80,11,3,{target_id=816,objective="stone-wall"}))
-assert(trial(2450,45,80,11,3,{target_id=817,initial_health=20}))
-assert(trial(2800,45,80,11,3,{front="east:laser:concrete"}))
-assert(brood.status(sector,front,3110).comparisons==0)
-assert(trial(3200,45,80,11,3,{target_id=819,destroyed=true}),
-  "a new radar behind equivalent defenses can serve as a fresh trial")
-assert(brood.status(sector,front,3510).comparisons==1)
-assert(trial(3600,30,12,22,3) and trial(4100,45,88,11,3))
+-- The status carries the composition trials of every front, or of one
+-- base's front, and none when compact.
+local trials=require("campaign.brood_trials")
+assert(trials.record(3,sector,"siege-line","failure",2100))
+assert(trials.record(3,sector,"flood","success",2400))
+assert(trials.record(4,"nauvis/-2,0","flood","success",2800))
 step(15000)
-assert(brood.status(sector,front,15000).comparisons==2 and brood.mix(sector,front,15000)==0.75)
 local campaign=brood.status(nil,nil,15000)
-assert(campaign.fronts==2 and campaign.comparisons==2 and campaign.samples==8 and campaign.ranged==nil)
-local west={sector="nauvis/-2,0",front="west:wall"}
-for i=1,2 do
-  assert(trial(5000+i*1000,30,92,3,2,west))
-  assert(trial(5450+i*1000,45,10,8,29,west))
-end
-assert(brood.mix(west.sector,west.front,15000)==0.5 and brood.mix(sector,front,15000)==0.75)
-campaign=brood.status(nil,nil,15000)
-assert(campaign.fronts==3 and campaign.samples==12 and campaign.comparisons==4 and campaign.ranged==nil)
-local comparison=campaign.latest_comparison
-assert(comparison.objective=="radar" and comparison.completed_tick==7750 and not comparison.sector)
-assert(comparison.balanced.melee==30 and comparison.balanced.ranged==30 and comparison.balanced.dead_melee==3)
-assert(comparison.ranged_heavy.melee==15 and comparison.ranged_heavy.ranged==45 and comparison.ranged_heavy.dead_ranged==29)
-assert(comparison.ranged_heavy.cost==60 and comparison.ranged_heavy.confirmed_damage==10 and not comparison.ranged_heavy.destroyed)
-assert(comparison.balanced.duration==300 and not comparison.balanced.target and not comparison.balanced.front)
-assert(not brood.status(nil,nil,15000,true).latest_comparison)
-local wall={valid=true,name="stone-wall",max_health=100,health=100}
-assert(brood.mix(sector,front,15000,wall)==0.5)
+assert(campaign.fronts==2 and campaign.samples==3 and campaign.successes.flood==2 and campaign.failures["siege-line"]==1)
+local here=brood.status(3,sector,15000)
+assert(here.samples==2 and here.successes.flood==1 and here.failures["siege-line"]==1 and here.fronts==nil)
+assert(brood.status(nil,nil,15000,true).samples==nil,"the compact status read the trials")
 
 -- A role unit the fairness rule no longer fields leaves the field.
 fair["tank-3"]=nil
@@ -151,11 +117,8 @@ step(16000)
 assert(#births==old+2 and brood.status(nil,nil,16000).queued==0,"a dead nest's clutch is dropped")
 nest.valid=true
 settings.global["fed-experience"].value=false
-assert(brood.mix(sector,front,34000)==0.5 and not trial(34000,30,20,23,1))
+assert(brood.status(nil,nil,16000).samples==0 and not trials.record(3,sector,"flood","success",16000),
+  "a world without past experience kept or read trials")
 settings.global["fed-experience"].value=true
-assert(brood.mix(sector,front,999999)==0.5, "expired evidence is local and inconclusive")
-assert(brood.status(nil,nil,999999).fronts==0)
-assert(trial(34200,45,6,14,36))
-assert(brood.mix(sector,front,34600)==0.5, "a poor result triggers a balanced control")
-for i=1,3 do assert(trial(34700+i*400,45,85,4,2)) end
-assert(brood.mix(sector,front,36300)==0.5, "successful mixes also face periodic controls")
+assert(brood.status(nil,nil,16000).samples==3)
+assert(brood.status(nil,nil,999999).fronts==0,"expired outcomes are still evidence")

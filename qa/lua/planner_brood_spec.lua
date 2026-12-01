@@ -1,5 +1,5 @@
 -- Role units need no research and no paid branch clutch: a funded nest whose
--- trials once earned brood options is offered none of them.
+-- front once showed a field effect is offered no brood option.
 local planner=require('campaign.operation_planner')
 local combat=require('field.engagements')
 local bridge=require('inference.map_session')
@@ -28,9 +28,7 @@ local rules=budget.rules(opts)
 rules.model_missions=true
 storage.fed_director=budget.new(0,rules)
 combat.on_spawned{spawner=nest}
-assert(brood.record({sector=contacts.sector(radar.position),front=contacts.front_key(nest,radar),
-  objective='radar',target_id=6,started=1,melee=8,ranged=0,dead_melee=5,dead_ranged=0,cost=8,
-  damage=100,max_health=250,observed=true},300))
+require('campaign.brood_trials').note(contacts.sector(radar.position),contacts.front_key(nest,radar),'repair',300)
 local selected,seen
 bridge.request=function(role,group,generation,tick,lifetime,state,choices)
   if role=='operation' then seen=choices end

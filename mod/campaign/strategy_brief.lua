@@ -60,15 +60,7 @@ function brief.for_target(op,tick,enabled)
   if not enabled or not op.front then return end
   local target=op.target and op.target.valid and op.target
   if not target then return end
-  local sector=contacts.sector(target.position)
-  local row=trials.evidence(sector,op.front,tick,target)
-  local losses=brief.loss_pattern(sector,op.front,tick)
-  if row.samples>0 then
-    return (losses and (losses..' ') or '')..string.format('%s here: %d witnessed trials, %d comparable pairs. Wins: %d melee-heavy, %d balanced, %d ranged-heavy. Current preference: %d%% ranged. Next trial: %d%% ranged.',
-      target.name,row.samples,row.comparisons,row.melee_wins,row.balanced_wins,row.ranged_wins,
-      row.preferred_ranged*100,row.ranged*100)
-  end
-  return losses
+  return brief.loss_pattern(contacts.sector(target.position),op.front,tick)
 end
 
 -- Read only the chosen nest's dated evidence from the current save. This text

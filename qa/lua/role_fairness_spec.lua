@@ -313,12 +313,6 @@ tactics.evidenced=function() return true end
 local sector,front="nauvis/1,2","east:gun:grass"
 storage={fed_director={credits=80,income_tick=0,booked={},recon_credits=0,recon_booked={}}}
 rules.difficulty="nightmare"
-for i=1,4 do
-  local ranged=i%2==0 and 45 or 30
-  assert(trials.record({sector=sector,front=front,objective="radar",target_id=815,started=400*i,
-    melee=60-ranged,ranged=ranged,dead_melee=12,dead_ranged=0,cost=60,approach_losses=6,engaged_losses=6,
-    damage=i%2==0 and 80 or 10,max_health=100,destroyed=false,observed=true},400*i+300))
-end
 trials.note(sector,front,"repair",1900)
 brood.update(2000,rules,hatchery)
 storage.fed_brood.research=24
@@ -329,6 +323,7 @@ local function offered(tick)
   return table.concat(ids,",")
 end
 equal(offered(2000),"research-breach-reserve,research-stagger","only manoeuvre research")
+assert(#brood.options(hatchery,sector,"west:wall",2000,rules)==0,"research at a front without a witnessed field effect")
 assert(brood.choose("research-stagger",hatchery,sector,front,2000,rules),"manoeuvre research starts")
 equal(storage.fed_brood.research,18,"research costs 6 points")
 brood.update(4400,rules,hatchery)
