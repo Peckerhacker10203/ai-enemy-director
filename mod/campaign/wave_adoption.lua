@@ -20,15 +20,10 @@ local SPAWNER_RADIUS,BASE_RADIUS=adoption.spawner_radius,adoption.base_radius
 
 local function distance(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 
--- Every scout tier, by unit name: fed-scout-biter-1 to -5 and the 0.20 scout.
-function adoption.is_scout(name)
-  return units.is_scout(name) or name:match('^fed%-scout%-biter%-%d$')~=nil
-end
-
 local function only_scouts(group)
   local members=group.members
   for _,unit in ipairs(members) do
-    if not adoption.is_scout(unit.name) then return false end
+    if not units.is_scout(unit.name) then return false end
   end
   return #members>0
 end
@@ -54,7 +49,7 @@ end
 -- is released to its nest, any other unit stands for 60 ticks and is then
 -- idle for vanilla.
 local function free(unit,tick)
-  if adoption.is_scout(unit.name) then return brood.release(unit,tick) end
+  if units.is_scout(unit.name) then return brood.release(unit,tick) end
   unit.commandable.set_command{type=defines.command.stop,ticks_to_wait=adoption.free_ticks,
     distraction=defines.distraction.by_enemy}
 end
@@ -80,7 +75,7 @@ function adoption.guard(unit,tick,is_wave)
     end
     return true
   end
-  if adoption.is_scout(unit.name) then
+  if units.is_scout(unit.name) then
     free(unit,tick)
     return true
   end

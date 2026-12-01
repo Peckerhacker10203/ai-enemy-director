@@ -19,7 +19,7 @@ f.enemy.get_evolution_factor=function() return 0 end
 f.map.get_pollution=function() return 0 end
 table_size=function(t) local n=0 for _ in pairs(t) do n=n+1 end return n end
 script.register_on_object_destroyed=function(object) return object.unique_id end
-prototypes.mod_data={}
+dofile('qa/lua/roles_fixture.lua').install(prototypes)
 local waves=require('campaign.waves')
 local adoption=require('campaign.wave_adoption')
 local engagements=require('field.engagements')
@@ -109,22 +109,22 @@ do
 end
 print('PASS a gathered vanilla group is adopted only when every condition holds')
 
--- Every scout tier is recon by name and never joins a wave; a group of scouts
--- alone is not adopted.
+-- Every scout tier is recon by its fed-roles row, the one scout predicate the
+-- Director shares, and never joins a wave; a group of scouts alone is not
+-- adopted, while vanilla and role fighters stay in the wave.
 do
-  for tier=1,5 do assert(adoption.is_scout('fed-scout-biter-'..tier),'scout tier '..tier..' is not recon') end
-  assert(adoption.is_scout('fed-scout-biter') and not adoption.is_scout('small-biter') and not adoption.is_scout('fed-tank-biter-3'))
   local scouts={}
   for tier=1,5 do scouts[tier]=unit(home,'fed-scout-biter-'..tier) end
   local ok,reason=adoption.eligible(vanilla(scouts),options)
   assert(not ok and reason=='recon','a group of scouts was eligible')
-  local fighter=unit(home)
-  local mixed={fighter}
+  local fighter,tank=unit(home),unit(home,'fed-tank-biter-3')
+  local mixed={fighter,tank}
   for tier=1,5 do mixed[#mixed+1]=unit(home,'fed-scout-biter-'..tier) end
   local g=vanilla(mixed)
   local wave=gathered(g,20)
-  assert(wave and table_size(wave.members)==1 and wave.members[fighter.unit_number],'a scout joined a wave')
-  for i=2,6 do
+  assert(wave and table_size(wave.members)==2 and wave.members[fighter.unit_number] and wave.members[tank.unit_number],
+    'a scout joined a wave or a fighter was kept out')
+  for i=3,7 do
     assert(mixed[i].commandable.parent_group==nil and mixed[i].commandable.command,'a scout stayed in the wave')
   end
 end
