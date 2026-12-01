@@ -295,6 +295,39 @@ do
 end
 print('PASS 0.20 raids, leads, joint orders, savings and lead counts retire in migration with no stuck credits')
 
+-- A 0.20 menu still awaiting its answer offers a brood purchase for a lead,
+-- and a 0.20 draft still awaiting its plan offers the lead itself. Migration
+-- drops both, so the answer buys nothing and the draft is never submitted. A
+-- menu without a retired option stays.
+do
+  reset()
+  local s=combat.state()
+  local lead={id='lead:1:30',label='lead',kind='lead',source='intel',nest=nest,front='f',report={id=30,seen=100}}
+  local purchase={id='research-stagger',label='research',source='brood',kind='brood',nest=nest,lead=lead,front='f',
+    sector='nauvis/0,0'}
+  s.proposed={purchase,{id='wait',label='wait'}}
+  s.proposed_order,s.proposed_wait_key={order='operation:1:100',recommended={}},'key'
+  s.awaiting_plan={brief='brief',candidates={lead,{id='wait',label='wait'}},sector='nauvis/0,0',session='test',
+    generation=1,deadline=150}
+  combat.retire(s,storage.fed_director)
+  assert(s.proposed==nil and s.proposed_order==nil and s.proposed_wait_key==nil,
+    'a 0.20 menu with a brood purchase for a lead stayed')
+  assert(s.awaiting_plan==nil,'a 0.20 draft offering a lead stayed')
+  local credits=storage.fed_director.credits
+  local take=session.take
+  session.take=function(role) if role=='operation' then session.take=take return 'research-stagger' end end
+  planner.model_operation(budget.offer(storage.fed_director,budget.rules{difficulty='hard',experience=true},180,0,false),180,
+    {brain='off',difficulty='hard'})
+  session.take=take
+  assert(storage.fed_director.credits==credits and require('campaign.brood').status(nil,nil,180).queued==0,
+    'the answer to a retired brood purchase bought it')
+  local defense={{id='defend:1:60',label='defend',kind='defend',nest=nest},{id='wait',label='wait'}}
+  s.proposed=defense
+  combat.retire(s,storage.fed_director)
+  assert(s.proposed==defense,'migration dropped a menu without a retired option')
+end
+print('PASS a 0.20 menu or draft holding a brood purchase for a lead is dropped in migration')
+
 -- The path check through a wall opening stays for the breach push
 -- (corridor.validated, F8): a path inside the witness's sight that crosses
 -- the wall line once through the aperture and ends at the stage point is
