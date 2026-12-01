@@ -1,6 +1,7 @@
 -- Decisions on a wave (spec 5.2.9). Each has a deterministic default; Task 24
 -- puts the model questions behind the same calls.
 local orders=require('campaign.wave_orders')
+local composition=require('campaign.composition')
 local decisions={}
 
 -- At its staging point: the default target, a hold only while the wave is
@@ -11,10 +12,11 @@ function decisions.at_staging(s,wave,tick)
   return {target=wave.target,hold=hold,steps=orders.plan_default(s,wave,tick)}
 end
 
--- The composition of the base's next clutch (5.5.3): the default is "nests",
--- the base's own spawn by evolution. Task 22 ranks the presets.
+-- The composition of the base's next clutch (5.5.3): by default the
+-- top-ranked preset at the front of the base's default target, which leads
+-- the base's composition menu.
 function decisions.composition(s,base,tick)
-  return 'nests'
+  return composition.options(s,base,tick)[1].preset
 end
 
 return decisions

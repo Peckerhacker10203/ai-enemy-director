@@ -171,13 +171,15 @@ end
 -- The first adopted wave of a base asks the composition once and buys the
 -- second wave's clutch: min(bank, target - its size) slots within the brood
 -- room, here 12 - 5 = 7 small biters from a bank of 20. The wave itself goes
--- with its nests' own mix.
+-- with its nests' own mix. The clutch takes the top-ranked preset of the
+-- base's front: one seen gun turret on the approach and no losses, a flood.
 do
   reset()
   local g=vanilla(5,0,5)
   local wave=gathered(g,0)
   assert(wave.mix=='nests','the first wave did not go with its nests\' mix')
   assert(asked==1,'the first cycle asked its composition '..asked..' times')
+  assert(storage.fed_cycle.bases[base.id].clutch.preset=='flood','the clutch did not take the top-ranked preset')
   assert(eggs()==7 and storage.fed_director.credits==13,'the first clutch was not sized to the gap: '..eggs())
   -- A second wave of the same cycle buys nothing.
   gathered(vanilla(5,0,3),10)
@@ -215,7 +217,7 @@ do
   local due=storage.fed_brood.assault_jobs[home.unit_number].due
   for tick=60,due+60,60 do minute(tick) end
   local clutch=assert(clutch_waves()[1],'the hatched clutch did not form a wave')
-  assert(clutch.slots==7 and clutch.mix=='nests' and clutch.base==base.id,'the clutch wave holds the wrong units')
+  assert(clutch.slots==7 and clutch.mix=='flood' and clutch.base==base.id,'the clutch wave holds the wrong units')
   local cg=clutch.group
   for _,u in ipairs(cg.members) do
     assert(born.origin(u)==home.unit_number,'the clutch took a unit it did not hatch')
@@ -242,7 +244,7 @@ do
   assert(b.staging.x==clutch.staging.x and b.staging.y==clutch.staging.y,'the next wave did not walk to the clutch')
   arrive(bg,3800)
   assert(waves.state().records[clutch.id] and not waves.state().records[b.id],'the clutch did not take in the next wave')
-  assert(clutch.slots==10 and clutch.phase=='holding' and clutch.mix=='nests' and not clutch.clutch,
+  assert(clutch.slots==10 and clutch.phase=='holding' and clutch.mix=='flood' and not clutch.clutch,
     'the merged wave does not hold as a wave with the mix of the clutch')
   for tick=3840,clutch.adopted+3540,60 do minute(tick) end
   assert(clutch.phase=='holding' and asked==1,'the merged wave went before the hold deadline of the clutch')
@@ -358,7 +360,7 @@ do
   local tg=vanilla(5,0,3)
   local trail=gathered(tg,due+120)
   assert(trail.march and trail.phase=='dispatched','the wave did not march the trail')
-  assert(trail.slots==10 and #tg.members==10 and trail.mix=='nests','the trail wave did not take the waiting clutch')
+  assert(trail.slots==10 and #tg.members==10 and trail.mix=='flood','the trail wave did not take the waiting clutch')
   for _,u in ipairs(tg.members) do assert(u.commandable.parent_group==tg) end
   assert(asked==2 and eggs()==2,'the trail wave\'s dispatch did not buy the next clutch')
 end
