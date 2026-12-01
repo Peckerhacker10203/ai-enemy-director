@@ -79,7 +79,6 @@ function world.get()
     native_map_pacing = settings.global['fed-native-map-pacing'] and settings.global['fed-native-map-pacing'].value or false,
     economy = read_economy(),
     dynamic_pauses = settings.global['fed-dynamic-pauses'].value,
-    feints = settings.global['fed-feints'].value,
     experience = settings.global['fed-experience'].value,
     brain = profile,
     images = storage.fed_host_options['fed-brain-images'],

@@ -236,3 +236,24 @@ do
   end
 end
 print('PASS the retired siege trial leaves no rule, setting or filter behind')
+
+-- Feints were a raid tactic and retired with the raids (spec 5.2.12): no
+-- setting, panel row, map rule or wave rule of them is left.
+do
+  local declared={}
+  data={extend=function(_,rows) for _,row in ipairs(rows) do declared[row.name]=row end end}
+  dofile('mod/settings.lua')
+  assert(declared['fed-difficulty'] and not declared['fed-feints'],'fed-feints is still declared')
+  settings={global={['fed-feints']={value=true}},startup={}}
+  for name,row in pairs(declared) do settings.global[name]={value=row.default_value} end
+  storage={enemy_director={},fed_host_options={}}
+  assert(require('campaign.map_rules').get().feints==nil,'the map rules read fed-feints')
+  assert(budget.rules{difficulty='nightmare',feints=true}.feint==nil,'the wave rules still carry feints')
+  for _,path in ipairs{'mod/control.lua','mod/interface/director_panel.lua','mod/locale/en/enemy-director.cfg'} do
+    local file=assert(io.open(path,'r'))
+    local source=file:read('*a')
+    file:close()
+    assert(not source:find('fed-feints',1,true),path..' still names fed-feints')
+  end
+end
+print('PASS the retired feints leave no setting, panel row or rule behind')

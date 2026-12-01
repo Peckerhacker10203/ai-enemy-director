@@ -36,10 +36,6 @@ data:extend{
     default_value = true, order = 'b-b'
   },
   {
-    type = 'bool-setting', name = 'fed-feints', setting_type = 'runtime-global',
-    default_value = true, order = 'b-c'
-  },
-  {
     type = 'bool-setting', name = 'fed-experience', setting_type = 'runtime-global',
     default_value = true, order = 'b-d'
   },

@@ -24,7 +24,6 @@ local live_fields = {
   { key = 'fed-difficulty', field = 'difficulty', values = {'easy', 'medium', 'hard', 'nightmare'} },
   { key = 'fed-native-map-pacing', field = 'native_map_pacing' },
   { key = 'fed-dynamic-pauses', field = 'dynamic_pauses' },
-  { key = 'fed-feints', field = 'feints' },
   { key = 'fed-experience', field = 'experience' },
   { key = 'fed-brain-profile', field = 'brain', profiles = true },
   { key = 'fed-brain-images', field = 'images' },

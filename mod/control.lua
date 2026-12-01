@@ -152,7 +152,7 @@ script.on_event({
 
 local live_settings = {
   ["fed-native-map-pacing"] = true,
-  ["fed-difficulty"] = true, ["fed-dynamic-pauses"] = true, ["fed-feints"] = true,
+  ["fed-difficulty"] = true, ["fed-dynamic-pauses"] = true,
   ["fed-experience"] = true, ["fed-reference-mode"] = true,
   ["fed-brain-profile"] = true, ["fed-brain-images"] = true,
   ["fed-host-port"]=true,["fed-game-port"]=true
