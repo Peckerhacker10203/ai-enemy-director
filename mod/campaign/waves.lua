@@ -32,6 +32,7 @@ local decisions=require('campaign.wave_decisions')
 local cycle=require('campaign.wave_cycle')
 local funnel=require('field.funnel')
 local breach=require('field.breach')
+local order=require('campaign.target_order')
 local waves={limit=256,poll_budget=4,stale_ticks=3600,stale_limit=2}
 
 local LIMIT,BUDGET,STALE,STALE_LIMIT=waves.limit,waves.poll_budget,waves.stale_ticks,waves.stale_limit
@@ -831,5 +832,6 @@ end
 
 cycle.bind{register=waves.register,start=start,take=take,target_slots=waves.target_slots,
   hold_deadline=waves.hold_deadline,slots_of=waves.slots_of}
+order.bind{slots_of=waves.slots_of}
 
 return waves

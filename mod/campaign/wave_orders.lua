@@ -16,7 +16,8 @@ local bases=require('field.bases')
 local staging=require('campaign.wave_staging')
 local targets=require('campaign.wave_targets')
 local trail=require('field.trail')
-local orders={leg_ticks=3000,walk_radius=8,attack_radius=16,hold_ticks=600,split_slots=150,split_delay=60}
+local order=require('campaign.target_order')
+local orders={leg_ticks=3000,walk_radius=8,attack_radius=order.attack_radius,hold_ticks=600,split_slots=150,split_delay=60}
 
 local COMMANDS={go_to='go_to_location',attack_area='attack_area',attack='attack',stop='stop',compound='compound'}
 local LEG_TICKS,WALK_RADIUS,ATTACK_RADIUS=orders.leg_ticks,orders.walk_radius,orders.attack_radius
@@ -44,26 +45,12 @@ function orders.issue(wave,step,tick)
   wave.order_tick,wave.issued=tick,c.type
 end
 
--- The wave's largest tracked member by collision box (ties to the lower unit
--- number): the unit a staging point must have room for.
-function orders.largest(wave)
-  local best,area
-  for _,unit in ipairs(wave.group.members) do
-    if unit.valid and wave.members[unit.unit_number] then
-      local box=unit.prototype.collision_box
-      local a=(box.right_bottom.x-box.left_top.x)*(box.right_bottom.y-box.left_top.y)
-      if not best or a>area or (a==area and unit.unit_number<best.unit_number) then best,area=unit,a end
-    end
-  end
-  return best and best.name
-end
-
 -- The go_to legs of a walk from the group's position to the point.
 function orders.walk(wave,to,distraction)
   local from=wave.group.position
   local length=dist(from,to)
   local legs=math.ceil(length/(deadlines.pace(wave.group.members)*LEG_TICKS))
-  local name=legs>1 and orders.largest(wave)
+  local name=legs>1 and order.largest(wave)
   local surface=game.surfaces.nauvis
   local steps={}
   for i=1,legs-1 do
@@ -85,15 +72,6 @@ function orders.strike(wave,to,radius,distraction)
   return steps
 end
 
--- R86: on the way through a weak point the wave attacks only within an
--- area that never reaches into a seen turret's reach (at most 16 tiles, at
--- least 1).
-local function through_radius(p,seen)
-  local radius=ATTACK_RADIUS
-  for _,t in ipairs(seen) do radius=math.min(radius,dist(t.position,p)-t.reach) end
-  return math.max(1,math.floor(radius))
-end
-
 -- The dispatch: one compound return_last order, a go_to the corridor's
 -- staging point (by_damage, radius 8), through the corridor's weak point if
 -- it has one, then attack_area at the goal (radius 16, by_enemy) as in R81.
@@ -108,7 +86,7 @@ end
 -- The wave's default corridor to its target: the direct one, or with none
 -- the least exposed flank (ties to the left); nil when none exists.
 function orders.approach(s,wave)
-  local c=staging.corridors(s,wave.base,wave.target.goal,orders.largest(wave),targets.seen(s,wave.base))
+  local c=staging.corridors(s,wave.base,wave.target.goal,order.largest(wave),targets.seen(s,wave.base))
   local corridor=c.direct
   if not corridor then
     corridor=c.left
@@ -127,7 +105,7 @@ function orders.plan_default(s,wave,tick)
   local seen=targets.seen(s,wave.base)
   local card=wave.target.card
   local w=base and card and card.weak_point and trail.find_weak_point(base.book.weak_points or {},card.weak_point)
-  if w then corridor.weak_point={position={x=w.position.x,y=w.position.y},radius=through_radius(w.position,seen)} end
+  if w then corridor.weak_point={position={x=w.position.x,y=w.position.y},radius=order.through_radius(w.position,seen)} end
   wave.corridor=corridor
   return orders.dispatch_steps(wave,corridor,wave.target)
 end

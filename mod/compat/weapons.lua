@@ -108,6 +108,9 @@ local function ammo_index()
   ammunition=catalog
   return catalog
 end
+-- The turret ammunition of the category, sorted by name; empty when the
+-- category has none.
+function weapons.ammo(category) return ammo_index()[category] or {} end
 local function describe(p,name,kind)
   local class,known=identify(name,kind)
   local a=attack_for(p,kind)

@@ -149,7 +149,7 @@ local function score(s,base,row,turrets,tick)
   local seen=trail.exposure(turrets,{base.anchor,card.position})
   local dead=deaths.count(s,base.id,row.sector,tick)
   local weak=card.weak_point and trail.find_weak_point(base.book.weak_points or {},card.weak_point)
-    or breach.weak_point(base.book,base.anchor,card.position,tick)
+    or breach.weak_points(base.book,base.anchor,card.position,tick)[1]
   row.seen,row.dead=seen,dead
   row.score=seen+DEATH_WEIGHT*dead-(weak and WEAK_POINT or 0)
 end
