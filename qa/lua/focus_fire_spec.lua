@@ -154,7 +154,7 @@ end
 -- at 230,0, so it protects more.
 local function outpost()
   book({card(50,200,0,3),card(53,230,0,5),card(54,240,4,5),card(52,200,40,5),card(51,160,0,5),card(55,180,-50,2),
-    card(56,212,5,1),card(57,300,0,5)},
+    card(56,212,5,1),card(57,300,0,5),card(58,160,-40,1)},
     {turret(30,'light-turret',190,-12,240),turret(20,'gun-turret',215,8),turret(10,'gun-turret',188,10)})
   local own=contacts.sector({x=200,y=0})
   for _,c in ipairs(base.book.cards) do
@@ -200,7 +200,8 @@ do
   assert(strike.type=='attack_area' and strike.destination.x==200 and strike.radius==16 and strike.distraction=='by_enemy')
   -- Razing: rank 5 at 30 tiles, the two rank-5 cards at 40 tiles by id
   -- (51 before 52), then rank 2; 240,4 lies within 16 of 230,0, 212,5
-  -- inside the objective's attack and 300,0 beyond 64 tiles.
+  -- inside the objective's attack and 300,0 beyond 64 tiles; the rank-1
+  -- card at 160,-40 would be a fifth step, past the cap of 4.
   local razed={}
   for i=6,#steps do razed[#razed+1]=steps[i].destination.x..','..steps[i].destination.y end
   assert(table.concat(razed,';')=='230,0;160,0;200,40;180,-50','the razing order is '..table.concat(razed,';'))
@@ -209,6 +210,20 @@ do
   finite(options,'options')
 end
 print('PASS the suppression kills the covering turrets one by one, then strikes the objective and razes the rest')
+
+-- The default takes a medium win chance too: under the turrets' observed
+-- fire of 250 per second the suppression wins half the wave (medium), and
+-- it stays the default over the peripheral strikes the base could make.
+do
+  reset()
+  outpost()
+  base.book.fire={[weapons.profile(prototypes.entity['gun-turret'],'gun-turret','ammo-turret').class]={rate=250,tick=0}}
+  local wave=gathered(vanilla(5,0,10),0)
+  local options,default=order.options(s,wave,100)
+  local suppress=by_id(options)['plan:'..wave.id..':suppress']
+  assert(suppress.band=='medium' and default==suppress.id,'a medium win chance is not the default: '..tostring(default))
+end
+print('PASS a medium win chance is enough for the default')
 
 -- Point 5: each turret of the set dies in turn. The attack on a turret is
 -- the per-entity command on it; its death gives the next attack from the
@@ -397,19 +412,56 @@ do
   arrive(g,300)
   assert(wave.phase=='dispatched' and wave.plan=='peripheral' and wave.target.card.id==70,'the wave did not take the strike')
   -- With no other target either, the default is the option with the best
-  -- win chance: the wave still attacks.
+  -- win chance: the wave still attacks. Under 500 per second of observed
+  -- fire the suppression keeps a tenth of the wave, the unfocused strike
+  -- none.
   reset()
-  book({card(60,200,0,3)},{turret(61,'heavy-turret',190,0)})
-  local lone=gathered(vanilla(5,0,12),0)
+  book({card(50,200,0,3)},
+    {turret(30,'light-turret',190,-12,240),turret(20,'gun-turret',215,8),turret(10,'gun-turret',188,10)})
+  base.book.fire={[weapons.profile(prototypes.entity['gun-turret'],'gun-turret','ammo-turret').class]={rate=500,tick=0}}
+  local lone=gathered(vanilla(5,0,10),0)
   options,default=order.options(s,lone,100)
-  local best
-  for _,o in ipairs(options) do
-    assert(o.kind=='suppress' or o.kind=='direct','the menu offers '..o.kind)
-    if not best or o.estimate.win>best.estimate.win then best=o end
-  end
-  assert(default==best.id,'a wave with no winnable option did not take its best chance')
+  local ids=by_id(options)
+  local suppress,direct=ids['plan:'..lone.id..':suppress'],ids['plan:'..lone.id..':direct']
+  assert(#options==2 and suppress.band=='low' and direct.band=='low' and suppress.estimate.win>direct.estimate.win)
+  assert(default==suppress.id,'a wave with no winnable option did not take its best chance')
 end
 print('PASS the peripheral strike is the default when no option wins and no wave comes')
+
+-- The peripheral target (point 4): of at most three other candidates, the
+-- first whose objective no seen turret covers, before one the wave would
+-- only beat; with no uncovered one, the first it beats with at least a
+-- medium chance. The cards' sectors hold losses that order them after the
+-- wave's own target.
+do
+  local function losses(c,n) base.book.deaths[contacts.sector(c.position)]={count=n,tick=0,by_type={}} end
+  local function peripheral(cards,defenses,counts)
+    reset()
+    book(cards,defenses)
+    for i,c in ipairs(cards) do
+      if counts[i] then losses(c,counts[i]) end
+    end
+    local wave=gathered(vanilla(5,0,12),0)
+    assert(wave.target.card.id==cards[1].id,'the wave does not aim at the covered target')
+    local options,default=order.options(s,wave,100)
+    local strike=by_id(options)['plan:'..wave.id..':peripheral']
+    return strike and default==strike.id and strike.target.card.id
+  end
+  local own,guarded,open=card(60,200,0,3),card(71,0,-300,1,'radar'),card(72,0,300,1,'radar')
+  -- A card under a gun the wave beats comes first, the uncovered card after
+  -- it: the uncovered one is taken.
+  assert(peripheral({own,guarded,open},{turret(61,'heavy-turret',190,0),turret(62,'gun-turret',0,-290)},{nil,4,20})==72,
+    'the uncovered card was not the peripheral target')
+  -- Without the uncovered card, the beaten one.
+  assert(peripheral({own,guarded},{turret(61,'heavy-turret',190,0),turret(62,'gun-turret',0,-290)},{nil,4})==71,
+    'a card under a beatable turret was not the peripheral target')
+  -- Three other candidates are tried, the wave's own target not among them:
+  -- two under turrets no wave survives, then the uncovered card.
+  local hidden=card(73,-300,0,1,'radar')
+  assert(peripheral({own,guarded,hidden,open},{turret(61,'heavy-turret',190,0),turret(62,'heavy-turret',0,-290),
+    turret(63,'heavy-turret',-290,0)},{nil,4,8,20})==72,'the third other candidate was not tried')
+end
+print('PASS the peripheral strike takes an uncovered card first, else one the wave beats, of three others')
 
 -- The default is the highest destroyed value among the options with a
 -- medium or high win chance: a line of turrets no wave survives covers the
@@ -448,8 +500,10 @@ do
   base.book.cards[1].weak_point={id='180,60',position={x=180,y=60},seen=0}
   base.book.weak_points={{id='180,60',position={x=180,y=60},span=30,seen=0}}
   local wave=gathered(vanilla(5,0,12),0)
-  local breach=by_id((order.options(s,wave,100)))['plan:'..wave.id..':breach:180,60']
+  local ids=by_id((order.options(s,wave,100)))
+  local breach=ids['plan:'..wave.id..':breach:180,60']
   assert(breach and #breach.corridor.set==0,'the open corridor through the gap is not offered')
+  assert(not ids['plan:'..wave.id..':suppress'],'an approach no turret covers offers a suppression')
   local c=breach.steps[1]
   assert(#breach.steps==1 and c.type=='compound' and c.commands[1].type=='go_to' and c.commands[2].type=='attack_area'
     and c.commands[2].destination.y==60 and c.commands[3].destination.x==200,

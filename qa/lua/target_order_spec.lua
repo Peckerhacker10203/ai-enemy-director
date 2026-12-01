@@ -430,8 +430,11 @@ do
   assert(e.prior_known==true and e.damage_taken==150 and near(e.win,.9),
     'the laser turret did not take its data-stage prior: '..tostring(e.damage_taken)..' '..tostring(e.win))
   bonuses.ammo.laser,bonuses.turret['laser-turret']=0.5,1/3
+  -- A second hostile force without research: the strongest bonus counts.
+  game.forces.rival={get_turret_attack_modifier=function() return 0 end,get_ammo_damage_modifier=function() return 0 end}
   e=order.estimate(s,wave,corridor,{t},0)
   assert(near(e.damage_taken,300) and near(e.win,.7),'the hostile bonus did not scale the prior: '..e.damage_taken)
+  game.forces.rival=nil
   bonuses.ammo.laser,bonuses.turret['laser-turret']=nil,nil
 end
 print('PASS a laser turret takes its data-stage prior times the hostile damage bonus')
@@ -468,3 +471,19 @@ do
   assert(e.killable and e.time_under_fire==0,'a walk outside every reach took time')
 end
 print('PASS a member that cannot move leaves no infinite number in the estimate')
+
+-- Point 6, witness rule: the turrets a wave counts are its base book's,
+-- less those its own notes saw destroyed, plus those only its notes hold;
+-- a turret the book knows, even destroyed, never comes back from the
+-- notes.
+do
+  local a,b,c=gun(1001,0,0),gun(1002,10,0),gun(1003,20,0)
+  b.destroyed=5
+  reset(nil,{a,b,c})
+  local wave=wave_of(units(1))
+  wave.notes={defenses={{id=1003,name='gun-turret',type='ammo-turret',position={x=20,y=0},reach=18,seen=0,destroyed=9},
+    {id=1002,name='gun-turret',type='ammo-turret',position={x=10,y=0},reach=18,seen=20},
+    gun(1004,30,0)}}
+  assert(ids(order.seen(s,wave))=='1001,1004','the wave counts '..ids(order.seen(s,wave)))
+end
+print('PASS a wave counts the book\'s turrets with what its own notes saw')
