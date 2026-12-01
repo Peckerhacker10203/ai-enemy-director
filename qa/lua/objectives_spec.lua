@@ -76,10 +76,8 @@ local planner=require('campaign.operation_planner')
 local bridge=require('inference.map_session')
 local budget=require('campaign.wave_budget')
 require('field.recruitment').capacity=function() return 2 end
--- A lead takes the normal raid capacity of the origin's sources.
-require('campaign.front_recruits').capacity=function() return 2,{} end
 surface.find_entities_filtered=function() return {} end
-local function branch(demolish,legacy,tick,repair_window)
+local function branch(demolish,legacy,tick)
   storage={fed_generation=1,fed_link={roles={operation='ready'},pending={},outbox={},session='test'},fed_director=budget.new(0)}
   local e=entity(30,'mining-drill',120)
   scout.position={x=118,y=0}
@@ -96,10 +94,6 @@ local function branch(demolish,legacy,tick,repair_window)
     combat.report_contact{entity=e,cause=scout,tick=100}
   end
   if demolish then e.valid=false end
-  if repair_window then
-    require('field.bases').book(storage.fed_combat,home.nest).approved={target=30,goal={x=120,y=0},position={x=105,y=0},side='west',shape='wall',seen=110}
-    storage.fed_combat.repair_windows={{x=165,y=0,surface=surface.index,expires=600}}
-  end
   local actual={}
   bridge.request=function(role,_,_,_,_,_,options)
     assert(role=='operation')
@@ -113,11 +107,12 @@ local function branch(demolish,legacy,tick,repair_window)
     tick,{brain='off',difficulty='medium'})
   return table.concat(actual,';')
 end
+-- A fresh card is a wave target, never a mission (spec 5.2.12); an ageing
+-- one is searched.
 for _,legacy in ipairs{true,false} do
   local fresh=branch(false,legacy,180)
   local old=branch(false,legacy,3780)
-  assert(fresh:find('lead:1:30') and old:find('search:1:30'),'missing position-only fresh or ageing mission')
+  assert(not fresh:find(':1:30',1,true) and old:find('search:1:30'),'a fresh card was offered or an ageing one not searched')
   assert(fresh==branch(true,legacy,180) and old==branch(true,legacy,3780),'unseen demolition changed planner options')
 end
-assert(not branch(false,false,180,true):find('lead:1:30'),'approach waypoint bypassed the target repair window')
 print('PASS observed industrial targets, defensive works, bounded scout contacts and expiry')

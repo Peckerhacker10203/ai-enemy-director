@@ -8,7 +8,8 @@ return function()
     find_non_colliding_position=function(_,p) return {x=p.x,y=p.y} end}
   -- The vanilla unit group settings (data/base/prototypes/map-settings.lua).
   game={forces={enemy=enemy,neutral={},player=player},tick=0,surfaces={nauvis=map},connected_players={player},is_multiplayer=function() return false end,
-    map_settings={unit_group={min_group_radius=5,max_group_radius=30,min_group_gathering_time=3600,max_group_gathering_time=36000}}}
+    map_settings={unit_group={min_group_radius=5,max_group_radius=30,min_group_gathering_time=3600,max_group_gathering_time=36000,
+      max_unit_group_size=200}}}
   prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
   -- The values Factorio 2.0.77 and 2.1.25 report.
   defines={command={attack=1,go_to_location=2,compound=3,group=4,attack_area=5,wander=6,build_base=7,flee=8,stop=9},
@@ -23,7 +24,7 @@ return function()
   local function entity(kind,name,x,y,force)
     sequence=sequence+1
     local u={unit_number=sequence,name=name,type=kind,valid=true,active=true,health=100,max_health=100,
-      surface=map,position={x=x,y=y},force=force,prototype={vision_distance=32,speed=.2},destructible=true}
+      surface=map,position={x=x,y=y},force=force,prototype={vision_distance=32,speed=.2,collision_box={left_top={x=-0.2,y=-0.2},right_bottom={x=0.2,y=0.2}}},destructible=true}
     -- Spawners carry the spawning area and radius base-game spawners report
     -- on 2.1.25 (data/base/prototypes/entity/enemies.lua).
     if kind=='unit-spawner' then u.prototype.spawning_radius,u.prototype.spawning_spacing,u.prototype.radius=2,1,3.11 end

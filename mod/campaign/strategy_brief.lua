@@ -7,7 +7,7 @@ local bases=require('field.bases')
 local brief={}
 
 -- The host reads history by observed origin and layout, matching bridge.record.
--- IDs F1..F3 describe the same offers in a joint order and in the planning menu.
+-- IDs F1..F3 describe the same offers in the operation and the planning menu.
 function brief.fronts(candidates)
   local keys,names,labels,descriptions,reps={},{},{},{},{}
   local candidates_by_key={}
@@ -16,11 +16,11 @@ function brief.fronts(candidates)
     if not area then return end
     return compatibility.memory_sector(area,v.front),area
   end
-  local function consider(v,joint)
+  local function consider(v)
     local key,area=key_of(v)
     if not key then return end
-    local target=v.target and v.target.valid and v.target or v.report
-    local rank=joint and 1 or target and 2 or 3
+    local target=v.target and v.target.valid and v.target
+    local rank=target and 1 or 2
     local nest_id=v.nest and v.nest.valid and v.nest.unit_number or 0
     local id=target and target.unit_number or nest_id
     local old=candidates_by_key[key]
@@ -31,8 +31,7 @@ function brief.fronts(candidates)
     end
   end
   for _,v in ipairs(candidates) do
-    if v.legs then for _,leg in ipairs(v.legs) do consider(leg,true) end
-    elseif v.nest then consider(v,false) end
+    if v.nest then consider(v) end
   end
   local ranked={}
   for _,row in pairs(candidates_by_key) do ranked[#ranked+1]=row end
@@ -42,22 +41,11 @@ function brief.fronts(candidates)
     local v,target,name=row.v,row.target,'F'..i
     keys[i],names[row.key],reps[i]=row.key,name,v
     descriptions[i]=string.format('%s @%s %s, %d ready, %s',name,row.area:sub(8),
-      target and ((v.purpose and v.purpose..' ' or '')..target.name:sub(1,24)) or v.kind or 'mission',v.count or v.capacity or v.limit or 0,
+      target and ((v.purpose and v.purpose..' ' or '')..target.name:sub(1,24)) or v.kind or 'mission',v.capacity or v.limit or 0,
       v.front and contacts.brief(v.front) or 'defenses unknown')
   end
-  -- All legs of a joint choice must get first opportunity to supply their history.
   for _,v in ipairs(candidates) do
-    if v.legs then
-      local included={}
-      for _,leg in ipairs(v.legs) do
-        local name=names[key_of(leg)]
-        if name then included[#included+1]=name end
-      end
-      labels[v.id]=table.concat(included,'/')
-    end
-  end
-  for _,v in ipairs(candidates) do
-    if v.nest and not v.legs then labels[v.id]=names[key_of(v)] end
+    if v.nest then labels[v.id]=names[key_of(v)] end
   end
   return #keys>0 and keys or nil,labels,descriptions,reps
 end
@@ -71,7 +59,7 @@ end
 
 function brief.for_target(op,tick,enabled)
   if not enabled or not op.front then return end
-  local target=op.target and op.target.valid and op.target or op.report or (op.lead and op.lead.report)
+  local target=op.target and op.target.valid and op.target
   if not target then return end
   local sector=contacts.sector(target.position)
   local row=trials.evidence(sector,op.front,tick,target)
@@ -133,7 +121,7 @@ function brief.compare(reps,s,tick,learn,images)
   local notes,panels,names={}, {}, {}
   local facts={}
   for i,v in ipairs(reps) do
-    local target=v.target and v.target.valid and v.target or v.report or (v.lead and v.lead.report)
+    local target=v.target and v.target.valid and v.target
     local position=target and target.position or v.position or v.destination
     local book=bases.book(s,v.nest)
     local local_facts=brief.for_nest(book,tick,learn)

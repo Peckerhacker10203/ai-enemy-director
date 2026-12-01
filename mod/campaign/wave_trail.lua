@@ -1,0 +1,64 @@
+-- The pollution-trail march (spec 5.2.3, step 4): a wave with no witnessed
+-- target walks toward rising pollution exactly as a trail scout does. Its
+-- observing member (wave_notes) probes: legs as long as the probe distance,
+-- 32 tiles or the member's own sight when that is shorter, so pollution is
+-- read only inside its vision; five probes at most 90 degrees from the mean
+-- heading; every leg keeps reach + 8 from every turret the wave's members have
+-- seen. The first player building a member sees becomes the wave's target.
+-- The trip ends home when the trail stops gaining, meets ground it cannot
+-- walk (water, ungenerated chunks) or a defended line, after twelve legs, or
+-- at the mission deadline.
+--
+-- wave.march = {trail=t, deadline=tick}: the trail scout's notes shape, so
+-- the trail planner reads it unchanged.
+local trail=require('field.trail')
+local deadlines=require('field.deadlines')
+local contacts=require('field.contact_map')
+local units=require('campaign.brood_units')
+local notes=require('campaign.wave_notes')
+local targets=require('campaign.wave_targets')
+local wave_trail={leg=32}
+
+local function length(unit) return math.min(wave_trail.leg,units.sight(unit)) end
+
+-- Starts the march and returns its first step: {position=} for the first leg,
+-- or {home=true} when no ground around the wave leads anywhere.
+function wave_trail.begin(wave,tick)
+  local unit=notes.observer(wave)
+  if not unit then return {home=true} end
+  local march={}
+  local start=trail.begin({scout=unit,spec={kind='trail'},field_notes=march},nil,tick,length(unit))
+  if not start.position then return {home=true} end
+  march.deadline=deadlines.at(trail.route,deadlines.pace(wave.group.members),tick)
+  wave.march=march
+  return start
+end
+
+-- The march's next step after a leg: {target=} for the best card the wave's
+-- notes hold, or, when a delivery already handed its cards to the base, the
+-- base's first candidate; {home=true} when the trail ends; else {position=}
+-- of the next leg. A wave its poll visit scanned in this tick is not scanned
+-- again.
+function wave_trail.step(s,wave,tick)
+  local march=wave.march
+  local own=notes.of(wave)
+  if own.scanned~=tick then notes.observe(s,wave,tick) end
+  local card=own.cards[1]
+  if card then
+    return {target={kind='trail',card=card,sector=contacts.sector(card.position),goal={x=card.position.x,y=card.position.y}}}
+  end
+  local witnessed=targets.candidates(s,wave.base,tick)[1]
+  if witnessed then return {target=witnessed} end
+  local unit=notes.observer(wave)
+  if not unit or tick>=march.deadline then return {home=true} end
+  local seen={}
+  for _,d in ipairs(own.defenses) do
+    if not d.destroyed then seen[#seen+1]=d end
+  end
+  trail.sight(march,seen)
+  local p=trail.plan_leg(march,unit,length(unit))
+  if not p then return {home=true} end
+  return {position=p}
+end
+
+return wave_trail

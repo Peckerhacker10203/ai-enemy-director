@@ -86,40 +86,6 @@ assert(record('balanced',10,{roster=roster('balanced','small',100)}))
 assert(record('melee',90,{roster=roster('melee','behemoth',100)}) and evidence().comparisons==0)
 assert(record('balanced',10,{roster=roster('balanced','behemoth',40)}) and evidence().comparisons==0)
 assert(record('balanced',10,{roster=roster('balanced','behemoth',100)}) and evidence().comparisons==1)
--- Use the normal two-phase path: observed physical roster, then the restricted
--- joint roster. Both phases must agree even when the lowest IDs are all biters.
-local fronts=require('campaign.front_recruits')
-local contacts=require('field.contact_map')
-for _,best in ipairs{'melee','balanced','ranged'} do
-  local f=dofile('qa/lua/front_fixture.lua')()
-  now=0
-  local nest=f.entity('unit-spawner','biter-spawner',0,0,f.enemy)
-  local target=f.entity('radar','radar',12,0,f.player)
-  local key=contacts.front_key(nest,target)
-  local s={operations={},nests={{nest=nest}},index={[nest.unit_number]=1}}
-  for i=1,12 do f.guard(nest,'small-biter') end
-  for i=1,12 do f.guard(nest,'small-spitter') end
-  for round=1,2 do
-    for _,mix in ipairs{'balanced','ranged','melee'} do
-      assert(record(mix,mix==best and 90 or 10,{front=key}))
-    end
-  end
-  local rules={recruit_limit=8,experience=true}
-  local cap,roster=fronts.capacity(s,nest,target,now,rules,{},key)
-  rules.joint_roster={}
-  local function ranged(members)
-    local count=0
-    for _,unit in ipairs(members) do
-      if unit.name=='small-spitter' then count=count+1 end
-    end
-    return count
-  end
-  for _,unit in ipairs(roster) do rules.joint_roster[unit.unit_number]=unit end
-  assert(cap==8 and ranged(roster)==cap*ratios[best],'wrong roster in the forecast for '..best)
-  local group,_,count,actual_front,requested=fronts.recruit(s,nest,target,now,rules,cap)
-  assert(group and count==cap and actual_front==key and requested==ratios[best] and ranged(group.members)==cap*ratios[best])
-  for _,unit in ipairs(group.members) do assert(rules.joint_roster[unit.unit_number]==unit) end
-end
 for _,initial in ipairs{'ranged','melee'} do
   field()
   local replacement=initial=='melee' and 'ranged' or 'melee'

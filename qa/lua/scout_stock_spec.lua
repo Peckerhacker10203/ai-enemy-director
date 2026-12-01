@@ -334,26 +334,21 @@ do
 end
 print('PASS a stock of six hides scout breeding')
 
--- Stocked scouts never enter the front recruitment that raids use.
+-- Stocked scouts never enter the recruitment a defense uses.
 do
   local w=planning{start_credits=40,credit_cap=40,recruit_max=12}
   w.account.maturity=100
   local nest=w.nests[1]
-  w.f.entity('solar-panel','solar-panel',22,0,w.f.player)
   w.account.recon_credits=2
   assert(brood.choose_scouts(nest,600,w.rules))
   w.step(1200)
   equal(#brood.scouts(nest),2,'the scene has no stocked scouts')
-  local open=w.offer(1260,0,0,2)
-  assert(open.recruit_limit>6 and not open.front_gate,'front recruitment is not in use')
-  local raid
-  for _,v in ipairs(w.draft(open,1260)) do if v:find('^raid:') then raid=v end end
-  assert(raid,'front recruitment with stocked scouts offered no raid')
-  local id,count=w.choose(open,1275,raid)
-  assert(id and count>0,'the raid did not launch')
-  for _,u in ipairs(brood.scouts(nest)) do assert(not u.commandable.parent_group,'a raid recruited a scout') end
+  local attacker=w.f.entity('character','character',6,0,w.f.player)
+  local id,count=combat.defend(combat.state(),{recruit_limit=12,reserve=true,front_limit=1},1260,nest,attacker,true)
+  assert(id and count>0,'the defense did not launch')
+  for _,u in ipairs(brood.scouts(nest)) do assert(not u.commandable.parent_group,'a defense recruited a scout') end
 end
-print('PASS stocked scouts stay out of front recruitment')
+print('PASS stocked scouts stay out of defense recruitment')
 
 -- A scout released outside its guard area walks home on its own and is offered again there.
 local function released(tick)

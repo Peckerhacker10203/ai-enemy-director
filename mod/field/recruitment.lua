@@ -2,31 +2,42 @@ local groups = {}
 local brood=require("campaign.brood_units")
 local tech=require("campaign.brood_technology")
 
-local function pledged(id)
+-- The live party (operation, mission or colony job) the unit is pledged to,
+-- or nil. A unit is pledged to at most one party.
+function groups.pledged(id)
   local s=storage and storage.fed_combat
   if s then
-    for _,op in pairs(s.operations or {}) do if op.recruits and op.recruits[id] then return true end end
-    for _,trip in pairs(s.missions or {}) do if trip.recruits and trip.recruits[id] then return true end end
+    for _,op in pairs(s.operations or {}) do if op.recruits and op.recruits[id] then return op end end
+    for _,trip in pairs(s.missions or {}) do if trip.recruits and trip.recruits[id] then return trip end end
   end
   local colonies=storage and storage.fed_colonies
-  for _,m in pairs(colonies and colonies.missions or {}) do if m.members and m.members[id] then return true end end
-  return false
+  for _,m in pairs(colonies and colonies.missions or {}) do if m.members and m.members[id] then return m end end
 end
 
--- Scouts serve reconnaissance only: raids, leads, defense and colony jobs never take them.
+-- The unit leaves the party it was pledged to.
+function groups.unpledge(party,id)
+  if party.recruits then party.recruits[id]=nil end
+  if party.members then party.members[id]=nil end
+end
+
+-- Scouts serve reconnaissance only: defense and colony jobs never take
+-- them. Fairness (tech.allowed) applies only to units the Director creates
+-- (ruling T16-R1): a stocked brood unit of a branch that is not fair now
+-- waits at its nest; a nest hatches role units on its own, and they serve as
+-- any other unit of the nest.
 function groups.eligible(unit, nest, defending_against, allowed)
   if not (unit.valid and brood.role(unit.name) and unit.force == nest.force and unit.active)
     or brood.is_scout(unit.name) then
     return false
   end
-  local branch=brood.branch(unit.name)
-  if branch and not (allowed or tech.allowed(nest.force))[branch] then return false end
   local ai = unit.commandable
   if not ai or ai.parent_group or not unit.ai_settings.join_attacks or
     (ai.spawner and ai.spawner ~= nest) then return false end
-  if pledged(unit.unit_number) then return false end
+  if groups.pledged(unit.unit_number) then return false end
   local origin=not ai.spawner and brood.origin(unit)
   if origin and origin~=nest.unit_number then return false end
+  local branch=origin and brood.branch(unit.name)
+  if branch and not (allowed or tech.allowed(nest.force))[branch] then return false end
   local distraction = ai.distraction_command
   if distraction and (not defending_against or distraction.target ~= defending_against) then
     return false
@@ -50,7 +61,7 @@ function groups.free_units(nest, defending_against, scan_limit)
   local free = {}
   local allowed
   for _, unit in ipairs(nearby) do
-    if not allowed and brood.branch(unit.name) then allowed=tech.allowed(nest.force) end
+    if not allowed and brood.origin(unit) and brood.branch(unit.name) then allowed=tech.allowed(nest.force) end
     if groups.eligible(unit, nest, defending_against, allowed) then free[#free+1] = unit end
   end
   table.sort(free,function(a,b) return a.unit_number<b.unit_number end)
@@ -71,14 +82,8 @@ function groups.form(nest, units, limit, assembly_point)
   local group=nest.surface.create_unit_group{position=assembly_point or units[1].position,force=nest.force}
   if not group then return end
   local admitted,siege=0,0
-  local allowed
   local function add(u)
     if u.valid and u.commandable and not u.commandable.parent_group then
-      local branch=brood.branch(u.name)
-      if branch then
-        allowed=allowed or tech.allowed(nest.force)
-        if not allowed[branch] then return false end
-      end
       group.add_member(u)
       if u.commandable.parent_group==group then admitted=admitted+1 return true end
     end

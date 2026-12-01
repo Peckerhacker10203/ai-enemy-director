@@ -1,13 +1,14 @@
--- Support counts of the scouting and raid funnel, and their admin-only export.
+-- Support counts of the scouting, defense and wave funnel, and their admin-only export.
 storage={}
 local funnel=require("field.funnel")
+-- Every attack is a commanded wave (spec 5.2.12): the lead counts became wave
+-- counts and the assault counts left with the assaults.
 local keys={"recon_launched","recon_returned","recon_lost","recon_timeout","recon_failed","recon_unlaunched","cards_delivered",
-  "leads_offered","leads_chosen","leads_unlaunched","leads_mustered","leads_departed","leads_confirmed","leads_failed",
+  "waves_adopted","waves_dispatched","waves_merged","waves_released","clutches_bought","clutch_waves",
   "raids_launched","raids_ended","paid_objective_hits",
   "command_failures","command_reissues","lost_routes","escorts_offered","escorts_launched",
-  "scouts_hatched_auto","scouts_hatched_model","bookings_refused","look_extensions",
-  "assaults_started","assaults_ready","assaults_launched","assaults_ended","assaults_cancelled"}
-local kinds={"scout","trail","escort","relay","search","probe","survey","lead","objective","defend","joint","front"}
+  "scouts_hatched_auto","scouts_hatched_model","bookings_refused","look_extensions"}
+local kinds={"scout","trail","escort","relay","search","probe","survey","defend","front","wave"}
 
 local fresh=funnel.status()
 local listed=0
@@ -49,9 +50,9 @@ assert(storage.fed_funnel.recon_launched==6 and storage.fed_funnel.by_kind.recon
 -- Per-kind counts follow the fixed key and kind lists, whatever the counting history.
 local function fill(order)
   storage={}
-  for _,kind in ipairs(order) do funnel.count("leads_offered",1,kind) end
-  funnel.count("leads_chosen",0,"lead")
-  storage.fed_funnel.by_kind.leads_offered.unlisted=5
+  for _,kind in ipairs(order) do funnel.count("escorts_offered",1,kind) end
+  funnel.count("escorts_launched",0,"escort")
+  storage.fed_funnel.by_kind.escorts_offered.unlisted=5
   return funnel.status().by_kind
 end
 local reversed={}
@@ -59,13 +60,13 @@ for i=#kinds,1,-1 do reversed[#reversed+1]=kinds[i] end
 local forward=fill(kinds)
 local backward=fill(reversed)
 for _,kind in ipairs(kinds) do
-  assert(forward.leads_offered[kind]==1 and backward.leads_offered[kind]==1,kind.." sub-count missing")
+  assert(forward.escorts_offered[kind]==1 and backward.escorts_offered[kind]==1,kind.." sub-count missing")
 end
-assert(forward.leads_offered.unlisted==nil and forward.leads_chosen==nil,"An unlisted or zero sub-count was reported")
+assert(forward.escorts_offered.unlisted==nil and forward.escorts_launched==nil,"An unlisted or zero sub-count was reported")
 local view=funnel.status()
-view.by_kind.leads_offered.scout=99
+view.by_kind.escorts_offered.scout=99
 view.by_kind.cards_delivered={scout=1}
-assert(storage.fed_funnel.by_kind.leads_offered.scout==1 and funnel.status().by_kind.leads_offered.scout==1 and
+assert(storage.fed_funnel.by_kind.escorts_offered.scout==1 and funnel.status().by_kind.escorts_offered.scout==1 and
   funnel.status().by_kind.cards_delivered==nil,"Mutating the per-kind status changed storage")
 
 -- A save from before the funnel existed gains it on its first count.

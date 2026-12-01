@@ -7,7 +7,7 @@ local kinds=require('campaign.mission_kinds')
 for _,kind in ipairs{'scout','trail','escort','relay','search','probe','survey'} do
   assert(kinds.is_recon(kind),kind..' is not reconnaissance')
 end
-for _,kind in ipairs{'lead','objective','defend','joint','colony'} do
+for _,kind in ipairs{'defend','colony'} do
   assert(not kinds.is_recon(kind),kind..' is not a front')
 end
 assert(not kinds.is_recon(nil),'a party without a kind counted as reconnaissance')
@@ -45,11 +45,11 @@ end
 do
   local s=budget.new(0,medium)
   local first=assert(budget.offer(s,medium,1800,0,false,0))
-  assert(first.front_gate==nil and first.free_fronts==1 and first.free_recon==2 and first.recon_open,'open offer')
+  assert(first.front_gate==nil and first.free_recon==2 and first.recon_open,'open offer')
   assert(budget.book(s,1,6,1800,first))
   local offer,gate=budget.offer(s,medium,1800,1,false,0)
   assert(offer,'a committed front closed reconnaissance')
-  assert(offer.free_fronts==0 and offer.free_recon==2 and offer.recon_open,'wrong slot room')
+  assert(offer.free_recon==2 and offer.recon_open,'wrong slot room')
   assert(offer.front_gate=='all_fronts_committed' and gate=='all_fronts_committed','the front gate was lost')
   assert(not budget.book(s,2,1,1800,offer),'a gated front offer booked a front')
   assert(budget.offer(s,medium,1800,1,false).free_recon==2,'an omitted recon count was not read as none')
@@ -76,7 +76,7 @@ do
   assert(s.recon_credits==0 and s.credits==12 and s.recon_booked[20]==1 and next(s.booked)==nil)
   assert(budget.active_units(s)==0,'a scout counted toward the unit limit')
   local raid=assert(budget.offer(s,hard,1800,0,false,1))
-  assert(raid.front_gate==nil and raid.free_fronts==2,'reconnaissance delayed the raid')
+  assert(raid.front_gate==nil,'reconnaissance delayed the front')
   assert(budget.book(s,21,6,1800,raid))
   local paced,cooldown=budget.offer(s,hard,1800,1,false,1)
   assert(paced==nil and cooldown=='wave_cooldown','a raid no longer paced the next raid')
@@ -85,7 +85,7 @@ do
   budget.advance(broke,medium,1800)
   broke.credits=0
   local open,gate=budget.offer(broke,medium,1800,0,false,0)
-  assert(open and gate=='no_credits' and open.front_gate=='no_credits' and open.free_fronts==0,'an empty bank closed reconnaissance')
+  assert(open and gate=='no_credits' and open.front_gate=='no_credits','an empty bank closed reconnaissance')
   assert(open.recon_open and open.recruit_limit==0)
 
   -- A lowered unit limit leaves more animals committed than it admits.
@@ -95,7 +95,7 @@ do
   assert(budget.book(full,1,6,1800,assert(budget.offer(full,hard,1800,0,false,0))))
   local crowded=assert(budget.offer(full,tight,2100,1,false,0),'the unit limit closed reconnaissance')
   assert(crowded.front_gate=='animal_limit' and crowded.recon_open,'the unit limit gated reconnaissance')
-  assert(crowded.bank_room==0 and crowded.recruit_limit==0,'a crowded offer carried negative room')
+  assert(crowded.recruit_limit==0,'a crowded offer carried negative room')
 end
 
 -- An escorted mission pays its scout in recon credits and its escort from the bank.
@@ -225,8 +225,15 @@ do
     return {spec={kind=kind},group=group,recruits={[id]=true}}
   end
   local trips=require('field.engagements').state()
-  trips.missions={[5]=party(5,'scout'),[6]=party(6,'lead')}
-  returning={[5]=true,[6]=true}
+  -- Every mission is reconnaissance (spec 5.2.12); a colony job is a front.
+  trips.missions={[5]=party(5,'scout')}
+  returning={[5]=true}
+  local colonies=require('campaign.colonies')
+  local colony_update=colonies.update
+  local job=party(6,'colony')
+  job.members=job.recruits
+  storage.fed_colonies={missions={[6]=job}}
+  colonies.update=function() return {[6]=true} end
   -- A scout booked as a front before the ledger split moves to the recon ledger.
   state.booked[5],state.booked[6]=1,1
   -- The empty scout stock reserves the clutch price (ruling R64); one credit lies above it.
@@ -240,6 +247,8 @@ do
   assert(offered==nil,'an unbooked live scout left a recon slot open')
 
   returning={}
+  colonies.update=colony_update
+  storage.fed_colonies=nil
   settings.global['fed-reference-mode'].value=true
   state.next_wave=1000000
   nth[15]{tick=1860}

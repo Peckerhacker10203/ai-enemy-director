@@ -272,28 +272,15 @@ for _,saved in ipairs{false,true} do
   storage.fed_link.roles.operation='ready'
 end
 local combat=require('field.engagements')
-local trip=operation(radar)
-trip.destination=trip.scout.position
-trip.group.set_command{type=defines.command.go_to_location,destination=trip.destination}
-trip.recruits={}
-for _,member in ipairs(trip.group.members) do trip.recruits[member.unit_number]=true end
-trip.cost,trip.deaths=5,1
-trip.spec={kind='lead'}
-storage.fed_combat={operations={},missions={[trip.id]=trip},index={},nests={}}
-local old_command=trip.group.command
-local original=trip.recruits[trip.scout.unit_number]
-trip.recruits[trip.scout.unit_number]=nil
-assert(not combat.adopt(storage.fed_combat,rules,1000,trip,radar))
-assert(trip.group.valid and trip.group.command==old_command,'rejected adoption changed the original order')
-trip.recruits[trip.scout.unit_number]=original
-assert(combat.adopt(storage.fed_combat,rules,1015,trip,radar)==trip.id)
-local adopted=storage.fed_combat.operations[trip.id]
-assert(adopted.group==trip.group and adopted.cost==5 and adopted.deaths==1)
-assert(adopted.kind=='objective' and adopted.source_kind=='lead','the adopted lead lost its source kind')
+local adopted=operation(radar)
+adopted.recruits={}
+for _,member in ipairs(adopted.group.members) do adopted.recruits[member.unit_number]=true end
+take(adopted,'objective',1015)
+storage.fed_combat={operations={[adopted.id]=adopted},missions={},index={},nests={}}
 local outsider=entity(99990,'unit',2,foe)
-outsider.commandable={parent_group=trip.group}
+outsider.commandable={parent_group=adopted.group}
 assert(not combat.owns_attacker(outsider,radar),'unpaid outsider gained credit')
-assert(combat.owns_attacker(trip.scout,radar)==adopted)
+assert(combat.owns_attacker(adopted.scout,radar)==adopted)
 local nest_entry={}
 local reporting=operation(radar)
 battle.damage(reporting,{entity=reporting.scout,damage_type={name='physical'},tick=1200})
@@ -319,6 +306,8 @@ local function evacuation(now)
   assert(#raid.group.members==2 and #escort.group.members==2 and raid.cost==5)
   assert(raid.phase=='objective' and raid.group.command.target==enemy_target,'remaining fit units lost their order')
   assert(escort.group.command.destination.x==raid.origin.x+3,'the wounded walk to the free tile next to the spawner')
+  -- Every operation the engagements run is a defense (spec 5.2.12).
+  raid.kind='defend'
   storage.fed_combat={nests={},index={},operations={[raid.id]=raid}}
   game.surfaces={}
   return raid,escort,enemy_target
@@ -472,17 +461,6 @@ end
 
 do
   local corridor=require('field.breach_corridor')
-  local approaches=require('field.facility_approaches')
-  local lead={key='1/2/10',axis='x',side='y',sign=1,plane=15,low=2,high=5,gap={x=15,y=3.5}}
-  local same_wall={key='3/4/10',axis='x',side='y',sign=1,plane=15,low=10,high=13,gap={x=15,y=11.5}}
-  assert(approaches.kind(lead,lead)=='reinforce' and approaches.kind(lead,same_wall)=='split')
-  same_wall.plane,same_wall.gap.x=22,22
-  assert(approaches.kind(lead,same_wall)=='split','offset wall sections hid a laterally separate entrance')
-  same_wall.start,same_wall.path={x=12,y=3.5},{{x=18,y=3.5},{x=23,y=11.5}}
-  assert(not approaches.kind(lead,same_wall),'a route through both gates was offered as separate')
-  same_wall.start,same_wall.path=nil,nil
-  same_wall.low,same_wall.high,same_wall.gap.y=2,5,3.5
-  assert(not approaches.kind(lead,same_wall),'successive barriers on one approach were called two entrances')
   local s={operations={},corridors={pending={},counts={}}}
   storage.fed_combat=s
   local ms={find_entities_filtered=function() return {} end}
@@ -524,51 +502,4 @@ do
   s.corridors.pending,s.corridors.issued={},4
   corridor.option(squad,u,102,{reserve=true})
   assert(c.busy==3,'rate limit did not bound total requests')
-end
-
-do
-  local corridor=require('field.breach_corridor')
-  local goal=entity(70000,'assembling-machine',25)
-  goal.bounding_box={left_top={x=24,y=-1},right_bottom={x=26,y=1}}
-  local lead,rear=operation(goal),operation(goal)
-  local walls={}
-  local surface={}
-  local function wall_end(id,x,y)
-    local e=entity(id,'wall',x)
-    e.surface,e.position.y=surface,y
-    e.bounding_box={left_top={x=x-.4,y=y-.4},right_bottom={x=x+.4,y=y+.4}}
-    walls[#walls+1]=e
-    return e
-  end
-  local a,b=wall_end(81,10,-2),wall_end(82,10,2)
-  -- A second wall on the same line of travel scores better by distance.
-  wall_end(83,11,-2); wall_end(84,11,2)
-  wall_end(85,13,4); wall_end(86,13,8)
-  function surface.find_entities_filtered(q)
-    if q.area then return {} end
-    if type(q.type)=='table' and q.type[1]=='wall' then return walls end
-    for _,t in ipairs(type(q.type)=='table' and q.type or {}) do
-      if t==goal.type then return {goal} end
-    end
-    return {}
-  end
-  local requested
-  function surface.request_path(spec) requested=spec.goal return 101 end
-  goal.surface=surface
-  prototypes=prototypes or {}
-  prototypes.entity=prototypes.entity or {}
-  prototypes.entity['small-spitter']={collision_mask={layers={}}}
-  for _,op in ipairs{lead,rear} do
-    op.recruits={}
-    for _,m in ipairs(op.group.members) do op.recruits[m.unit_number]=true; m.surface=surface end
-    op.battle={corridor={key='81/82/70000',axis='x',side='y',sign=1,plane=10,low=-1.6,high=1.6,
-      gap={x=10,y=0},start={x=2,y=0},stage={x=21,y=0},path={{x=21,y=0}},goal=goal,a=a,b=b,
-      witness=op.scout,body='small-spitter',length=19,risk=0,expires=120}}
-  end
-  lead.battle.corridor.committed=true
-  require('inference.map_session').request=function() return false end
-  storage.fed_director={booked={[lead.id]=4,[rear.id]=4}}
-  storage.fed_combat={operations={[lead.id]=lead,[rear.id]=rear},corridors={pending={},counts={},window=0,issued=0}}
-  corridor.option(rear,rear.scout,15,rules)
-  assert(requested and requested.y==6,'the nearer serial wall masked the viable stepped-wall probe')
 end

@@ -1,7 +1,8 @@
 -- Perimeter probing: a trail scout that meets a defended line follows it at
 -- reach + 8 tiles from the nearest seen turret, looks for weak points, sees
 -- only as deep behind the line as its vision allows and reports what it saw.
--- A lead to a card seen through a weak point marches via that weak point.
+-- A card seen through a weak point is a wave target through that weak point
+-- (spec 5.2.12, R86).
 local intel=require("field.intelligence")
 local trail=require("field.trail")
 local deadlines=require("field.deadlines")
@@ -10,6 +11,7 @@ local function point(x,y) return {x=x,y=y or 0} end
 local function dist(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 local function near(a,b) return dist(a,b)<1e-6 end
 local function equal(v,w,label) assert(v==w,(label or '')..' expected '..tostring(w)..' got '..tostring(v)) end
+local targets=require("campaign.wave_targets")
 
 local observer,units,air,water
 local enemy={get_friend=function() return false end,get_cease_fire=function() return false end}
@@ -236,51 +238,14 @@ do
   assert(book.cards[1].id==behind.unit_number and book.cards[1].weak_point and near(book.cards[1].weak_point.position,w.position),
     "The assembler behind the gap was not delivered as seen through the weak point")
 
-  -- A lead to the card marches via the weak point.
-  local lead
-  for _,v in ipairs(intel.propose(s,n,250,rules)) do if v.kind=="lead" then lead=v end end
-  assert(lead and lead.approach and lead.approach.weak_point,"The lead does not carry the weak point")
-  assert(near(lead.position,book.weak_points[1].position) and near(lead.final_position,behind.position),
-    "The lead does not advance via the weak point")
-  assert(near(lead.approach.goal,behind.position) and lead.approach.seen==book.weak_points[1].seen,"approach fields")
-  assert(lead.label:find("Advance through the scouted gap to assembling-machine-1",1,true),"lead label")
-
-  local function march(v)
-    local g={type="unit",name="small-biter",surface=surface,force=enemy,unit_number=70,position=point(0),
-      valid=true,active=true,prototype={vision_distance=30,speed=.2},health=15}
-    local trip={id=2,nest=n,spec=v,origin=n.position,started=250,cost=1,scout=g,group={valid=true},recruits={},
-      deadline=5000}
-    intel.begin(s,trip,250)
-    trip.destination=v.position
-    return trip,g
-  end
-  local trip,g=march(lead)
-  -- The carrier checks the weak point every 60 ticks while it sees it.
-  g.position=point(line_x-20,w.position.y)
-  assert(not intel.step(s,trip,g,300,false,rules),"The open weak point stopped the lead")
-  g.position=point(lead.position.x,lead.position.y)
-  local hit=intel.step(s,trip,g,301,true,rules)
-  assert(hit and hit.attack==behind,"The lead did not reacquire its objective through the weak point")
-
-  -- The player closes the gap: the lead ends and the notebook forgets the weak point.
-  local closer=turret("gun",line_x,110)
-  trip,g=march(lead)
-  g.position=point(line_x-20,w.position.y)
-  local back=intel.step(s,trip,g,360,false,rules)
-  assert(back and near(back.position,n.position) and trip.field_notes.stage=="home","The closed weak point did not end the lead")
-  g.position=point(0)
-  trip.destination=back.position
-  local done=intel.step(s,trip,g,420,true,rules)
-  assert(done and done.outcome=="success","The lead did not report the closed weak point")
-  equal(#book.weak_points,0,"weak points after closing")
-  local filed=false
-  for _,d in ipairs(book.defenses) do if d.id==closer.unit_number then filed=true end end
-  assert(filed,"The closing turret was not delivered")
-  for _,v in ipairs(intel.propose(s,n,480,rules)) do
-    if v.kind=="lead" then assert(not v.approach and near(v.position,behind.position),"A closed weak point still routes the lead") end
-  end
+  -- The card is a wave target through the weak point; no lead marches to it.
+  local target
+  for _,t in ipairs(targets.candidates(s,bases.of(s,n).id,250)) do if t.card.id==behind.unit_number then target=t end end
+  assert(target and trail.find_weak_point(book.weak_points,target.card.weak_point)==book.weak_points[1]
+    and target.score==target.seen_turrets-targets.weak_point,"The wave target does not go through the weak point")
+  for _,v in ipairs(intel.propose(s,n,250,rules)) do assert(v.kind~="lead","A lead was offered") end
 end
-print("PASS the scout follows the line toward higher pollution, finds the gap and a lead marches through it")
+print("PASS the scout follows the line toward higher pollution, finds the gap and its card is a wave target through it")
 
 -- The gap scene of part 2 up to the look walk: the scout files the gap at
 -- step 7 and walks toward its middle.
@@ -295,15 +260,17 @@ local function gap_scene()
   assert(w and w.span>=24 and near(result.position,w.position),"The scout did not walk to the gap to look through it")
   return s,u,op,w
 end
-local function lead_to(s,id,tick)
-  for _,v in ipairs(intel.propose(s,n,tick,rules)) do
-    if v.kind=="lead" and v.contact_id==id then return v end
+-- The base's wave target for the card, when it goes through the base's gap.
+local function through_gap(s,id,tick)
+  local book=bases.book(s,n)
+  for _,t in ipairs(targets.candidates(s,bases.of(s,n).id,tick)) do
+    if t.card.id==id and trail.find_weak_point(book.weak_points,t.card.weak_point)==book.weak_points[1] then return t end
   end
 end
 
 -- Lagging as a group walk leaves it, the scout sees the assembler behind the
 -- gap 8 tiles before it reaches the gap and turns home at once. The card is
--- tied to the gap at delivery all the same, and its lead marches through it.
+-- tied to the gap at delivery all the same, and its wave target goes through it.
 do
   local s,u,op,w=gap_scene()
   local behind=assembler(112,100)
@@ -321,10 +288,7 @@ do
   for _,c in ipairs(book.cards) do if c.id==behind.unit_number then card=c end end
   assert(card and card.weak_point and card.weak_point.id==book.weak_points[1].id,
     "The assembler seen 8 tiles short of the gap was not tied to the gap")
-  local lead=lead_to(s,behind.unit_number,300)
-  assert(lead and lead.approach and lead.approach.weak_point==book.weak_points[1].id
-    and near(lead.position,book.weak_points[1].position) and near(lead.final_position,behind.position),
-    "The lead to the tied card does not march through the gap")
+  assert(through_gap(s,behind.unit_number,300),"The wave target of the tied card does not go through the gap")
 end
 print("PASS a card seen before the scout reaches the gap is tied to the gap at delivery")
 
@@ -418,9 +382,7 @@ do
   local book=bases.book(s,n)
   local card=delivered_card(s,behind.unit_number)
   assert(card and card.weak_point and card.weak_point.id==book.weak_points[1].id,"The assembler behind the gap was not tied to it")
-  local lead=lead_to(s,behind.unit_number,clock.tick+60)
-  assert(lead and lead.approach and lead.approach.weak_point==book.weak_points[1].id and near(lead.position,w.position),
-    "The lead to the tied card does not march through the gap")
+  assert(through_gap(s,behind.unit_number,clock.tick+60),"The wave target of the tied card does not go through the gap")
 end
 print("PASS a gap filed by a lagging scout is looked through once a clear walk leads there, out of sight")
 
@@ -535,7 +497,7 @@ print("PASS a spent budget without a clear look walk gets no extension")
 -- Ten uncovered poles behind the same gap, seen only from the weak point: each
 -- is an uncovered objective in sight and the walk ends with a weak point, but
 -- none pushes the gap out of the trip's list, the notebook keeps only the
--- gap, and a lead to a pole still marches through it.
+-- gap, and a wave target at a pole still goes through it.
 do
   local s,u,op=fixture(function(p) return math.max(0,p.x)+0.01*p.y end)
   local t=op.field_notes.trail
@@ -557,9 +519,11 @@ do
   assert(result.outcome=="success","The scout did not deliver its probe")
   local book=bases.book(s,n)
   assert(#book.weak_points==1 and book.weak_points[1].span>0,"The notebook kept a row that is no gap")
-  local lead
-  for _,v in ipairs(intel.propose(s,n,250,rules)) do if v.kind=="lead" then lead=v end end
-  assert(lead and lead.approach and lead.approach.weak_point==book.weak_points[1].id,"The pole lead lost its gap approach")
+  local pole
+  for _,t in ipairs(targets.candidates(s,bases.of(s,n).id,250)) do
+    if trail.find_weak_point(book.weak_points,t.card.weak_point)==book.weak_points[1] then pole=t end
+  end
+  assert(pole,"The pole target lost its gap")
 end
 print("PASS uncovered objectives never push a gap out and the notebook keeps gaps only")
 

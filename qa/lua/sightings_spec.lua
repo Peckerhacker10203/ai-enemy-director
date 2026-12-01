@@ -66,9 +66,11 @@ local function ids(cards)
   for i,card in ipairs(cards) do list[i]=card.id end
   return list
 end
-local function leads(s,tick)
+-- A delivered card is a wave target (spec 5.2.12); 3,600 ticks after its
+-- delivery a scout may search it again, in the card ranking.
+local function searches(s,tick)
   local list={}
-  for _,v in ipairs(intel.propose(s,n,tick,rules)) do if v.kind=="lead" then list[#list+1]=v end end
+  for _,v in ipairs(intel.propose(s,n,tick,rules)) do if v.kind=="search" then list[#list+1]=v end end
   return list
 end
 
@@ -92,26 +94,26 @@ do
   local seen=op.field_notes.defenses
   assert(#seen==2 and seen[1].reach==9 and seen[1].type=="ammo-turret" and seen[1].seen==60 and seen[1].position,
     "Turrets in view should become dated defense sightings")
-  -- Delivery stores every card and offers two leads for distinct targets, best first.
+  -- Delivery stores every card; their searches come in ranking order, best first.
   u.position=point(0)
-  s.nests[1].used=false
+  s.nests[1].witnessed=nil
   assert(step(s,op,u,120,true).outcome=="success")
-  assert(s.nests[1].used,"A delivered card did not count as use of the receiving nest")
+  assert(s.nests[1].witnessed==120,"A delivered card was not witnessed by the receiving nest")
   local book=require("field.bases").book(s,s.nests[1].nest)
   assert(#book.cards==2 and book.cards[1].id==machine.unit_number,"Delivery lost a carried card")
   assert(funnel.status().cards_delivered==2 and funnel.status().by_kind.cards_delivered.scout==2,
     "Each stored card counts once, by the kind of the trip that carried it")
   assert(#book.defenses==2,"Delivery lost a defense sighting")
-  local offered=leads(s,121)
+  assert(#searches(s,121)==0,"A fresh card was offered as a mission")
+  local offered=searches(s,3721)
   assert(#offered==2 and offered[1].contact_id==machine.unit_number and offered[2].contact_id==solar.unit_number,
-    "Expected two ranked leads")
+    "Expected two ranked searches")
   -- A repeated delivery of the same dated cards stores and counts nothing new.
   op.field_notes.stage="home"
-  s.nests[1].used=false
   assert(step(s,op,u,130,true).outcome=="success" and funnel.status().cards_delivered==2)
-  assert(not s.nests[1].used,"A delivery without a new card counted as use")
+  assert(s.nests[1].witnessed==120,"A delivery without a new card was witnessed")
 end
-print("PASS observed cover ranks a guarded plant below an open workshop; delivery stores all cards and two leads")
+print("PASS observed cover ranks a guarded plant below an open workshop; delivery stores all cards and ranks their searches")
 
 -- Electric poles rank with idle production, below working production.
 do
@@ -133,8 +135,8 @@ do
   local s,u,op=fixture()
   local goal=building("assembling-machine",48,12,2)
   for i=1,3 do building("assembling-machine",44+2*i,-6,1) end
-  op.spec={source="intel",nest=n,kind="lead",position=point(48),id="lead:40:test",label="test",limit=1,
-    contact_id=goal.unit_number,seen=0,fresh_until=30}
+  op.spec={source="intel",nest=n,kind="search",position=point(48),id="search:40:test",label="test",limit=1,
+    contact_id=goal.unit_number,seen=0}
   intel.begin(s,op,0)
   u.position=point(48)
   step(s,op,u,60,true)
@@ -143,21 +145,6 @@ do
     "The trip's own goal was dropped, got "..table.concat(ids(cards),","))
 end
 print("PASS the trip's goal card is carried first")
-
--- R87: a lead without a dated report fighting 10 tiles from its card's
--- target (attack_area) confirms it on sight and is handed over, so its hits
--- are paid; it does not need to arrive at the card's position first.
-do
-  local s,u,op=fixture()
-  local goal=building("assembling-machine",48,0,2)
-  op.spec={source="intel",nest=n,kind="lead",position=point(48),id="lead:40:near",label="near",limit=1,
-    contact_id=goal.unit_number,seen=0,fresh_until=3600}
-  intel.begin(s,op,0)
-  u.position=point(38)
-  local r=step(s,op,u,90,false)
-  assert(r and r.attack==goal,"a lead without a report did not confirm its target on sight")
-end
-print("PASS a lead without a dated report confirms its target on sight")
 
 -- A relay held at a stand-off short of its receiver ends as a failed route
 -- and delivers nothing from afar (review M2).
@@ -297,7 +284,7 @@ end
 local function card_missions(s,tick)
   local list={}
   for _,v in ipairs(intel.propose(s,n,tick,rules)) do
-    if v.contact_id and (v.kind=="lead" or v.kind=="search") then list[#list+1]=v end
+    if v.contact_id and v.kind=="search" then list[#list+1]=v end
   end
   return list
 end
@@ -309,7 +296,7 @@ do
   u.position=point(48)
   step(s,op,u,60,true)
   assert(#home(s,op,u,120).cards==3)
-  assert(#card_missions(s,121)==2,"Expected exactly two card-based missions")
+  assert(#card_missions(s,3721)==2,"Expected exactly two card-based missions")
 end
 -- Cards too old to report leave the notebook, so a fresh card always gets in.
 do
@@ -325,8 +312,8 @@ do
   step(s,op,u,20060,true)
   local book=home(s,op,u,20120)
   assert(#book.cards==1 and book.cards[1].id==fresh.unit_number,"Stale cards kept a fresh card out")
-  local offered=card_missions(s,20121)
-  assert(#offered==1 and offered[1].kind=="lead" and offered[1].contact_id==fresh.unit_number)
+  local offered=card_missions(s,23721)
+  assert(#offered==1 and offered[1].kind=="search" and offered[1].contact_id==fresh.unit_number)
 end
 -- Hits on walls and turrets are no cards and cannot push a target out.
 do
@@ -341,15 +328,15 @@ do
   for i=1,12 do intel.impact(s,n,building("wall",20+i,-4),130+i) end
   assert(#book.cards==1 and book.cards[1].id==solar.unit_number,"A defense hit became a card")
 end
--- A recent card within the origin's own 36 tiles is the nest's own objective
--- raid and makes no lead; once its lead window has passed it is still searched.
+-- A recent card within the origin's own 36 tiles makes no mission; once it
+-- is old enough it is searched like any other.
 do
   local s=fixture()
   local machine=building("assembling-machine",20,0,1)
   local book=require("field.bases").book(s,n)
   book.cards={{id=machine.unit_number,kind=machine.type,name=machine.name,position=point(20),seen=100,delivered=100,
     hops=0,trail={n.unit_number},front="G0L0F0W0",risk=0,purpose_rank=3,origin=n.unit_number}}
-  assert(#leads(s,110)==0,"A card within the nest's own sight became a lead")
+  assert(#card_missions(s,110)==0,"A recent card within the nest's own sight became a mission")
   local search
   for _,v in ipairs(intel.propose(s,n,3710,rules)) do if v.kind=="search" then search=v end end
   assert(search and search.contact_id==machine.unit_number,"An old card within the nest's sight was no longer searched")
@@ -362,10 +349,9 @@ do
   u.position=point(48)
   step(s,op,u,60,true)
   home(s,op,u,120)
-  -- Beyond the nest's own 36 tiles, where a hit can become a lead.
   local machine=building("assembling-machine",40,0,1)
   intel.impact(s,n,machine,130)
-  local offered=leads(s,131)
+  local offered=searches(s,3731)
   assert(#offered==2 and offered[1].contact_id==solar.unit_number and offered[2].contact_id==machine.unit_number,
     "An unobserved risk ranked as the safest")
   assert(contacts.rank_sighting({id=2,risk=3,purpose_rank=0,distance=900},{id=1,purpose_rank=5,distance=1}))

@@ -28,6 +28,14 @@ session.take=function(role)
 end
 local options={difficulty='medium',brain='off',experience=false}
 local rules=budget.rules(options)
+-- Every attack is a commanded wave (spec 5.2.12): the menu Liquid waits on
+-- here offers a colony job of the nest, whose label shows what the nest sees.
+local colonies=require('campaign.colonies')
+local propose,valid=colonies.propose,colonies.valid
+colonies.propose=function(_,n)
+  return {{id='supply:1:9',label='Supply a daughter past the radar at '..radar.health..' HP',kind='colony',nest=n}}
+end
+colonies.valid=function() return true end
 local function reset()
   storage={fed_generation=1,fed_link={session='first',roles={operation='ready'},pending={}}}
   storage.fed_director=budget.new(0,rules)
@@ -44,12 +52,12 @@ reset()
 local recovery_offer=assert(budget.offer(storage.fed_director,rules,600,0,false))
 recovery_offer.defense_only,recovery_offer.model_missions=true,true
 planner.model_operation(recovery_offer,600,options)
-assert(storage.fed_combat.raid_reviews[1].defense_only==1,'unexplained logistics-only raid window')
+assert(storage.fed_combat.raid_reviews[1].defense_only==1,'unexplained logistics-only planning window')
 reset()
 poll(600);poll(615,'wait');poll(660)
 local reasons=assert(storage.fed_combat.raid_reviews,'missing planning window diagnostics')
-assert(reasons[#reasons].seen>0 and reasons[#reasons].candidate>0,'visible paid raid missing from window')
-assert(reasons[#reasons].menus_with_raid==1 and reasons[#reasons].explicit_hold==1,'submitted and held menus must be distinct')
+assert(reasons[#reasons].scans>0,'the planning window was not scanned')
+assert(reasons[#reasons].menus==1 and reasons[#reasons].explicit_hold==1,'submitted and held menus must be distinct')
 assert(#actions==1,'unchanged menu immediately reopened after an explicit wait')
 poll(1200);assert(#actions==1)
 poll(1260);assert(#actions==2,'deferred menu did not reopen within ten seconds plus planner cadence')
@@ -81,6 +89,7 @@ for tick=600,4200,60 do
   if #actions>count then poll(tick+15,'wait') end
 end
 assert(#actions==6,'repeated explicit waits did not keep a one-minute quiet scene bounded')
+colonies.propose,colonies.valid=propose,valid
 print('PASS Liquid wait interval, observed changes, threat, generation, session, strategy and timeout')
 
 -- Replay the four available guards from the November Nauvis playtest.
@@ -115,13 +124,13 @@ assert(#requests==prior,'elapsed time woke Liquid without a new shot')
 hit(735,17);poll(780)
 assert(requests[#requests].state:find('17 more damage',1,true),'consequence of holding reserve was lost')
 local launched
-combat.launch=function(_,r,_,n,e,kind,_,paid)
-  launched={n,e,kind,paid,r.recruit_limit}
-  return 100,paid
+combat.defend=function(_,r,_,n,e)
+  launched={n,e,r.recruit_limit}
+  return 100,r.recruit_limit
 end
 poll(795,'screen:1:30')
-assert(launched and launched[1]==nest and launched[2]==attacker and launched[3]=='defend'
-  and launched[4]==2 and launched[5]==2,'screen did not deploy the offered smaller group')
+assert(launched and launched[1]==nest and launched[2]==attacker and launched[3]==2,
+  'screen did not deploy the offered smaller group')
 hit(820,1);hit(825,2);poll(840)
 attacker.position.x=60;launched=nil
 poll(855,'defend:1:30')
@@ -146,9 +155,9 @@ print('PASS observed ongoing damage, immediate Liquid response, consequence of w
 -- Three reserve guards at the donor are never available for a neighboring alarm.
 local colony_guard_bonus=0
 require('campaign.colonies').garrison=function(n) return n==other and colony_guard_bonus or 0 end
-combat.launch=function(_,r,_,n,e,kind,_,paid,protected)
-  launched={nest=n,target=e,kind=kind,paid=paid,protected=protected}
-  return 102,paid
+combat.defend=function(_,r,_,n,e,_,protected)
+  launched={nest=n,target=e,paid=r.recruit_limit,protected=protected}
+  return 102,r.recruit_limit
 end
 local original_scan=map.find_entities_filtered
 local guards={}
@@ -182,7 +191,7 @@ assert(neighbors and #neighbors.options==2 and neighbors.options[2].id=='wait',
   'empty nest failed to offer a single visible surplus donor alongside waiting')
 poll(675,help)
 assert(launched and launched.paid==1 and launched.protected==5 and launched.nest==other
-  and launched.target==attacker and launched.kind=='defend','borrowed defended or already committed animals')
+  and launched.target==attacker,'borrowed defended or already committed animals')
 guarded_alarm(7);poll(660);other.position.x=45;poll(675,help)
 assert(not launched,'a neighbor attacked beyond its own observation range')
 guarded_alarm(7);poll(660);poll(1020,help)

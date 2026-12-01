@@ -2,9 +2,11 @@ local contacts=require('field.contact_map')
 local weapons=require('compat.weapons')
 local purpose=require('field.target_purpose')
 local groups=require('field.recruitment')
-local bridge=require('inference.map_session')
-local approaches=require('field.facility_approaches')
 local arrival=require('field.arrival')
+-- A paid group crosses a witnessed wall opening on its own. The reinforcement
+-- of another paid group through a shared or second opening retired with the
+-- raids (spec 5.2.12); the path check through an opening stays
+-- (corridor.validated).
 local corridor={}
 
 local function distance(a,b)
@@ -76,7 +78,7 @@ local function crossfire(guns,p)
   return coverage(guns,p)>=2
 end
 
-local function candidate(u,s,battle,tick,other_than,lead_route,wanted)
+local function candidate(u,s,battle,tick)
   local walls=snapshot(u,{'wall','gate'},49)
   if not walls then counts(s,'partial') return end
   if #walls<2 then return end
@@ -122,22 +124,16 @@ local function candidate(u,s,battle,tick,other_than,lead_route,wanted)
           local p=e.position
           local inside=sign*(p[axis]-plane)
           local key=a.unit_number..'/'..b.unit_number..'/'..e.unit_number
-          local eligible=not other_than or (e==other_than.goal and key~=other_than.key and
-            approaches.kind(lead_route,{key=key,axis=axis,side=side,sign=sign,plane=plane,
-              low=low,high=high,gap=gap})==wanted)
           local rejected=false
           for _,old in ipairs(battle.rejected_openings or {}) do
-            if not other_than and old.key==key and old.expires>=tick then rejected=true break end
+            if old.key==key and old.expires>=tick then rejected=true break end
           end
-          if not rejected and eligible and
+          if not rejected and
             e.force==a.force and inside>=5 and math.abs(p[side]-gap[side])<=inside+2 then
             battle.saw_factory=true
             -- Stage outside the machine's near face, inside current sight.
             local box=e.bounding_box
             local stage={[axis]=(sign>0 and box.left_top[axis] or box.right_bottom[axis])-sign*1.5,[side]=p[side]}
-            if other_than then
-              stage[side]=math.max(box.left_top[side]-2,math.min(box.right_bottom[side]+2,gap[side]))
-            end
             local length=math.sqrt(distance(u.position,gap))+math.sqrt(distance(gap,stage))
             if visible(u,stage) and sign*(stage[axis]-plane)>=2 and length<=sight(u)+4 then
               local risk=math.max(coverage(guns,gap),coverage(guns,stage),coverage(guns,p))
@@ -208,7 +204,12 @@ local function current(r,u)
   return nil,guns
 end
 
-local function validated(r,path,guns)
+-- The engine's path through the opening r, checked against what the
+-- witness sees: within its sight, crossing the wall line once through the
+-- aperture, no longer than the planned leg + 6 tiles, never through the
+-- crossfire of two guns (guns), ending at the stage point. Returns the path
+-- sampled every 2 tiles, or nil.
+function corridor.validated(r,path,guns)
   if not path or #path==0 or #path>64 then return end
   local a=r.start
   local crossed=depth(r,a)>0
@@ -244,9 +245,7 @@ function corridor.path_finished(event)
   if not pending then return end
   state.pending[event.id]=nil
   local op=s.operations[pending.id]
-  local main=op and op.battle and op.battle.corridor
-  local r=main
-  if pending.alternative then r=main and main.alternative end
+  local r=op and op.battle and op.battle.corridor
   if not r or r.request~=event.id then counts(s,'stale') return end
   r.request=nil
   local leg=r.next_leg or r
@@ -258,16 +257,11 @@ function corridor.path_finished(event)
     local why,guns=current(leg,r.witness)
     if why then failed=why
     else
-      leg.path=validated(leg,event.path,guns)
+      leg.path=corridor.validated(leg,event.path,guns)
       if not leg.path then failed='geometry' end
     end
   end
   if failed then
-    if pending.alternative then
-      main.alternative=nil
-      counts(s,failed)
-      return
-    end
     if failed=='geometry' and r.key then
       local blocked=op.battle.rejected_openings or {}
       if #blocked>=4 then table.remove(blocked,1) end
@@ -275,10 +269,6 @@ function corridor.path_finished(event)
       op.battle.rejected_openings=blocked
     end
     if r.committed then r.failed=failed else counts(s,failed) op.battle.corridor=nil end
-  elseif r.tail and r.next_leg then
-    for _,p in ipairs(leg.path) do r.path[#r.path+1]=p end
-    r.follow_stage=r.tail
-    r.tail,r.next_leg,r.expires=nil,nil,event.tick+240
   elseif r.next_leg then
     r.stage,r.path,r.start,r.leg,r.next_leg=leg.stage,leg.path,leg.start,(r.leg or 1)+1,nil
   else r.expires=event.tick+240 end
@@ -295,7 +285,7 @@ local function room(s,tick)
   return true
 end
 
-local function request(s,op,u,r,leg,tick,alternative)
+local function request(s,op,u,r,leg,tick)
   local proto=prototypes.entity[r.body]
   if not proto then r.failed='stale' return end
   leg.start,leg.radius=leg.start or u.position,sight(u)
@@ -303,7 +293,7 @@ local function request(s,op,u,r,leg,tick,alternative)
     start=leg.start,goal=leg.stage,radius=.7,force=u.force,entity_to_ignore=u,can_open_gates=false,
     pathfind_flags={cache=false,allow_paths_through_own_entities=true,low_priority=true}}
   local c=s.corridors
-  c.pending[r.request]={id=op.id,expires=tick+90,alternative=alternative}
+  c.pending[r.request]={id=op.id,expires=tick+90}
   c.issued=c.issued+1
   counts(s,'requested')
 end
@@ -350,91 +340,9 @@ local function booked(op)
   return bank and bank.booked and bank.booked[op.id]
 end
 
-local function lead_for(s,op,r,u,tick)
-  local first
-  for id,other in pairs(s.operations) do
-    local route=other.battle and other.battle.corridor
-    if id~=op.id and booked(other) and route and route.committed and not route.failed and tick<=route.expires and
-      route.goal==r.goal and other.group.valid and roster_owned(other) and paid(other,other.scout) and
-      other.scout.surface==u.surface and visible(u,other.scout.position) and visible(u,route.gap) and
-      not other.battle.recall and not current(route,other.scout) and (not first or id<first.id) then first=other end
-  end
-  return first
-end
-
-local function authorized(s,op,r,u,tick,check_only)
-  if not booked(op) then return false end
-  local lead=lead_for(s,op,r,u,tick)
-  if not lead then return not r.asked and not r.lead end
-  local keep=op.battle.keep_opening
-  if keep and keep.lead==lead.id and keep.goal==r.goal.unit_number and tick<=keep.expires then return false end
-  if r.lead and r.lead~=lead.id then return false end
-  if not r.coordinate then return false end
-  if r.approved then return r.key==r.approved_key or (not r.approved_key and distance(lead.battle.corridor.gap,r.gap)<1) end
-  if check_only then return false end
-  local key='opening:'..op.id
-  local primary=approaches.kind(lead.battle.corridor,r)
-  if not primary then return false end
-  r.lead=lead.id
-  if not r.checked_alternative then
-    if not room(s,tick) then return false end
-    local other=candidate(u,s,op.battle,tick,r,lead.battle.corridor,primary=='split' and 'reinforce' or 'split')
-    r.checked_alternative=true
-    if other and depth(other,op.origin)<=0 then
-      other.witness,other.body,other.box,other.expires=u,r.body,r.box,tick+90
-      -- A shortest path to the machine may always use the first opening.
-      -- Ask the engine for both legs through the actual second aperture.
-      other.tail=other.stage
-      other.stage={[other.axis]=other.plane+other.sign*math.min(1.5,depth(other,other.tail)-1),
-        [other.side]=other.gap[other.side]}
-      if not visible(u,other.stage) then return false end
-      r.alternative=other
-      request(s,op,u,other,other,tick,true)
-    end
-  end
-  local other=r.alternative
-  if other and other.request and tick<=other.expires then return false end
-  if other and tick<=other.expires and other.path and other.tail and not other.request then
-    if not room(s,tick) then return false end
-    local leg={axis=other.axis,side=other.side,plane=other.plane,sign=other.sign,low=other.low,high=other.high,
-      gap=other.gap,a=other.a,b=other.b,goal=other.goal,stage=other.tail,start=other.stage,
-      observer=u.position,length=math.sqrt(distance(other.stage,other.tail))}
-    other.next_leg=leg
-    request(s,op,u,other,leg,tick,true)
-    return false
-  end
-  if other and (not other.path or tick>other.expires or not paid(op,other.witness) or current(other,u)) then
-    r.alternative,other=nil,nil
-  end
-  local alternate=other and approaches.kind(lead.battle.corridor,other)
-  if not alternate then other=nil end
-  if r.asked then
-    local answer,generation=bridge.take('operation',key,tick)
-    if generation==op.generation and (answer==primary or (alternate and answer==alternate) or answer=='keep') then
-      bridge.applied('operation')
-      if answer=='keep' then
-        op.battle.keep_opening={lead=lead.id,goal=r.goal.unit_number,expires=tick+600}
-      else
-        local selected=answer==primary and r or other
-        selected.approved,selected.lead,selected.approved_key=true,lead.id,selected.key
-        selected.formation,selected.alternative=answer,nil
-        op.battle.corridor=selected
-        return selected==r
-      end
-    end
-  else
-    local prompt,choices=approaches.menu(op,lead,r,other)
-    if bridge.request('operation',key,op.generation,tick,120,prompt,choices,op.sector) then
-      r.asked=tick
-    end
-  end
-  return r.approved
-end
-
 local function abandon(s,op,why)
   counts(s,why)
   local b=op.battle
-  bridge.cancel('operation','opening:'..op.id)
   b.corridor=nil
   if b.crossing_used then
     b.recall=true
@@ -475,7 +383,6 @@ function corridor.option(op,u,tick,rules)
     r=b.corridor
   end
   if not r then return end
-  r.coordinate=(rules.front_limit or 1)>=2
   if r.failed then return abandon(s,op,r.failed) end
   if tick>r.expires then return abandon(s,op,'stale') end
   if not r.path then return end
@@ -509,13 +416,10 @@ function corridor.option(op,u,tick,rules)
     -- The engine may declare the virtual formation finished well before
     -- the actual animals cross. Validate one longer leg from the witness's
     -- new position, still on the same paid mission and within sight.
-    local turn=r.follow_stage and not r.leg
-    local extend=not op.group.command or (turn and distance(u.position,r.gap)<=5^2)
-    if extend and (not r.leg or (r.follow_stage and r.leg==2)) and not r.request and room(s,tick) then
+    if not op.group.command and not r.leg and not r.request and room(s,tick) then
       local box=r.goal.bounding_box
       local flank=r.gap[r.side]<=r.goal.position[r.side] and box.left_top[r.side]-3 or box.right_bottom[r.side]+3
-      local stage=turn and r.follow_stage or
-        {[r.axis]=(r.sign>0 and box.right_bottom[r.axis] or box.left_top[r.axis])+r.sign*7,[r.side]=flank}
+      local stage={[r.axis]=(r.sign>0 and box.right_bottom[r.axis] or box.left_top[r.axis])+r.sign*7,[r.side]=flank}
       if visible(u,stage) then
         local leg={axis=r.axis,side=r.side,plane=r.plane,sign=r.sign,low=r.low,high=r.high,gap=r.gap,
           a=r.a,b=r.b,goal=r.goal,stage=stage,length=math.sqrt(distance(u.position,stage))+4}
@@ -523,7 +427,7 @@ function corridor.option(op,u,tick,rules)
         request(s,op,u,r,leg,tick)
       end
     end
-  elseif depth(r,u.position)>0 or not authorized(s,op,r,u,tick) then return end
+  elseif depth(r,u.position)>0 or not booked(op) then return end
   return {phase='cross_opening',id='cross/'..r.goal.unit_number..'/'..r.a.unit_number..'/'..r.b.unit_number..'/'..(r.leg or 1),
     point=r.stage,entity=r.goal,label='Pass the witnessed opening to '..r.goal.name..(r.reason and ' ('..r.reason..')' or '')},r.committed
 end
@@ -536,12 +440,11 @@ function corridor.select(op,choice,tick)
   if not r or not r.path or tick>r.expires or not paid(op,op.scout) or not paid(op,r.witness)
     or not roster_owned(op) or current(r,op.scout) or
     choice.id~='cross/'..r.goal.unit_number..'/'..r.a.unit_number..'/'..r.b.unit_number..'/1' or
-    not authorized(s,op,r,op.scout,tick,true) then return false end
+    not booked(op) then return false end
   r.committed,r.expires,r.last,r.crossed,r.initial_losses=true,tick+900,{},{},op.deaths or 0
   for _,part in ipairs{op,b.reserve} do
     for _,member in ipairs(part.group.members) do r.last[member.unit_number]=member.position end
   end
-  if r.lead then counts(s,r.formation=='split' and 'split' or 'reinforced') end
   b.crossing_used=true
   -- A second objective starts a distinct damage record. Neither the old
   -- composition trial nor an earlier kill can be credited to the factory.

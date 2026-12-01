@@ -114,7 +114,7 @@ end
 for i=1,3 do
   local t=72000+(i-1)*300
   local offer=assert(budget.offer(state,rules,t,i-1,false))
-  assert(offer.bank_room==180-60*(i-1) and offer.free_fronts==4-i,'missing independent wallet and front room')
+  assert(offer.front_gate==nil and offer.recruit_limit==60,'missing independent wallet and front room')
   assert(offer.recruit_limit==60 and budget.book(state,100+i,60,t,offer))
   assert(not budget.book(state,200+i,1,t,offer),'second front used same offer in same tick')
 end
@@ -124,14 +124,13 @@ assert(budget.active_units(state)==179,'lost animal still consumes a slot')
 budget.release_missing(state,{[101]=60,[102]=60})
 assert(budget.active_units(state)==120 and state.spent==180,'closing a front refunded or retained its animals')
 local lowered=assert(budget.offer(state,poor,74000,2,true),'an open recon slot no longer kept the offer')
-assert(lowered.front_gate=='all_fronts_committed' and lowered.free_fronts==0,'lowered map limits admitted an additional front')
+assert(lowered.front_gate=='all_fronts_committed','lowered map limits admitted an additional front')
 assert(state.credits<=20)
 
 local constrained=budget.new(0,poor)
 local dry_rules=budget.rules{difficulty='medium',economy={start_credits=2,income=0,pollution_income=0,loss_income=0}}
 local dry=budget.new(0,dry_rules)
-assert(budget.offer(dry,dry_rules,600,0,false).saving_limit==2,'unreachable scholarship from a frozen bank')
-assert(budget.offer(dry,dry_rules,600,0,false).bank_room==2,'frozen bank promised a multi-front balance')
+assert(budget.offer(dry,dry_rules,600,0,false).recruit_limit==2,'a frozen bank promised more than it holds')
 advance(constrained,poor,1800,registry)
 local available=assert(budget.offer(constrained,poor,1800,0,false))
 assert(available.recruit_limit==3 and not budget.book(constrained,8,4,1800,available))
@@ -224,3 +223,16 @@ spawner2.surface={name='gleba',index=2}
 died(spawner2)
 assert(api.status().recent_nest_losses==1,'off-world event changed Nauvis funding')
 print('PASS evolving wave bank, bounded local evidence, three funded fronts, real unit cap and old saves')
+
+-- Lane B retired the siege trial (T16): no wave rule, live setting or
+-- planner filter of it is left in the lane A files.
+do
+  assert(budget.rules{difficulty='hard',siege_trial=true}.siege_trial==nil,'the wave rules still carry the siege trial')
+  for path,word in pairs{['mod/control.lua']='fed-siege-trial',['mod/campaign/operation_planner.lua']='incubate'} do
+    local file=assert(io.open(path,'r'))
+    local source=file:read('*a')
+    file:close()
+    assert(not source:find(word,1,true),path..' still holds '..word)
+  end
+end
+print('PASS the retired siege trial leaves no rule, setting or filter behind')
