@@ -123,10 +123,10 @@ function targets.commit(s,base_id,tick)
   return #list>0
 end
 
--- The wave's target: a breach in reach, the first candidate of its base, or
--- the pollution trail.
-function targets.choose(s,wave,tick)
-  local entry=not wave.clutch and breach.open_near(s,wave.base,wave.group.position,tick)
+-- The wave's target under the wave rules: a breach in reach, the first
+-- candidate of its base, or the pollution trail.
+function targets.choose(s,wave,tick,rules)
+  local entry=not wave.clutch and breach.open_near(s,wave.base,wave.group.position,tick,rules)
   if entry then return {kind='breach',entry=entry.id,sector=contacts.sector(entry.position),goal=point(entry.position)} end
   return targets.candidates(s,wave.base,tick)[1] or {kind='trail'}
 end

@@ -6,6 +6,10 @@
 --   living tracked member stands within its own sight of the dead entity.
 --   Only what a living member saw counts. The witness wave files the breach
 --   in its notes (delivered as 5.7.1) and marks the dead turret destroyed.
+--   A wall or gate is filed only where the notes hold no breach within 24
+--   tiles yet, so a wave chewing through a wall line files one breach for
+--   it and never crowds the book's turret breaches out. While the Director
+--   commands no wave, nothing is looked for.
 -- * The call. A base calls at most once per 600 ticks (a wave without a
 --   base counts as its own), into a queue of at most 16 entries; one entry is
 --   processed per 60 ticks. It reaches commanded waves within the call radius
@@ -17,27 +21,41 @@
 --   within 24 tiles of it.
 -- * Widen and push. One called wave per neighbouring seen turret, nearest
 --   the breach first, attacks the area at that turret (radius 12,
---   by_damage); the others push. Once no turret the wave sees stands within
---   24 tiles of the breach, it pushes: attack_area at its own goal if that
+--   by_damage); a wave beyond the assigned turrets attacks the area at the
+--   breach (radius 12, by_damage) and waits there. After each order a wave
+--   attacks the nearest turret it still sees standing within 24 tiles and
+--   has not attacked yet; when it attacked every one still standing it
+--   holds in renewed stops of 600 ticks while the breach is younger than
+--   3,600 ticks, then walks home. Only once no turret the wave sees stands
+--   within 24 tiles of the breach does it push: attack_area at its own goal if that
 --   lies behind the line, else at the nearest card of its notes behind it,
 --   else 32 tiles inward along its approach. The approach runs from where the
 --   wave came from (a called wave: where the call found it; the witness: its
 --   staging point, else where it gathered) through the breach. A wave
 --   attacks each turret once, so its widening ends.
--- * The witness takes its move (Task 34 asks the model for it): push with
---   at least half its dispatch slots, else widen toward the side with fewer
---   seen turrets, among the sides that have any (ties to the left); with no
---   seen turret on either side it pushes.
+-- * The witness takes its move (Task 34 asks the model for it), one of
+--   breach:widen-left, breach:widen-right, breach:push or breach:hold (a
+--   hold renews its finite stops while the breach is younger than 3,600
+--   ticks); an unknown move takes the default. Default: push with at least
+--   half its dispatch slots, else widen toward the side with fewer seen
+--   turrets, among the sides that have any (ties to the left); with no seen
+--   turret on either side it pushes.
 -- * Open. A queue entry is open for 3,600 ticks while fewer than 4 waves
 --   went to it. A breach the base book holds (delivered by survivors) counts
 --   as a weak point for 3,600 ticks. Either closes once a turret is seen
 --   standing at the breach spot (within 3 tiles: a turret rebuilt there)
---   after the breach, as the deciding base's book shows it.
+--   after the breach, as the deciding base's book shows it. A turret the
+--   witness saw standing at the spot when the breach opened (beside the
+--   dead wall) does not close it.
+-- * The call radius comes from the wave rules' difficulty, for the call
+--   and for the default order alike.
 --
 -- Shapes: entry = {id, position, tick, type, wave=witness id, base,
--- turrets={sighting}, waves=n sent, assigned={[turret id]=true}, called=tick};
--- wave.breach = {entry=id, point, from, done={[turret id]=true}, pushed};
--- an order is {kind="widen"|"push", position}.
+-- turrets={sighting}, near={[turret id]=true}, waves=n sent,
+-- assigned={[turret id]=true}, called=tick}; a filed breach is {position,
+-- tick, type, near}; wave.breach = {entry=id, point, from, tick,
+-- done={[turret id]=true}, pushed, holding}; an order is
+-- {kind="widen"|"wait"|"push"|"hold", position}.
 local notes=require('campaign.wave_notes')
 local units=require('campaign.brood_units')
 local intel=require('field.intelligence')
@@ -51,7 +69,10 @@ local PER_ENTRY,NEAR,INWARD,OPEN,SPOT=breach.waves_per_entry,breach.near,breach.
 -- The longest sight of a wave member: units.sight caps every unit but a
 -- scout at 36 tiles, and scouts never join a wave.
 local SIGHT=36
+local TURRETS={'turret','ammo-turret','electric-turret','fluid-turret'}
 local DEFENSES={turret=true,['ammo-turret']=true,['electric-turret']=true,['fluid-turret']=true,wall=true,gate=true}
+local WALLS={wall=true,gate=true}
+local MOVES={['breach:widen-left']='left',['breach:widen-right']='right',['breach:push']='push',['breach:hold']='hold'}
 local CALLED={staging=true,holding=true,dispatched=true,engaged=true,breach=true}
 
 local function dist2(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
@@ -90,12 +111,12 @@ local function wave_of(unit)
   return wave and wave.members[unit.unit_number] and wave or nil
 end
 
--- The witness wave: the killer's, else that of the tracked member nearest
--- the dead entity (ties to the lower unit number) that sees it.
+-- The witness wave and its member: the killer, else the tracked member
+-- nearest the dead entity (ties to the lower unit number) that sees it.
 local function witness(event)
   local cause=event.cause
   local wave=cause and wave_of(cause)
-  if wave then return wave end
+  if wave then return wave,cause end
   local e=event.entity
   local best,nearest
   for _,unit in ipairs(e.surface.find_entities_filtered{position=e.position,radius=SIGHT,type='unit',force=game.forces.enemy}) do
@@ -105,7 +126,26 @@ local function witness(event)
       best,nearest,wave=unit,d,owner
     end
   end
-  return wave
+  return wave,best
+end
+
+-- The turrets the member sees standing at the spot of the dead entity, by
+-- unit number (only a player turret can ever match a book sighting).
+local function standing_at(e,unit)
+  local near={}
+  local sight=units.sight(unit)
+  for _,x in ipairs(e.surface.find_entities_filtered{position=e.position,radius=SPOT,type=TURRETS}) do
+    if x~=e and x.valid and dist2(x.position,unit.position)<=sight^2 then near[x.unit_number]=true end
+  end
+  return near
+end
+
+-- A wall or gate already filed within 24 tiles is the same breach.
+local function filed(own,p)
+  for _,b in ipairs(own.breaches) do
+    if dist2(b.position,p)<=NEAR^2 then return true end
+  end
+  return false
 end
 
 local function copy(d) return {id=d.id,name=d.name,type=d.type,position=point(d.position),reach=d.reach,seen=d.seen} end
@@ -140,19 +180,26 @@ end
 -- called within 600 ticks or the queue holds 16 entries.
 function breach.record(event)
   local e=event.entity
-  if not player_defense(e) then return end
-  local wave=witness(event)
+  local waves=storage.fed_waves
+  if not (waves and next(waves.records) and player_defense(e)) then return end
+  local wave,unit=witness(event)
   if not wave then return end
   local tick=event.tick
   local p=point(e.position)
+  local near=standing_at(e,unit)
   local own=notes.of(wave)
   for _,d in ipairs(own.defenses) do
     if d.id==e.unit_number and not d.destroyed then d.destroyed,own.sightings_changed=tick,true end
   end
-  own.breaches[#own.breaches+1]={position=point(p),tick=tick,type=e.type}
+  if not (WALLS[e.type] and filed(own,p)) then
+    local kept={}
+    for id in pairs(near) do kept[id]=true end
+    own.breaches[#own.breaches+1]={position=point(p),tick=tick,type=e.type,near=kept}
+  end
   local st=breach.state()
   prune(st,tick)
-  local entry={position=p,tick=tick,type=e.type,wave=wave.id,base=wave.base,turrets=seen_near(wave,p),waves=0,assigned={}}
+  local entry={position=p,tick=tick,type=e.type,wave=wave.id,base=wave.base,turrets=seen_near(wave,p),near=near,
+    waves=0,assigned={}}
   local last
   if wave.base then last=st.called[wave.base] else last=wave.called end
   if #st.queue<QUEUE and not (last and tick-last<BASE_COOLDOWN) then
@@ -164,10 +211,13 @@ function breach.record(event)
   return entry
 end
 
--- A turret seen standing at the spot after the tick, in the book.
-local function rebuilt(book,p,since)
+-- A turret seen standing at the breach spot after the breach that did not
+-- stand there when it opened, in the book.
+local function rebuilt(book,b)
   for _,d in ipairs(book and book.defenses or {}) do
-    if not d.destroyed and d.seen>since and dist2(d.position,p)<=SPOT^2 then return true end
+    if not d.destroyed and d.seen>b.tick and not (b.near and b.near[d.id]) and dist2(d.position,b.position)<=SPOT^2 then
+      return true
+    end
   end
   return false
 end
@@ -180,15 +230,16 @@ end
 -- The entry takes waves while young and while the base's book shows no
 -- turret rebuilt at its spot.
 local function open(s,base,entry,tick)
-  return tick-entry.tick<OPEN and entry.waves<PER_ENTRY and not rebuilt(book_of(s,base),entry.position,entry.tick)
+  return tick-entry.tick<OPEN and entry.waves<PER_ENTRY and not rebuilt(book_of(s,base),entry)
 end
 
--- The nearest open queue entry within the call radius of the position, as
--- the base's book knows it (ties to the older entry); nil when none.
-function breach.open_near(s,base,position,tick)
+-- The nearest open queue entry within the call radius (by the rules'
+-- difficulty) of the position, as the base's book knows it (ties to the
+-- older entry); nil when none.
+function breach.open_near(s,base,position,tick,rules)
   local st=storage.fed_breaches
   if not st then return end
-  local radius=notes.call_radius[settings.global['fed-difficulty'].value]
+  local radius=notes.call_radius[rules.difficulty]
   local best,nearest
   for _,entry in ipairs(st.queue) do
     local d=dist2(entry.position,position)
@@ -209,7 +260,7 @@ end
 -- within 24 tiles of the straight walk from one point to the other.
 function breach.weak_point(book,from,to,tick)
   for _,b in ipairs(book.breaches or {}) do
-    if b.tick<=tick and tick-b.tick<OPEN and not rebuilt(book,b.position,b.tick)
+    if b.tick<=tick and tick-b.tick<OPEN and not rebuilt(book,b)
         and segment_dist2(b.position,from,to)<=NEAR^2 then
       return true
     end
@@ -272,17 +323,17 @@ local function learn(wave,turrets)
 end
 
 local function begin(wave,entry,from,tick)
-  wave.breach={entry=entry.id,point=point(entry.position),from=point(from),done={}}
+  wave.breach={entry=entry.id,point=point(entry.position),from=point(from),tick=entry.tick,done={}}
   wave.redirected=tick
   learn(wave,entry.turrets)
 end
 
--- The turrets the wave sees standing within 24 tiles of its breach that it
--- has not attacked yet, nearest the breach first.
-local function standing(wave,b)
+-- The turrets the wave sees standing within 24 tiles of its breach,
+-- nearest the breach first: with fresh, only those it has not attacked yet.
+local function standing(wave,b,fresh)
   local list={}
   for _,d in ipairs(notes.of(wave).defenses) do
-    if not d.destroyed and not b.done[d.id] and dist2(d.position,b.point)<=NEAR^2 then list[#list+1]=d end
+    if not d.destroyed and not (fresh and b.done[d.id]) and dist2(d.position,b.point)<=NEAR^2 then list[#list+1]=d end
   end
   return by_distance(list,b.point)
 end
@@ -312,34 +363,38 @@ local function push(wave)
   return {kind='push',position=push_point(wave,wave.breach)}
 end
 
--- The wave's next breach order: the nearest standing turret not yet taken
--- by another wave of the entry (on the side, when one is named), or the
--- push.
+local HOLD={kind='hold'}
+
+-- The wave's first breach order: the nearest standing turret not yet taken
+-- by another wave of the entry (on the side, when one is named); with none
+-- left while a seen turret stands, it waits at the breach; else the push.
 local function aim(wave,entry,which)
   local b=wave.breach
-  local pick
-  for _,t in ipairs(standing(wave,b)) do
-    if not (entry and entry.assigned[t.id]) and (not which or side(b.from,b.point,t.position)==which) then
-      pick=t
-      break
+  for _,t in ipairs(standing(wave,b,true)) do
+    if not entry.assigned[t.id] and (not which or side(b.from,b.point,t.position)==which) then
+      b.done[t.id]=true
+      entry.assigned[t.id]=true
+      return {kind='widen',position=point(t.position)}
     end
   end
-  if not pick then return push(wave) end
-  b.done[pick.id]=true
-  if entry then entry.assigned[pick.id]=true end
-  return {kind='widen',position=point(pick.position)}
+  if standing(wave,b)[1] then return {kind='wait',position=point(b.point)} end
+  return push(wave)
 end
 
--- The witness's order for its move ("push", "widen-left", "widen-right").
+-- The witness's order for its move (a breach menu id); an unknown move
+-- takes the default.
 function breach.order(wave,entry,move,tick)
+  local kind=MOVES[move] or MOVES['breach:'..breach.default(wave,entry)]
   begin(wave,entry,wave.staging or wave.origin,tick)
-  if move=='push' then return push(wave) end
-  return aim(wave,entry,move=='widen-left' and 'left' or 'right')
+  if kind=='push' then return push(wave) end
+  if kind=='hold' then
+    wave.breach.holding=true
+    return HOLD
+  end
+  return aim(wave,entry,kind)
 end
 
--- A wave goes to the open entry, called or by its default order (5.2.3):
--- it widens at the nearest neighbouring turret no other wave took, or
--- pushes.
+-- A wave goes to the open entry, called or by its default order (5.2.3).
 function breach.join(wave,entry,tick)
   begin(wave,entry,wave.group.position,tick)
   entry.waves=entry.waves+1
@@ -347,11 +402,29 @@ function breach.join(wave,entry,tick)
 end
 
 -- The wave's next order after its breach order ended, as its members see it
--- now; nil once it pushed.
+-- now: a hold renewed while the breach is young, the nearest standing
+-- turret it has not attacked, a hold while turrets it attacked still stand
+-- and the breach is young, the push once none stands; nil after the push
+-- or once the breach is old.
 function breach.next(s,wave,tick)
-  if wave.breach.pushed then return end
+  local b=wave.breach
+  if b.pushed then return end
+  local young=tick-b.tick<OPEN
+  if b.holding then
+    if young then return HOLD end
+    b.holding=nil
+  end
   if notes.of(wave).scanned~=tick then notes.observe(s,wave,tick) end
-  return aim(wave)
+  local t=standing(wave,b,true)[1]
+  if t then
+    b.done[t.id]=true
+    return {kind='widen',position=point(t.position)}
+  end
+  if standing(wave,b)[1] then
+    if young then return HOLD end
+    return
+  end
+  return push(wave)
 end
 
 local function callable(wave,tick)
@@ -378,7 +451,7 @@ function breach.update(s,tick,rules)
   local records=storage.fed_waves and storage.fed_waves.records or {}
   local witness_wave=records[entry.wave]
   if witness_wave and callable(witness_wave,tick) then
-    result[1]={wave=witness_wave,order=breach.order(witness_wave,entry,breach.default(witness_wave,entry),tick)}
+    result[1]={wave=witness_wave,order=breach.order(witness_wave,entry,'breach:'..breach.default(witness_wave,entry),tick)}
   end
   local radius=notes.call_radius[rules.difficulty]
   local near={}

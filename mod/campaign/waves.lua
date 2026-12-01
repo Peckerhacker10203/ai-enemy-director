@@ -188,10 +188,12 @@ local function walk_home(wave,tick)
   waves.advance(wave,tick)
 end
 
--- A breach order (5.2.6): a widen is attack_area at the seen turret (radius
--- 12, by_damage), a push attack_area at its point (16, by_enemy), each at
--- the end of the walk there.
+-- A breach order (5.2.6): a widen is attack_area at the seen turret and a
+-- wait attack_area at the breach (radius 12, by_damage), a push
+-- attack_area at its point (16, by_enemy), each at the end of the walk
+-- there; a hold is a stop of 600 ticks where the wave stands.
 local function breach_steps(wave,order)
+  if order.kind=='hold' then return {{type='stop',ticks=orders.hold_ticks,distraction='by_enemy'}} end
   if order.kind=='push' then return orders.strike(wave,order.position,orders.attack_radius,'by_enemy') end
   return orders.strike(wave,order.position,breach.widen_radius,'by_damage')
 end
@@ -439,7 +441,7 @@ end
 -- the wave joins at once, the base's weakest witnessed sector, or the
 -- pollution trail.
 local function start(wave,tick,rules)
-  local target=targets.choose(storage.fed_combat,wave,tick)
+  local target=targets.choose(storage.fed_combat,wave,tick,rules)
   if target.kind=='breach' then
     wave.target=target
     return to_breach(wave,breach.join(wave,breach.entry(target.entry),tick),tick,rules)
