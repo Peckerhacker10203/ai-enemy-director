@@ -245,12 +245,17 @@ do
   -- The ids and labels keep the host's contract (ids of [A-Za-z0-9-_.:/,]
   -- within 96 bytes, no retired prefix).
   dofile('qa/lua/host_contract.lua')(packet.options,'wave menu')
-  -- Past the deadline, or with the other wave walking elsewhere, no hold.
+  -- Past the deadline a wave is not asked, so no hold is offered; a queued
+  -- wave whose deadline passed while it waited for room is not asked either.
   world()
-  local late=wave(903,10,nil,{deadline=tick})
+  decisions.ask('mix',3,menu(2,'mix:3:'),'mix:3:1',300,tick)
+  local late=wave(903,10,nil,{deadline=tick+30})
   wave(904,6,nil,{phase='staging',staging={x=45,y=3}})
   decisions.at_staging(s,late,tick)
-  assert(not link.pending['operation:wave:903'].options['wave:903:hold'],'hold offered past the deadline')
+  reply(asked('mix',3),'mix:3:2',tick+20)
+  decisions.mix(3,tick+40)
+  decisions.hold(s,wave(908,10,nil,{phase='dispatched'}),tick+40)
+  assert(not link.pending['operation:wave:903'],'a wave past its deadline was asked')
   world()
   local alone=wave(905,10)
   wave(906,6,nil,{phase='staging',staging={x=200,y=200}})
@@ -425,6 +430,110 @@ do
   equal(storage.fed_decision_counts.operation.rejected_reply,1,'a reply nobody asked is rejected')
 end
 print('PASS a late reply counts late and moves no wave and buys nothing')
+
+-- An answer decides only the wave's staging decision. Once the wave goes,
+-- or leaves its staging point before it went, its answer and turn are
+-- spent: a wave answered go that later regroups holds as a reserve until
+-- its hold deadline (5.2.7), and a wave called away before it took its
+-- turn takes the default when it holds again.
+do
+  world()
+  local w=wave(940,10)
+  decisions.at_staging(s,w,tick)
+  reply(asked('wave',940),'wave:940:go:'..EAST,tick+20)
+  assert(decisions.hold(s,w,tick+60)==false,'the go answer did not send the wave')
+  -- Dispatched, then regrouped at its staging point as a reserve.
+  w.phase='dispatched'
+  w.phase,w.reserve,w.target_slots='holding',true,nil
+  assert(decisions.hold(s,w,tick+600)==true,'a regrouped reserve was sent home by its old answer')
+  assert(decisions.hold(s,w,w.hold_deadline)==false,'the reserve held past its deadline')
+  -- A wave answered with another sector, called away before its turn.
+  world()
+  w=wave(941,10)
+  decisions.at_staging(s,w,tick)
+  reply(asked('wave',941),'wave:941:go:'..NORTH,tick+20)
+  assert(decisions.hold(s,w,tick+30)==false,'the answer did not send the wave')
+  w.phase='breach'
+  decisions.hold(s,wave(942,10),tick+60)
+  w.phase='holding'
+  assert(decisions.hold(s,w,tick+120)==true and decisions.turn(w)==nil,
+    'a wave that left its staging point kept its answer')
+end
+print('PASS an answer decides only the staging decision it was asked for')
+
+-- Every adopted wave has one wave question (5.2.13): a pollution-trail wave
+-- whose trail found a card stages for it and is asked too, ranked with a
+-- witnessed value of 1 whatever the card.
+do
+  world()
+  decisions.ask('mix',3,menu(2,'mix:3:'),'mix:3:1',300,tick)
+  local c=base.book.cards[1]
+  local trail=wave(950,30)
+  trail.target={kind='trail',card=c,sector=EAST,goal={x=c.position.x,y=c.position.y}}
+  local sector=wave(951,11,base.book.cards[1])      -- 11 x 3 = 33 > 30 x 1
+  decisions.at_staging(s,trail,tick)
+  decisions.at_staging(s,sector,tick)
+  reply(asked('mix',3),'mix:3:2',tick+10)
+  decisions.mix(3,tick+20)
+  decisions.hold(s,trail,tick+20)
+  assert(link.pending['operation:wave:951'] and not link.pending['operation:wave:950'],
+    'the trail wave did not rank with a value of 1')
+  reply(asked('wave',951),'wave:951:go:'..EAST,tick+30)
+  decisions.hold(s,sector,tick+40)
+  decisions.hold(s,trail,tick+41)
+  assert(link.pending['operation:wave:950'],'the staged trail wave was never asked')
+  local packet=sent('wave:950')
+  equal(packet.options[1].id,'wave:950:go:'..EAST,'the trail wave\'s default')
+end
+print('PASS a trail wave at its staging point is asked, with a witnessed value of 1')
+
+-- The hold deadline bounds the wait for a reply: a wave reaching its
+-- staging point at or after its deadline is not asked and takes the default
+-- at once; a wave whose deadline comes while its reply is pending takes the
+-- default then, and a later reply counts late.
+do
+  world()
+  local w=wave(960,10,nil,{deadline=tick})
+  local d=decisions.at_staging(s,w,tick)
+  assert(d.hold==false and not link.pending['operation:wave:960'],'a wave past its deadline was asked or held')
+  equal(decisions.status().defaulted.wave,1,'it is decided by default')
+  world()
+  w=wave(961,40,nil,{deadline=tick+100})
+  local q
+  assert(decisions.at_staging(s,w,tick).hold==true,'the asked wave did not wait')
+  q=asked('wave',961)
+  assert(decisions.hold(s,w,tick+99)==true,'the wave left before its deadline')
+  assert(decisions.hold(s,w,tick+100)==false,'the wait for a reply ran past the hold deadline')
+  reply(q,'wave:961:go:'..NORTH,tick+120)
+  equal(decisions.status().late.wave,1,'the reply after the deadline counts late')
+  equal(decisions.turn(w),nil,'the reply after the deadline turned the wave')
+end
+print('PASS the hold deadline bounds the wait for a reply')
+
+-- A wave whose menu offers no choice (one known sector, no outpost, no wave
+-- on its way) takes its default at once and is never asked later.
+do
+  world{cards={card(60,200,0,3)}}
+  local w=wave(970,10)
+  decisions.at_staging(s,w,tick)
+  equal(decisions.status().defaulted.wave,1,'the wave without a choice was not decided by default')
+  wave(971,6,nil,{phase='staging',staging={x=45,y=3}})
+  decisions.hold(s,w,tick+60)
+  assert(not link.pending['operation:wave:970'],'the wave was asked once a hold option appeared')
+end
+print('PASS a wave without a choice takes its default at once')
+
+-- The default option names an outpost when the wave's own target is one.
+do
+  world()
+  outposts[61]=true
+  local w=wave(980,10,base.book.cards[2])
+  decisions.at_staging(s,w,tick)
+  equal(sent('wave:980').options[1].label,'Attack the outpost with no seen turrets, no recent losses, 10 slots now',
+    'the default label of an outpost target')
+end
+print('PASS the default option names an outpost target as an outpost')
+
 
 -- The status: per question kind the asked, answered, late and defaulted
 -- counts, and per role the reply latency at the 50th and 95th percentile
