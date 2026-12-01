@@ -118,6 +118,13 @@ local function remove(wave)
   s.marked[wave.id]=nil
 end
 
+-- A wave whose group turned invalid while it still tracks members ends
+-- like a wave at its end (done): the cycle records its outcome.
+local function vanish(wave,tick)
+  cycle.on_outcome(storage.fed_combat,wave,'done',tick)
+  remove(wave)
+end
+
 -- Bound: above 256 records the oldest wave is released once its current
 -- order completes: the oldest sent at a target, else the oldest in any phase
 -- (ties by unique_id). A wave already walking home or due for release is not
@@ -521,7 +528,7 @@ local function arrive(wave,tick)
       end
       stays=host
     else
-      remove(host)
+      vanish(host,tick)
       stays=donor
     end
     recount(stays)
@@ -697,9 +704,15 @@ function waves.dead(wave,tick)
   remove(wave)
 end
 
+-- The outcome a wave dissolved in place reports to the cycle: under one
+-- slot it was destroyed, with its home out of reach it is at its end
+-- (done), and a switch of the map rules ends it without a verdict.
+local DISSOLVED={small='destroyed',home_unreachable='done'}
+
 -- Dissolve in place: the group is unlinked where it stands.
 function waves.dissolve(wave,reason)
   count(reason)
+  cycle.on_outcome(storage.fed_combat,wave,DISSOLVED[reason] or 'dissolved',game.tick)
   wave.phase='released'
   remove(wave)
   if wave.group.valid then wave.group.destroy() end
@@ -730,7 +743,7 @@ end
 -- the record, under 1 slot the wave dissolves. True while the wave stays.
 local function settle(wave,tick)
   if not wave.group.valid then
-    if next(wave.members)==nil then waves.dead(wave,tick) else remove(wave) end
+    if next(wave.members)==nil then waves.dead(wave,tick) else vanish(wave,tick) end
     return false
   end
   recount(wave)

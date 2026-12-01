@@ -521,6 +521,39 @@ do
 end
 print('PASS the front of a clutch\'s mix goes with it through merges and splits')
 
+-- T23 c2: a wave that ends without coming home still reports its outcome to
+-- the cycle: dissolved under one slot it was destroyed, with its home out of
+-- reach or its group gone it is done, and a switch of the map rules ends it
+-- without a verdict.
+do
+  local function outcomes() return waves.status().cycle.outcomes end
+  reset()
+  book({})
+  local before=outcomes()
+  local g=vanilla(5,0,1,'fed-swarm-biter-1')
+  local wave=gathered(g,0)
+  waves.state().marked[wave.id]=true
+  waves.poll(15,{})
+  assert((outcomes().destroyed or 0)==(before.destroyed or 0)+1,'a wave dissolved under one slot reported no loss')
+  before=outcomes()
+  local h=vanilla(5,0,3)
+  local lost=gathered(h,0)
+  waves.dissolve(lost,'home_unreachable')
+  assert((outcomes().done or 0)==(before.done or 0)+1,'a wave dissolved short of home reported no end')
+  before=outcomes()
+  local k=vanilla(5,0,3)
+  local gone_wave=gathered(k,0)
+  k.valid=false
+  waves.state().marked[gone_wave.id]=true
+  waves.poll(30,{})
+  assert(not waves.state().records[gone_wave.id] and (outcomes().done or 0)==(before.done or 0)+1,
+    'a wave whose group turned invalid reported no end')
+  before=outcomes()
+  gathered(vanilla(5,0,3),0)
+  waves.dissolve_all('disabled')
+  assert((outcomes().dissolved or 0)==(before.dissolved or 0)+1,'a switched-off wave reported no outcome')
+end
+print('PASS a wave that ends away from home reports its outcome to the cycle')
 
 -- Fix round 1 (I1): the first clear point lies in a lake with land behind
 -- it on the line: the search steps back in 8-tile steps and stages there.
