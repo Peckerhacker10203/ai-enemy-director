@@ -265,6 +265,7 @@ print('PASS a trail leg keeps reach + 8 from every turret the wave has seen')
 do
   reset_book({})
   pollution=rising
+  local sent=require('field.funnel').status().waves_dispatched
   local g=vanilla(400,0,3,36)
   local wave=gathered(g,10)
   local factory=f.entity('assembling-machine','assembling-machine-1',450,0,f.player)
@@ -275,6 +276,7 @@ do
     'the building the wave saw did not become its target')
   assert(wave.target.sector==contacts.sector(factory.position) and wave.dispatch_slots==3)
   assert(c.type==defines.command.attack_area and c.destination.x==450 and c.radius==16)
+  assert(require('field.funnel').status().waves_dispatched==sent+1,'the trail wave was not counted dispatched once')
   factory.valid=false
   waves.dissolve_all('disabled')
 end

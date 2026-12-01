@@ -15,16 +15,17 @@ assert(#brief.for_nest(history,25000,true)==0)
 local untouched=history.routes[1].seen
 brief.for_nest(history,1100,true)
 assert(history.routes[1].seen==untouched)
-local first={kind='objective',target={valid=true,name='radar',max_health=250,health=250,position={x=1,y=2}},front='G1L0F0W0'}
+local first={kind='defend',target={valid=true,name='radar',max_health=250,health=250,position={x=1,y=2}},front='G1L0F0W0'}
 local sample={started=100,sector='nauvis/0,0',front=first.front,objective='radar',initial_health=250,max_health=250,
   melee=30,ranged=30,dead_melee=24,dead_ranged=8,damage=50,cost=60,observed=true}
 storage={}
 assert(require('campaign.brood_trials').record(sample,500))
 local note=assert(brief.for_target(first,600,true))
 assert(note:find('radar') and note:find('1 witnessed') and note:find('0 comparable pairs'))
-local card={name='radar',position=first.target.position,health=250,max_health=250,seen=500,fresh_until=700}
-assert(brief.for_target({front=first.front,lead={report=card}},650,true)==note)
-assert(not brief.for_target({front=first.front,report=card},701,true),'expired report revived current research evidence')
+-- Every attack is a commanded wave (spec 5.2.12): a dated report is no
+-- option's target, so it brings no evidence.
+local card={name='radar',position=first.target.position,health=250,max_health=250,seen=500}
+assert(not brief.for_target({front=first.front,report=card},650,true),'a dated report brought research evidence')
 first.target.name='stone-wall'
 assert(not brief.for_target(first,600,true),'unrelated objective inherited strategic evidence')
 print('PASS bounded strategic evidence, local counterexample and expiry')
@@ -48,16 +49,16 @@ do
     local nest={valid=true,surface=map,unit_number=i,position={x=32*i,y=0},force=enemy}
     local target={valid=true,surface=map,name='lab',unit_number=100+i,health=120,destructible=true,
       position={x=32*i+16,y=0},force={}}
-    return {id='raid:'..i,kind='objective',target=target,nest=nest,capacity=8,area=contacts.sector(nest.position)}
+    return {id='defend:'..i,kind='defend',target=target,nest=nest,capacity=8,area=contacts.sector(nest.position)}
   end
   local a,b,c=option(1),option(2),option(3)
-  -- The middle nest has a dated courier report and no current view of the remote goal.
-  b.report,b.target=b.target,nil
-  b.report.position.x=500
+  -- The middle nest offers a colony job: no target, so it comes after the
+  -- options with a live target.
+  b.kind,b.id,b.target='colony','colony:2',nil
   local keys,labels,descriptions,reps=brief.fronts({c,b,a})
   local inv=brief.fronts({a,c,b})
   assert(table.concat(keys,'|')==table.concat(inv,'|') and #keys==3)
   local txt,grid,panels=brief.compare(reps,{nests={},index={}},900,false,true)
-  assert(panels=='F1/F3' and #grid==5 and #grid[3]==10,'missing local sketch borrowed another view')
-  assert(labels['raid:2']=='F2' and descriptions[2]:find('lab') and #txt==0)
+  assert(panels=='F1/F2' and #grid==5 and #grid[3]==10,'missing local sketch borrowed another view')
+  assert(labels['colony:2']=='F3' and descriptions[2]:find('lab') and descriptions[3]:find('colony') and #txt==0)
 end

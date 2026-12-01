@@ -49,8 +49,11 @@ local function step(s,op,u,tick,arrived)
   observer=nil
   return result,reads
 end
-local function lead(s,tick)
-  for _,v in ipairs(intel.propose(s,n,tick,rules)) do if v.kind=="lead" then return v end end
+-- A delivered card is a wave target of the base (spec 5.2.12).
+local function delivered(s,tick)
+  local base=require("field.bases").of(s,n)
+  local target=base and require("campaign.wave_targets").candidates(s,base.id,tick)[1]
+  return target and target.card
 end
 
 for _,survives in ipairs{false,true} do
@@ -60,16 +63,16 @@ for _,survives in ipairs{false,true} do
   local home,queries=step(s,op,u,120,false)
   assert(home and home.position and dist(home.position,n.position)==0,
     "A living scout that sees the machine en route should turn home with the contact")
-  assert(queries>0 and op.field_notes.cards[1].id==machine.unit_number and not lead(s,121),
+  assert(queries>0 and op.field_notes.cards[1].id==machine.unit_number and not delivered(s,121),
     "A field observation must stay with its scout")
   if survives then
     op.destination=home.position
     u.position=point(0)
     assert(step(s,op,u,180,true).outcome=="success")
-    assert(lead(s,181).contact_id==machine.unit_number,"A surviving return failed to deliver the sighting")
+    assert(delivered(s,181).id==machine.unit_number,"A surviving return failed to deliver the sighting")
   else
     u.valid=false
-    assert(step(s,op,u,180,false).outcome=="failure" and not lead(s,181),"Dead scout reported to its nest")
+    assert(step(s,op,u,180,false).outcome=="failure" and not delivered(s,181),"Dead scout reported to its nest")
   end
 end
 local s,u,op,machine=fixture()
@@ -78,5 +81,5 @@ for tick=61,119 do
   local result,queries=step(s,op,u,tick,false)
   assert(not result and queries==0,"An ordinary scout scanned between bounded sampling ticks")
 end
-assert(not step(s,op,u,120,false) and #op.field_notes.cards==0 and not lead(s,121),"Outside-sight contact leaked")
+assert(not step(s,op,u,120,false) and #op.field_notes.cards==0 and not delivered(s,121),"Outside-sight contact leaked")
 print("PASS personal sight, bounded outbound sampling, dead carrier and physical return")

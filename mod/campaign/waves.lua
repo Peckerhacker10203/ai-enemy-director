@@ -30,6 +30,7 @@ local targets=require('campaign.wave_targets')
 local wave_trail=require('campaign.wave_trail')
 local decisions=require('campaign.wave_decisions')
 local cycle=require('campaign.wave_cycle')
+local funnel=require('field.funnel')
 local waves={limit=256,poll_budget=4,stale_ticks=3600,stale_limit=2}
 
 local LIMIT,BUDGET,STALE,STALE_LIMIT=waves.limit,waves.poll_budget,waves.stale_ticks,waves.stale_limit
@@ -88,6 +89,7 @@ end
 local function count(reason)
   local released=waves.state().released
   released[reason]=(released[reason] or 0)+1
+  funnel.count('waves_released',1)
 end
 
 -- The record goes; its registration stays until on_object_destroyed clears it.
@@ -223,6 +225,15 @@ end
 
 local on_target
 
+-- A wave counts as dispatched once, at the first order that sends it out: a
+-- dispatch from its staging point or the first leg of a trail march (a
+-- baseless wave attacks only after its trail's first leg).
+local function dispatched(wave)
+  if wave.sent then return end
+  wave.sent=true
+  funnel.count('waves_dispatched',1)
+end
+
 -- A lone Director clutch does not go while the budget holds to defense.
 local function paused(wave,rules)
   return wave.clutch~=nil and rules.defense_only
@@ -244,9 +255,11 @@ local function go(wave,tick,rules,checked)
     recount(wave)
     -- The split half of a wave is that wave for the clutch it buys now.
     second.dispatch_slots,second.mix,second.half_of=second.slots,wave.mix,wave.id
+    dispatched(second)
     waves.advance(second,tick)
   end
   wave.dispatch_slots=wave.slots
+  dispatched(wave)
   cycle.on_dispatch(storage.fed_combat,wave,tick,rules)
   waves.advance(wave,tick)
 end
@@ -346,7 +359,10 @@ local function march(wave,result,tick)
     local first=wave.phase~='dispatched'
     wave.phase='dispatched'
     wave.steps,wave.step={{type='go_to',destination=result.position,radius=orders.walk_radius,distraction='by_damage'}},1
-    if first then cycle.on_dispatch(storage.fed_combat,wave,tick,rules_now(tick)) end
+    if first then
+      dispatched(wave)
+      cycle.on_dispatch(storage.fed_combat,wave,tick,rules_now(tick))
+    end
     return waves.advance(wave,tick)
   end
   if not result.target then return walk_home(wave,tick) end
@@ -416,6 +432,7 @@ local function arrive(wave,tick)
         notes.absorb(storage.fed_combat,host,donor)
         if clutch then host.mix,host.clutch,host.buyer=clutch.mix,nil,nil end
         donor.phase='merged'
+        funnel.count('waves_merged',1)
         remove(donor)
       end
       stays=host
@@ -522,6 +539,7 @@ function waves.on_gathered(event)
   local options=map_rules.get()
   local wave=options and adoption.adopt(event.group,event.tick,budget.rules(options),waves.register,waves.is_wave)
   if not wave then return end
+  funnel.count('waves_adopted',1)
   local rules=budget.wave_rules(storage.fed_director,budget.rules(options),event.tick)
   cycle.on_adopted(storage.fed_combat,wave,event.tick,rules)
   start(wave,event.tick,rules)

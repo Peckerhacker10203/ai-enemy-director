@@ -1,7 +1,5 @@
 -- Private observer for a supplied world. No entities are added in natural mode.
 local cfg=require('qa-config')
-local mass=cfg.mass and require('megabase-mass')
-if mass then script.on_nth_tick(1,function(e) mass.tick(cfg,e.tick) end) end
 local function inventory(s)
   local result={peaceful=s.peaceful_mode,no_enemies=s.no_enemies_mode}
   for _,kind in ipairs{'unit-spawner','ammo-turret','fluid-turret','electric-turret','assembling-machine','radar'} do
@@ -122,7 +120,7 @@ local function witnessed(event,death)
   end
 end
 script.on_event(defines.events.on_entity_died,function(e)
-  if mass then mass.event(e,true) else witnessed(e,true) end
+  witnessed(e,true)
 end)
 
 -- Track just the 48 seeded vanilla animals. The host does not expose private
@@ -184,7 +182,6 @@ local function encounter_sample(report,state,tick)
 end
 
 script.on_event(defines.events.on_entity_damaged,function(e)
-  if mass then mass.event(e,false) return end
   witnessed(e,false)
   local unit=e.cause
   if not (unit and unit.valid and unit.type=='unit' and unit.force==game.forces.enemy and
@@ -229,6 +226,5 @@ script.on_nth_tick(120,function(e)
     roles=state.host and state.host.roles,decisions=state.decision_counts,
     raid_reviews=state.raid_reviews,corridor_counts=state.corridor_counts,paid_objective_hits=state.combat.paid_objective_hits,
     trace=state.recent_decisions,contact=storage.contact,tactical_choice=storage.tactical_choice,
-    mass=storage.mass_state and storage.mass_state.report,
     turret_reaction=state.turret_reaction,added_nest_alive=storage.added_nest and storage.added_nest.valid,credits=state.credits},false,0)
 end)

@@ -1,7 +1,8 @@
 -- A save from 0.11.21 loads through the configuration-changed path and keeps
--- playing: an outbound scout with one card, a recall walking home, a booked
--- front and a booked scout, per-nest notebooks and registry entries without
--- use flags. Only engine services are simulated.
+-- playing: an outbound scout with one card, a raid's recall walking home, a
+-- booked front and a booked scout, per-nest notebooks and registry entries
+-- without use flags. Raids retired (spec 5.2.12): the recall dissolves in
+-- place and leaves the front ledger. Only engine services are simulated.
 package.path='mod/?.lua;'..package.path
 local nth,configure={},nil
 script={active_mods={base='2.1.25'},on_event=function() end,on_init=function() end,
@@ -171,40 +172,27 @@ assert(rows(book.industry.sites,'pole')=='6,7' and #book.industry.effects==1,'su
 assert(trip.deadline==4200 and trip.base==base.id,'the scout trip did not gain its deadline and base')
 assert(trip.field_notes.card==nil and trip.field_notes.cards[1]==carried and #trip.field_notes.defenses==0,
   'the scout lost its card')
-assert(raid.home_tile==west.position and raid.walk_completed and raid.home_completed==nil,
-  'the recall did not keep the point it walks to')
+assert(not s.operations[20] and not raid_group.valid and state.booked[20]==nil,
+  'the 0.11 raid recall did not retire in place')
 assert(state.recon_credits==0 and next(state.recon_booked)==nil and storage.fed_brood.scout_jobs,
   'the save did not gain the recon ledger and scout clutches')
-assert(state.credits==5 and state.booked[9]==1 and state.booked[20]==3,'the migration changed credits or bookings')
+assert(state.credits==5 and state.booked[9]==1,'the migration changed credits or the scout booking')
 
 local function step(tick)
   game.tick=tick
   nth[15]{tick=tick}
 end
--- The first update moves the scout booking to the recon ledger. The front
--- stays booked at the size of its living party.
+-- The first update moves the scout booking to the recon ledger.
 step(1215)
 assert(state.booked[9]==nil and state.recon_booked[9]==1,'the scout booking stayed in the front ledger')
-assert(state.booked[20]==2,'the recall lost its front booking')
 assert(state.credits==5 and state.recon_credits==0,'moving the booking paid or refunded credits')
-assert(s.missions[9] and s.operations[20],'a migrated trip or recall ended on load')
+assert(s.missions[9],'a migrated trip ended on load')
 
 -- The scout reaches its waypoint and turns home to the nearest member of its base.
 scout.position,scout_group.position,scout_group.command=point(48),point(48),nil
 step(1230)
 assert(trip.field_notes.stage=='home' and trip.nest==east,'the scout did not turn home to the nearest member')
 assert(trip.destination.x==13 and trip.destination.y==0,'the scout did not walk to the free tile next to the member')
-
--- The recall ends cleanly at the spawner it walked to. Its survivors stand
--- up to 11 tiles from the centre: the walk home completed in 0.11, which
--- widens the arrival radius.
-second.position,third.position=point(11),point(9,2)
-raid_group.position,raid_group.command,raid_group.state=point(9),nil,defines.group_state.finished
-step(1245)
-step(1260)
-assert(not s.operations[20],'the migrated recall did not end at home')
-assert(raid.battle.finished=='survivors returned','the recall did not count its survivors home')
-assert(state.booked[20]==nil,'the ended recall kept its front booking')
 
 -- The scout delivers the card it carried from 0.11 and what it saw at its
 -- waypoint at the member it walked to.
@@ -218,4 +206,4 @@ assert(filed[92]==carried and carried.delivered==1275,'the scout did not deliver
 assert(filed[90].seen==1230 and filed[90].delivered==1275,'the waypoint sighting did not replace the 0.11 notebook card')
 assert(storage.fed_funnel.by_kind.recon_returned.scout==1,'the returned scout was not counted')
 assert(state.credits==5 and state.recon_credits==0,'the trip paid or refunded credits')
-print('PASS a 0.11.21 save migrates its scout, recall, ledger, notebooks and registry and keeps playing')
+print('PASS a 0.11.21 save migrates its scout, ledger, notebooks and registry, retires its raid and keeps playing')

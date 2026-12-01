@@ -64,11 +64,11 @@ end
 do
   local _,g=walker(10)
   local r={id=g.unique_id,group=g,command_point={x=10,y=0},started=0}
-  s.operations[900]={id=900,kind='objective',battle={reserve=r},group={valid=false}}
+  s.operations[900]={id=900,kind='defend',battle={reserve=r},group={valid=false}}
   complete(r,'success',50)
   assert(r.walk_completed,'a reserve that completed its walk widens its arrival radius')
   complete(r,'fail',60)
-  assert(not r.walk_completed and r.retry.failed_at==60 and r.retry.kind=='objective')
+  assert(not r.walk_completed and r.retry.failed_at==60 and r.retry.kind=='defend')
   s.operations[900]=nil
   local _,eg=walker(12)
   local escort={id=eg.unique_id,group=eg,command_point={x=12,y=0},members={},deadline=900}
@@ -83,9 +83,9 @@ end
 -- scout stands. The normal step observes there, then continues or turns home.
 do
   local quiet={experience=false}
-  local function trip(final)
+  local function trip()
     local u=walker(20)
-    local v={kind='scout',id='stop',nest=nest,position={x=60,y=0},final_position=final}
+    local v={kind='scout',id='stop',nest=nest,position={x=60,y=0}}
     local op={id=1,nest=nest,spec=v,origin=nest.position,started=0,cost=1,scout=u,group={valid=true},destination=v.position}
     intel.begin(s,op,0)
     return op,u
@@ -96,11 +96,6 @@ do
   local turn=assert(intel.step(s,op,u,120,true,quiet))
   assert(turn.position and op.field_notes.stage=='home' and op.field_notes.visits[1].position.x==20,
     'the scout observes at the stop and turns home')
-  op,u=trip({x=80,y=0})
-  op.field_notes.stop={x=20,y=0}
-  turn=assert(intel.step(s,op,u,120,true,quiet))
-  assert(turn.position.x==80 and op.field_notes.stage=='out' and op.field_notes.bearer==u.unit_number,
-    'the scout observes at the stop and continues to its next waypoint')
 end
 
 -- Missions: an outbound walk that exhausts its re-issues observes in place;
@@ -196,15 +191,15 @@ do
   assert(cards(receiver)==0 and cards(nest)==0,'the relayed report is filed nowhere')
 end
 
--- Operations: an attack that exhausts its re-issues ends with path_failed.
+-- Operations: a defense that exhausts its re-issues ends with path_failed.
 do
-  local rules={reserve=false,alternate_route=false,chase_ticks=180,difficulty='medium',front_limit=1}
-  local factory=f.entity('assembling-machine','assembling-machine-2',30,0,f.player)
+  local rules={reserve=true,alternate_route=false,chase_ticks=180,difficulty='medium',front_limit=1}
+  local factory=f.entity('assembling-machine','assembling-machine-2',10,0,f.player)
   local member=f.guard(nest,'medium-biter')
   local g=f.map.create_unit_group{position=member.position,force=f.enemy}
   g.add_member(member)
   local op={id=g.unique_id,group=g,scout=member,nest=nest,origin=nest.position,model=true,
-    recruits={[member.unit_number]='melee'},cost=1,started=2000,hits=0,damage=0,deaths=0,kind='objective',
+    recruits={[member.unit_number]='melee'},cost=1,started=2000,hits=0,damage=0,deaths=0,kind='defend',
     generation=0,objective=factory,objective_id=factory.unit_number,destination=factory.position,
     samples={},retry_intercept=0}
   s.operations[op.id]=op
@@ -248,7 +243,7 @@ do
   local g=f.map.create_unit_group{position=member.position,force=f.enemy}
   g.add_member(member)
   local op={id=g.unique_id,group=g,scout=member,nest=nest,origin=nest.position,model=true,
-    recruits={[member.unit_number]='melee'},cost=1,started=3000,hits=0,damage=0,deaths=0,kind='objective',
+    recruits={[member.unit_number]='melee'},cost=1,started=3000,hits=0,damage=0,deaths=0,kind='defend',
     generation=0,objective=factory,objective_id=factory.unit_number,destination=factory.position,
     samples={},retry_intercept=0}
   s.operations[op.id]=op
@@ -278,7 +273,7 @@ do
   local home={x=0,y=0}
   local escort={id=eg.unique_id,group=eg,command_point=home,deadline=5000,members={[u.unit_number]='injured'},
     sent=1,injured=1,deaths=0}
-  local parent={id=950,kind='objective',nest=nest,origin=nest.position,group={valid=false},recruits={[u.unit_number]=true},
+  local parent={id=950,kind='defend',nest=nest,origin=nest.position,group={valid=false},recruits={[u.unit_number]=true},
     primary_end='deadline reached',home_tile=home,battle={rescue=escort},cost=1,deaths=0}
   s.operations[parent.id]=parent
   s.escort_parents={[escort.id]=parent.id}

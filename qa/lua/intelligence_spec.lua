@@ -151,6 +151,13 @@ end
 local function proposal(s,n,tick,kind)
   for _,v in ipairs(intel.propose(s,n,tick,rules)) do if v.kind==kind then return v end end
 end
+-- A delivered card is a wave target, never a separate mission (spec 5.2.12).
+local targets=require('campaign.wave_targets')
+local function targeted(s,n,tick,id)
+  for _,t in ipairs(targets.candidates(s,bases.of(s,n).id,tick)) do
+    if t.card.id==id then return t end
+  end
+end
 local serial=0
 local function start(s,n,spec,tick)
   serial=serial+1
@@ -177,10 +184,10 @@ unit.position=point(scout.position.x,scout.position.y)
 local drill=entity(40,'mining-drill',point(unit.position.x+2,unit.position.y))
 local home=intel.step(s,op,unit,100,true)
 assert(home.position and distance(home.position,a.position)==0)
-assert(not proposal(s,a,101,'lead'),'a scout still in the field disclosed a new lead')
+assert(not targeted(s,a,101,40),'a scout still in the field disclosed a new target')
 assert(not intel.step(s,op,unit,102,false),'group destination was mistaken for member arrival')
 local other=entity(31,'unit',a.position); other.force=enemy
-assert(intel.step(s,op,other,103,true).outcome=='failure' and not proposal(s,a,104,'lead'),
+assert(intel.step(s,op,other,103,true).outcome=='failure' and not targeted(s,a,104,40),
   'another animal delivered the lost field notebook')
 local function report(s,n,target,tick)
   local spec=assert(proposal(s,n,tick,'scout'))
@@ -194,11 +201,9 @@ local function report(s,n,target,tick)
 end
 s=state()
 report(s,a,drill,300)
-local lead=assert(proposal(s,a,500,'lead'))
-assert(lead.position.x==drill.position.x and not lead.target,'lead leaks a live entity')
-local raid=start(s,a,lead,500)
-unit.position=lead.position
-assert(intel.step(s,raid,unit,550,true).attack==drill,'confirmed nearby target not acquired')
+local target=assert(targeted(s,a,500,drill.unit_number),'a delivered card is no wave target')
+assert(target.kind=='sector' and target.goal.x==drill.position.x and not target.card.entity,'the wave target leaks a live entity')
+assert(not proposal(s,a,500,'lead') and not proposal(s,a,500,'search'),'a fresh card was offered as a mission')
 local old=assert(proposal(s,a,4100,'search'))
 local oldId=old.id
 drill.valid=false
@@ -216,17 +221,17 @@ drill.valid=true
 report(s,a,drill,3000)
 local packet=assert(proposal(s,a,3190,'relay'))
 local carrier=start(s,a,packet,3190)
-assert(not proposal(s,b,3191,'lead') and not proposal(s,d,3191,'lead'))
+assert(not targeted(s,b,3191,drill.unit_number) and not targeted(s,d,3191,drill.unit_number))
 unit.position=b.position
 assert(intel.step(s,carrier,unit,3350,true).outcome=='success')
-assert(proposal(s,b,3351,'lead') and not proposal(s,d,3351,'lead'))
+assert(targeted(s,b,3351,drill.unit_number) and not targeted(s,d,3351,drill.unit_number))
 local chain=assert(proposal(s,b,3351,'relay'))
 assert(chain.position.x==c.position.x,'report echo sent back to origin')
 local second=start(s,b,chain,3351)
 unit.position=c.position
 assert(intel.step(s,second,unit,3500,true).outcome=='success')
 assert(not proposal(s,c,3501,'relay') and proposal(s,c,7101,'search'),'chain echoed the report or outlived its delivery window')
-assert(not proposal(s,d,3501,'search') and not proposal(s,d,3501,'lead'))
+assert(not proposal(s,d,3501,'search') and not targeted(s,d,3501,drill.unit_number))
 print('PASS scout custody, real homecoming, stale positions, local reacquisition and bounded relay')
 
 -- A second survey of the SAME isolated radar weakens that area only.
@@ -240,9 +245,14 @@ unit.position=inspect_old.position
 assert(intel.step(s,revisit,unit,7850,true).position)
 unit.position=a.position
 assert(intel.step(s,revisit,unit,7950,true).outcome=='success')
-assert(not intel.raid_allowed(s,a,radar,7951),'repeated empty radar did not reduce local interest')
-assert(intel.raid_allowed(s,a,radar,7951,{difficulty='nightmare',experience=false}),'learning switch did not disable decoy bias')
-assert(intel.raid_allowed(s,b,radar,7951),'one nest silently instructed its neighbor')
+-- Once the second sighting is old enough to search again, the decoy bias
+-- holds the search back.
+assert(not proposal(s,a,11600,'search'),'repeated empty radar did not reduce local interest')
+local unlearned_search
+for _,v in ipairs(intel.propose(s,a,11600,{reserve=true,alternate_route=true,difficulty='nightmare',experience=false})) do
+  if v.kind=='search' then unlearned_search=v end
+end
+assert(unlearned_search,'learning switch did not disable decoy bias')
 -- Physically arrange two independent survey runs at this site with unchanged coordinates.
 drill.valid=true; drill.position=point(radar.position.x+1,radar.position.y)
 intel.observe(s,a,8000)
@@ -254,7 +264,7 @@ unit.position=newScout.position
 assert(intel.step(s,resolved,unit,8760,true).position)
 unit.position=a.position
 assert(intel.step(s,resolved,unit,8800,true).outcome=='success')
-assert(proposal(s,a,8810,'lead').contact_id==drill.unit_number,'productive site suppressed')
+assert(targeted(s,a,8810,drill.unit_number),'productive site suppressed')
 drill.valid,radar.valid=false,false
 
 -- Pollution is read only at the nest or at places the scout actually occupies.
@@ -272,9 +282,9 @@ assert(extra.position and distance(extra.position,a.position)>distance(plume.pos
 unit.position=extra.position
 local kettle=entity(79,'boiler',point(unit.position.x+1,unit.position.y))
 assert(intel.step(s,sweep,unit,401,true).position)
-assert(not proposal(s,a,405,'lead'),'pollution movement exposed a hidden target')
+assert(not targeted(s,a,405,79),'pollution movement exposed a hidden target')
 unit.position=a.position
-assert(intel.step(s,sweep,unit,601,true).outcome=='success' and proposal(s,a,602,'lead').contact_id==79)
+assert(intel.step(s,sweep,unit,601,true).outcome=='success' and targeted(s,a,602,79))
 kettle.valid=false
 
 -- Known approaches are attached to observed targets. Two distinct operations count,
@@ -298,16 +308,14 @@ local unlearned={reserve=true,alternate_route=true,difficulty='nightmare',experi
 for _,v in ipairs(intel.propose(s,a,8701,unlearned)) do assert(v.kind~='probe','probe offered with learning disabled') end
 local alternate=assert(proposal(s,a,8702,'probe'),'known second approach not offered after independent losses')
 assert(distance(alternate.position,point(75,13))<1,'unobserved route invented')
-assert(not intel.raid_allowed(s,a,goal,8702),'direct raid ignored a repeatedly failed approach')
 obstruction.valid=false
-assert(not intel.raid_allowed(s,a,goal,8703),'unobserved wall edit disclosed')
 local probe=start(s,a,alternate,8720)
 unit.position=alternate.position
 assert(intel.step(s,probe,unit,8860,true).position)
 unit.position=a.position
 assert(intel.step(s,probe,unit,9000,true).outcome=='success')
-local tested=assert(proposal(s,a,9001,'lead'),'tested alternative was not consumable')
-assert(distance(tested.position,alternate.position)<1,'advance forgot physically tested alternate waypoint')
+local tested=assert(bases.book(s,a).approved,'the tested alternative was not filed')
+assert(distance(tested.position,alternate.position)<1,'the base forgot the physically tested alternate waypoint')
 -- A locally revalidated field report is also a selectable normal battle order.
 do
   local orders=require("field.squad_orders")
@@ -351,17 +359,6 @@ do
   unit.position=alternate.position;assert(not route(9011),"kept aiming at reached waypoint")
   unit.position=point(68,16);assert(not route(9012),"U-turn to completed waypoint")
   op.learned_reached=nil;assert(not route(11000),"expired report was reused")
-  local denied=start(s,a,tested,9015)
-  wall.valid=true;unit.position=a.position
-  assert(not intel.step(s,denied,unit,9030,false,rules),"remote demolition or construction leaked to the field group")
-  unit.position=point(70,18)
-  local turn=assert(intel.step(s,denied,unit,9045,false,rules))
-  assert(distance(turn.position,a.position)==0 and proposal(s,a,9046,'lead').approach,
-    "locally disproven approach must be brought home")
-  unit.position=a.position
-  assert(intel.step(s,denied,unit,9075,true,rules).outcome=='success')
-  assert(not intel.raid_allowed(s,a,goal,9080),"disproved and delivered route still releases a direct raid")
-  wall.valid=false
   storage={}
 end
 goal.valid=false
@@ -409,10 +406,6 @@ end
 alarm_report(10000);leave(10100)
 alarm_report(11000);leave(11100)
 alarm_report(12000)
-car.position=point(b.position.x+4);intel.observe(s,b,12200)
-assert(not intel.raid_allowed(s,b,local_target,12200,rules),'learned synchronized raid ignored a defender who stayed')
-car.position=point(b.position.x+28);intel.observe(s,b,12290)
-assert(intel.raid_allowed(s,b,local_target,12290,rules),'new witnessed withdrawal did not release local raid')
 local quiet=state()
 settings={global={["fed-experience"]={value=false}}}
 for i=1,3 do

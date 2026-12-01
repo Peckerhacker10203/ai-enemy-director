@@ -460,25 +460,15 @@ do
   for _,u in ipairs(op.group.members) do
     assert(holds(u,op.group),(u==scout and 'the escorted scout' or 'an escort')..' may be drawn off by what it sees')
   end
-  -- Every other reconnaissance party holds the same command. Handed over to
-  -- an operation, its members follow the group's distraction again.
+  -- Every other reconnaissance party holds the same command; no party is
+  -- handed over to an attack (spec 5.2.12).
   w=world(3)
   scout=w.scout()
   id=missions.launch(w.s,assert(w.offered('scout',200),'no scout on offer'),w.offer(200),200)
   op=w.s.missions[id]
   assert(op.scout==scout and holds(scout,op.group),'a scout mission may be drawn off by what it sees')
-  local target=w.f.entity('assembling-machine','assembling-machine-1',10,0,w.f.player)
-  local step,adopt=intel.step,combat.adopt
-  intel.step=function() return {attack=target} end
-  combat.adopt=function() return op.id end
-  missions.update(w.s,215,w.offer(215))
-  intel.step,combat.adopt=step,adopt
-  local c=scout.commandable.command
-  assert(not w.s.missions[id] and c.type==defines.command.group and c.group==op.group
-    and c.distraction==defines.distraction.by_enemy and c.use_group_distraction==true,
-    'the handed-over party kept its reconnaissance distraction')
 end
-print('PASS reconnaissance members follow their group undistracted, from launch and after re-forming, until a handover')
+print('PASS reconnaissance members follow their group undistracted, from launch and after re-forming')
 
 -- A stocked scout the engine will not admit to a trail's group leaves the
 -- trip to the next stocked scout by unit number, for a trail and an escort.

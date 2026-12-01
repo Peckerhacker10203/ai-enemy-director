@@ -48,6 +48,7 @@ local bases=require('field.bases')
 local contacts=require('field.contact_map')
 local ordered=require('field.ordered')
 local recruitment=require('field.recruitment')
+local funnel=require('field.funnel')
 local cycle={}
 
 -- The nests' mix: the base's own spawn by evolution.
@@ -164,6 +165,7 @@ local function buy(s,wave,tick,rules,last)
   if next(clutch.nests) then
     row.clutch=clutch
     root.bought=root.bought+1
+    funnel.count('clutches_bought',1)
   end
 end
 
@@ -251,6 +253,7 @@ local function form(row,base_id,clutch,list,tick,rules)
   local wave=services.register(group,base_id,tick)
   wave.clutch,wave.buyer,wave.mix=clutch.bought,clutch.buyer,clutch.preset
   row.wave=wave.id
+  funnel.count('clutch_waves',1)
   services.start(wave,tick,rules)
 end
 

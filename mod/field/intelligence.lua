@@ -14,11 +14,11 @@ local brood=require('campaign.brood')
 local budget=require('campaign.wave_budget')
 local kinds=require('campaign.mission_kinds')
 local intel = {}
-local fresh_ticks, report_ticks, lead_ticks = 1800, bases.report_ticks, 3600
+local fresh_ticks, report_ticks, search_ticks = 1800, bases.report_ticks, 3600
 -- Trip guards are technical bounds, never a reason to turn home. The base
 -- book keeps its dated defense sightings as base knowledge; no Phase 1 code
 -- reads them yet.
-local trip_cards, trip_defenses, book_cards, book_defenses, leads_per_base = 24, 64, 12, 128, 2
+local trip_cards, trip_defenses, book_cards, book_defenses, searches_per_base = 24, 64, 12, 128, 2
 -- A wave's notes keep the trip bounds when two waves merge.
 intel.trip_cards,intel.trip_defenses=trip_cards,trip_defenses
 -- Dated notebook lists keep their newest records within these limits.
@@ -80,12 +80,12 @@ function intel.report_opening(s,op,cause,target,tick)
   local book=bases.book(s,nest)
   if not book then return end
   if contacts.at_nest(nest,target) and dist(nest.position,r.gap)<=36^2 and dist(nest.position,cause.position)<=36^2 then
-    book.opening={seen=tick,x=target.position.x,y=target.position.y,facility=target.name,approach=r.formation}
+    book.opening={seen=tick,x=target.position.x,y=target.position.y,facility=target.name}
     op.battle.opening_hit=nil
   else
     local last=op.battle.opening_hit
     if not last or not opening_bearer(op,last.witness) then
-      op.battle.opening_hit={witness=cause,seen=tick,x=target.position.x,y=target.position.y,facility=target.name,approach=r.formation}
+      op.battle.opening_hit={witness=cause,seen=tick,x=target.position.x,y=target.position.y,facility=target.name}
     elseif last.witness==cause then
       last.seen=tick
     end
@@ -100,15 +100,14 @@ function intel.deliver_opening(s,op,tick)
       u.surface==nest.surface and dist(nest.position,u.position)<=8^2) then return end
   local book=bases.book(s,nest)
   if book and (not book.opening or last.seen>=book.opening.seen) then
-    book.opening={seen=last.seen,x=last.x,y=last.y,facility=last.facility,approach=last.approach}
+    book.opening={seen=last.seen,x=last.x,y=last.y,facility=last.facility}
   end
 end
 
 function intel.opening_history(book,position,tick)
   local row=book and book.opening
   if row and position and tick>=row.seen and tick-row.seen<=1200 and dist(position,row)<=16^2 then
-    local route=row.approach=='split' and ' through a second opening' or row.approach=='reinforce' and ' through the shared opening' or ''
-    return 'Paid group hit '..row.facility..route..' inside this wall at tick '..row.seen..'. Recheck the opening.'
+    return 'Paid group hit '..row.facility..' inside this wall at tick '..row.seen..'. Recheck the opening.'
   end
 end
 
@@ -278,8 +277,8 @@ local function file_card(book,card,from,tick)
   return get(book.cards,card.id)==card
 end
 
--- Delivery at the base opens a card's lead window. The same sighting
--- delivered again keeps its first delivery.
+-- Delivery at the base dates the card (searchable counts from it). The same
+-- sighting delivered again keeps its first delivery.
 local function accept(book,card,learn,from,tick)
   local old=get(book.cards,card.id)
   if not (old and old.seen>=card.seen) then card.delivered=tick end
@@ -425,73 +424,23 @@ local function spec(n,kind,position,suffix,label,limit)
     pursuit=kind..":"..suffix,label=label,limit=limit or 1}
 end
 
--- A delivered card supports a lead for a window after its delivery. Cards
--- from older saves carry no delivery: their sighting counts as their delivery.
-local function lead_until(card)
-  local window=(card.delivered or card.seen)+lead_ticks
-  -- An assault gathering for the card (R77) holds its window open while the
-  -- card is current.
-  if card.assault_until then window=math.max(window,math.min(card.assault_until,card.seen+report_ticks)) end
-  return window
+-- A delivered card is a wave target (spec 5.2.12, wave_targets): it is no
+-- separate mission. Once its delivery is older than search_ticks, a scout
+-- may search its position again. Cards from older saves carry no delivery:
+-- their sighting counts as their delivery.
+local function searchable(card,tick)
+  return tick>(card.delivered or card.seen)+search_ticks
 end
 
--- A scouted card, or a hit that names its target, can be confirmed against
--- a dated report on arrival. A 0.2 hit knows only a position.
-local function reportable(card)
-  return card.front or (card.impact and card.kind~="unknown")
-end
-
--- A lead is sized by the planner from the normal raid capacity.
-local function contact_mission(n,card,tick)
-  local until_tick=lead_until(card)
-  local recent=tick<=until_tick
-  local kind=recent and "lead" or "search"
-  local v=spec(n,kind,card.position,card.id..":"..card.seen,
-    (recent and "Advance to last reported " or "Search old position of ")..card.name)
-  v.contact_id,v.seen,v.fresh_until=card.id,card.seen,until_tick
+local function search_mission(n,card)
+  local v=spec(n,"search",card.position,card.id..":"..card.seen,"Search old position of "..card.name)
+  v.contact_id,v.seen=card.id,card.seen
   v.pursuit="card:"..card.id
   v.front=card.front or "unknown"
   v.purpose_rank,v.purpose=card.purpose_rank,card.purpose
   if card.purpose then v.label=v.label.." ("..card.purpose..")" end
-  if recent and reportable(card) and dist(n.position,card.position)>36^2 then
-    v.report={position=point(card.position),unit_number=card.id,name=card.name,type=card.kind,
-      health=card.health,max_health=card.max_health,force_index=card.force_index,seen=card.seen,fresh_until=until_tick,
-      purpose_rank=card.purpose_rank,purpose=card.purpose}
-  end
   if card.front then v.label=v.label.." [last observed "..contacts.brief(card.front).."]" end
   return v
-end
-
--- Re-read only the nest's notebook when a queued research choice returns.
--- A fresher report, a missing card or a new defensive footprint invalidates it.
-function intel.current_report(s,v,tick)
-  if not (s and v and v.report and live(v.nest)) then return end
-  local book=bases.book(s,v.nest)
-  local card=book and get(book.cards,v.contact_id)
-  if not card or tick<card.seen or tick>lead_until(card)
-      or card.seen~=v.seen or (card.front or "unknown")~=v.front then return end
-  local current=contact_mission(v.nest,card,tick).report
-  local old=v.report
-  if current and current.unit_number==old.unit_number and current.name==old.name and current.type==old.type
-      and current.force_index==old.force_index and current.health==old.health and current.max_health==old.max_health
-      and dist(current.position,old.position)==0 then return current end
-end
-
--- The fire a lead knows it walks into: the base's current defense sightings
--- whose reach covers its straight march from the origin through its via
--- point to the goal, and never fewer guns than the card's own sighting saw
--- at the goal.
-function intel.lead_exposure(s,v,tick)
-  local book=bases.book(s,v.nest)
-  if not book then return 0 end
-  local seen={}
-  for _,sighting in ipairs(book.defenses) do
-    if tick-sighting.seen<=report_ticks then seen[#seen+1]=sighting end
-  end
-  local path={v.nest.position,v.position}
-  if v.final_position then path[#path+1]=v.final_position end
-  local card=get(book.cards,v.contact_id)
-  return math.max(trail.exposure(seen,path),card and card.guns or 0)
 end
 
 local function visited(report,id)
@@ -596,91 +545,9 @@ function intel.trail_unlaunched(s,v,tick)
   if entry and entry.nest==v.nest then entry.trail_held_until=tick+budget.income_period end
 end
 
--- A card a trail scout saw through a weak point is approached through that
--- weak point while the notebook still holds it open.
-local function gap_approach(book,card)
-  local w=card.weak_point and trail.find_weak_point(book.weak_points or {},card.weak_point)
-  if w then return {position=point(w.position),goal=point(card.position),seen=w.seen,weak_point=w.id} end
-end
-
--- The mission a card supports from the origin. A lead whose goal a trail
--- scout saw through a weak point, or along a confirmed approach, marches via it.
-local function card_mission(book,origin,card,tick,learn)
-  local v=contact_mission(origin,card,tick)
-  local approach=v.kind=="lead" and (gap_approach(book,card) or learn and experience.approved(book,card.id,tick))
-  if approach and dist(approach.goal,card.position)<=1 then
-    v.approach=approach
-    v.final_position=v.position
-    v.position=point(approach.position)
-    v.label=(approach.weak_point and "Advance through the scouted gap to " or "Advance via the scout's confirmed approach to ")..card.name
-    v.id=v.id..":via:"..approach.seen
-  end
-  return v
-end
-
--- The card an assault of the base (R77) is gathering for, if any.
-local function assault_card(base)
-  local a=storage and storage.fed_assaults and storage.fed_assaults.bases[base.id]
-  return a and a.card
-end
-
--- The leads the base's current cards support, in card ranking order: a
--- card seen no longer than report_ticks ago that can be confirmed, not
--- already pursued, beyond the origin's own sight, while its lead window is
--- open. Each comes with its seen fire and its card.
-local function approaches(s,n,tick,rules)
-  local book,base=bases.book(s,n)
-  if not book then return {} end
-  local learn,spare,list=learning(rules),{},{}
-  for _,card in ipairs(ranked(book.cards,base.anchor)) do
-    if tick>=card.seen and tick-card.seen<=report_ticks and tick<=lead_until(card) and reportable(card)
-        and not pursued(s,base,"card:"..card.id) then
-      local origin=origin_for(s,base,card.position,rules,spare)
-      if origin and dist(origin.position,card.position)>36^2 then
-        local v=card_mission(book,origin,card,tick,learn)
-        list[#list+1]={v=v,exposure=intel.lead_exposure(s,v,tick),card=card}
-      end
-    end
-  end
-  return list
-end
-
--- The weakest known approach of the base (R77): among the leads its fresh
--- cards support (a dated report, an open lead window, beyond the origin's own
--- sight), the one with the least seen fire on its march and at its goal; ties
--- keep the card ranking. Danger notes and route failures do not filter it:
--- they may shape where an assault goes, never whether one comes. With
--- accept, only approaches it accepts (given the approach, its seen fire and
--- its card) count.
-function intel.weakest_approach(s,n,tick,rules,accept)
-  local best,least
-  for _,row in ipairs(approaches(s,n,tick,rules)) do
-    if (not least or row.exposure<least) and (not accept or accept(row.v,row.exposure,row.card)) then
-      best,least=row.v,row.exposure
-    end
-  end
-  return best,least
-end
-
--- The approach an assault turns to in its sector (R90, R93): the freshest
--- current card the base holds there whose lead window is open (only such a
--- card yields a lead with a dated report) and that accept takes, if given;
--- ties keep the card ranking.
-function intel.sector_approach(s,n,tick,rules,sector,accept)
-  local best,exposure,seen
-  for _,row in ipairs(approaches(s,n,tick,rules)) do
-    if contacts.sector(row.card.position)==sector and (not seen or row.card.seen>seen)
-        and (not accept or accept(row.v,row.exposure,row.card)) then
-      best,exposure,seen=row.v,row.exposure,row.card.seen
-    end
-  end
-  return best,exposure
-end
-
 -- Every member offers what its base knows from the same origin and under the
 -- same identity, so a draft holds each base mission once. A goal the base
--- already pursues is not offered again. The card of the base's assault comes
--- first and is not held back by danger notes or route failures.
+-- already pursues is not offered again.
 function intel.propose(s,n,tick,rules,memo)
   if not live(n) then return {} end
   local book,base=bases.book(s,n)
@@ -719,31 +586,20 @@ function intel.propose(s,n,tick,rules,memo)
     result[#result+1]=probe
   end
   local offered=0
-  local assaulted=assault_card(base)
-  local cards=ranked(book.cards,base.anchor)
-  for i,card in ipairs(cards) do
-    if card.id==assaulted then table.insert(cards,1,table.remove(cards,i)) break end
-  end
-  for _,card in ipairs(cards) do
-    local age=tick-card.seen
-    local recent=tick<=lead_until(card)
-    local bias=learn and get(book.radars,key(card.position))
-    local assault=card.id==assaulted
-    local origin
-    if age>=0 and age<=report_ticks and (recent or rules.alternate_route)
-      and (assault or not learn or not recent or not experience.problem(book,card.id,tick))
-      and not (card.kind=="radar" and bias and bias.count>=2 and tick-bias.seen<=report_ticks)
-      and not pursued(s,base,"card:"..card.id) then
-      origin=origin_for(s,base,card.position,rules,spare)
-      -- A recent card the origin sees from its own position is its own
-      -- objective raid, not a lead; a search for an old card stays.
-      if origin and recent and dist(origin.position,card.position)<=36^2 then origin=nil end
-    end
-    if origin and (assault or not learn or not recent or experience.open_front(book,readings(s,origin),tick,rules)) then
-      local v=card_mission(book,origin,card,tick,learn)
-      result[#result+1]=v
-      offered=offered+1
-      if offered==leads_per_base then break end
+  if rules.alternate_route then
+    for _,card in ipairs(ranked(book.cards,base.anchor)) do
+      local age=tick-card.seen
+      local bias=learn and get(book.radars,key(card.position))
+      if age>=0 and age<=report_ticks and searchable(card,tick)
+        and not (card.kind=="radar" and bias and bias.count>=2 and tick-bias.seen<=report_ticks)
+        and not pursued(s,base,"card:"..card.id) then
+        local origin=origin_for(s,base,card.position,rules,spare)
+        if origin then
+          result[#result+1]=search_mission(origin,card)
+          offered=offered+1
+          if offered==searches_per_base then break end
+        end
+      end
     end
   end
   local runner=rules.reserve and relay(s,base,book,tick,learn,memo)
@@ -785,7 +641,6 @@ function intel.eligible(s,v,tick,rules,memo)
   for _,trip in pairs(s.missions or {}) do
     if trip.spec.id==v.id then return false end
   end
-  local book=bases.book(s,v.nest)
   for _,candidate in ipairs(intel.propose(s,v.nest,tick,rules,memo)) do
     if v.id==candidate.id then return true end
     -- An offered origin stays valid while it can still send: the base still
@@ -793,8 +648,7 @@ function intel.eligible(s,v,tick,rules,memo)
     local from=candidate.kind..":"..candidate.nest.unit_number..":"
     if v.pursuit and candidate.pursuit==v.pursuit and candidate.nest~=v.nest and candidate.id:sub(1,#from)==from
         and v.id==candidate.kind..":"..v.nest.unit_number..":"..candidate.id:sub(#from+1)
-        and spare_in(memo and memo.spare or {},v.nest,rules)
-        and (candidate.kind~="lead" or not learning(rules) or experience.open_front(book,readings(s,v.nest),tick,rules)) then
+        and spare_in(memo and memo.spare or {},v.nest,rules) then
       return true
     end
   end
@@ -924,17 +778,14 @@ local function deliver_home(s,book,anchor,notes,op,tick,learn)
   -- A trail ties the cards it saw beyond the line to the gaps it filed.
   trail.tie(notes)
   deliver_sightings(s,op.nest,book,notes.cards,notes.defenses,anchor,tick,learn,op.spec.kind)
-  if notes.weak_points or notes.closed then
+  if notes.weak_points then
     book.weak_points=book.weak_points or {}
     -- The base keeps the gaps a scout found; uncovered objectives travel as cards.
-    for i=#(notes.weak_points or {}),1,-1 do
+    for i=#notes.weak_points,1,-1 do
       local row=notes.weak_points[i]
       if row.span>0 then trail.file_weak_point(book.weak_points,row,kept.weak_points) end
     end
-    if notes.closed then trail.close_weak_point(book.weak_points,notes.closed) end
   end
-  if learn and notes.invalidated and book.approved and book.approved.seen==notes.invalidated.seen
-      and book.approved.target==notes.invalidated.target then book.approved=nil end
   if learn and notes.approach and tick-notes.approach.seen<=1800
       and (not book.approved or notes.approach.seen>=book.approved.seen) then
     book.approved=notes.approach
@@ -1056,58 +907,6 @@ function intel.step(s,op,unit,tick,arrived,rules)
     local back=not arrived and trail.guard_home(op,unit)
     if back then return back end
   end
-  -- A weak point is checked whenever the carrier sees it: a turret now
-  -- covering it ends the lead and closes the weak point in the notebook.
-  if v.approach and v.approach.weak_point and notes.stage=="out" and not notes.next_position then
-    if (arrived or tick%60==0) and dist(unit.position,v.approach.position)<=units.sight(unit)^2 then
-      local cards,_,defenses=inspect(unit,tick,op.nest.unit_number,v.contact_id)
-      if defenses.blind or trail.covered(defenses,v.approach.position) then
-        carry(notes,cards,defenses,op.nest.position,v.contact_id)
-        notes.stage,notes.closed,notes.bearer="home",point(v.approach.position),unit.unit_number
-        return {position=point(op.nest.position)}
-      end
-    end
-  elseif v.approach and notes.stage=="out" and not notes.next_position then
-    local expired=tick-v.approach.seen>1800
-    local open,reason=experience.check_approach(unit,v.approach)
-    if expired or open==false then
-      notes.stage="home"
-      notes.bearer=unit.unit_number
-      if reason=="changed" then notes.invalidated=v.approach end
-      return {position=point(op.nest.position)}
-    end
-  end
-  -- Every lead confirms its card's target once its carrier sees it, wherever
-  -- the fight took the group (R81, R87): a dated report is compared with the
-  -- sighting; a lead without one (its card near the nest) needs its target
-  -- seen at the card's position.
-  local current=tick<=(v.fresh_until or (v.seen or tick)+fresh_ticks)
-  if v.kind=="lead" and v.contact_id and notes.stage=="out" and (v.report or current) then
-    local report=v.report
-    local goal=report and report.position or v.final_position or v.position
-    if not current then
-      notes.stage="home"
-      return {position=point(op.nest.position)}
-    end
-    if (not v.approach or notes.next_position) and (arrived or tick%30==0)
-        and dist(unit.position,goal)<=math.min(36,unit.prototype.vision_distance or 30)^2 then
-      local cards,entities,defenses=inspect(unit,tick,op.nest.unit_number,v.contact_id)
-      local card=get(cards,v.contact_id)
-      -- Water samples describe the observer's approach. The weapons and walls
-      -- covering the goal can be compared from the two actual sightings.
-      if card and dist(card.position,goal)<=1 and (not report or card.name==report.name and card.kind==report.type and
-          (not report.force_index or card.force_index==report.force_index) and
-          (v.front=="unknown" or contacts.same_destination(card.front,v.front))) then
-        return {attack=entities[card.id],reason="Paid scout confirmed the reported objective on site"}
-      end
-      if arrived or dist(unit.position,goal)<=16^2 then
-        carry(notes,cards,defenses,op.nest.position,v.contact_id)
-        notes.stage,notes.missing,notes.bearer="home",v.contact_id,unit.unit_number
-        return {position=point(op.nest.position)}
-      end
-      return
-    end
-  end
   -- A scout can see useful ground before the engine finishes its group walk.
   -- Keep a real witness and require the same return trip as a waypoint sighting.
   if not arrived and tick%60==0 and rules and rules.alternate_route and
@@ -1179,13 +978,6 @@ function intel.step(s,op,unit,tick,arrived,rules)
     carry(notes,cards,defenses,op.nest.position,goal)
     notes.stage='home'
     return {position=point(op.nest.position)}
-  end
-  if not op.large_lead and card and v.kind=="lead" and tick<=(v.fresh_until or v.seen+fresh_ticks) then
-    return {attack=entities[card.id],reason="Reported objective reacquired by the group on site"}
-  end
-  if v.final_position and not notes.next_position then
-    notes.next_position=point(v.final_position)
-    return {position=notes.next_position}
   end
   -- Only a goal in the observer's view can be found missing.
   if v.kind~="probe" and v.contact_id and not card and dist(here,v.position)<=units.sight(unit)^2 then
@@ -1265,24 +1057,6 @@ function intel.outcome(s,op,tick,outcome)
     experience.outcome(book,op,tick,outcome)
     if op.lethal_hit and not op.legacy_profile then survey.strike(book,op.industry_before,tick) end
   end
-end
-
-function intel.raid_allowed(s,n,target,tick,rules)
-  if not target or not target.valid then return true end
-  return intel.report_allowed(s,n,target,tick,rules)
-end
-
-function intel.report_allowed(s,n,target,tick,rules)
-  local book=bases.book(s,n)
-  if not book or not learning(rules) then return true end
-  if target.type=="radar" then
-    local bias=get(book.radars,key(target.position))
-    if bias and bias.count>=2 and tick-bias.seen<=report_ticks then return false end
-  end
-  if not rules and settings and settings.global and settings.global["fed-difficulty"] then
-    rules={difficulty=settings.global["fed-difficulty"].value}
-  end
-  return not experience.problem(book,target.unit_number,tick) and experience.open_front(book,readings(s,n),tick,rules)
 end
 
 return intel

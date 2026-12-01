@@ -1,4 +1,6 @@
--- A nest with enough credits but only its garrison must be able to replace losses.
+-- Every attack is a commanded wave (spec 5.2.12): the planner's paid clutch
+-- for a raid its nest could not field retired with the raids. A funded nest
+-- with only its garrison is offered none and buys none.
 local planner=require('campaign.operation_planner')
 local combat=require('field.engagements')
 local bridge=require('inference.map_session')
@@ -38,12 +40,10 @@ bridge.take=function(role)
 end
 local offer=assert(budget.offer(storage.fed_director,rules,600,0,false))
 planner.model_operation(offer,600,opts)
-assert(seen,'funded brood was hidden when the garrison had no spare fighters')
-for _,v in ipairs(seen) do
-  assert(not v.id:find('raid:'),'empty nest can offer an attack')
-  if v.id=='incubate-ranged' then selected=v.id end
-end
-assert(selected,'missing paid clutch')
+-- The raid's paid clutch was this nest's only option, so no question is asked.
+assert(not seen,'a nest without fighters was asked')
+local credits=storage.fed_director.credits
+selected='incubate-ranged'
 planner.model_operation(offer,615,opts)
-assert(storage.fed_director.credits==8 and brood.status(nil,nil,615).queued==4,'payment or hatch queue missing')
-print('PASS funded brood planning with no free combat animals')
+assert(storage.fed_director.credits==credits and brood.status(nil,nil,615).queued==0,'a raid clutch was bought')
+print('PASS funded planning offers no raid clutch')

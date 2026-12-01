@@ -248,7 +248,7 @@ function director.advance(state,rules,tick,registry)
     state.last_income=income
     state.credits=state.credits+income
     state.recent_losses=math.max(0,losses-1)
-    -- Reconnaissance has its own trickle. It is not a share of raid income.
+    -- Reconnaissance has its own trickle. It is not a share of the main income.
     state.recon_credits=state.recon_credits+periods
   end
   state.credits=math.min(director.cap(state,rules),state.credits)
@@ -362,11 +362,13 @@ function director.pressure(state, tick, rules, impact)
   end
 end
 
--- Fronts and reconnaissance are offered separately. A gated front keeps the
--- offer alive while a recon slot and a recon credit above the reserve are
--- free; the gate is returned with it. Raid pacing, the unit limit and the main
--- bank never gate reconnaissance. The recon reserve holds credits that only a
--- scout clutch may spend (brood.scout_reserve).
+-- Fronts and reconnaissance are offered separately. The front ledger books
+-- defense and colony jobs; Director clutches pay the main bank when they are
+-- bought (spend_brood); every attack is a commanded wave. A gated front keeps
+-- the offer alive while a recon slot and a recon credit above the reserve are
+-- free; the gate is returned with it. Front pacing, the unit limit and the
+-- main bank never gate reconnaissance. The recon reserve holds credits that
+-- only a scout clutch may spend (brood.scout_reserve).
 function director.offer(state, rules, tick, active_count, alarm, recon_active, recon_reserve)
   director.advance(state,rules,tick,storage and storage.fed_combat)
   local booked,units=ledger(state)
@@ -387,19 +389,14 @@ function director.offer(state, rules, tick, active_count, alarm, recon_active, r
   offer.defense_only = defense_only
   offer.model_missions = logistics
   local size=ramp(opening_size,rules.recruit_max,state.maturity or 0)
-  -- Planning may look ahead to an achievable group while spending only the
-  -- existing balance. Recruitment must still verify the physical surplus.
-  offer.bank_room=math.max(0,math.min(director.cap(state,rules),rules.active_limit-units))
-  if rules.income+rules.pollution_income+rules.loss_income==0 then
-    offer.bank_room=math.min(offer.bank_room,state.credits)
-  end
+  -- A party spends only the existing balance, within the bank's room and
+  -- the unit limit. Recruitment must still verify the physical surplus.
+  local room=math.max(0,math.min(director.cap(state,rules),rules.active_limit-units))
   offer.front_gate=front_gate
-  offer.free_fronts=front_gate and 0 or rules.front_limit-math.max(active_count,booked)
   offer.free_recon=free_recon
   offer.recon_open=recon_open
   offer.recon_reserve=reserve
-  offer.saving_limit=math.min(size,offer.bank_room)
-  offer.recruit_limit = math.min(offer.saving_limit,state.credits)
+  offer.recruit_limit = math.min(size,room,state.credits)
   return offer,front_gate
 end
 
@@ -418,7 +415,7 @@ function director.book(state, id, count, tick, offer)
 end
 
 -- Scouts are paid from recon credits above the offer's reserve, escorts from
--- the main bank. A recon booking does not pace raids and is not an operation.
+-- the main bank. A recon booking does not pace fronts and is not an operation.
 -- The offer's recon_open counts live reconnaissance; the ledger count covers
 -- bookings since the offer.
 function director.book_recon(state, id, scouts, offer, escorts)

@@ -181,60 +181,51 @@ surface.create_unit_group=function()
   return group
 end
 handlers.on_entity_spawned{tick=1,spawner=nest}
+-- Every attack is a commanded wave; the operational model is asked for the
+-- nest's defense. A character standing at the nest hits it twice.
+local attacker=radar(102,12)
+attacker.type,attacker.name='character','character'
+local function strike(tick,hp)
+  game.tick=tick
+  handlers.on_entity_damaged{tick=tick,entity=nest,cause=attacker,final_damage_amount=9,final_health=hp}
+end
+nest.health=200
+-- Defense needs the reserve of Hard and above.
+settings.global['fed-difficulty'].value='hard'
+handlers.on_runtime_mod_setting_changed{setting='fed-difficulty',player_index=1}
+step(570)
+strike(571,191) strike(580,182)
 step(600)
-local req=assert(latest('observe','operation'),'normal wave never requested operational model')
+local req=assert(latest('observe','operation'),'a defense never requested the operational model')
 assert(req.world=='world-abc' and req.expires>game.tick and not group and iface.status().credits==12)
 local function find(req,fragment)
   for _,v in ipairs(req.options) do if v.id:find(fragment,1,true) then return v.id end end
   error('missing candidate '..fragment)
 end
-local selected=find(req,'102')
+local selected=find(req,'defend:1:102')
+for _,v in ipairs(req.options) do assert(not v.id:match('^raid:'),'a raid was offered') end
 deliver(choose(req,'invalid'))
 step(615)
 assert(not group,'unknown choice recruited units')
 deliver(choose(req,selected))
 step(630)
-assert(group and group.command.target==targets[2] and iface.status().credits==6,'d1 target/booking ignored')
+assert(group and group.command.target==attacker and iface.status().credits==6,'d1 defense/booking ignored')
 deliver(choose(req,selected))
 assert(iface.status().operation_count==1)
-local car=radar(103,15)
-car.type='car'
-car.get_driver=function() return true end
-cars={car}
-step(645)
-car.position={x=13,y=0}
-step(660)
-local tactic=assert(latest('observe','tactic'))
-local intercept=find(tactic,'intercept')
-car.position={x=19,y=0}
-deliver(choose(tactic,intercept))
-step(675)
-assert(group.command.target==targets[2],'accepted escaping car')
-car.position={x=14,y=0}
-step(690)
-local current=assert(latest('observe','tactic'))
-assert(current.request~=tactic.request and find(current,'intercept'))
-deliver(choose(current,find(current,'intercept')))
-car.position={x=12,y=0}
-step(705)
-assert(group.command.target==car,'Laya choice did not change the actual group command')
-car.position={x=18,y=0}
-step(720)
-assert(group.command.target==targets[2],'escaped contact was not released immediately')
 handlers.on_entity_died{tick=game.tick,entity=units[2]}
-handlers.on_entity_damaged{tick=game.tick,cause=units[1],entity=targets[2],final_damage_amount=7,final_health=243}
+handlers.on_entity_damaged{tick=game.tick,cause=units[1],entity=attacker,final_damage_amount=7,final_health=243}
 assert(iface.status().combat.paid_objective_hits==1,'confirmed paid hit missing from campaign ledger')
 assert(iface.status().funnel.paid_objective_hits==1,'confirmed paid hit missing from the funnel')
-assert(iface.status().funnel.by_kind.paid_objective_hits.objective==1,'a nest-visible raid hit did not count as objective')
-targets[2].valid=false
+assert(iface.status().funnel.by_kind.paid_objective_hits.defend==1,'a defense hit did not count as defend')
+attacker.valid=false
 step(750)
 local ep=assert(latest('episode'),'missing observed group outcome')
-assert(ep.parent=='root' and ep.world=='world-abc' and ep.outcome=='partial' and ep.summary:find('7'))
+assert(ep.parent=='root' and ep.world=='world-abc' and ep.outcome=='success' and ep.summary:find('7'))
 local mission=assert(storage.fed_campaign_orders[1])
 assert(mission.order==req.request and mission.selected==selected and mission.group==tostring(group.unique_id))
-assert(mission.recruits>0 and mission.finished==ep.tick and mission.outcome=='partial' and ep.mission=='raid')
+assert(mission.recruits>0 and mission.finished==ep.tick and mission.outcome=='success' and ep.mission=='defend')
 assert(ep.summary:find('1 observed recruit deaths') and ep.summary:find('no confirmed kill'),'unsupported combat outcome')
-assert(ep.summary:find('radar') and ep.summary:find('Interceptions 1'), 'missing objective and executed tactical evidence')
+assert(ep.summary:find('character'),'missing defended attacker evidence')
 local checkpoint=ep.checkpoint
 deliver{v=1,kind='ack',world=ep.world,session=ep.session,id=ep.id,checkpoint=ep.checkpoint}
 picker.selected_index=2
@@ -280,81 +271,8 @@ assert(not latest('hello') and iface.status().status=='disabled')
 mp=false
 settings.global['fed-map-enabled'].value=true
 settings.global['fed-reference-mode'].value=false
-settings.global['fed-brain-images'].value=true
-targets[2].valid=true
-cars={}
 for _,u in ipairs(units) do u.commandable.parent_group=nil end
 group=nil
-setup()
-step(1)
-deliver(ready(prove(latest('hello'))))
-handlers.on_entity_spawned{tick=1,spawner=nest}
-step(600)
-local plan=assert(latest('observe','plan'),'configured strategist never requested')
-assert(plan.expires-plan.tick>=1800,'slow strategy endpoint has no time budget')
-local focus
-for _,candidate in ipairs(plan.options) do
-  if candidate.id:match('^focus:') then focus=candidate.id break end
-end
-assert(focus,'no observed target offered to strategist')
-assert(plan.grid and plan.grid[3]:find('T') and plan.grid[1]=='?????')
--- Accept a plan after Liquid already received its ordinary two-target menu.
-local function reset_strategy()
-  targets[1].valid,targets[2].valid=true,true
-  for _,u in ipairs(units) do u.commandable.parent_group=nil end
-  group=nil
-  setup()
-  step(1)
-  deliver(ready(prove(latest('hello'))))
-  handlers.on_entity_spawned{tick=1,spawner=nest}
-  step(600)
-  return assert(latest('observe','plan'))
-end
-do
-  step(645)
-  local old=latest('observe','operation')
-  deliver(choose(old,find(old,'101')))
-  deliver(choose(plan,'focus:102'))
-  step(660)
-  assert(not group,'superseded opposing raid left while the selected focus was legal')
-  step(720)
-  local restricted=latest('observe','operation')
-  assert(find(restricted,'102') and find(restricted,'wait'))
-  for _,v in ipairs(restricted.options) do assert(not v.id:match('^raid:%d+:101$'),'opposing raid survived focus') end
-  targets[2].valid=false
-  deliver(ready(latest('hello')))
-  step(960)
-  assert(find(latest('observe','operation'),'101'),'focus on a destroyed target blocked a different real target')
-  plan=reset_strategy()
-  deliver(choose(plan,'focus:102'))
-  step(615)
-  for tick=675,1515,60 do deliver(ready(latest('hello')));step(tick) end
-  assert(find(latest('observe','operation'),'101'),'expired focus still constrained operations')
-  plan=reset_strategy()
-end
-targets[2].valid=false
-deliver(choose(plan,'reserve'))
-step(615)
-local strategic=assert(latest('observe','operation'))
-for _,v in ipairs(strategic.options) do assert(not v.id:find('102',1,true),'destroyed target passed to d1 after strategic delay') end
-targets[2].valid=true
-assert(strategic.state:find('reserve',1,true),'strategic intent missing from this wave decision')
-storage.fed_director.credits=0
-deliver(choose(strategic,find(strategic,'101')))
-step(630)
-assert(not group and iface.status().operation_count==0,'stale budget accepted')
-assert(storage.fed_link.plan.reserve_floor==6 and storage.fed_link.plan.enforced_until==1215)
-storage.fed_director.credits=8
-step(660)
-local follow=latest('observe','operation')
-assert(follow.request~=strategic.request)
-deliver(choose(follow,find(follow,'101')))
-step(675)
-assert(group and iface.status().credits==6 and #group.members==2,'paid group broke the reserve floor')
-group.valid=false
-step(690)
-local failed=assert(latest('episode'))
-assert(failed.outcome=='failure' and failed.summary:find('0 observed objective hits'))
 -- Nightmare may spend a short leg on a second visible radar. Removing the
 -- rule or ending the leg immediately removes it from the current action mask.
 local op={model=true,kind='objective',objective=targets[1],objective_id=101,origin=nest.position,
@@ -369,7 +287,7 @@ for _,v in ipairs(expired) do assert(v.phase~='feint','bounded feint did not end
 op.phase,op.feint_done='objective',false
 rules.feint=false
 for _,v in ipairs(orders.candidates(op,units[1],810,rules)) do assert(v.phase~='feint') end
-print('PASS normal mod lifecycle, operational recruitment, tactical revalidation, memory and host addressing')
+print('PASS normal mod lifecycle, operational defense, memory and host addressing')
 
 -- Follow a Liquid-selected scout through the actual callbacks, including
 -- the combat damage callback, with no optional strategy endpoint.
@@ -498,3 +416,20 @@ do
   waves.dissolve_all('disabled')
 end
 print('PASS the budget pause holds a lone clutch through the real wiring')
+
+-- A configuration change retires 0.20 raids, savings and lead counts through
+-- the real wiring, before anything else reads them.
+do
+  setup()
+  local raid={unique_id=950,valid=true,is_script_driven=true,members={}}
+  raid.destroy=function() raid.valid=false end
+  local s=require('field.engagements').state()
+  s.operations[950]={id=950,group=raid,kind='objective',recruits={}}
+  storage.fed_director.booked[950]=6
+  storage.fed_link.savings={points=9}
+  storage.fed_funnel={leads_offered=2}
+  configure()
+  assert(not raid.valid and not s.operations[950] and not storage.fed_director.booked[950]
+    and storage.fed_link.savings==nil and storage.fed_funnel.leads_offered==nil,'the configuration change kept a 0.20 raid')
+end
+print('PASS the configuration change retires 0.20 raids, savings and lead counts')

@@ -368,11 +368,21 @@ print('PASS a clutch without a target joins the next adopted wave, trail marches
 -- ask nothing (no bank here, so every question would show).
 do
   reset{credits=0,cards={},defenses={}}
+  local sent=require('field.funnel').status().waves_dispatched
   local g=vanilla(5,0,3)
   local w=gathered(g,0)
   assert(w.march and asked==2,'the trail march did not start the next cycle at its first leg')
   arrive(g,500)
   assert(w.march and w.phase=='dispatched' and asked==2,'a later trail leg asked again')
+  -- The march finds a witnessed target, stages and goes at its deadline: the
+  -- wave still counts as dispatched once.
+  base.book.cards={card(60,200,0)}
+  arrive(g,560)
+  assert(w.phase=='staging' and not w.march,'the trail wave did not stage at the witnessed target')
+  arrive(g,620)
+  for tick=660,3600,60 do minute(tick) end
+  assert(w.phase=='dispatched' and require('field.funnel').status().waves_dispatched==sent+1,
+    'a trail wave was not counted dispatched once')
 end
 print('PASS only the first leg of a trail march starts the next cycle')
 
@@ -479,6 +489,7 @@ do
     if other~=w and not other.clutch then half=other end
   end
   assert(w.phase=='dispatched' and half and half.adopted==100,'the wave did not split in its dispatch')
+  assert(w.sent and half.sent,'a split half was not counted dispatched')
   -- The half regrouped and holds at the staging point.
   half.phase='holding'
   local due=storage.fed_brood.assault_jobs[home.unit_number].due
@@ -489,6 +500,33 @@ do
     'the clutch met the split half of its buyer')
 end
 print('PASS the split half of the buyer does not meet the clutch')
+
+-- The funnel counts waves and clutches (the lead counts became wave counts,
+-- spec 5.2.12): adopted, dispatched, merged and released waves, bought
+-- clutches and the clutch waves they formed.
+do
+  reset()
+  storage.fed_funnel=nil
+  local ag=vanilla(5,0,5)
+  local a=gathered(ag,0)
+  arrive(ag,100)
+  local due=storage.fed_brood.assault_jobs[home.unit_number].due
+  for tick=60,due+60,60 do minute(tick) end
+  local clutch=assert(clutch_waves()[1])
+  arrive(clutch.group,due+120)
+  minute(3600)
+  assert(a.phase=='dispatched')
+  local bg=vanilla(5,0,3)
+  gathered(bg,3700)
+  arrive(bg,3800)
+  waves.dissolve(clutch,'disabled')
+  local counts=require('field.funnel').status()
+  assert(counts.waves_adopted==2 and counts.waves_dispatched==1 and counts.waves_merged==1 and counts.waves_released==1
+    and counts.clutches_bought==1 and counts.clutch_waves==1,
+    string.format('wave counts: adopted %d dispatched %d merged %d released %d bought %d clutch waves %d',
+      counts.waves_adopted,counts.waves_dispatched,counts.waves_merged,counts.waves_released,counts.clutches_bought,counts.clutch_waves))
+end
+print('PASS the funnel counts adopted, dispatched, merged and released waves and Director clutches')
 
 -- Fix round 1 (M9): a wave that goes from its staging point checks its card
 -- once.

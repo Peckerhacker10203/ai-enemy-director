@@ -109,42 +109,30 @@ do
   assert(#book.cards==1 and book.cards[1].id==target.unit_number,'the report did not reach the base')
 end
 
--- Raids draw from the base's members first, then from other neighbors.
-do
-  local f,s,nest,bases=world()
-  local front=require('campaign.front_recruits')
-  local far=nest(-40,0)
-  local origin=nest(0,0)
-  local outsider=nest(-25,0)
-  local member=nest(28,0)
-  assert(bases.of(s,member)==bases.of(s,origin) and bases.of(s,outsider)==bases.of(s,far),'unexpected bases')
-  for _,n in ipairs{origin,outsider,member,far} do
-    for _=1,3 do f.guard(n,'small-biter') end
-  end
-  local rules={recruit_limit=4,reserve=false,difficulty='medium',experience=false}
-  local count,units=front.capacity(s,origin,nil,100,rules,{})
-  assert(count==4)
-  local homes={origin,member,outsider,far}
-  for i,u in ipairs(units) do
-    assert(u.position.x==homes[i].position.x+1,'recruit '..i..' did not come from the expected nest')
-  end
-end
-
 -- A base offers at most two card missions per draft, the same from every
--- member, each leaving from the member nearest the card with a recruit to spare.
+-- member, each leaving from the member nearest the card with a recruit to
+-- spare. A delivered card is a wave target; a scout searches it once its
+-- delivery is older than 3,600 ticks.
 do
   local f,s,nest,bases=world()
   local intel=require('field.intelligence')
-  local rules={difficulty='medium',recruit_limit=1,reserve=false,alternate_route=false,experience=false}
+  local rules={difficulty='medium',recruit_limit=1,reserve=false,alternate_route=true,experience=false}
   local a,b,c=nest(0,0),nest(20,0),nest(0,20)
   for i=1,5 do intel.impact(s,a,f.entity('radar','radar',100+i*10,0,f.player),100) end
   for _=1,3 do f.guard(c,'small-biter') end
   local function cards(n)
     local list={}
-    for _,v in ipairs(intel.propose(s,n,200,rules)) do
-      if v.kind=='lead' or v.kind=='search' then list[#list+1]=v end
+    for _,v in ipairs(intel.propose(s,n,3800,rules)) do
+      if v.kind=='search' then list[#list+1]=v end
     end
     return list
+  end
+  for _,v in ipairs(intel.propose(s,a,3700,rules)) do
+    assert(v.kind~='search' and v.kind~='lead','a fresh card was offered as a mission')
+  end
+  -- Only a difficulty with alternate routes searches old positions.
+  for _,v in ipairs(intel.propose(s,a,3800,{difficulty='easy',recruit_limit=1,reserve=false,alternate_route=false,experience=false})) do
+    assert(v.kind~='search','an old card was searched without alternate routes')
   end
   local first=cards(a)
   assert(#first==2,'a base offered '..#first..' card missions')
@@ -168,24 +156,24 @@ do
   local f,s,nest,bases=world()
   local intel=require('field.intelligence')
   local trips=require('field.missions')
-  local rules={difficulty='medium',recruit_limit=1,reserve=false,alternate_route=false,experience=false}
+  local rules={difficulty='medium',recruit_limit=1,reserve=false,alternate_route=true,experience=false}
   local a,b,c=nest(0,0),nest(20,0),nest(0,20)
   intel.impact(s,a,f.entity('radar','radar',120,0,f.player),100)
   local guards={}
   for i=1,3 do guards[i]=f.guard(c,'small-biter') end
   local offered
-  for _,v in ipairs(intel.propose(s,a,200,rules)) do if v.kind=='lead' then offered=v end end
+  for _,v in ipairs(intel.propose(s,a,3800,rules)) do if v.kind=='search' then offered=v end end
   assert(offered and offered.nest==c)
   for _=1,3 do f.guard(b,'small-biter') end
-  for _,v in ipairs(intel.propose(s,a,210,rules)) do
-    if v.kind=='lead' then assert(v.nest==b and v.id~=offered.id,'the nearer member did not become the origin') end
+  for _,v in ipairs(intel.propose(s,a,3810,rules)) do
+    if v.kind=='search' then assert(v.nest==b and v.id~=offered.id,'the nearer member did not become the origin') end
   end
   local spent={}
   for k,v in pairs(offered) do spent[k]=v end
   guards[1].valid=false
-  assert(not intel.eligible(s,spent,210,rules),'an offered origin without a spare recruit stayed eligible')
+  assert(not intel.eligible(s,spent,3810,rules),'an offered origin without a spare recruit stayed eligible')
   guards[1].valid=true
-  local id=assert(trips.launch(s,offered,rules,210),'the chosen mission did not launch from its offered origin')
+  local id=assert(trips.launch(s,offered,rules,3810),'the chosen mission did not launch from its offered origin')
   assert(s.missions[id].nest==c and s.missions[id].spec.id==offered.id)
 end
 

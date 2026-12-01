@@ -7,6 +7,7 @@ local technology=require('campaign.brood_technology')
 local panel = require("interface.director_panel")
 local player_notice = require("interface.player_notice")
 local budget = require("campaign.wave_budget")
+local directives = require("campaign.directives")
 local brood = require("campaign.brood")
 local planner = require("campaign.operation_planner")
 local cycle = require("campaign.wave_cycle")
@@ -16,7 +17,6 @@ local session = require("inference.map_session")
 local intelligence = require("field.intelligence")
 local bases = require("field.bases")
 local missions = require("field.missions")
-local kinds = require("campaign.mission_kinds")
 local funnel = require("field.funnel")
 local colonies = require("campaign.colonies")
 local recovery = require("campaign.local_recovery")
@@ -48,6 +48,11 @@ local function initialize()
   local options=map_rules.init()
   native_economy.sync(options)
   session.init()
+  -- 0.20 raids, leads, joint operations and savings retire before the
+  -- escorts are indexed.
+  engagements.retire(storage.fed_combat,storage.fed_director)
+  directives.migrate(storage.fed_link)
+  funnel.migrate()
   battle.reindex_escorts(storage.fed_combat)
   missions.migrate(storage.fed_combat)
   battle.migrate(storage.fed_combat)
@@ -253,7 +258,7 @@ script.on_event(defines.events.on_entity_died,function(event)
     end
   else
     waves.entity_died(event)
-    engagements.death(event.entity,event.cause)
+    engagements.death(event.entity)
   end
 end,{{filter="type",type="unit"},{filter="type",type="unit-spawner"}})
 
@@ -324,11 +329,8 @@ script.on_nth_tick(15, function(event)
   if rules.model_missions then
     local s=engagements.state()
     for id in pairs(missions.update(s,event.tick,rules)) do
-      -- A returning lead can be adopted under the same paid group ID this tick.
       local trip=s.missions[id]
-      local job=trip or s.operations[id]
-      local parties=trip and kinds.is_recon(trip.spec.kind) and live_recon or live
-      parties[id]=paid_party_size(job,job.recruits)
+      live_recon[id]=paid_party_size(trip,trip.recruits)
     end
     for id in pairs(colonies.update(event.tick,rules)) do
       local job=storage.fed_colonies.missions[id]
@@ -372,7 +374,7 @@ script.on_nth_tick(15, function(event)
     table_size(live_recon), brood.scout_reserve(rules,planner.scout_nursery(event.tick)))
   local id,count,class
   if options.reference then
-    -- Reference play has no reconnaissance. It plans fronts only.
+    -- Reference play has no reconnaissance. It only defends its nests.
     if offer and not offer.front_gate then id,count=planner.try_operation(offer,event.tick) class="front" end
   else
     id,count,class=planner.model_operation(offer,event.tick,options,gate)

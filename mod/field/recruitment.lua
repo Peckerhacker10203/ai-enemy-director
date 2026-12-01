@@ -19,8 +19,8 @@ function groups.unpledge(party,id)
   if party.members then party.members[id]=nil end
 end
 
--- Scouts serve reconnaissance only: raids, leads, defense and colony jobs
--- never take them. Fairness (tech.allowed) gates only the units the
+-- Scouts serve reconnaissance only: defense and colony jobs never take
+-- them. Fairness (tech.allowed) gates only the units the
 -- Director creates (ruling T16-R1): a nest hatches role units on its own,
 -- and they serve as any other unit of the nest.
 function groups.eligible(unit, nest, defending_against)
