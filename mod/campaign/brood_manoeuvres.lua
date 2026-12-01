@@ -2,13 +2,6 @@ local contacts=require('field.contact_map')
 local trials=require('campaign.brood_trials')
 local tactics={}
 
-function tactics.distinct_defense(front)
-  for _,class in ipairs{'railgun','tesla','artillery'} do
-    if contacts.has(front,class) then return true end
-  end
-  return false
-end
-
 -- Two short independent approaches must both fit in the observer's current
 -- view. The group takes a new snapshot and checks both legs again on use.
 function tactics.routes(scout,target)

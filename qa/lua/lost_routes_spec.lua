@@ -22,8 +22,8 @@ end
 -- has six ordinary units at its side and the bank holds 40 credits.
 local function world(guards)
   local f=fixture()
-  prototypes={item={},get_entity_filtered=function() return {} end,
-    entity={['small-biter']={collision_mask={layers={player=true}}},['fed-scout-biter']={collision_mask={layers={player=true}}}}}
+  prototypes=dofile('qa/lua/roles_fixture.lua').install{item={},get_entity_filtered=function() return {} end,
+    entity={['small-biter']={collision_mask={layers={player=true}}},['fed-scout-biter-1']={collision_mask={layers={player=true}}}}}
   storage.fed_compatibility=require('compat.rules').describe(script.active_mods,{})
   f.map.is_chunk_generated=function() return true end
   f.map.get_pollution=function(p) return math.max(0,p.x+50) end
@@ -43,7 +43,7 @@ local function world(guards)
   end
   local w={f=f,nest=nest,rules=rules,s=combat.state(),escorts=escorts}
   function w.scout()
-    local u=f.entity('unit','fed-scout-biter',3,0,f.enemy)
+    local u=f.entity('unit','fed-scout-biter-1',3,0,f.enemy)
     u.prototype={vision_distance=40,speed=.3}
     u.commandable={set_command=function(c) u.commandable.command=c end}
     storage.fed_brood.stock[u.unit_number]={unit=u,origin=nest.unit_number,home=nest}

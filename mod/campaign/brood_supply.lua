@@ -32,8 +32,9 @@ local function admitted(rule,force,surface,map,properties)
   end
   return true
 end
-function supply.maximum(graph,force,surface,enemy_range)
-  if not graph or not surface then return 0 end
+-- Every product, place and counter the force can reach on the surface, each
+-- mapped to the index of the rule that first yielded it.
+function supply.known(graph,force,surface)
   local deps=index(graph)
   local map=surface.map_gen_settings or {}
   local left,known,queue,properties={},{},{},{}
@@ -57,11 +58,7 @@ function supply.maximum(graph,force,surface,enemy_range)
     end
     at=at+1
   end
-  local max=0
-  for name,c in pairs(graph.counters) do
-    if known['counter:'..name] and c.min<c.range and (not enemy_range or c.min<=enemy_range) then max=math.max(max,c.range) end
-  end
-  return max,known
+  return known
 end
 
 -- Retain only the successful derivations used to unlock a branch. A later

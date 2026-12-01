@@ -23,7 +23,7 @@ local surface={name="nauvis",index=1,is_chunk_generated=function() return true e
 surface.get_pollution=function(p) watched(p) return air(p) end
 surface.entity_prototype_collides=function(name,p)
   watched(p)
-  assert(name=="fed-scout-biter","Ground was checked for another prototype")
+  assert(name=="fed-scout-biter-1","Ground was checked for another prototype")
   return water~=nil and water(p)
 end
 -- Entities are returned in the order they were built, up to the query's limit.
@@ -70,7 +70,7 @@ local function gun(x,y) return building("ammo-turret","gun-turret",x,y,{is_build
 -- A scout waits three tiles east of the nest; pollution rises toward +x unless a scene says otherwise.
 local function fixture(field)
   game={forces={enemy=enemy,player=player,neutral={}}}
-  prototypes={entity={['small-biter']={collision_mask={layers={player=true}}},['fed-scout-biter']={collision_mask={layers={player=true}}}}}
+  prototypes=dofile('qa/lua/roles_fixture.lua').install{entity={['small-biter']={collision_mask={layers={player=true}}},['fed-scout-biter-1']={collision_mask={layers={player=true}}}}}
   defines={entity_status={working=1},command={attack=1,go_to_location=2}}
   storage={}
   units={}
@@ -78,7 +78,7 @@ local function fixture(field)
   water=nil
   local s={nests={{id=40,nest=n}},index={[40]=1}}
   require("field.bases").migrate(s)
-  local u={type="unit",name="fed-scout-biter",surface=surface,force=enemy,unit_number=60,position=point(3),
+  local u={type="unit",name="fed-scout-biter-1",surface=surface,force=enemy,unit_number=60,position=point(3),
     valid=true,active=true,prototype={vision_distance=40,speed=.3},health=15}
   local spec={source="intel",kind="trail",nest=n,position=point(0),id="trail:40:scent",pursuit="trail:40",limit=1}
   local op={id=1,nest=n,spec=spec,origin=n.position,started=0,cost=1,scout=u,group={valid=true,members={u}},
@@ -344,8 +344,8 @@ bridge.record=function() end
 
 local function world(difficulty)
   local f=fixture2()
-  prototypes={item={},get_entity_filtered=function() return {} end,
-    entity={['small-biter']={collision_mask={layers={player=true}}},['fed-scout-biter']={collision_mask={layers={player=true}}}}}
+  prototypes=dofile('qa/lua/roles_fixture.lua').install{item={},get_entity_filtered=function() return {} end,
+    entity={['small-biter']={collision_mask={layers={player=true}}},['fed-scout-biter-1']={collision_mask={layers={player=true}}}}}
   storage.fed_compatibility=require('compat.rules').describe(script.active_mods,{})
   f.map.is_chunk_generated=function() return true end
   f.map.get_pollution=function(p) return math.max(0,p.x+50) end
@@ -361,7 +361,7 @@ local function world(difficulty)
   storage.fed_brood={research=4,research_tick=0,unlocked={},jobs={},scout_jobs={},stock={},stock_size=0,local_count={},
     born=0,spent=0,research_spent=0,failed=0}
   local function scout(at,x)
-    local u=f.entity('unit','fed-scout-biter',x,0,f.enemy)
+    local u=f.entity('unit','fed-scout-biter-1',x,0,f.enemy)
     u.prototype={vision_distance=40,speed=.3}
     u.commandable={set_command=function(c) u.commandable.command=c end}
     storage.fed_brood.stock[u.unit_number]={unit=u,origin=at.unit_number,home=at}

@@ -63,7 +63,7 @@ local function assembler(x,y) return building("assembling-machine","assembling-m
 -- The base's recent lost routes, when given, are filed before the trip begins.
 local function fixture(field,routes)
   game={forces={enemy=enemy,player=player,neutral={}}}
-  prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
+  prototypes=dofile('qa/lua/roles_fixture.lua').install{entity={['small-biter']={collision_mask={layers={player=true}}}}}
   defines={entity_status={working=1},command={attack=1,go_to_location=2}}
   storage={}
   units={}
@@ -72,7 +72,7 @@ local function fixture(field,routes)
   local s={nests={{id=40,nest=n}},index={[40]=1}}
   bases.migrate(s)
   if routes then bases.book(s,n).lost_routes=routes end
-  local u={type="unit",name="fed-scout-biter",surface=surface,force=enemy,unit_number=60,position=point(3),
+  local u={type="unit",name="fed-scout-biter-1",surface=surface,force=enemy,unit_number=60,position=point(3),
     valid=true,active=true,prototype={vision_distance=40,speed=.3},health=15}
   local spec={source="intel",kind="trail",nest=n,position=point(0),id="trail:40:scent",pursuit="trail:40",limit=1}
   local op={id=1,nest=n,spec=spec,origin=n.position,started=0,cost=1,scout=u,group={valid=true,members={u}},

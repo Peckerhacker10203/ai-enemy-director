@@ -14,7 +14,7 @@ local options={brain='off',difficulty='medium',experience=false,economy={start_c
 -- Nest i stands at x=i*100 and breathes levels[i]; its unit number is i.
 local function world(levels)
   local f=fixture()
-  prototypes={item={},get_entity_filtered=function() return {} end,entity={['fed-scout-biter']={collision_mask={layers={player=true}}}}}
+  prototypes=dofile('qa/lua/roles_fixture.lua').install{item={},get_entity_filtered=function() return {} end,entity={['fed-scout-biter-1']={collision_mask={layers={player=true}}}}}
   storage.fed_compatibility=require('compat.rules').describe(script.active_mods,{})
   local air={}
   f.map.get_pollution=function(p) return air[p.x] or 0 end
@@ -34,7 +34,7 @@ end
 local function stock_scout(w,nest)
   storage.fed_brood=storage.fed_brood or {research=4,research_tick=0,unlocked={},jobs={},scout_jobs={},stock={},
     stock_size=0,local_count={},born=0,spent=0,research_spent=0,failed=0}
-  local u=w.f.entity('unit','fed-scout-biter',nest.position.x+3,nest.position.y,w.f.enemy)
+  local u=w.f.entity('unit','fed-scout-biter-1',nest.position.x+3,nest.position.y,w.f.enemy)
   u.commandable={}
   storage.fed_brood.stock[u.unit_number]={unit=u,origin=nest.unit_number,home=nest}
   return u

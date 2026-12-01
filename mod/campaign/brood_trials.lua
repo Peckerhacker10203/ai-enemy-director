@@ -113,7 +113,7 @@ local function sample(r,tick)
   return {started=r.started,tick=tick,objective=r.objective,target=r.target_id,health=r.max_health,
     size=size,cost=r.cost,ranged=r.ranged,melee=r.melee,dead_melee=r.dead_melee,dead_ranged=r.dead_ranged,
     approach_losses=r.approach_losses,engaged_losses=r.engaged_losses,roster=r.roster,
-    mix=composition(r.ranged,size),requested_ranged=r.requested_ranged,score=score,progress=progress,damage=math.min(r.damage,initial),
+    mix=composition(r.ranged,size),score=score,progress=progress,damage=math.min(r.damage,initial),
     destroyed=r.destroyed==true,elapsed=elapsed,initial=initial/r.max_health}
 end
 
@@ -156,8 +156,7 @@ local function fresh(row,tick)
 end
 
 local function empty_evidence()
-  return {comparisons=0,ranged_wins=0,melee_wins=0,balanced_wins=0,melee_losses=0,samples=0,
-    approach_trials=0,engaged_trials=0,preferred_ranged=.5,ranged=.5}
+  return {comparisons=0,ranged_wins=0,melee_wins=0,balanced_wins=0,samples=0,preferred_ranged=.5,ranged=.5}
 end
 
 -- Each heavy mix gets its own comparison against balanced controls. Within that
@@ -181,12 +180,6 @@ local function compare_arm(rows,mixes,arm,e)
           a.baseline=a.baseline+control.score
           a.advantage=a.advantage+delta
           if delta>.06 then a.wins=a.wins+1 elseif delta<-.06 then a.losses=a.losses+1 end
-          if arm=="ranged" and control.melee>0 and control.ranged>0 and
-              control.dead_melee/control.melee>=control.dead_ranged/control.ranged+.15 then
-            e.melee_losses=e.melee_losses+1
-            if (control.approach_losses or 0)/control.melee>=.15 then e.approach_trials=e.approach_trials+1 end
-            if (control.engaged_losses or 0)/control.melee>=.15 then e.engaged_trials=e.engaged_trials+1 end
-          end
           if not e.completed or row.tick>=e.completed then
             e.completed,e.last_balanced,e.last_heavy,e.last_mix=row.tick,control,heavy,arm
           end
@@ -221,11 +214,6 @@ local function evaluate(rows,tick,recent)
   local melee=compare_arm(eligible,mixes,"melee",e)
   if not recent then return e end
   e.partial=recent.partial==true
-  if recent.requested_ranged then
-    e.shortage=recent.ranged<math.floor(recent.size*recent.requested_ranged+.5)
-  else
-    e.shortage=not last and recent.ranged<recent.size*.4
-  end
   local function supported(a) return a.wins>=2 and a.wins>a.losses and a.advantage>.06 end
   local winner
   if supported(ranged) then winner="ranged" end

@@ -77,10 +77,11 @@ local function reader(surface,layers,ox,oy)
   end
 end
 
--- True when ground leads from the nest's tile 96 tiles out.
+-- True when ground leads from the nest's tile 96 tiles out. Every scout tier
+-- shares the biter collision mask, so the first tier's stands for all.
 function open_ground.leaves(nest)
   local ox,oy=math.floor(nest.position.x),math.floor(nest.position.y)
-  local ground=reader(nest.surface,prototypes.entity[units.nodes.scout.name].collision_mask.layers,ox,oy)
+  local ground=reader(nest.surface,prototypes.entity[units.scout_name(0)].collision_mask.layers,ox,oy)
   local seen={}
   local function key(dx,dy) return (dx+span)*(2*span+1)+dy+span end
   local heap={{d2=0,x=0,y=0}}

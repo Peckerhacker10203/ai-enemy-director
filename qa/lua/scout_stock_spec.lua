@@ -22,7 +22,8 @@ local function world(difficulty,experience,nests,economy)
   local f=fixture()
   f.enemy.index=2
   f.enemy.get_evolution_factor=function() return 0 end
-  prototypes={item={},get_entity_filtered=function() return {} end,entity={['fed-scout-biter']={collision_mask={layers={player=true}}}}}
+  prototypes=dofile('qa/lua/roles_fixture.lua').install{item={},get_entity_filtered=function() return {} end,
+    entity={['fed-scout-biter-1']={collision_mask={layers={player=true}}}}}
   storage.fed_compatibility=require('compat.rules').describe(script.active_mods,{})
   settings={global={['fed-experience']={value=experience}}}
   local w={f=f,crowded={},nests={}}
@@ -86,7 +87,7 @@ do
   local scouts=brood.scouts(nest)
   assert(#scouts==2 and scouts[1].unit_number<scouts[2].unit_number,'the clutch did not hatch two scouts in unit order')
   for _,u in ipairs(scouts) do
-    assert(u.name=='fed-scout-biter','a hatched animal is no scout')
+    assert(u.name=='fed-scout-biter-1','a hatched animal is no scout of the evolution')
     assert(units.standby(u,u.commandable.command),'a hatched scout does not wait at its nest')
   end
   assert(not s.scout_jobs[id],'the hatched clutch stayed queued')
@@ -116,7 +117,7 @@ do
 end
 print('PASS a minimum stock hatches from recon credits, waits at the nest and joins script parties')
 
--- Without past experience combat brood stops; the scout clutch keeps running.
+-- Without past experience manoeuvre research stops; the scout clutch keeps running.
 do
   local w=world('medium',true,2)
   local nest,id=w.nests[1],w.nests[1].unit_number
@@ -124,12 +125,11 @@ do
   w.step(60)
   local s=storage.fed_brood
   local other=w.nests[2]
-  s.jobs[other.unit_number]={nest=other,branch='ranged',remaining=4,due=960,expires=2760}
-  s.project={branch='runner',action='research',due=5000,nest=other}
+  s.project={branch='stagger',action='research',due=5000,nest=other}
   w.rules.experience=false
   settings.global['fed-experience'].value=false
   w.step(120)
-  assert(not next(s.jobs) and not s.project and s.failed==4,'combat brood kept hatching without past experience')
+  assert(not s.project and s.failed==0,'manoeuvre research kept running without past experience')
   assert(s.scout_jobs[id],'the scout clutch stopped without past experience')
   w.step(660)
   equal(#brood.scouts(nest),2,'scouts did not hatch without past experience')
@@ -185,18 +185,20 @@ do
   end
   s.local_count[id]=15
   assert(blocked(60),'a scout clutch overfilled its nest')
+  local function assault(nest) return {nest=nest,units={'small-biter','small-biter','small-biter','small-biter'},
+    remaining=4,due=1000,expires=2800,assault=1} end
   s.local_count[id]=11
-  s.jobs[id]={nest=nest,branch='ranged',remaining=4,due=1000,expires=2800}
-  assert(blocked(120),'a combat clutch at the same nest did not count toward its limit')
+  s.assault_jobs[id]=assault(nest)
+  assert(blocked(120),'an assault clutch at the same nest did not count toward its limit')
   s.local_count[id]=10
-  s.jobs[id]={nest=nest,branch='ranged',remaining=4,due=1000,expires=2800}
+  s.assault_jobs[id]=assault(nest)
   assert(not blocked(180),'a nest with room for the clutch started none')
-  -- The stock and clutch limits are checked alone, without the combat clutch.
-  s.jobs[id]=nil
+  -- The stock and clutch limits are checked alone, without the assault clutch.
+  s.assault_jobs[id]=nil
   s.local_count[id],s.stock_size=nil,95
   assert(blocked(240),'a scout clutch overfilled the brood stock')
   s.stock_size=0
-  for i=1,8 do s.jobs[100+i]={nest=w.nests[1],branch='ranged',remaining=1,due=5000,expires=9000} end
+  for i=1,8 do s.assault_jobs[100+i]={nest=w.nests[1],units={'small-biter'},remaining=1,due=5000,expires=9000,assault=i} end
   assert(blocked(300),'a ninth clutch started')
 end
 print('PASS scout clutches share the per-nest, stock and clutch limits')
@@ -452,8 +454,9 @@ print('PASS a scout that cannot get home leaves the stock and is replaced')
 -- the 96-animal stock, and the minimum stock hatches again elsewhere.
 do
   local tech=require('campaign.brood_technology')
-  local fair=tech.allowed
-  tech.allowed=function() return {scout=true,ranged=true} end
+  local fair,kept=tech.allowed,tech.kept
+  tech.allowed=function() return {['artillery-1']=true} end
+  tech.kept=tech.allowed
   local w=world('medium',true,2)
   local home,far=w.nests[1],w.nests[2]
   local sister=w.f.entity('unit-spawner','biter-spawner',20,0,w.f.enemy)
@@ -466,7 +469,7 @@ do
   equal(#scouts,2,'hatched scouts')
   -- They wait next to their home, within their new home's guard area.
   for _,u in ipairs(scouts) do u.position={x=2,y=0} end
-  local spitter=w.f.entity('unit',units.nodes.ranged.name,2,1,w.f.enemy)
+  local spitter=w.f.entity('unit','fed-artillery-spitter-1',2,1,w.f.enemy)
   spitter.commandable={set_command=function(c) spitter.commandable.command=c end}
   s.stock[spitter.unit_number]={unit=spitter,origin=home.unit_number,home=home}
   s.stock_size,s.local_count[home.unit_number]=s.stock_size+1,s.local_count[home.unit_number]+1
@@ -489,7 +492,7 @@ do
   assert(not next(s.stock) and s.stock_size==92 and not s.local_count[sister.unit_number],
     'orphans of a dissolved base stayed in the stock')
   assert(s.scout_jobs[far.unit_number],'the freed stock did not hatch again')
-  tech.allowed=fair
+  tech.allowed,tech.kept=fair,kept
 end
 print('PASS orphaned stock moves to its base or leaves the stock')
 
@@ -632,7 +635,7 @@ do
   equal(brood.scout_reserve(w.rules,nest),0,'model missions off kept the reserve')
   w.rules.model_missions=true
   local s=storage.fed_brood
-  for i=1,8 do s.jobs[1000+i]={remaining=1} end
+  for i=1,8 do s.assault_jobs[1000+i]={remaining=1} end
   equal(brood.scout_reserve(w.rules,nest),0,'a brood without room for a clutch kept the reserve')
 end
 print('PASS the clutch price is reserved only while a clutch could start')

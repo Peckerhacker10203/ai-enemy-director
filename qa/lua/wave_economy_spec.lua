@@ -34,7 +34,7 @@ local guards={}
 local calls=0
 local surface={name='nauvis',index=1,get_pollution=function() return pollute end,is_chunk_generated=function() return true end,
   get_tile=function() return {name='grass-1',collides_with=function() return false end} end}
-prototypes={entity={['fed-scout-biter']={collision_mask={layers={player=true}}}}}
+prototypes=dofile('qa/lua/roles_fixture.lua').install{entity={['fed-scout-biter-1']={collision_mask={layers={player=true}}}}}
 surface.find_entities_filtered=function(query)
   assert(query.radius==20 and query.type=='unit' and query.limit<=48,'census must stay local and bounded')
   calls=calls+1
