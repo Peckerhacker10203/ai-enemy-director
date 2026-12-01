@@ -91,9 +91,6 @@
 --   works out only that corridor's protection, set and estimate again.
 -- * The plan menu (point 7, order.options) and its default: see there.
 --
--- The walk inside seen reach (order.exposed_length) also measures any other
--- walk, such as a breach widening.
---
 -- A corridor is {kind="direct"|"left"|"right"|"weak"|"peripheral",
 -- staging=, path=, exposure=, weak_point={position, radius}, section=,
 -- objective=, protection=, set=, estimate=, cost=}; weak_point and section
@@ -101,6 +98,7 @@
 -- strike, whose path runs straight from where the wave stands.
 local bases=require('field.bases')
 local trail=require('field.trail')
+local exposure=require('field.walk_exposure')
 local deadlines=require('field.deadlines')
 local breach=require('field.breach')
 local weapons=require('compat.weapons')
@@ -195,41 +193,6 @@ local function open(turrets,corridor)
     if covered(t,list)>0 then return false end
   end
   return true
-end
-
--- The length of the walk along the path inside any turret's reach, each
--- tile once.
-function order.exposed_length(turrets,path)
-  local total=0
-  for i=1,#path-1 do
-    local a,b=path[i],path[i+1]
-    local dx,dy=b.x-a.x,b.y-a.y
-    local square=dx*dx+dy*dy
-    if square>0 then
-      local spans={}
-      for _,t in ipairs(turrets) do
-        local fx,fy=a.x-t.position.x,a.y-t.position.y
-        local half=fx*dx+fy*dy
-        local disc=half*half-square*(fx*fx+fy*fy-t.reach^2)
-        if disc>0 then
-          local root=math.sqrt(disc)
-          local from,to=math.max(0,(-half-root)/square),math.min(1,(-half+root)/square)
-          if to>from then spans[#spans+1]={from,to} end
-        end
-      end
-      table.sort(spans,function(p,q) return p[1]<q[1] or (p[1]==q[1] and p[2]<q[2]) end)
-      local reached,length=0,0
-      for _,span in ipairs(spans) do
-        local from=math.max(span[1],reached)
-        if span[2]>from then
-          length=length+span[2]-from
-          reached=span[2]
-        end
-      end
-      total=total+length*math.sqrt(square)
-    end
-  end
-  return total
 end
 
 -- Point 1: each turret's protection value for the targets, the objective
@@ -544,7 +507,7 @@ function order.estimate(s,wave,corridor,set,tick,unfocused)
     for _,id in ipairs(focus) do dies[id]=killing end
   end
   local pace=deadlines.pace(members)
-  local exposed=order.exposed_length(seen,corridor.path)
+  local exposed=exposure.length(seen,corridor.path)
   -- A member that cannot move (speed 0) never walks a corridor in reach.
   if exposed>0 and not (pace>0) then return hopeless end
   local function walk(length) return length>0 and length/pace or 0 end
@@ -556,7 +519,7 @@ function order.estimate(s,wave,corridor,set,tick,unfocused)
     if proto then
       local a=turret_attack(t.name,proto)
       local hits=a and a.hits or {}
-      local fire=walk(order.exposed_length({t},corridor.path))+(dies[t.id] or (covered(t,list)>0 and killing or 0))
+      local fire=walk(exposure.length({t},corridor.path))+(dies[t.id] or (covered(t,list)>0 and killing or 0))
       local observed=rate(book,'fire',weapons.profile(proto,t.name,t.type).class)
       if fire>0 and not observed and not (a and a.prior_known) then prior_known=false end
       local per_second=observed or (a and a.cooldown>0 and raw(hits)*60/a.cooldown or 0)

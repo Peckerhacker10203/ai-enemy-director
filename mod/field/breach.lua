@@ -19,12 +19,15 @@
 --   their base's next wave) and regrouped reserves are not called. A called
 --   wave learns only the breach point and the seen turrets the witness held
 --   within 24 tiles of it.
--- * Widen and push. One called wave per neighbouring seen turret, nearest
---   the breach first, attacks the area at that turret (radius 12,
---   by_damage); a wave beyond the assigned turrets attacks the area at the
---   breach (radius 12, by_damage) and waits there. After each order a wave
---   attacks the nearest turret it still sees standing within 24 tiles and
---   has not attacked yet; when it attacked every one still standing it
+-- * Widen and push. One called wave per neighbouring seen turret attacks
+--   the area at that turret (radius 12, by_damage); a wave beyond the
+--   assigned turrets attacks the area at the breach (radius 12, by_damage)
+--   and waits there. A wave widens in its own order: first the turret
+--   whose walk from where the wave stands lies least inside the reach of
+--   the other turrets it sees standing (walk_exposure), then the one
+--   nearest the breach, then the lower id. After each order a wave attacks
+--   the next turret in that order it still sees standing within 24 tiles
+--   and has not attacked yet; when it attacked every one still standing it
 --   holds in renewed stops of 600 ticks while the breach is younger than
 --   3,600 ticks, then walks home. Only once no turret the wave sees stands
 --   within 24 tiles of the breach does it push: attack_area at its own goal
@@ -57,6 +60,7 @@
 -- done={[turret id]=true}, pushed, holding}; an order is
 -- {kind="widen"|"wait"|"push"|"hold", position}.
 local notes=require('campaign.wave_notes')
+local exposure=require('field.walk_exposure')
 local units=require('campaign.brood_units')
 local intel=require('field.intelligence')
 local bases=require('field.bases')
@@ -351,6 +355,33 @@ local function standing(wave,b,fresh)
   return by_distance(list,b.point)
 end
 
+-- The turrets the wave widens at, in its order: those it sees standing
+-- within 24 tiles of its breach and has not attacked, by the length of its
+-- walk to each from where it stands inside the reach of the other turrets
+-- it sees standing, then nearest the breach, then the lower id.
+local function widen_order(wave,b)
+  local list,all=standing(wave,b,true),{}
+  for _,d in ipairs(notes.of(wave).defenses) do
+    if not d.destroyed then all[#all+1]=d end
+  end
+  local from=point(wave.group.position)
+  local cost={}
+  for _,t in ipairs(list) do
+    local others={}
+    for _,d in ipairs(all) do
+      if d.id~=t.id then others[#others+1]=d end
+    end
+    cost[t.id]=exposure.length(others,{from,t.position})
+  end
+  table.sort(list,function(p,q)
+    if cost[p.id]~=cost[q.id] then return cost[p.id]<cost[q.id] end
+    local dp,dq=dist2(p.position,b.point),dist2(q.position,b.point)
+    if dp~=dq then return dp<dq end
+    return p.id<q.id
+  end)
+  return list
+end
+
 -- Where the wave pushes: its goal behind the line, else the nearest card of
 -- its notes behind it (ties to the lower id), else 32 tiles inward along
 -- its approach. Without an approach (it came from the breach itself) it
@@ -378,12 +409,13 @@ end
 
 local HOLD={kind='hold'}
 
--- The wave's first breach order: the nearest standing turret not yet taken
--- by another wave of the entry (on the side, when one is named); with none
--- left while a seen turret stands, it waits at the breach; else the push.
+-- The wave's first breach order: the first standing turret in its widen
+-- order not yet taken by another wave of the entry (on the side, when one
+-- is named); with none left while a seen turret stands, it waits at the
+-- breach; else the push.
 local function aim(wave,entry,which)
   local b=wave.breach
-  for _,t in ipairs(standing(wave,b,true)) do
+  for _,t in ipairs(widen_order(wave,b)) do
     if not entry.assigned[t.id] and (not which or side(b.from,b.point,t.position)==which) then
       b.done[t.id]=true
       entry.assigned[t.id]=true
@@ -415,10 +447,10 @@ function breach.join(wave,entry,tick)
 end
 
 -- The wave's next order after its breach order ended, as its members see it
--- now: a hold renewed while the breach is young, the nearest standing
--- turret it has not attacked, a hold while turrets it attacked still stand
--- and the breach is young, the push once none stands; nil after the push
--- or once the breach is old.
+-- now: a hold renewed while the breach is young, the first standing turret
+-- of its widen order it has not attacked, a hold while turrets it attacked
+-- still stand and the breach is young, the push once none stands; nil after
+-- the push or once the breach is old.
 function breach.next(s,wave,tick)
   local b=wave.breach
   if b.pushed then return end
@@ -428,7 +460,7 @@ function breach.next(s,wave,tick)
     b.holding=nil
   end
   if notes.of(wave).scanned~=tick then notes.observe(s,wave,tick) end
-  local t=standing(wave,b,true)[1]
+  local t=widen_order(wave,b)[1]
   if t then
     b.done[t.id]=true
     return {kind='widen',position=point(t.position)}

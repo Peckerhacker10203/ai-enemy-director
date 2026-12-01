@@ -362,6 +362,27 @@ do
 end
 print('PASS called waves widen at the neighbouring turrets, then push behind the line or 32 tiles inward')
 
+-- T17 M8: a widening wave takes first the neighbouring turret whose walk
+-- from where it stands lies least inside the reach of the other turrets it
+-- has seen standing; nearest the breach only breaks ties. The turret at
+-- 10,10 is nearer the breach, but the walk there passes the turret the wave
+-- saw at -12,20, beyond the breach's 24 tiles; the walk to 10,-20 passes
+-- none.
+do
+  reset()
+  local w=wave_at(0,0,5,base.id)
+  local t,near,far,aside=turret(10,0),turret(10,10),turret(10,-20),turret(-12,20)
+  saw(w,{t,near,far})
+  local a,ag=wave_at(-40,0,3,base.id)
+  saw(a,{aside})
+  kill(t,100,w.group.members[1])
+  waves.field(120,rules())
+  assert(attack(ag,12,'by_damage',10,-20),'the wave did not widen first where its walk is least exposed')
+  complete(ag,400)
+  assert(attack(ag,12,'by_damage',10,10),'the wave did not widen at the other turret next')
+end
+print('PASS a widening wave takes the neighbouring turret its walk reaches through the least seen reach first')
+
 -- The witness's default move: push with at least half its dispatch slots,
 -- else widen toward the side with fewer seen turrets among the sides that
 -- have any (facing along its approach, map y south). The breach menu has at

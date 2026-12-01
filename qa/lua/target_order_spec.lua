@@ -66,6 +66,7 @@ game.get_entity_by_unit_number=function(id) return visible[id] end
 
 local waves=require('campaign.waves')
 local order=require('campaign.target_order')
+local exposure=require('field.walk_exposure')
 local engagements=require('field.engagements')
 local bases=require('field.bases')
 local s=engagements.state()
@@ -153,9 +154,9 @@ print('PASS the suppression set is the turrets covering the corridor, never the 
 -- M8 interface: the length of a walk inside seen reach, overlaps once.
 do
   local path={{x=-50,y=0},{x=50,y=0}}
-  assert(near(order.exposed_length({gun(1,0,0,10)},path),20),'the walk through one reach is not 20 tiles')
-  assert(near(order.exposed_length({gun(1,0,0,10),gun(2,10,0,10)},path),30),'overlapping reaches counted twice')
-  assert(order.exposed_length({gun(1,0,40,10)},path)==0,'a reach the walk never enters counted')
+  assert(near(exposure.length({gun(1,0,0,10)},path),20),'the walk through one reach is not 20 tiles')
+  assert(near(exposure.length({gun(1,0,0,10),gun(2,10,0,10)},path),30),'overlapping reaches counted twice')
+  assert(exposure.length({gun(1,0,40,10)},path)==0,'a reach the walk never enters counted')
 end
 print('PASS the walk inside seen reach is measured once per tile')
 
