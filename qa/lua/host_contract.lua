@@ -3,12 +3,30 @@
 -- and at most 96 bytes, at most eight options. The raid:, joint: and mass:
 -- prefixes and the "Low-risk attack." label belonged to raids and joint
 -- operations, which retired (spec 5.2.12): no option uses them.
-return function(options,where)
+--
+-- The host chooses the model's question by the prefix of the options (spec
+-- 5.9.3), so a question kind's menu offers only options of its kind and the
+-- model is asked the kind's question below, word for word the host's
+-- (host_contract_spec checks them against host/DecisionQuestion.cs).
+local OPERATION='Which funded colony operation should happen next? Compare observed approaches, likely damage, recruit costs, and reserves. Scout or hold when evidence is weak.'
+local TACTIC='Which move should this group take now? Use the latest observed danger, reachable targets, and its current mission.'
+
+local contract={questions={
+  wave=OPERATION,
+  mix='Which mix should this base\'s next wave take? Use what its units saw at this front: turret types, walls, water and recent losses.',
+  plan=TACTIC,
+  breach=TACTIC,
+}}
+
+-- Checks a menu; with a question kind, also that it offers only that kind's
+-- options.
+return setmetatable(contract,{__call=function(_,options,where,kind)
   assert(#options<=8,where..': more than eight options')
   for _,v in ipairs(options) do
     local id=v.id
     assert(#id<=96 and id:match('^[%w%-_.:/,]+$'),where..': option id outside the host filter: '..id)
     assert(not (id:find('^raid:') or id:find('^joint:') or id:find('^mass:')),where..': an option uses a retired raid prefix: '..id)
     assert(not (v.label or ''):find('Low-risk attack.',1,true),where..': a label claims a low-risk attack: '..id)
+    assert(not kind or id:sub(1,#kind+1)==kind..':',where..': an option of another kind changes the host\'s question: '..id)
   end
-end
+end})

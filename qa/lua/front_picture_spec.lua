@@ -180,6 +180,8 @@ do
   assert(offered()=='shore,siege-line,laser-shield,fire-shield,nests',offered())
   local options,default,menu_front=composition.options(s,3,100)
   assert(ids(options)=='mix:3:shore,mix:3:siege-line,mix:3:laser-shield,mix:3:nests',ids(options))
+  -- The host asks the composition question about a menu of mix options.
+  dofile('qa/lua/host_contract.lua')(options,'composition menu','mix')
   assert(default=='mix:3:shore' and decisions.composition(s,3,100)=='shore')
   -- The menu's front is the sector of the base's default target. The menu
   -- and its front come from one reading of the base's targets.

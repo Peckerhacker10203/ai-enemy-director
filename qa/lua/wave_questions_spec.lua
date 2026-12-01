@@ -243,8 +243,9 @@ do
   equal(packet.options[3].label,'Attack the outpost with no seen turrets, no recent losses, 10 slots now','outpost label')
   equal(packet.options[4].label,'Hold for the wave of this base on its way here: 66 s left','hold label')
   -- The ids and labels keep the host's contract (ids of [A-Za-z0-9-_.:/,]
-  -- within 96 bytes, no retired prefix).
-  dofile('qa/lua/host_contract.lua')(packet.options,'wave menu')
+  -- within 96 bytes, no retired prefix), and the menu offers only wave
+  -- options, so the host asks its wave question.
+  dofile('qa/lua/host_contract.lua')(packet.options,'wave menu','wave')
   -- Past the deadline a wave is not asked, so no hold is offered; a queued
   -- wave whose deadline passed while it waited for room is not asked either.
   world()

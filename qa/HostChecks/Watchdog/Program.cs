@@ -4,7 +4,7 @@ using System.Net.Sockets;
 using EnemyDirector.Host;
 
 DecisionQuestionChecks.Run();
-Console.WriteLine("Decision questions passed for local industry, strategic orders, alarms, squad tactics and reconnaissance menus.");
+Console.WriteLine("Decision questions passed for local industry, strategic orders, alarms, squad tactics, reconnaissance, wave and composition menus.");
 
 var cadence = TimeSpan.FromMilliseconds(20);
 var deadline = TimeSpan.FromMilliseconds(70);
