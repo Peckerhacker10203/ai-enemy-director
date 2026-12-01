@@ -36,8 +36,10 @@ groups.eligible=old
 
 -- Ruling T16-R1: fairness (tech.allowed) gates only the units the Director
 -- creates. A role biter a nest hatched on its own is recruitable before any
--- turret exists: recruitment never consults the fairness gate. The role unit
--- is named through the brood_units lookups, whatever the role names are.
+-- turret exists: recruitment never consults the fairness gate for it. A
+-- stocked unit of the Director's brood of the same branch still waits. The
+-- role unit is named through the brood_units lookups, whatever the role
+-- names are.
 do
   local born=require("campaign.brood_units")
   local tech=require("campaign.brood_technology")
@@ -61,6 +63,13 @@ do
   assert(#groups.free_units(nest)==1,"a nest-hatched role biter was not free before any turret")
   local group,first,count=groups.recruit(nest,1,0)
   assert(group and first==biter and count==1,"a nest-hatched role biter was not recruited before any turret")
+  local stocked={valid=true,type="unit",name="role-biter",unit_number=72,force="enemy",active=true,position={x=3,y=0},
+    ai_settings={join_attacks=true,allow_try_return_to_spawner=true},commandable={}}
+  storage={fed_brood={stock={[72]={unit=stocked,origin=70}}}}
+  tech.allowed=function() return {} end
+  assert(not groups.eligible(stocked,nest),"a stocked unit of an unfair branch was recruited")
+  tech.allowed=function() return {runner=true} end
+  assert(groups.eligible(stocked,nest),"a stocked unit of a fair branch waited")
   born.role,born.branch,tech.allowed=role,branch,allowed
 end
 return true
