@@ -7,7 +7,6 @@ local flow=require('field.recruitment_flow')
 local arrival=require('field.arrival')
 local deadlines=require('field.deadlines')
 local battle = {}
-local corridor=require('field.breach_corridor')
 local tactics=require("campaign.brood_manoeuvres")
 local units=require("campaign.brood_units")
 
@@ -488,9 +487,6 @@ local function breach_options(op,scout,tick)
   end
   if visible(scout,b.wall) then return {option("breach","Break the observed wall while the reserve waits",b.wall)},true end
   if clear_gap(op,scout) then
-    if scout.surface.request_path and (b.saw_factory or weapons.facility_roles[op.objective.type]) then
-      return {option("gap_watch","Keep the reserve outside while checking the factory route",nil,b.gap_watch)},true
-    end
     local exit={x=b.gap.x+b.forward.x*4,y=b.gap.y+b.forward.y*4}
       return {option("exploit_gap","Reinforce a fit attacking group through the open breach",nil,exit),
         option("gap_watch","Keep the reserve outside when the attackers are depleted or badly wounded",nil,b.gap_watch)},true
@@ -554,30 +550,12 @@ function battle.candidates(op,scout,tick,rules)
     end
     return {home(op,b.recall and "retreat" or op.phase,"Bring the surviving group home")},true
   end
-  local crossing,exclusive=corridor.option(op,scout,tick,rules)
-  if exclusive then return crossing and {crossing} or {},true end
-  if not op.objective.valid and op.lethal_hit and ((b.corridor and not b.corridor.committed) or b.wall_loss) then
-    -- The attacking group may have just opened the wall itself. Keep its
-    -- original slot while the witness checks the route and the field role
-    -- chooses whether to enter or finish the old mission.
-    local loss=b.wall_loss
-    if (not loss or (tick<=loss.expires and loss.witness.valid and
-        (not b.corridor or distance(loss.position,b.corridor.gap)<=4^2))) then
-      b.inspection_point=b.inspection_point or scout.position
-      local wait=option('gap_check','Hold at the old objective while observing the opening',nil,b.inspection_point)
-      return crossing and {crossing,wait} or {wait},true
-    end
-  end
   if op.phase=="breach" or op.phase=="gap_watch" or op.phase=="exploit_gap" then
     if not observations.hostile(scout,op.objective) then
       battle.release(op,true)
       return {home(op,"retreat","Return with the reserve after the breach objective is gone")},true
     end
-    if op.phase~="exploit_gap" then
-      local choices=breach_options(op,scout,tick)
-      if crossing then table.insert(choices,1,crossing) end
-      return choices,true
-    end
+    if op.phase~="exploit_gap" then return breach_options(op,scout,tick) end
   end
   if b.stagger then
     local stage,reserve=b.stagger,b.reserve
@@ -652,7 +630,7 @@ function battle.candidates(op,scout,tick,rules)
   if op.kind=="defend" and op.nest_hit and observations.is_nest(op.nest) and
     distance(scout.position,op.origin)<=20^2 and not observations.at_nest(op.nest,op.objective) then b.threat_cleared=true end
   if not (rules.alternate_route or rules.reserve) then return {},false end
-  local opts=crossing and {crossing} or {}
+  local opts={}
   if not b.rescue and not b.rescue_result and (op.deaths or 0)>0 and wounded(op) then
     opts[#opts+1]=home(op,"evacuate","Escort the wounded home")
   end
@@ -736,10 +714,7 @@ end
 
 function battle.selected(op,choice,tick)
   local b=state(op)
-  if choice.phase=="cross_opening" then
-    if not corridor.select(op,choice,tick) then return false end
-    battle.release(op,true)
-  elseif choice.phase=="breach" and not b.breached then
+  if choice.phase=="breach" and not b.breached then
     if not split(op,op.scout,tick,choice.typed_reserve) then return false end
     b.breached,b.wall,b.gap,b.gap_watch,b.breach_deadline=true,choice.entity,choice.entity.position,op.scout.position,tick+240
     local dx,dy=op.destination.x-b.gap.x,op.destination.y-b.gap.y

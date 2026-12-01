@@ -3,7 +3,6 @@ local observations = require("field.contact_map")
 local orders = require("field.squad_orders")
 local battle = require("field.battle")
 local rally = require("field.battle_rally")
-local corridor=require('field.breach_corridor')
 local bridge = require("inference.map_session")
 local brood = require("campaign.brood")
 local intelligence = require("field.intelligence")
@@ -46,9 +45,10 @@ end
 -- in flight dissolves in place with its stagger reserve and its escort, its
 -- model questions are withdrawn and its booking leaves the front ledger, so
 -- no front slot or unit count stays committed; its credits were spent at
--- launch. The joint order and the raid donor cursors go with them, and so do
--- a menu awaiting its answer and a draft awaiting its plan that offer a
--- retired option, so no answer reaches one.
+-- launch. The joint order, the raid donor cursors and the raids' wall
+-- crossing requests go with them, and so do a menu awaiting its answer and a
+-- draft awaiting its plan that offer a retired option, so no answer reaches
+-- one.
 function engagements.retire(s,director)
   if not s then return end
   local function dissolve(part)
@@ -78,7 +78,7 @@ function engagements.retire(s,director)
     end
   end
   for _,entry in ipairs(s.nests) do entry.donor_cursor=nil end
-  s.joint=nil
+  s.joint,s.corridors=nil,nil
   if offers_retired(s.proposed) then
     s.proposed,s.proposed_order,s.proposed_wait_key,s.proposed_alarm=nil,nil,nil,nil
   end
@@ -202,9 +202,6 @@ function engagements.hit(cause,target,damage,remaining)
   local op=engagements.owns_attacker(cause,target)
   if not op then return false end
   local command=op.group.command
-  if op.phase=='cross_opening' or op.phase=='gap_check' then return false end
-  if op.phase=='interior_attack' and (not command or command.type~=defines.command.attack or command.target~=target or
-      op.target_id~=op.objective_id or not corridor.hit(op,cause)) then return false end
   if op.model and command and command.type==defines.command.attack and command.target==target
     and op.target_id==op.objective_id then
     if damage>0 and op.recruits and op.recruits[cause.unit_number] then
@@ -215,15 +212,11 @@ function engagements.hit(cause,target,damage,remaining)
       local s=storage.fed_combat
       s.paid_objective_hits=(s.paid_objective_hits or 0)+1
       funnel.count("paid_objective_hits",1,op.kind)
-      if op.phase=='interior_attack' then intelligence.report_opening(s,op,cause,target,game.tick) end
     end
     op.hits=op.hits+1
     op.damage=op.damage+damage
     battle.note_hit(op,game.tick,remaining)
-    if remaining and remaining<=0 then
-      corridor.wall_lost(op,cause,target,game.tick)
-      op.lethal_hit=true
-    end
+    if remaining and remaining<=0 then op.lethal_hit=true end
   end
   return true,op
 end
@@ -389,7 +382,6 @@ local function finish(s,op,tick,reason)
   bridge.cancel("tactic",tostring(op.id))
   local outcome=battle.outcome(op,reason)
   intelligence.outcome(s,op,tick,outcome)
-  intelligence.deliver_opening(s,op,tick)
   if op.nest.valid then battle.deliver_danger(bases.book(s,op.nest),op,tick) end
   local note=string.format("%s damage goal. %d units committed, %d observed recruit deaths. %d observed objective hits, %.1f damage, %s. End: %s.",
     op.kind,op.cost,op.deaths or 0,op.hits,op.damage,op.lethal_hit and "lethal hit" or "no confirmed kill",reason)

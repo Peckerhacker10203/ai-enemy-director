@@ -50,7 +50,6 @@ function diagnostics.export(player)
     report.recent_decisions=status.recent_decisions
     report.raid_reviews=status.raid_reviews
     report.recruitment_flow=status.recruitment_flow
-    report.corridor_counts=status.corridor_counts
     report.funnel=status.funnel
     report.colonies=status.colonies
   end

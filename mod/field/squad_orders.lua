@@ -6,8 +6,7 @@ local orders = {}
 
 -- Preserve both continuity and the legal default when a busy encounter has
 -- more actions than fit on the wire. Rank sightings before trimming labels.
-local urgency={evacuate=12,retreat=11,fire_wait=10,cross_opening=10,exploit_gap=9,breach=8,supply_arm=8,
-  stagger=7,worm_counter=7}
+local urgency={evacuate=12,retreat=11,fire_wait=10,exploit_gap=9,breach=8,supply_arm=8,stagger=7,worm_counter=7}
 function orders.model_menu(options,current,previous)
   if #options<=6 then return options end
   local ranked={}
@@ -29,7 +28,6 @@ end
 function orders.field_advice(options)
   local present={}
   for _,v in ipairs(options) do present[v.phase]=true end
-  if present.cross_opening then return 'The interior facility is visible beyond a checked wall opening. Compare its value with the current target.' end
   if present.exploit_gap then return 'Reserve mission: reinforce only while the lead group can still fight. An opening alone is insufficient.' end
   if present.supply_arm then return 'A witnessed reload depends on its inserter. Compare interrupting ammunition with finishing the gun.' end
   if present.fire_wait or present.stagger then return 'Limit exposure to witnessed fire. Check the second approach before committing reserves.' end
@@ -47,13 +45,11 @@ function orders.candidates(op, scout, tick, rules)
 end
 
 -- A new command starts a new walk: forget the last one's completion.
-local function command(op, phase, point, entity)
+local function command(op, point, entity)
   op.walk_completed=nil
   if point then
-    local crossing=phase=='cross_opening'
-    op.group.set_command{type=defines.command.go_to_location,destination=point,
-      radius=crossing and .35 or 1.5,distraction=defines.distraction.none,
-      pathfind_flags=crossing and {cache=false,allow_paths_through_own_entities=true} or nil}
+    op.group.set_command{type=defines.command.go_to_location,destination=point,radius=1.5,
+      distraction=defines.distraction.none}
   else
     op.group.set_command{type=defines.command.attack,target=entity,distraction=defines.distraction.none}
   end
@@ -65,7 +61,7 @@ end
 function orders.reissue(op)
   if not groups.owned(op) then return false end
   if not op.command_point and not observations.hostile(op.group,op.target) then return false end
-  command(op,op.phase,op.command_point,op.target)
+  command(op,op.command_point,op.target)
   return true
 end
 
@@ -83,7 +79,7 @@ function orders.apply_order(op, generation, options, id, tick)
         end
       end
       retry.forget(op)
-      command(op,choice.phase,choice.point,choice.entity)
+      command(op,choice.point,choice.entity)
       -- The attack window opens when the group turns to attacking. A switch
       -- from one attack target to another keeps the open window.
       if not choice.point and (op.command_point or not op.attack_started) then op.attack_started=tick end

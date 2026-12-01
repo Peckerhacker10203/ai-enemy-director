@@ -66,51 +66,6 @@ local function record(list,item,limit)
   return true
 end
 
--- One dated report per nest. A witness can bring home a confirmed hit after
--- the opening closes. A later planner must check the way in again.
-local function opening_bearer(op,u)
-  return u and u.valid and (u.health or 0)>0 and op.recruits[u.unit_number] and
-    u.commandable and u.commandable.parent_group==op.group
-end
-
-function intel.report_opening(s,op,cause,target,tick)
-  local r=op.battle and op.battle.corridor
-  local nest=op.nest
-  if op.phase~='interior_attack' or op.legacy_profile or not r or not learning() or not contacts.is_nest(nest) then return end
-  local book=bases.book(s,nest)
-  if not book then return end
-  if contacts.at_nest(nest,target) and dist(nest.position,r.gap)<=36^2 and dist(nest.position,cause.position)<=36^2 then
-    book.opening={seen=tick,x=target.position.x,y=target.position.y,facility=target.name}
-    op.battle.opening_hit=nil
-  else
-    local last=op.battle.opening_hit
-    if not last or not opening_bearer(op,last.witness) then
-      op.battle.opening_hit={witness=cause,seen=tick,x=target.position.x,y=target.position.y,facility=target.name}
-    elseif last.witness==cause then
-      last.seen=tick
-    end
-  end
-end
-
-function intel.deliver_opening(s,op,tick)
-  local last=op.battle and op.battle.opening_hit
-  if not last or op.legacy_profile or not learning() or tick<last.seen or tick-last.seen>1200 then return end
-  local u,nest=last.witness,op.nest
-  if not (contacts.is_nest(nest) and opening_bearer(op,u) and groups.owned(op) and u.force==nest.force and
-      u.surface==nest.surface and dist(nest.position,u.position)<=8^2) then return end
-  local book=bases.book(s,nest)
-  if book and (not book.opening or last.seen>=book.opening.seen) then
-    book.opening={seen=last.seen,x=last.x,y=last.y,facility=last.facility}
-  end
-end
-
-function intel.opening_history(book,position,tick)
-  local row=book and book.opening
-  if row and position and tick>=row.seen and tick-row.seen<=1200 and dist(position,row)<=16^2 then
-    return 'Paid group hit '..row.facility..' inside this wall at tick '..row.seen..'. Recheck the opening.'
-  end
-end
-
 local function get(list,id)
   for _,item in ipairs(list) do if item.id==id then return item end end
 end
@@ -809,9 +764,7 @@ local function merge_book(book,old,anchor)
     local name,limit=list[1],list[2]
     if book[name] or old[name] then book[name]=bases.merge(book[name],old[name],limit,'seen',by_id) end
   end
-  for _,name in ipairs{'opening','approved'} do
-    if old[name] and (not book[name] or old[name].seen>book[name].seen) then book[name]=old[name] end
-  end
+  if old.approved and (not book.approved or old.approved.seen>book.approved.seen) then book.approved=old.approved end
   experience.merge(book,old)
   survey.merge(book,old)
 end

@@ -257,6 +257,7 @@ do
   s.operations[804]={id=804,group=defense,kind='defend',recruits={}}
   s.missions={[805]={id=805,group=lead,spec={kind='lead'},recruits={}},[806]={id=806,group=trip,spec={kind='scout'},recruits={}}}
   s.joint={id='joint:1:9',legs={}}
+  s.corridors={pending={[7]={id=801,expires=90}},counts={requested=1},window=0,issued=1}
   s.nests[1].donor_cursor=3
   director.booked={[801]=12,[804]=3,[805]=9}
   director.recon_booked={[806]=1}
@@ -276,7 +277,7 @@ do
   session.cancel=cancel
   assert(not raid.valid and not reserve.valid and not escort.valid and not lead.valid,'a retired group stayed commanded')
   assert(defense.valid and trip.valid and s.operations[804] and s.missions[806],'a defense or a scout trip was retired')
-  assert(not s.operations[801] and not s.missions[805] and s.joint==nil and s.nests[1].donor_cursor==nil,
+  assert(not s.operations[801] and not s.missions[805] and s.joint==nil and s.corridors==nil and s.nests[1].donor_cursor==nil,
     'retired storage stayed')
   assert(director.booked[801]==nil and director.booked[805]==nil and director.booked[804]==3 and director.recon_booked[806]==1,
     'the front ledger kept a retired booking or lost a live one')

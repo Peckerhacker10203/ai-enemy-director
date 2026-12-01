@@ -247,7 +247,7 @@ do
   assert(not nearest[113] and nearest[106].seen==60 and nearest[106].position.x==55,'an older copy replaced a newer card')
   assert(#book.defenses==128 and book.defenses[1].id==130 and book.defenses[128].id==3,'the newest defense sightings were not kept')
   assert(#book.visits==12 and book.visits[1].id=='v12' and book.visits[12].id=='v1','the newest visits were not kept')
-  assert(book.opening.facility=='new' and book.approved.target==7,'the newest single records were not kept')
+  assert(book.approved.target==7,'the newest tested approach was not kept')
   assert(s.nests[2].readings.rising and s.nests[2].readings.pollution==3 and s.nests[1].readings.pollution==9,
     'a nest lost its own readings')
   local snapshot={}

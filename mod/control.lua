@@ -24,7 +24,6 @@ local watch = require("interface.front_watch")
 local recruitment = require("field.recruitment")
 local battle = require("field.battle")
 local retry = require("field.command_retry")
-local corridor=require('field.breach_corridor')
 local turret_reaction = require("field.turret_reaction")
 local ordered = require("field.ordered")
 
@@ -57,7 +56,6 @@ local function initialize()
   missions.migrate(storage.fed_combat)
   battle.migrate(storage.fed_combat)
   engagements.migrate(storage.fed_combat)
-  if existing then corridor.reconfigure(storage.fed_combat) end
   if not storage.fed_director then storage.fed_director = budget.new(game.tick,budget.rules(options)) end
   budget.migrate(storage.fed_director)
   brood.migrate()
@@ -267,7 +265,6 @@ script.on_event(defines.events.on_ai_command_completed,function(event)
   retry.on_completed(event)
   brood.command_completed(event)
 end)
-script.on_event(defines.events.on_script_path_request_finished,corridor.path_finished)
 script.on_event(defines.events.on_unit_group_finished_gathering,waves.on_gathered)
 script.on_event(defines.events.on_object_destroyed,waves.on_destroyed)
 script.on_event(defines.events.on_unit_added_to_group,waves.unit_added)
@@ -430,8 +427,6 @@ remote.add_interface("factorio-enemy-director", {
     result.recent_decisions=storage.fed_recent_decisions
     result.raid_reviews=storage.fed_combat and storage.fed_combat.raid_reviews
     result.recruitment_flow=storage.fed_combat and storage.fed_combat.recruitment_flow
-    local corridors=storage.fed_combat and storage.fed_combat.corridors
-    result.corridor_counts=corridors and corridors.counts
     result.decision_counts=storage.fed_decision_counts
     result.funnel=funnel.status()
     local link=storage.fed_link

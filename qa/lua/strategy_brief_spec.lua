@@ -31,16 +31,6 @@ assert(not brief.for_target(first,600,true),'unrelated objective inherited strat
 print('PASS bounded strategic evidence, local counterexample and expiry')
 
 do
-  local intel=require('field.intelligence')
-  local entry={opening={seen=1200,x=30,y=40,facility='boiler'}}
-  local point={x=31,y=42}
-  assert(intel.opening_history(entry,point,1250):find('boiler',1,true))
-  assert(not intel.opening_history(entry,{x=90,y=40},1250))
-  assert(not intel.opening_history(entry,point,1199))
-  assert(not intel.opening_history(entry,point,2401))
-end
-
-do
   local contacts=require('field.contact_map')
   game={forces={neutral={}}}
   local map={find_entities_filtered=function() return {} end}

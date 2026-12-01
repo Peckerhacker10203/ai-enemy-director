@@ -243,22 +243,4 @@ squad.walk_completed=true
 assert(battle.arrived(squad,home,false),'after a successful walk every animal within 14 tiles has arrived')
 squad.group.members[1].position=point(15)
 assert(not battle.arrived(squad,home,false),'every animal must arrive, not only the scout')
-
--- A corridor that loses its crossing recalls the group to the home tile.
-local corridor=require('field.breach_corridor')
-package.loaded['inference.map_session'].cancel=function() end
-storage={fed_combat={corridors={counts={}}}}
-local den={name='biter-spawner',valid=true,active=true,force=enemy,surface=map,position=point(0)}
-local function crossing_lost()
-  local walker={valid=true,name='small-biter',surface={request_path=function() end},position=point(30)}
-  local raid={id=7,kind='objective',recruits={},nest=den,scout=walker,origin=den.position,
-    battle={corridor={},crossing_used=true}}
-  return corridor.option(raid,walker,600,{})
-end
-local retreat,exclusive=crossing_lost()
-assert(exclusive and retreat.phase=='retreat' and retreat.point.x==3 and retreat.point.y==0,
-  'a lost crossing recalls the group to the free tile next to the spawner')
-den.valid=false
-retreat,exclusive=crossing_lost()
-assert(exclusive and not retreat,'without a living nest a lost crossing offers no walk home')
 print('PASS one arrival rule, free home tile, walkable frontier and re-walk to the nearest standable tile')

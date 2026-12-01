@@ -96,46 +96,6 @@ do
   storage={}
   game.surfaces,surface.get_random_chunk=saved_surfaces,saved_random_chunk
 end
-do
-  local campaign=state()
-  local fighter=entity(990,'unit',point(73)); fighter.force=enemy
-  local goal=entity(991,'boiler',point(75))
-  local group={unique_id=80,valid=true,is_script_driven=true,members={fighter},
-    command={type=defines.command.attack,target=goal}}
-  fighter.commandable={parent_group=group}
-  local raid={id=80,group=group,nest=a,battle={corridor={gap=point(64)}},phase='interior_attack',
-    paid_only=true,target=goal,target_id=goal.unit_number,recruits={[990]=true}}
-  intel.report_opening(campaign,raid,fighter,goal,90)
-  local book=bases.book(campaign,a)
-  intel.deliver_opening(campaign,raid,100)
-  assert(not book.opening,'a distant hit reached a planner without a messenger')
-  fighter.position=point(6)
-  fighter.commandable.parent_group={unique_id=81,members={fighter}}
-  group.members={}
-  intel.deliver_opening(campaign,raid,106)
-  assert(not book.opening,'a fighter in a foreign group delivered its previous report')
-  fighter.commandable.parent_group,group.members=group,{fighter}
-  group.command={type=defines.command.go_to_location,destination=point(6)}
-  intel.deliver_opening(campaign,raid,108)
-  assert(not book.opening,'a group under a foreign command delivered its previous report')
-  group.command={type=defines.command.attack,target=goal}
-  raid.recruits={}
-  intel.deliver_opening(campaign,raid,110)
-  assert(not book.opening,'an unpaid fighter delivered a paid raid lesson')
-  raid.recruits[990]=true
-  fighter.health=0
-  intel.deliver_opening(campaign,raid,115)
-  assert(not book.opening,'a dead fighter delivered a report')
-  fighter.health=100
-  intel.deliver_opening(campaign,raid,1300)
-  assert(not book.opening,'a stale message revived an old opening')
-  intel.deliver_opening(campaign,raid,120)
-  assert(book.opening.seen==90 and not book.opening.witness)
-  goal.position=point(20); raid.battle.corridor.gap=point(12)
-  intel.report_opening(campaign,raid,fighter,goal,145)
-  assert(book.opening.seen==145 and book.opening.x==20 and not raid.battle.opening_hit)
-  fighter.valid,goal.valid=false,false
-end
 -- A reported field hit is filed at its nest at once, also with a combat mod loaded.
 do
   local campaign=state()

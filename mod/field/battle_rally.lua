@@ -15,8 +15,7 @@ end
 
 local function available(op,tick)
   return op.model and op.phase=="objective" and groups.owned(op) and
-    (not op.battle or (tick>=(op.battle.rally_retry or 0) and not
-      (op.battle.corridor and op.battle.corridor.lead))) and op.objective.valid
+    (not op.battle or tick>=(op.battle.rally_retry or 0)) and op.objective.valid
 end
 
 local function stop(s,tick,recall)

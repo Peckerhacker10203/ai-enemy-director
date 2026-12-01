@@ -118,9 +118,6 @@ function groups.owned(op)
   if not (g.valid and g.unique_id == op.id and g.is_script_driven and not g.parent_group) then
     return false
   end
-  if op.paid_only then
-    for _,member in ipairs(g.members) do if not op.recruits[member.unit_number] then return false end end
-  end
   local cmd = g.command
   -- A different script may have deliberately taken this group over.
   if op.command_point and cmd then
