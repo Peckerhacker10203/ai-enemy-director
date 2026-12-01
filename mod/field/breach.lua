@@ -7,8 +7,8 @@
 --   Only what a living member saw counts. The witness wave files the breach
 --   in its notes (delivered as 5.7.1) and marks the dead turret destroyed.
 --   A wall or gate is filed only where the notes hold no breach within 24
---   tiles yet, so a wave chewing through a wall line files one breach for
---   it and never crowds the book's turret breaches out. While the Director
+--   tiles yet: one wave files at most one wall breach per 24 tiles between
+--   deliveries. The book's own cap on filed breaches is wave_notes'. While the Director
 --   commands no wave, nothing is looked for.
 -- * The call. A base calls at most once per 600 ticks (a wave without a
 --   base counts as its own), into a queue of at most 16 entries; one entry is
