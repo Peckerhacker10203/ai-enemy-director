@@ -11,8 +11,18 @@
 -- host keeps at most so many questions of a map open per role and drops the
 -- rest unanswered (lanes; host_contract_spec checks them against
 -- host/Bridge.cs).
+--
+-- The outcome note of a finished engagement (field/engagements.lua), which
+-- the host keeps for after-action reviews (host/Brain/AfterAction.cs reads
+-- "Repairs seen N"): these sentences in this order, then an escort's
+-- statement when the engagement had one, within the 384 characters
+-- bridge.record sends. The always-zero interception, detour and feint counts
+-- left it with the raid tactics.
 local OPERATION='Which funded colony operation should happen next? Compare observed approaches, likely damage, recruit costs, and reserves. Scout or hold when evidence is weak.'
 local TACTIC='Which move should this group take now? Use the latest observed danger, reachable targets, and its current mission.'
+local NOTE='^%l+ damage goal%. %d+ units committed, %d+ observed recruit deaths%. %d+ observed objective hits, %d+%.%d damage, '..
+  '[%l ]+%. End: [^.]+%. Objective [^.]+%. Last order [^.]+%. Repairs seen %d+%. Later effect unknown%.$'
+local ESCORT=' Escort [^.]+%. %d+/%d+ home, %d+/%d+ wounded home, %d+ deaths%.$'
 
 local contract={questions={
   wave=OPERATION,
@@ -20,6 +30,11 @@ local contract={questions={
   plan=TACTIC,
   breach=TACTIC,
 },lanes={operation=16,tactic=32}}
+
+function contract.note(note,where)
+  assert(#note<=384,where..': the outcome note is cut before the host: '..note)
+  assert((note:gsub(ESCORT,'')):match(NOTE),where..': the outcome note left the host contract: '..note)
+end
 
 -- Checks a menu; with a question kind, also that it offers only that kind's
 -- options.

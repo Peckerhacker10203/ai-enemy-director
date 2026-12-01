@@ -220,6 +220,7 @@ do
   local last=records[#records]
   assert(last and last.outcome=='failure' and last.note:find('End: lost.',1,true),
     'a defense whose units all died did not end lost: '..tostring(last and last.note))
+  dofile('qa/lua/host_contract.lua').note(last.note,'the outcome note of a lost defense')
   for i=1,3 do idle[i].valid=true end
   -- A defense keeps the guards it is given at the nest, and one attacker is
   -- engaged by one defense at a time.
