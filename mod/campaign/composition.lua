@@ -24,13 +24,17 @@
 --   at the front go first, then the table order. Two failures of the top
 --   preset so put the second first until it fails twice too or a wave
 --   succeeds, which ends every run (brood_trials).
--- * The menu: the three best-ranked offered presets besides the nests' mix,
---   plus the nests' mix, in rank order, each labelled with its witnessed
---   reason. Ids are mix:<base>:<preset>; the default is the top-ranked
---   preset, which leads.
+-- * The menu: the three best-ranked offered presets besides the nests' mix
+--   that the swarm may field now, plus the nests' mix, in rank order, each
+--   labelled with its witnessed reason. A preset can be fielded while one of
+--   its roles has a role-tier the evolution unlocks and every hostile force
+--   can counter (tech.allowed). Ids are mix:<base>:<preset>; the default is
+--   the first option.
 local trials=require('campaign.brood_trials')
 local deaths=require('campaign.death_memory')
 local targets=require('campaign.wave_targets')
+local tech=require('campaign.brood_technology')
+local units=require('campaign.brood_units')
 local bases=require('field.bases')
 local contacts=require('field.contact_map')
 local trail=require('field.trail')
@@ -164,7 +168,9 @@ local function shield(p,class,weapon,damage,killer)
     parts[#parts+1]=string.format('%s are %d of %d seen turrets',weapon,p.turrets[class],p.exposure)
   end
   if kill_share(p,damage) then
-    parts[#parts+1]=string.format('%s killed %d of %d recent losses',killer,rounded(p.kills[damage]),rounded(p.deaths))
+    -- The share holds, so the kills name at least one of the recent losses.
+    parts[#parts+1]=string.format('%s killed %d of %d recent losses',killer,math.max(1,rounded(p.kills[damage])),
+      rounded(p.deaths))
   end
   return table.concat(parts,' and ')
 end
@@ -186,20 +192,43 @@ local function label(preset,p)
   return preset.name..': '..reasons[preset.id](p)..' at the '..p.heading..' approach'
 end
 
+-- The roles of which the swarm may field a role-tier now.
+local function fieldable_roles()
+  local allowed=tech.allowed(game.forces.enemy)
+  local roles={}
+  for _,name in ipairs(units.names()) do
+    local branch=units.branch(name)
+    if branch and allowed[branch] then roles[units.row(name).role]=true end
+  end
+  return roles
+end
+
+local function fieldable(preset,roles)
+  for role in pairs(preset.shares) do
+    if roles[role] then return true end
+  end
+  return false
+end
+
 -- The composition menu of the base for its next wave, at the front of its
 -- default target: the options in rank order and the default option's id. A
--- base without a witnessed target is offered the nests' mix alone.
+-- base without a witnessed target, or with no preset the swarm may field, is
+-- offered the nests' mix alone.
 function composition.options(s,base,tick)
   local home=bases.get(s,base)
   local target=home and targets.candidates(s,base,tick)[1]
   local picture=target and draw(s,base,home,target,tick)
   local ranked=picture and composition.ranked(s,base,target.sector,picture,tick) or {NESTS}
-  local options,others={},0
+  local options,others,roles={},0,nil
   for _,id in ipairs(ranked) do
-    if id==NESTS or others<MENU then
-      if id~=NESTS then others=others+1 end
-      options[#options+1]={id='mix:'..base..':'..id,preset=id,label=label(composition.PRESETS[order[id]],picture)}
+    local preset=composition.PRESETS[order[id]]
+    local offer=id==NESTS
+    if not offer and others<MENU then
+      roles=roles or fieldable_roles()
+      offer=fieldable(preset,roles)
+      if offer then others=others+1 end
     end
+    if offer then options[#options+1]={id='mix:'..base..':'..id,preset=id,label=label(preset,picture)} end
   end
   return options,options[1].id
 end

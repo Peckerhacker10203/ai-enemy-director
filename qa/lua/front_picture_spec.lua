@@ -7,6 +7,14 @@ package.path='mod/?.lua;'..package.path
 local f=dofile('qa/lua/front_fixture.lua')()
 settings={global={['fed-experience']={value=true}}}
 table_size=function(t) local n=0 for _ in pairs(t) do n=n+1 end return n end
+prototypes=dofile('qa/lua/roles_fixture.lua').install(prototypes)
+-- Fairness is stubbed: the role-tiers the swarm may field now, tier 1 of
+-- every fighting role unless a case says otherwise. role_fairness_spec runs
+-- tech.allowed on a built supply graph.
+local allowed={}
+for _,role in ipairs{'tank','runner','swarm','artillery','mirror','ceramic'} do allowed[role..'-1']=true end
+local every_role=allowed
+package.loaded['campaign.brood_technology']={allowed=function() return allowed end}
 local composition=require('campaign.composition')
 local decisions=require('campaign.wave_decisions')
 local trials=require('campaign.brood_trials')
@@ -203,8 +211,37 @@ do
   assert(composition.options(s,3,100)[1].label=='Siege line: walls seen at the north approach')
   front{cards={card(60,-150,150,'G0L0F0W1')}}
   assert(composition.options(s,3,100)[1].label=='Siege line: walls seen at the south-west approach')
+  -- Two half-lives on, half a loss is left, a quarter by lasers: the share
+  -- holds, and the label names at least one loss for it.
+  front()
+  deaths.record(s,3,SECTOR,'laser',1,0)
+  deaths.record(s,3,SECTOR,'physical',1,0)
+  assert(composition.options(s,3,36000)[1].label=='Laser shield: lasers killed 1 of 1 recent losses at the east approach',
+    composition.options(s,3,36000)[1].label)
 end
 print('PASS at most four options with their witnessed reasons; the top-ranked preset is the default')
+
+-- The menu offers a preset only while the swarm may field one of its roles
+-- now (a fair role-tier its evolution unlocks); the nests' mix always.
+do
+  -- Early game: no hostile force can counter any role-tier, so none is fielded.
+  allowed={}
+  front()
+  assert(offered()=='flood,nests',offered())
+  assert(ids(composition.options(s,3,100))=='mix:3:nests','Flood was offered without a fieldable swarm or runner')
+  assert(decisions.composition(s,3,100)=='nests')
+  allowed={['runner-1']=true}
+  assert(ids(composition.options(s,3,100))=='mix:3:flood,mix:3:nests','one fieldable role did not offer Flood')
+  -- A preset without a fieldable role leaves its place to the next one: with
+  -- tank alone, neither artillery nor the normal spitter's tier 5 serves
+  -- Shore, while the siege line and both shields field their tanks.
+  front{walls=true,defenses={laser(1,100),flame(2,150)},water={[SECTOR]={seen=40}}}
+  allowed={['tank-1']=true}
+  assert(ids(composition.options(s,3,100))=='mix:3:siege-line,mix:3:laser-shield,mix:3:fire-shield,mix:3:nests',
+    ids(composition.options(s,3,100)))
+  allowed=every_role
+end
+print('PASS the menu offers only presets the swarm may field now, the nests\' mix always')
 
 -- No witnessed front, no fitting preset: the nests' mix alone.
 do
@@ -235,6 +272,9 @@ do
   assert(ranked(now)=='laser-shield,nests,siege-line','one failure ended the second preset\'s turn')
   assert(composition.record(s,3,SECTOR,'laser-shield','failure',400))
   assert(ranked(now)=='nests,siege-line,laser-shield',ranked(now))
+  local options,default=composition.options(s,3,now)
+  assert(ids(options)=='mix:3:nests,mix:3:siege-line,mix:3:laser-shield' and default=='mix:3:nests'
+    and decisions.composition(s,3,now)=='nests','the menu after both turns: '..ids(options))
   -- A wave succeeds: the rotation ends and the evidence orders again.
   front{walls=true,defenses=turrets}
   assert(composition.record(s,3,SECTOR,'siege-line','failure',100))

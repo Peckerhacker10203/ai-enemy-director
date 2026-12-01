@@ -223,6 +223,29 @@ equal(next(a),nil,"no hostile force")
 enemy.get_friend=function() return false end
 print("PASS a role-tier is fielded only where every hostile force can counter it")
 
+-- The composition menu offers only presets the swarm may field (5.5.3,
+-- 5.5.4). Early game, with no turret researched and a low evolution, no
+-- role-tier is fair: a front whose picture offers Flood gets the nests' mix
+-- alone until a gun turret counters the swarm and the runner.
+do
+  local composition=require("campaign.composition")
+  local base={id=1,anchor={x=0,y=0},surface=1,members={},book={cards={{id=60,name="radar",kind="radar",
+    position={x=200,y=0},seen=0,purpose_rank=1}},defenses={}}}
+  local s={bases={[1]=base}}
+  local function menu()
+    tech.invalidate()
+    local ids={}
+    for i,o in ipairs(composition.options(s,1,100)) do ids[i]=o.id end
+    return table.concat(ids,",")
+  end
+  evolution=0.1
+  game.players={{force=unarmed}}
+  equal(menu(),"mix:1:nests","the early-game menu")
+  game.players={{force=player}}
+  equal(menu(),"mix:1:flood,mix:1:nests","the menu once a gun turret counters the swarm")
+end
+print("PASS the composition menu offers only presets the swarm may field now")
+
 -- Scouts: the tier of the current evolution, tier 5 only on Nightmare; never
 -- recruited for raids, leads, defense or colony jobs, at any tier.
 equal(units.scout_name(0),"fed-scout-biter-1","scout at evolution 0")

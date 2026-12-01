@@ -21,8 +21,15 @@ f.map.peaceful_mode=false
 f.map.get_pollution=function() return 0 end
 table_size=function(t) local n=0 for _ in pairs(t) do n=n+1 end return n end
 script.register_on_object_destroyed=function(object) return object.unique_id end
--- Vanilla big biters take 2 slots (2.1.25), small biters 1.
-prototypes.mod_data={['fed-roles']={data={units={['big-biter']={slots=2}}}}}
+-- Vanilla big biters take 2 slots (2.1.25), small biters 1. The swarm and
+-- runner of tier 1 are role units the swarm may field, so a front's Flood
+-- can be bought. Fairness is stubbed; role_fairness_spec runs it on a built
+-- supply graph.
+prototypes.mod_data={['fed-roles']={data={units={['big-biter']={slots=2},
+  ['fed-swarm-biter-1']={role='swarm',tier=1,chassis='biter',slots=0.5,evolution=0},
+  ['fed-runner-biter-1']={role='runner',tier=1,chassis='biter',slots=1,evolution=0}}}}}
+local fielded={['swarm-1']=true,['runner-1']=true}
+package.loaded['campaign.brood_technology']={allowed=function() return fielded end,kept=function() return fielded end}
 prototypes.entity['small-biter'].speed=.2
 prototypes.entity['big-biter']={speed=.15}
 storage.fed_compatibility=require('compat.rules').describe(script.active_mods,{})
