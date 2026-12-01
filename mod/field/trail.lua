@@ -463,13 +463,6 @@ function trail.find_weak_point(list,w)
   end
 end
 
--- A weak point found covered is closed: the list forgets the stretch.
-function trail.close_weak_point(list,p)
-  for i=#list,1,-1 do
-    if list[i].span>0 and dist2(list[i].position,p)<span_min^2 then table.remove(list,i) end
-  end
-end
-
 -- When the scout's anchor moves on to another seen turret, the line between
 -- the two is checked. A stretch of it at least 24 tiles long where no seen
 -- turret's reach comes within 8 tiles, between the two turrets' cover and
