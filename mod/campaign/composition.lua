@@ -27,9 +27,13 @@
 -- * The menu: the three best-ranked offered presets besides the nests' mix
 --   that the swarm may field now, plus the nests' mix, in rank order, each
 --   labelled with its witnessed reason. A preset can be fielded while one of
---   its roles has a role-tier the evolution unlocks and every hostile force
---   can counter (tech.allowed). Ids are mix:<base>:<preset>; the default is
+--   its roles has a fielded tier. Ids are mix:<base>:<preset>; the default is
 --   the first option.
+-- * A role's fielded tier is its highest tier the swarm may hatch now: a
+--   Director role unit while the fairness rule fields its role-tier
+--   (tech.allowed: the evolution unlock, tier 5 only on Nightmare, a counter
+--   for every hostile force), a vanilla unit (the normal spitter's tiers 1-4)
+--   once the evolution unlocks it, as nests hatch it.
 local trials=require('campaign.brood_trials')
 local deaths=require('campaign.death_memory')
 local targets=require('campaign.wave_targets')
@@ -192,20 +196,33 @@ local function label(preset,p)
   return preset.name..': '..reasons[preset.id](p)..' at the '..p.heading..' approach'
 end
 
--- The roles of which the swarm may field a role-tier now.
-local function fieldable_roles()
-  local allowed=tech.allowed(game.forces.enemy)
-  local roles={}
-  for _,name in ipairs(units.names()) do
-    local branch=units.branch(name)
-    if branch and allowed[branch] then roles[units.row(name).role]=true end
+-- The unit of each role's fielded tier, looked up once per role.
+local function fielded_tiers()
+  local enemy=game.forces.enemy
+  local allowed=tech.allowed(enemy)
+  local evolution=enemy.get_evolution_factor(game.surfaces.nauvis)
+  local found={}
+  return function(role)
+    if found[role]==nil then
+      found[role]=false
+      for tier=5,1,-1 do
+        local name,row=units.tier(role,tier)
+        local branch=name and units.branch(name)
+        local fielded
+        if branch then fielded=allowed[branch]==true else fielded=row~=nil and evolution>=row.evolution end
+        if fielded then
+          found[role]=name
+          break
+        end
+      end
+    end
+    return found[role] or nil
   end
-  return roles
 end
 
-local function fieldable(preset,roles)
+local function fieldable(preset,tier_of)
   for role in pairs(preset.shares) do
-    if roles[role] then return true end
+    if tier_of(role) then return true end
   end
   return false
 end
@@ -219,13 +236,13 @@ function composition.options(s,base,tick)
   local target=home and targets.candidates(s,base,tick)[1]
   local picture=target and draw(s,base,home,target,tick)
   local ranked=picture and composition.ranked(s,base,target.sector,picture,tick) or {NESTS}
-  local options,others,roles={},0,nil
+  local options,others,tier_of={},0,nil
   for _,id in ipairs(ranked) do
     local preset=composition.PRESETS[order[id]]
     local offer=id==NESTS
     if not offer and others<MENU then
-      roles=roles or fieldable_roles()
-      offer=fieldable(preset,roles)
+      tier_of=tier_of or fielded_tiers()
+      offer=fieldable(preset,tier_of)
       if offer then others=others+1 end
     end
     if offer then options[#options+1]={id='mix:'..base..':'..id,preset=id,label=label(preset,picture)} end
