@@ -202,6 +202,16 @@ do
     "no unit of the siege line fits 2 credits")
   equal(storage.fed_director.credits,2,"a clutch that did not start paid nothing")
   equal(storage.fed_brood.assault_jobs[next_nest],nil,"nor was it queued")
+  -- A clutch the bank refuses to charge never starts, whatever its
+  -- credits: a price outside whole credits is refused by the bank.
+  reset()
+  local price=units.price
+  units.price=function() return 1.5 end
+  equal(brood.start_assault(spawner(),1,0,rules,7,nil,100000,composition.clutch("flood")),0,
+    "a clutch the bank refused started")
+  units.price=price
+  equal(storage.fed_director.credits,200,"a refused clutch paid")
+  equal(storage.fed_brood.assault_jobs[next_nest],nil,"a refused clutch was queued")
 end
 print("PASS the bank pays the sum of the prices and bounds the clutch")
 

@@ -407,7 +407,6 @@ function brood.start_assault(nest,count,tick,rules,id,nursery,by,mix)
   local each=cooldown.min+(cooldown.max-cooldown.min)*evolution
   count=math.min(count,brood.assault_room(nest,nursery),math.floor((by-tick)/each))
   if count<1 or not director then return 0 end
-  budget.advance(director,rules,tick,storage.fed_combat)
   mix=mix or spawn_mix(nest)
   for n=count,1,-1 do
     local list=split(mix,n)
@@ -417,8 +416,7 @@ function brood.start_assault(nest,count,tick,rules,id,nursery,by,mix)
       prices[i]=units.price(name)
       cost=cost+prices[i]
     end
-    if cost<=director.credits then
-      budget.spend_brood(director,cost,tick,rules)
+    if budget.spend_brood(director,cost,tick,rules) then
       local due=tick+math.ceil(n*each)
       s.spent=s.spent+cost
       s.assault_jobs[nest.unit_number]={nest=nest,units=list,prices=prices,remaining=n,due=due,expires=due+1800,assault=id}
