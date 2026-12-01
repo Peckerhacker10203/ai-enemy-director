@@ -45,14 +45,21 @@
 --   prior from its prototype's attack with the first ammunition of its
 --   category by name. It fires while the walk is inside its own reach, and
 --   on, while it covers the corridor, until it dies in focus order (a turret
---   outside the set until the set is dead). A prior is known only when it
---   comes from instant or projectile damage of the turret's own ammunition,
---   or of the first magazine of an ammo turret: the runtime does not expose
---   a beam, stream or chain reliably (laser, Tesla, the flamethrower's
---   fluid fire), and the first ammunition of a fluid or electric turret's
---   category is a handheld weapon's. A turret firing on the wave with an
---   unknown prior and no observed rate makes the estimate prior_known=false
---   with a win chance of 0: an unknown never raises it.
+--   outside the set until the set is dead).
+-- * Priors. A turret that carries its own ammunition (the laser's beam,
+--   the flamethrower's stream, the Tesla's chain) takes its prior from the
+--   fed-turret-priors mod-data, which the data stage builds from data.raw
+--   (turret_priors), times the strongest damage bonus a force hostile to
+--   the enemy holds for that turret and its ammo category (LuaForce turret
+--   attack and ammo damage modifiers). Quality is ignored: the prior is the
+--   normal quality's. Any other prior is known only when it comes from
+--   instant, projectile or artillery damage of the turret's own
+--   ammunition, or of the first magazine of an ammo turret: the runtime
+--   does not expose a beam, stream or chain reliably, and the first
+--   ammunition of a fluid or electric turret's category is a handheld
+--   weapon's. A turret firing on the wave with an unknown prior and no
+--   observed rate makes the estimate prior_known=false with a win chance of
+--   0: an unknown never raises it.
 -- * A sighting whose prototype a removed mod took away stands for nothing:
 --   it dies at once and deals no damage.
 -- * Win chance: the share of the wave's slots alive when the set is dead.
@@ -311,6 +318,43 @@ local function attack_of(name,proto)
   return result or nil
 end
 
+-- The data-stage priors of turrets that carry their own ammunition, by
+-- name; prototypes never change while a map runs, so the table is read once.
+local table_priors
+local function prior_row(name)
+  if table_priors==nil then
+    local entry=prototypes.mod_data['fed-turret-priors']
+    table_priors=entry and entry.data.turrets or false
+  end
+  return table_priors and table_priors[name]
+end
+
+-- The strongest damage bonus a force hostile to the enemy holds for the
+-- turret and the ammo category: (1 + ammo damage modifier) x (1 + turret
+-- attack modifier); 1 without such a force.
+local function bonus(name,category)
+  local enemy,neutral=game.forces.enemy,game.forces.neutral
+  local best
+  for _,force in pairs(game.forces) do
+    if force~=enemy and force~=neutral and not enemy.get_friend(force) and not enemy.get_cease_fire(force) then
+      local f=(1+(category and force.get_ammo_damage_modifier(category) or 0))*(1+force.get_turret_attack_modifier(name))
+      if not best or f>best then best=f end
+    end
+  end
+  return best or 1
+end
+
+-- A seen turret's attack: its data-stage prior times the hostile bonus,
+-- else its prototype's.
+local function turret_attack(name,proto)
+  local row=prior_row(name)
+  if not row then return attack_of(name,proto) end
+  local factor=bonus(name,row.category)
+  local hits={}
+  for i,hit in ipairs(row.hits) do hits[i]={amount=hit.amount*factor,type=hit.type} end
+  return {hits=hits,cooldown=row.cooldown,prior_known=true}
+end
+
 -- A member's attack: a spitter's damage modifier as acid, else its
 -- prototype's.
 local function member_attack(unit)
@@ -450,7 +494,7 @@ function order.estimate(s,wave,corridor,set,tick)
   for _,t in ipairs(seen) do
     local proto=prototypes.entity[t.name]
     if proto then
-      local a=attack_of(t.name,proto)
+      local a=turret_attack(t.name,proto)
       local hits=a and a.hits or {}
       local fire=order.exposed_length({t},corridor.path)/pace+(dies[t.id] or (covered(t,list)>0 and killing or 0))
       local observed=rate(book,'fire',weapons.profile(proto,t.name,t.type).class)

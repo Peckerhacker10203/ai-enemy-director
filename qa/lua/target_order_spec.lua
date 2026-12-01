@@ -16,7 +16,14 @@ f.map.peaceful_mode=false
 f.enemy.get_evolution_factor=function() return 0 end
 table_size=function(t) local n=0 for _ in pairs(t) do n=n+1 end return n end
 script.register_on_object_destroyed=function(object) return object.unique_id end
-prototypes.mod_data={}
+-- The data stage's prior of the laser turret (turret_priors): 10 laser
+-- per beam shot times its damage modifier 2, every 40 ticks.
+prototypes.mod_data={['fed-turret-priors']={data={turrets={['laser-turret']={hits={{amount=20,type='laser'}},cooldown=40,
+  category='laser'}}}}}
+-- The player force's research bonuses for turrets and ammunition.
+local bonuses={turret={},ammo={}}
+f.player.get_turret_attack_modifier=function(name) return bonuses.turret[name] or 0 end
+f.player.get_ammo_damage_modifier=function(category) return bonuses.ammo[category] or 0 end
 
 -- A TriggerItem array that deals the damage on impact, as the runtime
 -- reports a prototype's actions.
@@ -44,6 +51,11 @@ prototypes.entity['test-beam']={name='test-beam',type='beam',attack_result=damag
 prototypes.entity['beam-turret']={name='beam-turret',type='electric-turret',
   attack_parameters={cooldown=40,damage_modifier=1,range=18,
     ammo_type={action={{type='direct',action_delivery={{type='beam',beam='test-beam'}}}}}},
+  get_max_health=function() return 480 end}
+-- The vanilla laser turret: its beam's damage is in the data-stage prior.
+prototypes.entity['laser-turret']={name='laser-turret',type='electric-turret',
+  attack_parameters={cooldown=40,damage_modifier=2,range=24,
+    ammo_type={action={{type='direct',action_delivery={{type='beam',beam='laser-beam'}}}}}},
   get_max_health=function() return 480 end}
 prototypes.entity['flame-turret']={name='flame-turret',type='fluid-turret',
   attack_parameters={cooldown=4,damage_modifier=1,ammo_categories={'flamethrower'},range=18},
@@ -401,3 +413,25 @@ do
   assert(order.protection({gun(1,0,0,18)},{edge},{},nil)[1]==0,'a target on the reach edge counted as covered')
 end
 print('PASS coverage keeps the boundary of trail.in_reach')
+
+-- Ruling T19-priors: a laser turret's damage comes from the data-stage
+-- prior table, known, times the strongest hostile force's turret and ammo
+-- damage bonus. 10 small biters walk 7.5 tiles in its reach (60 ticks) and
+-- kill it in 240 ticks: 5 s under its 20 laser every 40 ticks, 150
+-- damage, 1 dead, win 0.9; with +50 % laser ammo damage and +1/3 turret
+-- attack the bonus is 2, 300 damage, 3 dead, win 0.7.
+do
+  local corridor={path={{x=-100,y=0},{x=-50,y=0},{x=0,y=0}}}
+  local t={id=996,name='laser-turret',type='electric-turret',position={x=0,y=0},reach=7.5,seen=0}
+  reset(nil,{t})
+  local wave=wave_of(units(10))
+  local e=order.estimate(s,wave,corridor,{t},0)
+  assert(e.prior_known==true and e.damage_taken==150 and near(e.win,.9),
+    'the laser turret did not take its data-stage prior: '..tostring(e.damage_taken)..' '..tostring(e.win))
+  bonuses.ammo.laser,bonuses.turret['laser-turret']=0.5,1/3
+  e=order.estimate(s,wave,corridor,{t},0)
+  assert(near(e.damage_taken,300) and near(e.win,.7),'the hostile bonus did not scale the prior: '..e.damage_taken)
+  bonuses.ammo.laser,bonuses.turret['laser-turret']=nil,nil
+end
+print('PASS a laser turret takes its data-stage prior times the hostile damage bonus')
+
