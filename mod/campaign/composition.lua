@@ -10,7 +10,9 @@
 --     generic reading (compat.weapons); exposure is their number. Vanilla
 --     artillery covers no walk.
 --   - walls: a wall or gate seen at a current card of the sector.
---   - water: a water note of the sector (book.water, Task 28).
+--   - water: the book holds a water note under the sector: book.water =
+--     {[sector]={seen=tick}}, keyed by the target sector whose approach
+--     witnesses saw cross water (Task 28 files it).
 --   - deaths and kills: the sector's death memory, in all and by the damage
 --     type that killed.
 --   - heading: the compass direction of the approach, for the labels.
@@ -82,9 +84,7 @@ local function draw(s,base,home,target,tick)
     if walled(card) and card.seen<=tick and tick-card.seen<=targets.card_ticks
         and contacts.sector(card.position)==sector then p.walls=true end
   end
-  for _,note in ipairs(home.book.water or {}) do
-    if note.sector==sector then p.water=true end
-  end
+  p.water=home.book.water~=nil and home.book.water[sector]~=nil
   return p
 end
 

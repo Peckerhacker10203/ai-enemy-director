@@ -111,10 +111,11 @@ print('PASS the front picture holds only what the base witnessed on the approach
 
 -- Each preset's witnessed condition (5.5.2).
 do
-  -- Shore: water seen in the front's sector.
-  front{water={{position={x=150,y=0},sector=SECTOR,seen=40}}}
+  -- Shore: water filed for the front's sector (book.water is keyed by the
+  -- target sector whose approach crossed water).
+  front{water={[SECTOR]={seen=40}}}
   assert(offered()=='shore,flood,nests',offered())
-  front{water={{position={x=-150,y=0},sector=contacts.sector({x=-150,y=0}),seen=40}}}
+  front{water={[contacts.sector({x=-150,y=0})]={seen=40}}}
   assert(offered()=='flood,nests','water of another sector reached this front')
   -- Siege line: 3 or more seen turrets on the approach, or walls.
   front{defenses={gun(1,45),gun(2,70),gun(3,95)}}
@@ -164,7 +165,7 @@ print('PASS each preset is offered on its witnessed condition, the nests\' mix a
 -- presets plus the nests' mix, each labelled with its witnessed reason; the
 -- default is the top-ranked preset, which leads.
 do
-  front{walls=true,defenses={laser(1,100),flame(2,150)},water={{position={x=150,y=0},sector=SECTOR,seen=40}}}
+  front{walls=true,defenses={laser(1,100),flame(2,150)},water={[SECTOR]={seen=40}}}
   assert(offered()=='shore,siege-line,laser-shield,fire-shield,nests',offered())
   local options,default=composition.options(s,3,100)
   assert(ids(options)=='mix:3:shore,mix:3:siege-line,mix:3:laser-shield,mix:3:nests',ids(options))
@@ -178,7 +179,7 @@ do
   assert(ids(options)=='mix:3:laser-shield,mix:3:shore,mix:3:siege-line,mix:3:nests',ids(options))
   assert(default=='mix:3:laser-shield' and decisions.composition(s,3,120)=='laser-shield')
   -- Evidence of another front or another base is not this front's.
-  front{walls=true,defenses={laser(1,100),flame(2,150)},water={{position={x=150,y=0},sector=SECTOR,seen=40}}}
+  front{walls=true,defenses={laser(1,100),flame(2,150)},water={[SECTOR]={seen=40}}}
   assert(composition.record(s,3,'nauvis/9,9','laser-shield','success',100))
   s.bases[4]={id=4,anchor={x=0,y=0},surface=1,members={},book={cards={},defenses={}}}
   assert(composition.record(s,4,SECTOR,'fire-shield','success',100))
