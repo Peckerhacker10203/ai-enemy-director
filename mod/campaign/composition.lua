@@ -28,7 +28,7 @@
 --   that the swarm may field now, plus the nests' mix, in rank order, each
 --   labelled with its witnessed reason. A preset can be fielded while one of
 --   its roles has a fielded tier. Ids are mix:<base>:<preset>; the default is
---   the first option.
+--   the first option. Its front is the sector of the base's default target.
 -- * A role's fielded tier is its highest tier the swarm may hatch now: a
 --   Director role unit while the fairness rule fields its role-tier
 --   (tech.allowed: the evolution unlock, tier 5 only on Nightmare, a counter
@@ -231,13 +231,25 @@ local function fieldable(preset,tier_of)
   return false
 end
 
+-- The base's default target, which the composition menu is built for.
+local function front_target(s,base,tick)
+  local home=bases.get(s,base)
+  return home,home and targets.candidates(s,base,tick)[1]
+end
+
+-- The front the base's composition is chosen for now: the sector of its
+-- default target, nil without a witnessed target.
+function composition.front(s,base,tick)
+  local _,target=front_target(s,base,tick)
+  return target and target.sector
+end
+
 -- The composition menu of the base for its next wave, at the front of its
 -- default target: the options in rank order and the default option's id. A
 -- base without a witnessed target, or with no preset the swarm may field, is
 -- offered the nests' mix alone.
 function composition.options(s,base,tick)
-  local home=bases.get(s,base)
-  local target=home and targets.candidates(s,base,tick)[1]
+  local home,target=front_target(s,base,tick)
   local picture=target and draw(s,base,home,target,tick)
   local ranked=picture and composition.ranked(s,base,target.sector,picture,tick) or {NESTS}
   local options,others,tier_of={},0,nil

@@ -26,6 +26,13 @@
 --   account and no credit is spent twice. Only the units hatched for the
 --   clutch belong to it: stocked units of the same name standing at the nest
 --   at purchase stay out.
+-- * Trials (5.5.5): the clutch keeps the front its composition was chosen
+--   for (the menu's front), and so does the wave that takes it (mix_front).
+--   Such a wave records its composition's outcome there once: a failure
+--   when it is destroyed or regroups without a destroyed target, a success
+--   when it comes home after destroying one. A destroyed target is a turret
+--   its survivors saw gone (wave_notes). A wave without a chosen
+--   composition (the nests' mix by default) records nothing.
 -- * Hatched, the clutch's units form a group registered as a wave whose
 --   clutch field holds the tick it was bought and whose buyer field names the
 --   wave that bought it. It walks to the staging point of a staged wave of
@@ -159,7 +166,7 @@ local function buy(s,wave,tick,rules,last)
   end)
   local nursery=budget.scout_nursery(director,s,tick)
   local by=services.hold_deadline(rules,tick)
-  local clutch={preset=chosen,bought=tick,buyer=wave.id,due=tick,nests={}}
+  local clutch={preset=chosen,front=composition.front(s,wave.base,tick),bought=tick,buyer=wave.id,due=tick,nests={}}
   for _,n in ipairs(nests) do
     local each=heaviest(n,wave.base,mix)
     local want=each>0 and math.floor(gap/each) or 0
@@ -218,7 +225,7 @@ end
 -- the adopted wave whatever that wave's order, and the wave takes its mix.
 -- Called before the wave's first order.
 function cycle.on_adopted(s,wave,tick,rules)
-  wave.mix=NESTS
+  wave.mix,wave.mix_front=NESTS,nil
   if not wave.base then return end
   local row=state().bases[wave.base]
   if not row then return buy(s,wave,tick,rules,wave.slots) end
@@ -228,7 +235,7 @@ function cycle.on_adopted(s,wave,tick,rules)
     local list=hatched(clutch)
     if #list>0 then
       wave_services().take(wave,list)
-      wave.mix=clutch.preset
+      wave.mix,wave.mix_front=clutch.preset,clutch.front
     end
   end
 end
@@ -264,7 +271,7 @@ local function form(row,base_id,clutch,list,tick,rules)
   local group=first.surface.create_unit_group{position=first.position,force=first.force}
   for _,unit in ipairs(list) do group.add_member(unit) end
   local wave=services.register(group,base_id,tick)
-  wave.clutch,wave.buyer,wave.mix=clutch.bought,clutch.buyer,clutch.preset
+  wave.clutch,wave.buyer,wave.mix,wave.mix_front=clutch.bought,clutch.buyer,clutch.preset,clutch.front
   row.wave=wave.id
   funnel.count('clutch_waves',1)
   services.start(wave,tick,rules)
@@ -319,11 +326,30 @@ function cycle.retarget(s,wave,tick)
   return 'turned'
 end
 
--- A wave's outcome ('destroyed', 'regrouped' or 'done'); Task 23 feeds it to
--- the composition trials.
+-- Whether the wave's survivors saw a turret of their notes gone.
+local function destroyed_target(wave)
+  for _,d in ipairs(wave.notes and wave.notes.defenses or {}) do
+    if d.destroyed then return true end
+  end
+  return false
+end
+
+-- A wave's outcome ('destroyed', 'regrouped' or 'done') is counted, and a
+-- wave with a chosen composition records its trial at that composition's
+-- front, once.
 function cycle.on_outcome(s,wave,outcome,tick)
   local outcomes=state().outcomes
   outcomes[outcome]=(outcomes[outcome] or 0)+1
+  local front=wave.mix_front
+  if not front then return end
+  local hit=destroyed_target(wave)
+  local trial
+  if outcome=='destroyed' or (outcome=='regrouped' and not hit) then trial='failure'
+  elseif outcome=='done' and hit then trial='success' end
+  if trial then
+    wave.mix_front=nil
+    composition.record(s,wave.base,front,wave.mix,trial,tick)
+  end
 end
 
 -- 0.20 saves: every in-flight assault ends with reason migrated. Their

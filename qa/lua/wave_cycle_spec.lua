@@ -389,6 +389,7 @@ do
   local trail=gathered(tg,due+120)
   assert(trail.march and trail.phase=='dispatched','the wave did not march the trail')
   assert(trail.slots==10 and #tg.members==10 and trail.mix=='flood','the trail wave did not take the waiting clutch')
+  assert(trail.mix_front==contacts.sector({x=200,y=0}),'the wave did not take the front the clutch was chosen for')
   for _,u in ipairs(tg.members) do assert(u.commandable.parent_group==tg) end
   assert(asked==2 and eggs()==2,'the trail wave\'s dispatch did not buy the next clutch')
 end
@@ -676,6 +677,66 @@ do
   assert(waves.status().cycle.outcomes.done==1,'a wave back home was not reported')
 end
 print('PASS a destroyed, regrouped or returned wave reports its outcome to the cycle')
+
+-- Trials (5.5.5): a wave that carries a chosen composition records its
+-- outcome once, at the front the composition was chosen for (the menu's
+-- front at purchase), whatever the wave's later target: a failure when it is
+-- destroyed or regroups without a destroyed target, a success when it comes
+-- home after destroying one. A wave with the nests' mix by default records
+-- nothing.
+do
+  reset()
+  local trials=require('campaign.brood_trials')
+  local wave_notes=require('campaign.wave_notes')
+  storage.fed_brood_trials=nil
+  local front=contacts.sector({x=200,y=0})
+  local a=gathered(vanilla(5,0,5),0)
+  assert(storage.fed_cycle.bases[base.id].clutch.front==front,'the clutch did not keep the front it was chosen for')
+  local due=storage.fed_brood.assault_jobs[home.unit_number].due
+  for tick=60,due+60,60 do minute(tick) end
+  local cw=assert(clutch_waves()[1])
+  assert(cw.mix=='flood' and cw.mix_front==front,'the clutch wave does not carry its composition and front')
+  -- The base's default target now lies in another sector.
+  base.book.cards={card(66,0,-200)}
+  local other=contacts.sector({x=0,y=-200})
+  local function evidence(sector,tick) return trials.evidence(base.id,sector,tick) end
+  cycle.on_outcome(s,a,'destroyed',due+100)
+  assert(evidence(front,due+100).samples==0,'a wave with the nests\' mix by default recorded a trial')
+  -- Regrouped after its survivors saw a turret gone: no trial yet.
+  wave_notes.of(cw).defenses[1]={id=1,name='gun-turret',type='ammo-turret',position={x=180,y=0},reach=18,seen=0,
+    destroyed=due+90}
+  cycle.on_outcome(s,cw,'regrouped',due+100)
+  assert(evidence(front,due+100).samples==0,'a regroup after a destroyed target recorded a trial')
+  -- Destroyed later: a failure, at the menu front, once.
+  for _,u in ipairs(cw.group.members) do
+    u.valid=false
+    waves.entity_died{entity=u,damage_type={name='bullet'},tick=due+110}
+  end
+  waves.poll(due+120,{})
+  local e=evidence(front,due+120)
+  assert(not waves.state().records[cw.id] and e.samples==1 and e.failures.flood==1,'the destroyed clutch wave recorded no failure')
+  assert(evidence(other,due+120).samples==0,'the trial went to the wave\'s later target')
+  cycle.on_outcome(s,cw,'destroyed',due+130)
+  assert(evidence(front,due+130).samples==1,'a wave recorded its trial twice')
+  -- Back home after destroying a target: a success; without one, nothing.
+  local function carrier(hit)
+    local w={base=base.id,mix='flood',mix_front=front}
+    -- A turret seen standing, and one seen gone after a hit.
+    wave_notes.of(w).defenses[1]={id=2,seen=due}
+    if hit then wave_notes.of(w).defenses[2]={id=3,seen=due,destroyed=due} end
+    return w
+  end
+  cycle.on_outcome(s,carrier(false),'done',due+140)
+  assert(evidence(front,due+140).samples==1,'a wave home without a destroyed target recorded a trial')
+  cycle.on_outcome(s,carrier(true),'done',due+150)
+  e=evidence(front,due+150)
+  assert(e.samples==2 and e.successes.flood==1,'a wave home after destroying a target recorded no success')
+  -- Regrouped without a destroyed target: a failure.
+  cycle.on_outcome(s,carrier(false),'regrouped',due+160)
+  e=evidence(front,due+160)
+  assert(e.samples==3 and e.failures.flood==2 and e.streaks.flood==1,'a regroup without a destroyed target recorded no failure')
+end
+print('PASS a wave with a chosen composition records its trial once at the front it was chosen for')
 
 -- A 0.20 save with in-flight assaults: each ends with reason migrated, the
 -- card windows they held open close, no credit stays booked or reserved, and
