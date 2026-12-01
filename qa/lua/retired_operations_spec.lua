@@ -317,8 +317,7 @@ do
   local credits=storage.fed_director.credits
   local take=session.take
   session.take=function(role) if role=='operation' then session.take=take return 'research-stagger' end end
-  planner.model_operation(budget.offer(storage.fed_director,budget.rules{difficulty='hard',experience=true},180,0,false),180,
-    {brain='off',difficulty='hard'})
+  planner.model_operation(offer,180,{brain='off',difficulty='medium'})
   session.take=take
   assert(storage.fed_director.credits==credits and require('campaign.brood').status(nil,nil,180).queued==0,
     'the answer to a retired brood purchase bought it')
