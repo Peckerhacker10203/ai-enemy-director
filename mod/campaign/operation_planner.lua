@@ -15,6 +15,10 @@ local planner = {}
 local origin_reports=require('field.origin_reports')
 local funnel=require('field.funnel')
 
+-- The intents a plan question offers: the reserve, and the route test and
+-- supply check of a drafted probe or survey.
+local INTENTS={reserve=true,['test-route']=true,['verify-supply']=true}
+
 -- Every attack is a commanded wave (spec 5.2.12). The planner offers
 -- defense, reconnaissance, colony jobs and scout breeding; it never
 -- recruits idle units for an attack.
@@ -319,12 +323,15 @@ function planner.model_operation(offer,tick,options,gate)
   local plan=session.take("plan","front",tick)
   if plan and link.plan_sector and not (link.plan and link.plan.stage) then
     local subject=link.plan_purchases and link.plan_purchases[plan]
-    if not (plan=='test-route' or plan=='verify-supply') or (subject and subject.condition and
-        offer and tick<subject.deadline and not engagements.has_alarm(tick) and eligible(s,subject.condition,offer,tick)) then
+    -- Only an intent this planner offers becomes a plan: a 0.20 request
+    -- still open after migration offered retired ones.
+    local route=plan=='test-route' or plan=='verify-supply'
+    if INTENTS[plan] and (not route or (subject and subject.condition and
+        offer and tick<subject.deadline and not engagements.has_alarm(tick) and eligible(s,subject.condition,offer,tick))) then
       directives.accept(link,plan,storage.fed_generation,tick,subject and subject.area or link.plan_sector,subject,'mother-brain',plan_request)
       session.applied("plan")
     end
-    link.plan_purchases=nil
+    link.plan_sector,link.plan_purchases=nil,nil
   end
   local chosen=session.take("operation","front",tick)
   if chosen then

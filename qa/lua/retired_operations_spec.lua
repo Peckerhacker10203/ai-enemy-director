@@ -328,6 +328,38 @@ do
 end
 print('PASS a 0.20 menu or draft holding a brood purchase for a lead is dropped in migration')
 
+-- A 0.20 plan request still open after migration: its answer names an
+-- intent the planner no longer offers. The planner installs no plan from
+-- it, so a chosen probe can still start a route test, and the request's
+-- sector and purchases go with the answer.
+do
+  for _,answer in ipairs{'research-stagger','save:4','pressure'} do
+    reset()
+    local link=storage.fed_link
+    link.plan_sector='nauvis/0,0'
+    link.plan_purchases={[answer]={area='nauvis/0,0',source='brood'}}
+    local take=session.take
+    session.take=function(role)
+      if role=='plan' then return answer end
+    end
+    planner.model_operation(offer,180,{brain='off',difficulty='medium'})
+    session.take=take
+    assert(link.plan==nil,'the 0.20 plan answer '..answer..' installed a plan')
+    assert(link.plan_sector==nil and link.plan_purchases==nil,'the 0.20 plan request kept its sector or purchases')
+  end
+  -- The planner's own reserve intent still installs its plan.
+  reset()
+  local link=storage.fed_link
+  link.plan_sector,link.plan_purchases='nauvis/0,0',{}
+  local take=session.take
+  session.take=function(role) if role=='plan' then return 'reserve' end end
+  storage.fed_director.credits=20
+  planner.model_operation(offer,180,{brain='off',difficulty='medium'})
+  session.take=take
+  assert(link.plan and link.plan.id=='reserve','the reserve answer installed no plan')
+end
+print('PASS a 0.20 plan answer naming a retired intent installs no plan')
+
 -- The path check through a wall opening stays for the breach push
 -- (corridor.validated, F8): a path inside the witness's sight that crosses
 -- the wall line once through the aperture and ends at the stage point is
