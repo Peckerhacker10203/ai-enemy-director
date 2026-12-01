@@ -281,8 +281,11 @@ do
   assert(clutch.phase=='holding' and asked==1,'the clutch went before its hold window ended')
   minute(ready+3600)
   local c=clutch.group.command
-  assert(clutch.phase=='dispatched' and c.type==defines.command.compound,'the clutch did not go alone')
-  assert(c.commands[1].type==defines.command.go_to_location and c.commands[2].type==defines.command.attack_area,
+  -- Its default plan (5.2.14): the seen turret covers the goal, so it walks
+  -- to its corridor's staging point first and ends at the goal.
+  local last=clutch.steps[#clutch.steps]
+  assert(clutch.phase=='dispatched' and c.type==defines.command.go_to_location,'the clutch did not go alone')
+  assert(c.destination.x==clutch.corridor.staging.x and last.type=='attack_area' and last.destination.x==200,
     'the clutch did not go through its staging point to the goal')
   assert(asked==2 and eggs()>0,'the clutch\'s dispatch did not buy the next clutch')
   assert(waves.status().cycle.alone==1,'the lone clutch was not counted')

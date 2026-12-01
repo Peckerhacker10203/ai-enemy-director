@@ -1,0 +1,458 @@
+-- Focus fire, the plan default, the repair abort and the re-plan (spec
+-- 5.2.14 points 4-7): a wave kills the seen turrets covering its way one by
+-- one with per-entity attacks (distraction none), then strikes its
+-- objective and razes the rest; it suppresses only when that pays, aborts
+-- when repair outpaces its damage, and re-plans on a newly seen turret at
+-- most once per 120 ticks, keeping its corridor.
+package.path='mod/?.lua;'..package.path
+local f=dofile('qa/lua/front_fixture.lua')()
+settings={global={}}
+data={extend=function(_,rows) for _,row in ipairs(rows) do settings.global[row.name]={value=row.default_value} end end}
+dofile('mod/settings.lua')
+storage.enemy_director={enabled=true,recruitment='free-units',surface_scope='nauvis',admin_profiles=false,initialized_tick=0}
+storage.fed_host_options={['fed-brain-profile']='off',['fed-brain-images']=false}
+defines.behavior_result={fail=1,success=2,deleted=3}
+defines.group_state={gathering=0,moving=1,attacking_distraction=2,attacking_target=3,finished=4}
+defines.compound_command={return_last=2}
+f.enemy.name,f.player.name='enemy','player'
+f.enemy.get_evolution_factor=function() return 0 end
+f.map.peaceful_mode=false
+f.map.get_pollution=function() return 0 end
+table_size=function(t) local n=0 for _ in pairs(t) do n=n+1 end return n end
+script.register_on_object_destroyed=function(object) return object.unique_id end
+prototypes.mod_data={}
+
+local function damage(amount,kind)
+  return {{type='direct',action_delivery={{type='instant',target_effects={{type='damage',damage={amount=amount,type=kind}}}}}}}
+end
+-- The bullet magazine: 5 physical per shot, the gun turret's prior.
+prototypes.item={['firearm-magazine']={ammo_category={name='bullet'},
+  get_ammo_type=function() return {action=damage(5,'physical'),range_modifier=1} end}}
+prototypes.get_item_filtered=function() return prototypes.item end
+local function turret_prototype(name,health,cooldown,own)
+  prototypes.entity[name]={name=name,type='ammo-turret',get_max_health=function() return health end,
+    attack_parameters={cooldown=cooldown,damage_modifier=1,ammo_categories={'bullet'},range=18,min_range=0,turn_range=1,
+      ammo_type=own and {action=damage(own,'physical')}}}
+end
+turret_prototype('gun-turret',480,6)
+turret_prototype('light-turret',240,6)
+-- A turret no wave of this spec survives: 400 per shot every 6 ticks.
+turret_prototype('heavy-turret',480,6,400)
+
+-- The turrets standing in this world, by unit number.
+local live={}
+game.get_entity_by_unit_number=function(id) return live[id] end
+
+local waves=require('campaign.waves')
+local order=require('campaign.target_order')
+local engagements=require('field.engagements')
+local bases=require('field.bases')
+local contacts=require('field.contact_map')
+local notes=require('campaign.wave_notes')
+local weapons=require('compat.weapons')
+local s=engagements.state()
+
+local home=f.entity('unit-spawner','biter-spawner',0,0,f.enemy)
+s.nests[1]={id=home.unit_number,nest=home}
+s.index[home.unit_number]=1
+bases.migrate(s)
+local base=bases.of(s,home)
+
+-- A member bites 60 physical every 30 ticks (120 per second) and has 300
+-- health.
+local function units(x,y,count)
+  local list={}
+  for i=1,count do
+    local u=f.entity('unit','small-biter',x,y,f.enemy)
+    u.health,u.commandable=300,{}
+    u.prototype.speed=.25
+    u.prototype.attack_parameters={cooldown=30,damage_modifier=1,ammo_type={action=damage(60,'physical')}}
+    list[i]=u
+  end
+  return list
+end
+local next_group=900
+local function vanilla(x,y,count)
+  next_group=next_group+1
+  local g={unique_id=next_group,valid=true,is_unit_group=true,is_script_driven=false,force=f.enemy,surface=f.map,
+    position={x=x,y=y},command={type=defines.command.attack_area},state=defines.group_state.moving,members=units(x,y,count),log={}}
+  g.set_command=function(c) assert(g.valid,'a command for an invalid group') g.command=c g.log[#g.log+1]=c end
+  g.destroy=function()
+    for _,u in ipairs(g.members) do u.commandable.parent_group=nil end
+    g.valid,g.members=false,{}
+  end
+  g.add_member=function(u)
+    local old=u.commandable.parent_group
+    if old then
+      for i,e in ipairs(old.members) do if e==u then table.remove(old.members,i) break end end
+    end
+    u.commandable.parent_group=g
+    g.members[#g.members+1]=u
+  end
+  for _,u in ipairs(g.members) do u.commandable.parent_group=g end
+  return g
+end
+local function move(g,p)
+  g.position={x=p.x,y=p.y}
+  for _,u in ipairs(g.members) do u.position={x=p.x,y=p.y} end
+end
+local function gathered(g,tick)
+  game.tick=tick
+  waves.on_gathered{group=g,tick=tick}
+  return waves.state().records[g.unique_id]
+end
+local function complete(g,tick,result)
+  local before=#g.log
+  g.command=nil
+  game.tick=tick
+  waves.on_command_completed{unit_number=g.unique_id,result=defines.behavior_result[result or 'success'],tick=tick}
+  -- Binding rule: one next order in the same event.
+  assert(#g.log==before+1 and g.command,'a completion did not give exactly one order')
+end
+local function arrive(g,tick)
+  local c=g.command
+  if c.type==defines.command.compound then c=c.commands[#c.commands] end
+  if c.destination then move(g,c.destination) end
+  complete(g,tick)
+end
+local function card(id,x,y,rank,name)
+  return {id=id,name=name or 'assembling-machine-1',kind='assembling-machine',position={x=x,y=y},seen=0,purpose_rank=rank}
+end
+-- A seen turret: a book sighting, standing in the world unless dead.
+local function turret(id,name,x,y,health)
+  live[id]={unit_number=id,name=name,type='ammo-turret',valid=true,position={x=x,y=y},health=health or 480,
+    prototype=prototypes.entity[name]}
+  return {id=id,name=name,type='ammo-turret',position={x=x,y=y},reach=18,seen=0}
+end
+local function book(cards,defenses)
+  base.book.cards,base.book.defenses,base.book.deaths,base.book.weak_points,base.book.breaches=cards,defenses or {},{},nil,nil
+  base.book.repair,base.book.fire=nil,nil
+end
+local function reset()
+  waves.dissolve_all('disabled')
+  live={}
+end
+local function finite(value,path,seen)
+  seen=seen or {}
+  if type(value)=='number' then
+    assert(value==value and value~=math.huge and value~=-math.huge,'a non-finite number at '..path)
+  elseif type(value)=='table' and not seen[value] then
+    seen[value]=true
+    for k,v in pairs(value) do finite(v,path..'.'..tostring(k),seen) end
+  end
+end
+local function by_id(options)
+  local out={}
+  for _,o in ipairs(options) do out[o.id]=o end
+  return out
+end
+
+-- The outpost of case 1: the objective (rank 3) at 200,0 and the cards to
+-- raze around it, whose sectors cost the base heavy losses, so the wave
+-- aims at the objective. Three turrets cover the objective: a light turret
+-- (240 health) and two gun turrets; the one at 215,8 also covers the card
+-- at 230,0, so it protects more.
+local function outpost()
+  book({card(50,200,0,3),card(53,230,0,5),card(54,240,4,5),card(52,200,40,5),card(51,160,0,5),card(55,180,-50,2),
+    card(56,212,5,1),card(57,300,0,5)},
+    {turret(30,'light-turret',190,-12,240),turret(20,'gun-turret',215,8),turret(10,'gun-turret',188,10)})
+  local own=contacts.sector({x=200,y=0})
+  for _,c in ipairs(base.book.cards) do
+    local sector=contacts.sector(c.position)
+    if sector~=own then base.book.deaths[sector]={count=20,tick=0,by_type={}} end
+  end
+end
+
+-- Point 5 and point 7: the suppress option kills the set one by one in
+-- focus order (shortest time to kill, then the higher protection value,
+-- then the lower unit number) with per-entity attacks, distraction none,
+-- then strikes the objective (attack_area, radius 16, by_enemy) and razes
+-- the rest by purpose rank, then distance, then the lower id. It is the
+-- default: the highest destroyed value with a high win chance, ties to the
+-- less time under fire, then menu order.
+do
+  reset()
+  outpost()
+  local g=vanilla(5,0,10)
+  local wave=gathered(g,0)
+  arrive(g,300)
+  assert(wave.phase=='holding' and wave.plan=='suppress','the default plan is not the suppression: '..tostring(wave.plan))
+  local options,default=order.options(s,wave,300)
+  local ids=by_id(options)
+  local suppress,direct=ids['plan:'..wave.id..':suppress'],ids['plan:'..wave.id..':direct']
+  assert(#options==2 and suppress and direct and default==suppress.id,'the menu is not suppress and direct with suppress first')
+  assert(table.concat(suppress.estimate.focus,',')=='30,20,10','the focus order is '..table.concat(suppress.estimate.focus,','))
+  assert(suppress.band=='high' and suppress.destroyed_value==6 and direct.destroyed_value==6,'the objective is not worth 6')
+  local expected=string.format('Suppress 1 light turret and 2 gun turrets, then the objective · %d s under fire · value 6 · win high',
+    math.floor(suppress.time_under_fire/60+.5))
+  assert(suppress.label==expected,'the label reads '..suppress.label)
+  assert(direct.label:find('^Strike the objective directly · %d+ s under fire · value 6 · win '),direct.label)
+  -- The direct strike lets every turret of the set fire until the last dies.
+  assert(direct.estimate.damage_taken>suppress.estimate.damage_taken,'an unfocused strike took no more fire')
+  local steps=suppress.steps
+  assert(steps[1].type=='go_to' and steps[1].destination.x==wave.corridor.staging.x and steps[1].distraction=='by_damage'
+    and steps[1].radius==8,'the plan does not start at the corridor staging point')
+  for i,id in ipairs{30,20,10} do
+    local step=steps[1+i]
+    assert(step.type=='attack' and step.target_id==id and step.distraction=='none','focus step '..i..' is wrong')
+  end
+  local strike=steps[5]
+  assert(strike.type=='attack_area' and strike.destination.x==200 and strike.radius==16 and strike.distraction=='by_enemy')
+  -- Razing: rank 5 at 30 tiles, the two rank-5 cards at 40 tiles by id
+  -- (51 before 52), then rank 2; 240,4 lies within 16 of 230,0, 212,5
+  -- inside the objective's attack and 300,0 beyond 64 tiles.
+  local razed={}
+  for i=6,#steps do razed[#razed+1]=steps[i].destination.x..','..steps[i].destination.y end
+  assert(table.concat(razed,';')=='230,0;160,0;200,40;180,-50','the razing order is '..table.concat(razed,';'))
+  for i=6,#steps do assert(steps[i].type=='attack_area' and steps[i].radius==16 and steps[i].distraction=='by_enemy') end
+  finite(wave.corridor,'corridor')
+  finite(options,'options')
+end
+print('PASS the suppression kills the covering turrets one by one, then strikes the objective and razes the rest')
+
+-- Point 5: each turret of the set dies in turn. The attack on a turret is
+-- the per-entity command on it; its death gives the next attack from the
+-- completion (success, or a failure once it no longer stands, without a
+-- retry), or from the poll within 15 ticks; a turret already gone is
+-- skipped.
+do
+  reset()
+  outpost()
+  local g=vanilla(5,0,10)
+  local wave=gathered(g,0)
+  arrive(g,300)
+  complete(g,3600)
+  assert(wave.phase=='dispatched' and g.command.type==defines.command.go_to_location)
+  arrive(g,3700)
+  assert(g.command.type==defines.command.attack and g.command.target==live[30]
+    and g.command.distraction==defines.distraction.none,'the first focus step is not the attack on the light turret')
+  assert(wave.focus and wave.focus.id==30)
+  live[30].valid=false
+  complete(g,3800)
+  assert(g.command.type==defines.command.attack and g.command.target==live[20],'the next turret was not attacked')
+  live[20].valid=false
+  complete(g,3900,'fail')
+  assert(g.command.type==defines.command.attack and g.command.target==live[10] and wave.retry==nil,
+    'a failed attack on a dead turret was retried')
+  live[10].valid=false
+  local before=#g.log
+  waves.poll(3915,{})
+  assert(#g.log==before+1 and g.command.type==defines.command.attack_area and g.command.destination.x==200
+    and wave.focus==nil,'the poll did not give the strike after the last turret died')
+  -- A plan whose first turret is gone when its turn comes skips it.
+  reset()
+  outpost()
+  local h=vanilla(5,0,10)
+  local other=gathered(h,0)
+  arrive(h,300)
+  complete(h,3600)
+  live[30]=nil
+  arrive(h,3700)
+  assert(h.command.type==defines.command.attack and h.command.target==live[20] and other.focus.id==20,
+    'a gone turret was not skipped')
+end
+print('PASS each covering turret dies in turn, from the completion or the poll')
+
+-- Repair abort: while the group attacks its target, a focused turret whose
+-- health has not fallen over 300 ticks makes the wave abort: it files the
+-- repair rate it saw (its damage per second plus the health regained),
+-- regroups to its staging point without fighting and holds there as a
+-- reserve for a merge. A fall, or a slot without the attack, starts the 300
+-- ticks again.
+do
+  reset()
+  outpost()
+  live[30].health=200
+  local g=vanilla(5,0,10)
+  local wave=gathered(g,0)
+  arrive(g,300)
+  complete(g,3600)
+  arrive(g,3700)
+  g.state=defines.group_state.attacking_target
+  waves.poll(4000,{})
+  live[30].health=190
+  waves.poll(4150,{})
+  waves.poll(4300,{})
+  assert(wave.phase=='dispatched' and wave.focus,'the wave aborted while the turret lost health')
+  g.state=defines.group_state.moving
+  waves.poll(4315,{})
+  g.state=defines.group_state.attacking_target
+  waves.poll(4450,{})
+  waves.poll(4600,{})
+  assert(wave.phase=='dispatched','a slot without the attack did not start the 300 ticks again')
+  live[30].health=220
+  local outcomes=waves.status().cycle.outcomes.regrouped or 0
+  waves.poll(4750,{})
+  assert(wave.phase=='regrouping' and wave.arrival=='reserve' and wave.focus==nil,'a repaired turret did not abort the suppression')
+  assert(g.command.type==defines.command.go_to_location and g.command.distraction==defines.distraction.none
+    and g.command.destination.x==wave.staging.x,'the wave did not regroup to its staging point')
+  local class=weapons.profile(prototypes.entity['light-turret'],'light-turret','ammo-turret').class
+  local filed=notes.of(wave).repair[class]
+  -- 10 members x 120 per second, plus 30 health regained over 300 ticks.
+  assert(filed and math.abs(filed.rate-1206)<1e-9 and filed.tick==4750,'the repair rate was not filed: '..tostring(filed and filed.rate))
+  assert(waves.status().cycle.outcomes.regrouped==outcomes+1,'the abort reported no outcome')
+  arrive(g,5000)
+  assert(wave.reserve and wave.phase=='holding','the wave does not hold as a reserve')
+end
+print('PASS a turret repaired faster than it falls aborts the suppression and files the repair rate')
+
+-- Point 6: a turret a member newly sees re-plans a wave on a focus plan at
+-- once, then at most once per 120 ticks; the wave keeps its corridor and
+-- only its focus steps change.
+do
+  reset()
+  outpost()
+  local seen_now={}
+  local observe=notes.observe
+  notes.observe=function(_,wave,tick)
+    local new=seen_now[wave.id]
+    seen_now[wave.id]=nil
+    local own=notes.of(wave)
+    own.scanned=tick
+    for _,d in ipairs(new or {}) do own.defenses[#own.defenses+1]=d end
+    return new or {}
+  end
+  local g=vanilla(5,0,10)
+  local wave=gathered(g,0)
+  arrive(g,300)
+  complete(g,3600)
+  arrive(g,3700)
+  local corridor,staging_x=wave.corridor,wave.corridor.staging.x
+  seen_now[wave.id]={turret(40,'light-turret',196,-14,240)}
+  local before=#g.log
+  waves.poll(3715,{})
+  local focus={}
+  for i=wave.step,#wave.steps do
+    if wave.steps[i].type=='attack' then focus[#focus+1]=wave.steps[i].target_id end
+  end
+  assert(table.concat(focus,',')=='30,40,20,10','the re-plan focus is '..table.concat(focus,','))
+  assert(wave.corridor==corridor and corridor.staging.x==staging_x,'the suppressing wave changed its corridor')
+  assert(#g.log==before+1 and g.command.target==live[30],'the running focus step was not given again')
+  seen_now[wave.id]={turret(41,'light-turret',196,14,240)}
+  waves.poll(3730,{})
+  for i=wave.step,#wave.steps do assert(wave.steps[i].target_id~=41,'a second re-plan came within 120 ticks') end
+  waves.poll(3834,{})
+  for i=wave.step,#wave.steps do assert(wave.steps[i].target_id~=41,'a second re-plan came within 120 ticks') end
+  waves.poll(3835,{})
+  local found=false
+  for i=wave.step,#wave.steps do found=found or wave.steps[i].target_id==41 end
+  assert(found,'the second new turret did not re-plan after 120 ticks')
+  finite(wave.corridor,'corridor')
+  notes.observe=observe
+end
+print('PASS a newly seen turret re-plans the focus at most once per 120 ticks on the same corridor')
+
+-- The default without a medium or high win chance: wait and merge while
+-- another wave of the base walks to the same staging point and the hold
+-- deadline is ahead; the waiting wave holds even at its target size. At the
+-- deadline it takes the default again, which no longer offers the merge.
+do
+  reset()
+  -- The objective lies under a turret no wave survives; a second card of
+  -- the base lies far off its reach, in a sector of heavy losses, so the
+  -- wave targets the covered card first.
+  local peripheral=card(70,0,300,1,'radar')
+  book({card(60,200,0,3),peripheral},{turret(61,'heavy-turret',190,0)})
+  base.book.deaths[contacts.sector(peripheral.position)]={count=20,tick=0,by_type={}}
+  local g=vanilla(5,0,12)
+  local wave=gathered(g,0)
+  local h=vanilla(5,0,3)
+  local other=gathered(h,10)
+  assert(other.phase=='staging' and other.target.card.id==60)
+  arrive(g,300)
+  local options,default=order.options(s,wave,300)
+  local merge=by_id(options)['plan:'..wave.id..':merge']
+  assert(merge and default==merge.id and #merge.steps==0 and merge.label=='Wait and merge · 55 s left',
+    'the default is not to wait and merge: '..tostring(default)..' '..tostring(merge and merge.label))
+  for _,o in ipairs(options) do
+    assert(o.kind=='merge' or o.band=='low','an option of '..o.kind..' is not low')
+  end
+  assert(wave.phase=='holding' and wave.merging,'the wave at its target size did not hold to merge')
+  waves.decide(1200,{difficulty='medium'})
+  assert(wave.phase=='holding','the wave waiting to merge went at its target size')
+  -- At the deadline the wave goes with the peripheral strike: the far card
+  -- no seen turret covers.
+  complete(g,3600)
+  assert(wave.phase=='dispatched' and not wave.merging and wave.plan=='peripheral' and wave.target.card.id==70,
+    'the wave did not strike the peripheral target at its deadline: '..tostring(wave.plan))
+  local last=wave.steps[#wave.steps]
+  assert(last.type=='attack_area' and last.destination.y==300 and last.radius==16,'the strike does not end at the peripheral card')
+end
+print('PASS without a winnable option the wave waits to merge while allowed, then strikes the peripheral target')
+
+-- The peripheral strike as the menu's default when no wave comes: offered
+-- as its own option, labelled with its target and estimate.
+do
+  reset()
+  local peripheral=card(70,0,300,1,'radar')
+  book({card(60,200,0,3),peripheral},{turret(61,'heavy-turret',190,0)})
+  base.book.deaths[contacts.sector(peripheral.position)]={count=20,tick=0,by_type={}}
+  local g=vanilla(5,0,12)
+  local wave=gathered(g,0)
+  local options,default=order.options(s,wave,100)
+  local strike=by_id(options)['plan:'..wave.id..':peripheral']
+  assert(strike and default==strike.id and #options<=4,'the peripheral strike is not the default')
+  assert(strike.label:find('^Strike the radar at 0,300 · %d+ s under fire · value 2 · win high'),strike.label)
+  -- A wave at its target size takes it as it reaches its staging point.
+  arrive(g,300)
+  assert(wave.phase=='dispatched' and wave.plan=='peripheral' and wave.target.card.id==70,'the wave did not take the strike')
+  -- With no other target either, the default is the option with the best
+  -- win chance: the wave still attacks.
+  reset()
+  book({card(60,200,0,3)},{turret(61,'heavy-turret',190,0)})
+  local lone=gathered(vanilla(5,0,12),0)
+  options,default=order.options(s,lone,100)
+  local best
+  for _,o in ipairs(options) do
+    assert(o.kind=='suppress' or o.kind=='direct','the menu offers '..o.kind)
+    if not best or o.estimate.win>best.estimate.win then best=o end
+  end
+  assert(default==best.id,'a wave with no winnable option did not take its best chance')
+end
+print('PASS the peripheral strike is the default when no option wins and no wave comes')
+
+-- The default is the highest destroyed value among the options with a
+-- medium or high win chance: a line of turrets no wave survives covers the
+-- approach, and the corridor through the filed gap meets only the one
+-- turret that covers the objective, killed first, then the gap, then the
+-- objective.
+do
+  reset()
+  local line={}
+  for i,y in ipairs{-60,-40,-20,0} do line[i]=turret(80+i,'heavy-turret',180,y) end
+  book({card(90,200,0,3)},line)
+  base.book.cards[1].weak_point={id='180,60',position={x=180,y=60},seen=0}
+  base.book.weak_points={{id='180,60',position={x=180,y=60},span=30,seen=0}}
+  local g=vanilla(5,0,12)
+  local wave=gathered(g,0)
+  local options,default=order.options(s,wave,100)
+  local ids=by_id(options)
+  local breach=ids['plan:'..wave.id..':breach:180,60']
+  assert(ids['plan:'..wave.id..':suppress'].band=='low' and ids['plan:'..wave.id..':direct'].band=='low')
+  assert(breach and default==breach.id and breach.band~='low' and breach.destroyed_value==6,
+    'the winnable breach is not the default: '..tostring(default))
+  assert(breach.label:find('^Breach at section 180,60 · %d+ s under fire · value 6 · win '),breach.label)
+  local steps=breach.steps
+  assert(steps[1].type=='go_to' and steps[2].type=='attack' and steps[2].target_id==84
+    and steps[3].type=='attack_area' and steps[3].destination.y==60 and steps[4].destination.x==200,
+    'the breach does not kill its turret, pass the gap, then strike')
+end
+print('PASS the default is the highest destroyed value with at least a medium win chance')
+
+-- A corridor through a filed weak point that no seen turret covers is one
+-- compound order through the weak point to the goal (5.2.5), then the
+-- razing.
+do
+  reset()
+  book({card(91,200,0,3)},{})
+  base.book.cards[1].weak_point={id='180,60',position={x=180,y=60},seen=0}
+  base.book.weak_points={{id='180,60',position={x=180,y=60},span=30,seen=0}}
+  local wave=gathered(vanilla(5,0,12),0)
+  local breach=by_id((order.options(s,wave,100)))['plan:'..wave.id..':breach:180,60']
+  assert(breach and #breach.corridor.set==0,'the open corridor through the gap is not offered')
+  local c=breach.steps[1]
+  assert(#breach.steps==1 and c.type=='compound' and c.commands[1].type=='go_to' and c.commands[2].type=='attack_area'
+    and c.commands[2].destination.y==60 and c.commands[3].destination.x==200,
+    'the open breach is not one compound order through the weak point')
+end
+print('PASS an open corridor through a filed weak point is one compound order')

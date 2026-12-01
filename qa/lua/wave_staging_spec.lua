@@ -177,14 +177,13 @@ print('PASS staging outside reach + 12; flanks only on standable ground and less
 
 -- A wave walks to its staging point, holds there below target size with a
 -- stop of 600 ticks renewed in every completion until its deadline, then
--- goes with one compound return_last order: go_to staging (by_damage, 8),
--- through the filed weak point (R86: never reaching into seen reach), then
--- attack_area at the goal (16, by_enemy).
+-- goes with its default plan (5.2.14): the seen turret covers the goal, so
+-- the wave walks to the staging point (by_damage, 8), kills the turret
+-- (attack, distraction none), then attacks the goal (attack_area, 16,
+-- by_enemy).
 do
   reset()
   book({card(31,200,0)},{gun(1,180,0)})
-  base.book.cards[1].weak_point={id='190,10',position={x=190,y=10},seen=0}
-  base.book.weak_points={{id='190,10',position={x=190,y=10},span=30,seen=0}}
   local g=vanilla(5,0,3)
   local wave=gathered(g,0)
   assert(wave.phase=='staging' and g.command.type==defines.command.go_to_location and g.command.destination.x==150)
@@ -195,20 +194,18 @@ do
     assert(wave.phase=='holding' and g.command.type==defines.command.stop and g.command.ticks_to_wait<=600,'the hold was not renewed')
   end
   complete(g,3600)
-  local c=g.command
+  local walk=g.command
   assert(wave.phase=='dispatched' and wave.dispatch_slots==3,'the wave did not go at its deadline with what it has')
-  assert(c.type==defines.command.compound and c.structure_type==defines.compound_command.return_last and #c.commands==3)
-  local walk,through,strike=c.commands[1],c.commands[2],c.commands[3]
   assert(walk.type==defines.command.go_to_location and walk.destination.x==150 and walk.radius==8
     and walk.distraction==defines.distraction.by_damage)
-  assert(through.type==defines.command.attack_area and through.destination.x==190 and through.radius==1)
-  assert(strike.type==defines.command.attack_area and strike.destination.x==200 and strike.radius==16
-    and strike.distraction==defines.distraction.by_enemy)
+  local kill,strike=wave.steps[wave.step+1],wave.steps[wave.step+2]
+  assert(kill.type=='attack' and kill.target_id==1 and kill.distraction=='none','the covering turret is not attacked first')
+  assert(strike.type=='attack_area' and strike.destination.x==200 and strike.radius==16 and strike.distraction=='by_enemy')
   -- A wave that reaches its staging point after its deadline goes at once.
   local late=vanilla(5,0,3)
   local tardy=gathered(late,0)
   arrive(late,3700)
-  assert(tardy.phase=='dispatched' and late.command.type==defines.command.compound,'a wave past its deadline held')
+  assert(tardy.phase=='dispatched' and late.command.type==defines.command.go_to_location,'a wave past its deadline held')
   -- The poll's decision at the deadline goes the same way.
   local h=vanilla(5,0,3)
   local held=gathered(h,0)
@@ -216,9 +213,9 @@ do
   waves.decide(3540,rules())
   assert(held.phase=='holding')
   waves.decide(3600,rules())
-  assert(held.phase=='dispatched' and h.command.type==defines.command.compound,'decide did not send the wave at its deadline')
+  assert(held.phase=='dispatched' and h.command.type==defines.command.go_to_location,'decide did not send the wave at its deadline')
 end
-print('PASS a wave holds at staging until its deadline and goes with one compound order')
+print('PASS a wave holds at staging until its deadline and goes with its default plan')
 
 -- A walk is cut into legs the wave walks in at most 3,000 ticks at its
 -- group pace, so no order outlives the 3,600-tick stale window.
@@ -561,7 +558,10 @@ do
   for tick=8615,3600+17985,15 do waves.poll(tick,{}) end
   assert(wave.phase=='dispatched' and wave.stale==0,'a wave under distraction was sent home')
   waves.poll(3600+18000,{})
-  assert(wave.stale==1 and wave.phase=='home','18,000 ticks without a completion did not give the next step')
+  -- The next step of its plan: the attack on the goal (the turret's attack
+  -- is skipped, since this world holds no turret entity).
+  assert(wave.stale==1 and wave.phase=='dispatched' and g.command.type==defines.command.attack_area,
+    '18,000 ticks without a completion did not give the next step')
 end
 print('PASS a fighting wave is not stale until 18,000 ticks without a completed order')
 
@@ -586,7 +586,8 @@ do
   for tick=9615,9600+3585,15 do waves.poll(tick,{}) end
   assert(wave.stale==0,'a wave went stale before 3,600 ticks after its last seen fight')
   waves.poll(9600+3600,{})
-  assert(wave.stale==1 and wave.phase=='home','3,600 ticks after the last seen fight the wave was not stale')
+  assert(wave.stale==1 and g.command.type==defines.command.attack_area,
+    '3,600 ticks after the last seen fight the wave was not stale')
 end
 print('PASS a seen fight refreshes the quiet clock; 3,600 ticks after the last one the wave is stale')
 

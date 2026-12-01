@@ -1,10 +1,13 @@
--- Target order estimates (spec 5.2.14 points 1-4): before it attacks, a
--- wave estimates from witnessed data and prototypes which seen turrets it
--- must kill and whether killing them first pays. Seen turrets are the base
--- book's defense sightings that no survivor saw destroyed (targets.seen);
--- a sighting covers a point inside its reach, which holds the quality's
--- range. Every estimate is plain arithmetic over ordered lists, so every
--- peer computes the same numbers.
+-- Target order estimates and the plan menu (spec 5.2.14): before it
+-- attacks, a wave estimates from witnessed data and prototypes which seen
+-- turrets it must kill and whether killing them first pays, and builds its
+-- plan options. Seen turrets are the base book's defense sightings that no
+-- survivor saw destroyed (targets.seen), less those the wave's own notes
+-- saw destroyed, plus those only its notes hold (order.seen); a sighting
+-- covers a point inside its reach, which holds the quality's range. Every
+-- estimate is plain arithmetic over ordered lists, so every peer computes
+-- the same numbers. The module gives no command: the plan steps come from
+-- the bound steps service (wave_orders).
 --
 -- * Samples. A corridor is sampled every 4 tiles along its path from the
 --   staging point (path[2]) to the objective (the last point), and on the
@@ -84,14 +87,18 @@
 -- * A wave's corridors are worked out again at once for another target,
 --   and for a changed set of seen turrets at most once per 120 ticks
 --   (wave.planned); otherwise the plan stands. A wave already suppressing
---   keeps the corridor it chose (Task 20).
+--   keeps the corridor it chose: its re-plan (point 6, order.refresh)
+--   works out only that corridor's protection, set and estimate again.
+-- * The plan menu (point 7, order.options) and its default: see there.
 --
 -- The walk inside seen reach (order.exposed_length) also measures any other
--- walk, such as a breach widening (Task 20).
+-- walk, such as a breach widening.
 --
--- A corridor is {kind="direct"|"left"|"right"|"weak", staging=, path=,
--- exposure=, weak_point={position, radius}, section=, protection=, set=,
--- estimate=, cost=}; weak_point and section only through a weak point.
+-- A corridor is {kind="direct"|"left"|"right"|"weak"|"peripheral",
+-- staging=, path=, exposure=, weak_point={position, radius}, section=,
+-- objective=, protection=, set=, estimate=, cost=}; weak_point and section
+-- only through a weak point, objective (the card) only for a peripheral
+-- strike, whose path runs straight from where the wave stands.
 local bases=require('field.bases')
 local trail=require('field.trail')
 local deadlines=require('field.deadlines')
@@ -100,10 +107,11 @@ local weapons=require('compat.weapons')
 local units=require('campaign.brood_units')
 local staging=require('campaign.wave_staging')
 local targets=require('campaign.wave_targets')
-local order={sample=4,objective_area=8,attack_radius=16,replan_ticks=120,high=0.6,medium=0.3,weak_corridors=4}
+local order={sample=4,objective_area=8,attack_radius=16,replan_ticks=120,high=0.6,medium=0.3,weak_corridors=4,
+  peripheral_targets=3}
 
 local SAMPLE,AREA,ATTACK_RADIUS,REPLAN=order.sample,order.objective_area,order.attack_radius,order.replan_ticks
-local HIGH,MEDIUM,WEAK_CORRIDORS=order.high,order.medium,order.weak_corridors
+local HIGH,MEDIUM,WEAK_CORRIDORS,PERIPHERAL=order.high,order.medium,order.weak_corridors,order.peripheral_targets
 local INF=math.huge
 local KINDS={direct=1,left=2,right=3,weak=4}
 -- The prototype types whose final attack result the runtime reads.
@@ -116,7 +124,9 @@ local function point(p) return {x=p.x,y=p.y} end
 local function section(p) return string.format('%d,%d',math.floor(p.x+.5),math.floor(p.y+.5)) end
 
 local services
--- The wave services: slots_of(name).
+-- The wave services: slots_of(name); coming(wave), true while another wave
+-- of the base walks to a staging point the wave would merge at; steps(s,
+-- wave, option, tick), a plan option's steps.
 function order.bind(given) services=given end
 
 local function wave_services()
@@ -451,23 +461,63 @@ local function current(book,tick)
   return list
 end
 
--- Point 4: what suppressing the set on the corridor costs and gains.
-function order.estimate(s,wave,corridor,set,tick)
+-- The members' attacks, in their order.
+local function attacks(members)
+  local list={}
+  for _,unit in ipairs(members) do list[#list+1]=member_attack(unit) end
+  return list
+end
+
+-- The damage per second the attacks deal to the turret prototype after its
+-- resistances.
+local function dps_of(list,proto)
+  local dps=0
+  for _,a in ipairs(list) do
+    if a.cooldown>0 then dps=dps+resisted(a.hits,proto.resistances)*60/a.cooldown end
+  end
+  return dps
+end
+
+-- The turrets the wave counts as standing: its base book's seen turrets,
+-- less those its own notes (5.7.1, not delivered yet) saw destroyed, and
+-- the turrets only its notes hold, standing. A turret the book knows in any
+-- state is never added again from the notes: a unit number does not come
+-- back.
+function order.seen(s,wave)
+  local base=bases.get(s,wave.base)
+  local own=wave.notes and wave.notes.defenses or {}
+  local gone,known={},{}
+  for _,d in ipairs(own) do
+    if d.destroyed then gone[d.id]=true end
+  end
+  for _,d in ipairs(base and base.book.defenses or {}) do known[d.id]=true end
+  local list={}
+  for _,d in ipairs(targets.seen(s,wave.base)) do
+    if not gone[d.id] then list[#list+1]=d end
+  end
+  for _,d in ipairs(own) do
+    if not d.destroyed and not known[d.id] then list[#list+1]=d end
+  end
+  return list
+end
+
+-- Point 4: what suppressing the set on the corridor costs and gains. A
+-- focused wave kills the set one by one, each turret firing until it dies;
+-- an unfocused one (a direct strike) kills it in the same time, but every
+-- turret of the set fires until the whole set is dead. The objective is
+-- the corridor's (a peripheral strike's card), else the wave target's card.
+function order.estimate(s,wave,corridor,set,tick,unfocused)
   local base=bases.get(s,wave.base)
   local book=base and base.book or {}
-  local seen=targets.seen(s,wave.base)
+  local seen=order.seen(s,wave)
   local members=tracked(wave)
   local protection=corridor.protection or {}
-  local attacks_of={}
-  for _,unit in ipairs(members) do attacks_of[#attacks_of+1]=member_attack(unit) end
+  local attacks_of=attacks(members)
   local ttk,killable={},true
   for _,t in ipairs(set) do
     local proto=prototypes.entity[t.name]
     if proto then
-      local dps=0
-      for _,a in ipairs(attacks_of) do
-        if a.cooldown>0 then dps=dps+resisted(a.hits,proto.resistances)*60/a.cooldown end
-      end
+      local dps=dps_of(attacks_of,proto)
       local repair=rate(book,'repair',weapons.profile(proto,t.name,t.type).class) or 0
       if dps>repair then ttk[t.id]=math.ceil(health(t,proto,members)/(dps-repair)*60) else killable=false end
     else ttk[t.id]=0 end
@@ -489,6 +539,9 @@ function order.estimate(s,wave,corridor,set,tick)
   for _,id in ipairs(focus) do
     killing=killing+ttk[id]
     dies[id]=killing
+  end
+  if unfocused then
+    for _,id in ipairs(focus) do dies[id]=killing end
   end
   local pace=deadlines.pace(members)
   local exposed=order.exposed_length(seen,corridor.path)
@@ -518,7 +571,7 @@ function order.estimate(s,wave,corridor,set,tick)
   local value=0
   if band(win)~='low' then
     local goal=corridor.path[#corridor.path]
-    local objective=wave.target and wave.target.card
+    local objective=corridor.objective or (wave.target and wave.target.card)
     for _,card in ipairs(current(book,tick)) do
       if dist2(card.position,goal)<=AREA^2 then
         value=value+(card.purpose_rank or 0)*(objective and card.id==objective.id and 2 or 1)
@@ -572,7 +625,7 @@ local function plan(s,wave,tick)
   local base=bases.get(s,wave.base)
   local target=wave.target
   if not (base and target and target.goal) then return {} end
-  local seen=targets.seen(s,wave.base)
+  local seen=order.seen(s,wave)
   local found=staging.corridors(s,wave.base,target.goal,order.largest(wave),seen)
   local list={}
   for _,kind in ipairs{'direct','left','right'} do
@@ -609,7 +662,7 @@ end
 -- The base's seen turrets as their ids in order.
 local function sightings(s,wave)
   local ids={}
-  for i,t in ipairs(targets.seen(s,wave.base)) do ids[i]=t.id end
+  for i,t in ipairs(order.seen(s,wave)) do ids[i]=t.id end
   table.sort(ids)
   return table.concat(ids,',')
 end
@@ -626,6 +679,164 @@ function order.corridors(s,wave,tick)
   local list=plan(s,wave,tick)
   wave.planned={tick=tick,target=wave.target,seen=seen,corridors=list}
   return list
+end
+
+
+-- Point 6: the wave's own corridor worked out again for the turrets it
+-- counts as standing now: protection values against that corridor alone,
+-- its suppression set and estimate. A wave that suppresses keeps its
+-- corridor; only what it must kill on it changes. Returns the corridor.
+function order.refresh(s,wave,corridor,tick)
+  local base=bases.get(s,wave.base)
+  local seen=order.seen(s,wave)
+  corridor.protection=order.protection(seen,base and current(base.book,tick) or {},{corridor},
+    corridor.objective or (wave.target and wave.target.card))
+  corridor.set=order.suppression_set(seen,corridor)
+  corridor.estimate=order.estimate(s,wave,corridor,corridor.set,tick)
+  corridor.cost=corridor.estimate.time_under_fire
+  return corridor
+end
+
+-- The repair a focused turret shows (5.2.14 repair abort): the wave's
+-- damage per second against it plus the health it gained per second over
+-- the ticks. Returns the turret's class and the rate.
+function order.repair(wave,entity,before,ticks)
+  local proto=entity.prototype
+  local rate=dps_of(attacks(tracked(wave)),proto)+(entity.health-before)*60/ticks
+  return weapons.profile(proto,entity.name,entity.type).class,rate
+end
+
+-- The peripheral strike (point 4): of the base's next candidates for the
+-- wave's slots besides its own target (at most 3), the first whose
+-- objective no seen turret covers, else the first the wave wins with at
+-- least a medium chance on the straight walk from where it stands. nil
+-- when none. Returns {target, corridor}.
+function order.peripheral(s,wave,tick)
+  local base=bases.get(s,wave.base)
+  if not base then return end
+  local seen=order.seen(s,wave)
+  local from=point(wave.group.position)
+  local own=wave.target and wave.target.card
+  local tried,beaten=0
+  for _,t in ipairs(targets.candidates(s,wave.base,tick,wave.slots)) do
+    if not (own and t.card.id==own.id) then
+      tried=tried+1
+      if tried>PERIPHERAL then break end
+      local c={kind='peripheral',staging=from,path={from,from,point(t.goal)},objective=t.card}
+      order.refresh(s,wave,c,tick)
+      if not trail.in_reach(seen,t.goal) then return {target=t,corridor=c} end
+      if not beaten and c.estimate.band~='low' then beaten={target=t,corridor=c} end
+    end
+  end
+  return beaten
+end
+
+local function seconds(ticks) return math.floor(ticks/60+.5) end
+local function spoken(name) return (name:gsub('-',' ')) end
+
+-- "2 gun turrets and 1 laser turret": the set's turrets by name, in the
+-- focus order of their first appearance.
+local function named(set,focus)
+  local by_id,count,names={},{},{}
+  for _,t in ipairs(set) do by_id[t.id]=t end
+  for _,id in ipairs(focus) do
+    local name=by_id[id].name
+    if not count[name] then names[#names+1]=name end
+    count[name]=(count[name] or 0)+1
+  end
+  local parts={}
+  for i,name in ipairs(names) do parts[i]=count[name]..' '..spoken(name)..(count[name]>1 and 's' or '') end
+  return table.concat(parts,' and ')
+end
+
+-- The estimate's part of a label: time under fire, value and win chance.
+local function measured(e)
+  if not e.killable then return ' · cannot kill · value 0 · win low' end
+  return string.format(' · %d s under fire · value %d · win %s',seconds(e.time_under_fire),math.floor(e.destroyed_value),e.band)
+end
+
+local function option(wave,kind,suffix,label,corridor,e)
+  return {id='plan:'..wave.id..':'..(suffix or kind),kind=kind,label=label..measured(e),corridor=corridor,estimate=e,
+    time_under_fire=e.time_under_fire,destroyed_value=e.destroyed_value,band=e.band}
+end
+
+-- The default (point 7): the highest expected destroyed value among the
+-- options with a medium or high win chance (ties to less time under fire,
+-- then menu order); else wait and merge while it is offered. nil when
+-- neither.
+local function default(options)
+  local best
+  for _,o in ipairs(options) do
+    if o.band=='medium' or o.band=='high' then
+      if not best or o.destroyed_value>best.destroyed_value
+          or (o.destroyed_value==best.destroyed_value and o.time_under_fire<best.time_under_fire) then best=o end
+    end
+  end
+  if best then return best end
+  for _,o in ipairs(options) do
+    if o.kind=='merge' then return o end
+  end
+end
+
+-- Point 7: the plan menu of a wave at its staging point with a fixed
+-- target, at most four options, and the default's id:
+-- * plan:<wave>:suppress: kill the suppression set of the best approach
+--   (direct, left or right, by suppression cost) one by one, then the
+--   objective; only while that set holds a turret;
+-- * plan:<wave>:direct: strike the objective along that approach without
+--   focus (the unfocused estimate);
+-- * plan:<wave>:breach:<section>: the best corridor through a filed weak
+--   point, its set killed one by one first;
+-- * plan:<wave>:merge: hold for another wave of the base on its way to a
+--   staging point it would merge at (coming), while the hold deadline is
+--   ahead; no estimate;
+-- * plan:<wave>:peripheral: only as the default, when no option has a
+--   medium or high win chance and merging is not offered: a strike at the
+--   peripheral target (order.peripheral);
+-- * with none of these the default is the option with the best win
+--   chance (ties in menu order): a wave never stops attacking (5.2.7).
+-- Each option is {id, kind, label, steps, time_under_fire, destroyed_value,
+-- band, corridor, estimate}, a peripheral strike's also target; an
+-- unkillable estimate has no time under fire. The steps come from the
+-- bound steps(s, wave, option, tick). No corridor leads to the target: no
+-- options and no default.
+function order.options(s,wave,tick)
+  local list=order.corridors(s,wave,tick)
+  local approach,weak
+  for _,c in ipairs(list) do
+    if c.kind=='weak' then weak=weak or c else approach=approach or c end
+  end
+  if not approach then return {} end
+  local options={}
+  if #approach.set>0 then
+    options[#options+1]=option(wave,'suppress',nil,'Suppress '..named(approach.set,approach.estimate.focus)..', then the objective',
+      approach,approach.estimate)
+  end
+  local unfocused=#approach.set>0 and order.estimate(s,wave,approach,approach.set,tick,true) or approach.estimate
+  options[#options+1]=option(wave,'direct',nil,'Strike the objective directly',approach,unfocused)
+  if weak then options[#options+1]=option(wave,'breach','breach:'..weak.section,'Breach at section '..weak.section,weak,weak.estimate) end
+  local helpers=wave_services()
+  if wave.hold_deadline and tick<wave.hold_deadline and helpers.coming(wave) then
+    options[#options+1]={id='plan:'..wave.id..':merge',kind='merge',time_under_fire=0,destroyed_value=0,
+      label=string.format('Wait and merge · %d s left',seconds(wave.hold_deadline-tick))}
+  end
+  local chosen=default(options)
+  if not chosen then
+    local strike=order.peripheral(s,wave,tick)
+    if strike then
+      local card=strike.target.card
+      chosen=option(wave,'peripheral',nil,string.format('Strike the %s at %d,%d',spoken(card.name),
+        math.floor(card.position.x+.5),math.floor(card.position.y+.5)),strike.corridor,strike.corridor.estimate)
+      chosen.target=strike.target
+      options[#options+1]=chosen
+    else
+      for _,o in ipairs(options) do
+        if not chosen or o.estimate.win>chosen.estimate.win then chosen=o end
+      end
+    end
+  end
+  for _,o in ipairs(options) do o.steps=helpers.steps(s,wave,o,tick) end
+  return options,chosen.id
 end
 
 return order
