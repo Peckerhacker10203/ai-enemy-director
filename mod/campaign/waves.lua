@@ -31,6 +31,7 @@ local wave_trail=require('campaign.wave_trail')
 local decisions=require('campaign.wave_decisions')
 local cycle=require('campaign.wave_cycle')
 local funnel=require('field.funnel')
+local breach=require('field.breach')
 local waves={limit=256,poll_budget=4,stale_ticks=3600,stale_limit=2}
 
 local LIMIT,BUDGET,STALE,STALE_LIMIT=waves.limit,waves.poll_budget,waves.stale_ticks,waves.stale_limit
@@ -125,7 +126,8 @@ function waves.register(group,base,tick)
     slots=slots+waves.slots(unit)
   end
   local wave={id=group.unique_id,group=group,registration=script.register_on_object_destroyed(group),base=base,
-    adopted=tick,slots=slots,members=members,phase='adopted',steps={},step=1,order_tick=tick,completed=tick,stale=0}
+    adopted=tick,origin={x=group.position.x,y=group.position.y},slots=slots,members=members,phase='adopted',steps={},
+    step=1,order_tick=tick,completed=tick,stale=0}
   s.records[wave.id]=wave
   s.registrations[wave.registration]=wave.id
   return wave
@@ -176,9 +178,9 @@ local function recount(wave)
 end
 
 -- The wave walks home in legs, or is dissolved in place when no home is in
--- reach. A trail march ends either way.
+-- reach. A trail march or a breach ends either way.
 local function walk_home(wave,tick)
-  wave.march=nil
+  wave.march,wave.breach=nil,nil
   local tile=home_tile(wave)
   if not tile then return waves.dissolve(wave,'home_unreachable') end
   wave.phase='home'
@@ -186,9 +188,25 @@ local function walk_home(wave,tick)
   waves.advance(wave,tick)
 end
 
--- Gives the wave its current step, or sends it home once its steps are done.
+-- A breach order (5.2.6): a widen is attack_area at the seen turret (radius
+-- 12, by_damage), a push attack_area at its point (16, by_enemy), each at
+-- the end of the walk there.
+local function breach_steps(wave,order)
+  if order.kind=='push' then return orders.strike(wave,order.position,orders.attack_radius,'by_enemy') end
+  return orders.strike(wave,order.position,breach.widen_radius,'by_damage')
+end
+
+-- Gives the wave its current step. Once its steps are done a wave at a
+-- breach takes its next breach order, and any other wave walks home.
 function waves.advance(wave,tick)
   local step=wave.steps[wave.step]
+  if not step and wave.breach then
+    local order=breach.next(storage.fed_combat,wave,tick)
+    if order then
+      wave.steps,wave.step=breach_steps(wave,order),1
+      step=wave.steps[1]
+    end
+  end
   if not step then return walk_home(wave,tick) end
   retry.forget(wave)
   give(wave,step,tick)
@@ -239,22 +257,24 @@ local function paused(wave,rules)
   return wave.clutch~=nil and rules.defense_only
 end
 
--- A holding wave goes with its next step: a reserve walks home, a lone
--- clutch in the budget's pause renews its hold, a wave whose card left its
--- base's book turns first (R90; checked is true when the caller just did
--- that), a wave above 150 slots splits, the second group 60 ticks behind.
--- The base's next cycle starts under the rules.
-local function go(wave,tick,rules,checked)
-  if wave.reserve then return walk_home(wave,tick) end
-  if paused(wave,rules) then return waves.advance(wave,tick) end
-  if not checked and not on_target(wave,tick) then return end
-  wave.phase,wave.first_casualty='dispatched',nil
-  wave.step=wave.step+1
+-- The wave leaves with what it has on its current steps and counts as
+-- dispatched: a wave above 150 slots splits, the second group 60 ticks
+-- behind on the same steps and the same breach. The base's next cycle
+-- starts under the rules.
+local function launch(wave,tick,rules)
+  wave.first_casualty=nil
   local second=orders.split(wave,tick,waves.register,waves.slots)
   if second then
     recount(wave)
     -- The split half of a wave is that wave for the clutch it buys now.
     second.dispatch_slots,second.mix,second.half_of=second.slots,wave.mix,wave.id
+    local b=wave.breach
+    if b then
+      local done={}
+      for id in pairs(b.done) do done[id]=true end
+      second.phase,second.redirected=wave.phase,wave.redirected
+      second.breach={entry=b.entry,point={x=b.point.x,y=b.point.y},from={x=b.from.x,y=b.from.y},done=done,pushed=b.pushed}
+    end
     dispatched(second)
     waves.advance(second,tick)
   end
@@ -262,6 +282,29 @@ local function go(wave,tick,rules,checked)
   dispatched(wave)
   cycle.on_dispatch(storage.fed_combat,wave,tick,rules)
   waves.advance(wave,tick)
+end
+
+-- A holding wave goes with its next step: a reserve walks home, a lone
+-- clutch in the budget's pause renews its hold, a wave whose card left its
+-- base's book turns first (R90; checked is true when the caller just did
+-- that), then it leaves.
+local function go(wave,tick,rules,checked)
+  if wave.reserve then return walk_home(wave,tick) end
+  if paused(wave,rules) then return waves.advance(wave,tick) end
+  if not checked and not on_target(wave,tick) then return end
+  wave.phase='dispatched'
+  wave.step=wave.step+1
+  launch(wave,tick,rules)
+end
+
+-- The wave takes a breach order (5.2.6) in place of its own: a wave not
+-- sent yet (on its way to or holding at its staging point, or just adopted)
+-- leaves with it as its dispatch.
+local function to_breach(wave,order,tick,rules)
+  wave.march,wave.arrival,wave.phase=nil,nil,'breach'
+  wave.steps,wave.step=breach_steps(wave,order),1
+  if wave.sent then return waves.advance(wave,tick) end
+  launch(wave,tick,rules)
 end
 
 -- The wave goes at its target's goal with what it has: an attack_area there.
@@ -392,10 +435,15 @@ on_target=function(wave,tick)
   return false
 end
 
--- The default order (5.2.3) in the adoption tick: the base's weakest
--- witnessed sector, or the pollution trail.
+-- The default order (5.2.3) in the adoption tick: a breach in reach, which
+-- the wave joins at once, the base's weakest witnessed sector, or the
+-- pollution trail.
 local function start(wave,tick,rules)
   local target=targets.choose(storage.fed_combat,wave,tick)
+  if target.kind=='breach' then
+    wave.target=target
+    return to_breach(wave,breach.join(wave,breach.entry(target.entry),tick),tick,rules)
+  end
   if target.kind~='trail' then return stage(wave,target,tick,rules) end
   wave.target=target
   march(wave,wave_trail.begin(wave,tick),tick)
@@ -568,7 +616,13 @@ local function lose(wave,unit)
   waves.state().marked[wave.id]=true
 end
 
+-- A unit died: a tracked member of a wave is lost. Any other entity is a
+-- player defense, which may be a breach (5.2.6).
 function waves.entity_died(event)
+  if event.entity.type~='unit' then
+    breach.record(event)
+    return
+  end
   local commandable=event.entity.commandable
   local wave=wave_of(commandable and commandable.parent_group)
   if not wave then return end
@@ -746,6 +800,12 @@ function waves.decide(tick,rules)
       end
     end
   end
+end
+
+-- The field work, every call (each 60 ticks): the breach queue calls its
+-- next entry, and the waves it reaches take their breach orders.
+function waves.field(tick,rules)
+  for _,row in ipairs(breach.update(storage.fed_combat,tick,rules)) do to_breach(row.wave,row.order,tick,rules) end
 end
 
 function waves.status()

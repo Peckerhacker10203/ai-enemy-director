@@ -77,6 +77,14 @@ function orders.walk(wave,to,distraction)
   return steps
 end
 
+-- A walk that ends in an attack: the go_to legs of a walk to the point, the
+-- last replaced by attack_area there with the radius and distraction.
+function orders.strike(wave,to,radius,distraction)
+  local steps=orders.walk(wave,to,'by_damage')
+  steps[#steps]={type='attack_area',destination={x=to.x,y=to.y},radius=radius,distraction=distraction}
+  return steps
+end
+
 -- R86: on the way through a weak point the wave attacks only within an
 -- area that never reaches into a seen turret's reach (at most 16 tiles, at
 -- least 1).

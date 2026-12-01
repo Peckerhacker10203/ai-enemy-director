@@ -1,0 +1,468 @@
+-- Breach exploitation (spec 5.2.6): a player defense that dies where a wave
+-- saw it is a breach; the witness's base calls nearby commanded waves
+-- through a bounded queue; they widen the hole at the neighbouring seen
+-- turrets and push through it; survivors file it as a weak point; a breach
+-- in reach is step 1 of the default order (5.2.3).
+package.path='mod/?.lua;'..package.path
+local f=dofile('qa/lua/front_fixture.lua')()
+settings={global={}}
+data={extend=function(_,rows) for _,row in ipairs(rows) do settings.global[row.name]={value=row.default_value} end end}
+dofile('mod/settings.lua')
+storage.enemy_director={enabled=true,recruitment='free-units',surface_scope='nauvis',admin_profiles=false,initialized_tick=0}
+storage.fed_host_options={['fed-brain-profile']='off',['fed-brain-images']=false}
+defines.behavior_result={fail=1,success=2,deleted=3}
+defines.group_state={gathering=0,moving=1,attacking_distraction=2,attacking_target=3,finished=4}
+defines.compound_command={return_last=2}
+f.enemy.name,f.player.name='enemy','player'
+f.enemy.get_evolution_factor=function() return 0 end
+f.map.peaceful_mode=false
+f.map.get_pollution=function() return 0 end
+table_size=function(t) local n=0 for _ in pairs(t) do n=n+1 end return n end
+script.register_on_object_destroyed=function(object) return object.unique_id end
+prototypes.mod_data={['fed-roles']={data={units={['fed-tank-biter-3']={slots=10}}}}}
+
+local waves=require('campaign.waves')
+local breach=require('field.breach')
+local targets=require('campaign.wave_targets')
+local notes=require('campaign.wave_notes')
+local engagements=require('field.engagements')
+local bases=require('field.bases')
+local funnel=require('field.funnel')
+local s=engagements.state()
+
+local home=f.entity('unit-spawner','biter-spawner',-200,0,f.enemy)
+s.nests[1]={id=home.unit_number,nest=home}
+s.index[home.unit_number]=1
+bases.migrate(s)
+local base=bases.of(s,home)
+
+-- What the members see when a wave looks again: the turrets named gone are
+-- no longer there. A scan marks them destroyed as wave_notes does.
+local gone={}
+notes.observe=function(_,wave,tick)
+  local own=notes.of(wave)
+  own.scanned=tick
+  for _,d in ipairs(own.defenses) do
+    if gone[d.id] and not d.destroyed then d.destroyed=tick end
+  end
+  return {}
+end
+
+local next_group=700
+local function group_of(members,x,y)
+  next_group=next_group+1
+  local g={unique_id=next_group,valid=true,is_unit_group=true,is_script_driven=false,force=f.enemy,surface=f.map,
+    position={x=x,y=y},command={type=defines.command.attack_area},state=defines.group_state.moving,members=members,log={}}
+  g.set_command=function(c) assert(g.valid,'a command for an invalid group') g.command=c g.log[#g.log+1]=c end
+  g.destroy=function()
+    for _,u in ipairs(g.members) do u.commandable.parent_group=nil end
+    g.valid,g.members=false,{}
+  end
+  g.add_member=function(u)
+    local old=u.commandable.parent_group
+    if old then
+      for i,e in ipairs(old.members) do if e==u then table.remove(old.members,i) break end end
+    end
+    u.commandable.parent_group=g
+    g.members[#g.members+1]=u
+  end
+  for _,u in ipairs(members) do u.commandable.parent_group=g end
+  return g
+end
+local function units(x,y,count,name)
+  local list={}
+  for i=1,count do
+    local u=f.entity('unit',name or 'small-biter',x,y,f.enemy)
+    u.commandable={}
+    list[i]=u
+  end
+  return list
+end
+local function vanilla(x,y,count,name) return group_of(units(x,y,count,name),x,y) end
+-- A commanded wave out at a target, attacking where it stands.
+local function wave_at(x,y,count,base_id,o)
+  o=o or {}
+  local g=vanilla(x,y,count,o.name)
+  local w=waves.register(g,base_id,o.tick or 0)
+  w.phase,w.sent=o.phase or 'dispatched',o.phase==nil or nil
+  w.dispatch_slots=o.dispatch_slots or (w.phase=='dispatched' and w.slots or nil)
+  w.staging,w.target=o.staging,o.target
+  w.steps,w.step={{type='attack_area',destination={x=x,y=y},radius=16,distraction='by_enemy'}},1
+  waves.advance(w,o.tick or 0)
+  return w,g
+end
+local function complete(g,tick,result)
+  local before=#g.log
+  local was_valid=g.valid
+  g.command=nil
+  game.tick=tick
+  waves.on_command_completed{unit_number=g.unique_id,result=defines.behavior_result[result or 'success'],tick=tick}
+  -- Binding rule: one next order in the same event, or the group unlinked.
+  assert(not was_valid or not g.valid or (#g.log==before+1 and g.command),'a completion did not give exactly one order')
+end
+local function sighting(e,seen) return {id=e.unit_number,name=e.name,type=e.type,position={x=e.position.x,y=e.position.y},reach=18,seen=seen or 0} end
+local function turret(x,y,kind) return f.entity(kind or 'ammo-turret','gun-turret',x,y,f.player) end
+-- The wave's notes hold the turrets as its members saw them.
+local function saw(wave,list)
+  for _,e in ipairs(list) do table.insert(notes.of(wave).defenses,sighting(e)) end
+end
+local function kill(e,tick,cause)
+  game.tick=tick
+  local queued=#breach.state().queue
+  waves.entity_died{entity=e,cause=cause,tick=tick}
+  e.valid=false
+  return #breach.state().queue>queued and breach.state().queue[#breach.state().queue] or nil
+end
+local function rules(difficulty) return {difficulty=difficulty or 'medium'} end
+local function difficulty(name) settings.global['fed-difficulty'].value=name end
+local function attack(g,radius,distraction,x,y)
+  local c=g.command
+  return c.type==defines.command.attack_area and c.radius==radius and c.distraction==defines.distraction[distraction]
+    and (not x or (math.abs(c.destination.x-x)<1e-6 and math.abs(c.destination.y-y)<1e-6))
+end
+local function reset()
+  waves.dissolve_all('disabled')
+  storage.fed_breaches,storage.fed_cycle=nil,nil
+  gone={}
+  difficulty('medium')
+  base.book.cards,base.book.defenses,base.book.deaths,base.book.breaches,base.book.weak_points={},{},{},nil,nil
+end
+
+-- Recognition: a gun turret a wave member kills is a breach, even beyond
+-- every member's sight. The record holds the position, tick, type and
+-- witness; the witness's notes mark the turret destroyed and file the
+-- breach; the entry tells the witness's seen turrets within 24 tiles of it.
+do
+  reset()
+  local w=wave_at(-30,0,5,base.id)
+  local t,n1,n2,far=turret(10,0),turret(10,8),turret(10,-15),turret(10,40)
+  saw(w,{t,n1,n2,far})
+  local entry=assert(kill(t,100,w.group.members[1]),'a turret killed by a wave member is no breach')
+  assert(entry.position.x==10 and entry.position.y==0 and entry.tick==100 and entry.type=='ammo-turret' and entry.wave==w.id)
+  assert(#entry.turrets==2 and entry.turrets[1].id==n1.unit_number and entry.turrets[2].id==n2.unit_number,
+    'the entry does not tell the witness\'s seen turrets around the breach')
+  local own=notes.of(w)
+  for _,d in ipairs(own.defenses) do
+    assert((d.id==t.unit_number)==(d.destroyed==100),'the witness did not mark the dead turret destroyed')
+  end
+  assert(#own.breaches==1 and own.breaches[1].position.x==10 and own.breaches[1].tick==100,'the witness did not note the breach')
+end
+print('PASS a turret a wave member kills is a breach the witness notes')
+
+-- A turret a player kills with no wave member seeing it is none, even with
+-- a member just beyond its sight (32 tiles) or a unit of no wave beside it.
+-- A wall a member watches die is one; so is every player turret type and a
+-- gate. An enemy worm is no player defense.
+do
+  reset()
+  local v=wave_at(100,134,3,nil)
+  local character=f.entity('character','character',90,100,f.player)
+  local stray=units(100,101,1)[1]
+  assert(not breach.record{entity=turret(100,100),cause=character,tick=10},'a turret no wave member saw became a breach')
+  assert(stray and kill(turret(100,99),20,character)==nil,'a unit of no wave witnessed a breach')
+  local wall=f.entity('wall','stone-wall',100,120,f.player)
+  local entry=assert(breach.record{entity=wall,tick=30},'a wall a member watched die is no breach')
+  assert(entry.type=='wall' and entry.wave==v.id)
+  for i,kind in ipairs{'turret','electric-turret','fluid-turret','gate'} do
+    storage.fed_breaches=nil
+    assert(breach.record{entity=f.entity(kind,kind,100+i,120,f.player),tick=40},kind..' is no breach')
+  end
+  assert(not breach.record{entity=f.entity('turret','small-worm-turret',100,120,f.enemy),tick=50,cause=v.group.members[1]},
+    'an enemy worm became a breach')
+end
+print('PASS only what a living wave member saw counts, for turrets, walls and gates of a player')
+
+-- The call reaches commanded waves within 96 / 128 / 160 / 192 tiles by
+-- difficulty. A called wave learns only the breach point and the witness's
+-- seen turrets around it: not the witness's farther sightings, nor its cards.
+do
+  for name,radius in pairs{easy=96,medium=128,hard=160,nightmare=192} do
+    reset()
+    difficulty(name)
+    local w=wave_at(0,0,5,base.id)
+    local t,n1,far=turret(10,0),turret(10,8),turret(10,40)
+    saw(w,{t,n1,far})
+    notes.of(w).cards={{id=9,name='assembling-machine-1',position={x=30,y=0},seen=0,purpose_rank=1}}
+    local inside=wave_at(10+radius-4,0,3,base.id)
+    local outside=wave_at(10,radius+4,3,base.id)
+    kill(t,100,w.group.members[1])
+    inside.dispatch_slots=9
+    waves.field(120,rules(name))
+    assert(inside.phase=='breach' and inside.redirected==120,name..': a wave within the call radius was not called')
+    assert(inside.dispatch_slots==9,name..': a call dispatched a wave already sent again')
+    assert(outside.phase=='dispatched' and not outside.breach,name..': a wave beyond the call radius was called')
+    local own=notes.of(inside)
+    assert(#own.defenses==1 and own.defenses[1].id==n1.unit_number and #own.cards==0,
+      name..': the called wave learned more than the point and the seen turrets around it')
+    assert(inside.breach.point.x==10 and inside.breach.point.y==0)
+  end
+  -- A turret the called wave already saw destroyed stays destroyed for it
+  -- unless the witness saw it standing later.
+  reset()
+  local w=wave_at(0,0,5,base.id)
+  local t,n1,n2=turret(10,0),turret(10,8),turret(10,-15)
+  saw(w,{t,n1,n2})
+  local a=wave_at(-20,0,3,base.id)
+  table.insert(notes.of(a).defenses,{id=n1.unit_number,name='gun-turret',type='ammo-turret',position={x=10,y=8},reach=18,seen=0,destroyed=50})
+  table.insert(notes.of(a).defenses,{id=n2.unit_number,name='gun-turret',type='ammo-turret',position={x=10,y=-15},reach=18,seen=0,destroyed=50})
+  notes.of(w).defenses[2].seen,notes.of(w).defenses[3].seen=30,60
+  kill(t,100,w.group.members[1])
+  waves.field(120,rules())
+  local marks={}
+  for _,d in ipairs(notes.of(a).defenses) do marks[d.id]=d.destroyed or false end
+  assert(marks[n1.unit_number]==50,'a called wave forgot a turret it saw destroyed after the witness saw it')
+  assert(marks[n2.unit_number]==false,'a called wave kept a turret destroyed that the witness saw standing later')
+end
+print('PASS the call reaches waves within the call radius and tells only the point and the seen turrets')
+
+-- The queue holds at most 16 entries and processes one per 60 ticks; a base
+-- calls at most once per 600 ticks.
+do
+  reset()
+  for i=1,17 do
+    local w=wave_at(i*100,500,2,1000+i)
+    kill(turret(i*100+5,500),0,w.group.members[1])
+  end
+  assert(#breach.state().queue==16,'the breach queue holds '..#breach.state().queue..' entries')
+  reset()
+  local a=wave_at(0,0,3,base.id)
+  local b=wave_at(0,300,3,base.id+1)
+  local first=kill(turret(5,0),0,a.group.members[1])
+  local second=kill(turret(5,300),0,b.group.members[1])
+  assert(first and second)
+  breach.update(s,60,rules())
+  assert(first.called==60 and not second.called,'the first entry was not processed first')
+  breach.update(s,90,rules())
+  assert(not second.called,'two entries were processed within 60 ticks')
+  breach.update(s,120,rules())
+  assert(second.called==120,'the next entry waited more than 60 ticks')
+  assert(not kill(turret(6,0),599,a.group.members[1]),'a base called twice within 600 ticks')
+  assert(kill(turret(7,0),600,a.group.members[1]),'a base did not call again after 600 ticks')
+end
+print('PASS the queue holds 16 entries, processes one per 60 ticks, and a base calls once per 600 ticks')
+
+-- A wave is redirected at most once per 1,800 ticks, and an entry redirects
+-- at most 4 waves, the nearest first.
+do
+  reset()
+  local w1=wave_at(0,0,3,base.id)
+  local w2=wave_at(0,400,3,base.id+1)
+  local w3=wave_at(0,800,3,base.id+2)
+  local a=wave_at(0,200,3,base.id+3)
+  kill(turret(5,100),0,w1.group.members[1])
+  kill(turret(5,300),0,w2.group.members[1])
+  kill(turret(5,250),1800,w3.group.members[1])
+  waves.field(60,rules())
+  assert(a.redirected==60,'the nearby wave was not called')
+  waves.field(120,rules())
+  assert(a.redirected==60,'a wave was redirected twice within 1,800 ticks')
+  waves.field(1860,rules())
+  assert(a.redirected==1860,'a wave was not called again after 1,800 ticks')
+  reset()
+  local w=wave_at(0,0,3,base.id)
+  local list={}
+  for i=1,6 do list[i]=wave_at(-20*i,0,2,base.id) end
+  local entry=kill(turret(5,0),0,w.group.members[1])
+  waves.field(60,rules())
+  for i=1,6 do assert((list[i].phase=='breach')==(i<=4),'wave '..i..' broke the 4-wave limit, nearest first') end
+  assert(entry.waves==4)
+end
+print('PASS a wave is redirected once per 1,800 ticks and an entry redirects at most 4 waves, nearest first')
+
+-- A Director clutch, a regrouped reserve, a regrouping wave, a wave walking
+-- home and a wave due for release are not called. An entry whose spot the
+-- witness's base book shows rebuilt calls nobody.
+do
+  reset()
+  local w=wave_at(0,0,3,base.id)
+  local clutch=wave_at(-10,0,2,base.id,{phase='holding'})
+  clutch.clutch=0
+  local reserve=wave_at(-12,0,2,base.id,{phase='holding'})
+  reserve.reserve=true
+  local back=wave_at(-14,0,2,base.id,{phase='regrouping'})
+  local homing=wave_at(-16,0,2,base.id,{phase='home'})
+  local due=wave_at(-18,0,2,base.id)
+  due.release_due='bound'
+  local entry=kill(turret(5,0),0,w.group.members[1])
+  waves.field(60,rules())
+  for _,other in ipairs{clutch,reserve,back,homing,due} do assert(not other.breach,other.phase..' wave was called') end
+  assert(entry.waves==0)
+  reset()
+  local v=wave_at(0,0,3,base.id)
+  local near=wave_at(-10,0,2,base.id)
+  kill(turret(5,0),0,v.group.members[1])
+  base.book.defenses={{id=79,name='gun-turret',type='ammo-turret',position={x=6,y=1},reach=18,seen=30}}
+  waves.field(60,rules())
+  assert(not v.breach and not near.breach,'an entry the base saw rebuilt called waves')
+end
+print('PASS clutches, reserves, waves going back or home are not called; a rebuilt breach calls nobody')
+
+-- Widen and push: one called wave per neighbouring seen turret, nearest the
+-- breach first, gets attack_area at it (radius 12, by_damage); the next
+-- pushes. A widening wave attacks each turret it still sees standing within
+-- 24 tiles; once none stands it pushes: attack_area (16, by_enemy) at its
+-- goal behind the line, else at the nearest card of its notes behind it,
+-- else 32 tiles inward along its approach. After the push it walks home.
+do
+  reset()
+  local w=wave_at(0,0,5,base.id)
+  local t,n1,n2=turret(10,0),turret(10,8),turret(10,-15)
+  saw(w,{t,n1,n2})
+  local a,ag=wave_at(-30,0,3,base.id,{target={kind='sector',goal={x=60,y=0}}})
+  local b,bg=wave_at(-50,0,3,base.id,{target={kind='sector',goal={x=-100,y=0}}})
+  local c,cg=wave_at(-70,0,3,base.id)
+  notes.of(c).cards={{id=5,position={x=40,y=6},seen=0},{id=4,position={x=25,y=3},seen=0},{id=3,position={x=-5,y=0},seen=0}}
+  kill(t,100,w.group.members[1])
+  waves.field(120,rules())
+  assert(attack(ag,12,'by_damage',10,8),'the nearest wave did not widen at the nearest neighbouring turret')
+  assert(attack(bg,12,'by_damage',10,-15),'the next wave did not widen at the next neighbouring turret')
+  assert(attack(cg,16,'by_enemy',25,3),'a wave beyond the neighbouring turrets did not push to the nearest card behind the line')
+  -- A still sees the second turret standing: it widens there too.
+  gone[n1.unit_number]=true
+  complete(ag,400)
+  assert(a.phase=='breach' and attack(ag,12,'by_damage',10,-15),'a wave left a standing turret within 24 tiles')
+  gone[n2.unit_number]=true
+  complete(ag,700)
+  assert(attack(ag,16,'by_enemy',60,0),'the wave did not push to its goal behind the line')
+  complete(bg,710)
+  assert(attack(bg,16,'by_enemy',42,0),'a wave without a card behind the line did not push 32 tiles inward')
+  complete(ag,900)
+  assert(a.phase~='breach' and not a.breach,'the wave did not end its breach after the push')
+  -- Each turret is attacked once: a turret the wave cannot see gone ends
+  -- the widening all the same.
+  gone={}
+  storage.fed_breaches=nil
+  local d,dg=wave_at(-30,40,3,base.id)
+  local u,m=turret(10,40),turret(10,45)
+  saw(w,{u,m})
+  w.redirected=nil
+  kill(u,4000,w.group.members[1])
+  waves.field(4060,rules())
+  assert(attack(dg,12,'by_damage',10,45))
+  complete(dg,4300)
+  assert(attack(dg,16,'by_enemy'),'a wave attacked the same turret twice')
+  -- A wave the call finds on the breach has no approach: it pushes there.
+  reset()
+  local x=wave_at(0,0,3,base.id)
+  local on,og=wave_at(5.5,0,2,base.id)
+  kill(turret(5,0),5000,x.group.members[1])
+  waves.field(5060,rules())
+  assert(attack(og,16,'by_enemy',5,0),'a wave without an approach did not push at the breach')
+end
+print('PASS called waves widen at the neighbouring turrets, then push behind the line or 32 tiles inward')
+
+-- The witness's default move: push with at least half its dispatch slots,
+-- else widen toward the side with fewer seen turrets among the sides that
+-- have any (facing along its approach, map y south). The breach menu has at
+-- most four moves.
+do
+  reset()
+  local w,wg=wave_at(0,0,3,base.id,{dispatch_slots=6,staging={x=-20,y=0}})
+  local t,right,left1,left2=turret(10,0),turret(10,8),turret(10,-15),turret(12,-20)
+  saw(w,{t,right,left1,left2})
+  local entry=kill(t,100,w.group.members[1])
+  assert(breach.default(w,entry)=='push','a wave with half its dispatch slots did not push')
+  w.slots=2
+  assert(breach.default(w,entry)=='widen-right','the wave did not widen toward the side with fewer seen turrets')
+  local moves=breach.moves(w,entry)
+  assert(#moves==4 and moves[1]=='breach:widen-left' and moves[2]=='breach:widen-right' and moves[3]=='breach:push'
+    and moves[4]=='breach:hold')
+  local only={position=entry.position,turrets={entry.turrets[3]}}
+  assert(breach.default(w,only)=='widen-left' and #breach.moves(w,only)==3 and breach.moves(w,only)[1]=='breach:widen-left',
+    'the menu offered widening toward a side without a seen turret')
+  local other={position=entry.position,turrets={entry.turrets[1]}}
+  assert(#breach.moves(w,other)==3 and breach.moves(w,other)[1]=='breach:widen-right',
+    'the menu offered widening to the left without a seen turret there')
+  assert(breach.default(w,{position=entry.position,turrets={}})=='push','a wave widened with no seen turret around')
+  assert(breach.default(w,{position=entry.position,turrets={entry.turrets[1],entry.turrets[2]}})=='widen-left',
+    'a tie between the sides did not widen to the left')
+  waves.field(120,rules())
+  assert(w.phase=='breach' and attack(wg,12,'by_damage',10,8),'the witness did not take its default move')
+end
+print('PASS the witness pushes with half its dispatch slots, else widens toward fewer seen turrets')
+
+-- Memory: a breach the survivors deliver counts as a weak point for 3,600
+-- ticks (the sector behind it scores 2 less), or until a unit sees a turret
+-- standing at the breach spot again.
+do
+  reset()
+  local w=wave_at(-200,0,3,base.id)
+  w.group.position={x=-200,y=0}
+  local t=turret(-100,10)
+  kill(t,1000,w.group.members[1])
+  assert(notes.deliver(s,w,1000) and base.book.breaches[1].position.x==-100 and base.book.breaches[1].tick==1000,
+    'survivors did not file the breach')
+  base.book.cards={{id=31,name='assembling-machine-1',position={x=0,y=0},seen=1000,purpose_rank=1}}
+  local sector=require('field.contact_map').sector({x=0,y=0})
+  assert(targets.sector_score(s,base.id,sector,1000)==-2,'a delivered breach did not count as a weak point')
+  assert(targets.sector_score(s,base.id,sector,4599)==-2)
+  assert(targets.sector_score(s,base.id,sector,4600)==0,'a breach counted as a weak point past 3,600 ticks')
+  base.book.defenses={{id=77,name='gun-turret',type='ammo-turret',position={x=-99,y=12},reach=1,seen=999}}
+  assert(targets.sector_score(s,base.id,sector,2000)==-2,'a turret seen before the breach closed it')
+  base.book.defenses[1].seen=1500
+  assert(targets.sector_score(s,base.id,sector,2000)==0,'a turret seen standing at the breach again did not close it')
+  base.book.defenses[1].destroyed=1600
+  assert(targets.sector_score(s,base.id,sector,2000)==-2)
+end
+print('PASS a delivered breach is a weak point for 3,600 ticks or until a turret stands there again')
+
+-- Step 1 of the default order: a wave adopted within the call radius of an
+-- open queue entry joins the breach at once, as a dispatch. An entry with 4
+-- waves, one beyond the call radius, one whose spot the base's book shows
+-- rebuilt, and a Director clutch do not take it.
+do
+  reset()
+  base.book.cards={{id=60,name='assembling-machine-1',position={x=200,y=0},seen=0,purpose_rank=1}}
+  local w=wave_at(-150,0,5,base.id)
+  local t,n1=turret(-140,0),turret(-140,8)
+  saw(w,{t,n1})
+  local entry=kill(t,100,w.group.members[1])
+  local dispatched=storage.fed_funnel and storage.fed_funnel.waves_dispatched or 0
+  local g=vanilla(-195,0,3)
+  game.tick=200
+  waves.on_gathered{group=g,tick=200}
+  local joined=waves.state().records[g.unique_id]
+  assert(joined.target.kind=='breach' and joined.target.entry==entry.id and joined.phase=='breach',
+    'a wave adopted in reach of a breach did not join it')
+  assert(attack(g,12,'by_damage',-140,8) and entry.waves==1 and joined.sent and joined.dispatch_slots==3,
+    'the joining wave did not widen as a dispatch')
+  assert(storage.fed_funnel.waves_dispatched==dispatched+1)
+  local probe={base=base.id,group={position={x=-190,y=0}}}
+  assert(targets.choose(s,probe,300).kind=='breach')
+  probe.clutch=300
+  assert(targets.choose(s,probe,300).kind=='sector','a Director clutch joined a breach')
+  probe.clutch=nil
+  probe.group.position={x=-140+129,y=0}
+  assert(targets.choose(s,probe,300).kind=='sector','a breach beyond the call radius was in reach')
+  probe.group.position={x=-190,y=0}
+  assert(targets.choose(s,probe,3699).kind=='breach' and targets.choose(s,probe,3700).kind=='sector',
+    'a breach entry stayed open past 3,600 ticks')
+  base.book.defenses={{id=78,name='gun-turret',type='ammo-turret',position={x=-141,y=1},reach=18,seen=150}}
+  assert(targets.choose(s,probe,300).kind=='sector','a breach the base saw rebuilt was in reach')
+  base.book.defenses={}
+  entry.waves=4
+  assert(targets.choose(s,probe,300).kind=='sector','an entry took a fifth wave')
+end
+print('PASS a breach in reach is step 1 of the default order')
+
+-- A wave called while it holds at its staging point leaves with the breach
+-- as its dispatch; above 150 slots it splits and both halves go to the
+-- breach.
+do
+  reset()
+  local w=wave_at(0,0,5,base.id)
+  local t,n1=turret(10,0),turret(10,8)
+  saw(w,{t,n1})
+  local h,hg=wave_at(-60,0,16,base.id,{phase='holding',name='fed-tank-biter-3',staging={x=-60,y=0}})
+  assert(h.slots==160 and not h.sent)
+  kill(t,100,w.group.members[1])
+  waves.field(120,rules())
+  assert(h.phase=='breach' and h.sent and h.dispatch_slots==80 and attack(hg,12,'by_damage',10,8),
+    'a holding wave did not leave for the breach as its dispatch')
+  local second
+  for _,other in pairs(waves.state().records) do if other.half_of==h.id then second=other end end
+  assert(second and second.phase=='breach' and second.breach and second.breach.point.x==10 and second.breach.done[n1.unit_number]
+    and second.breach.done~=h.breach.done,'the split half did not share the breach')
+  assert(second.group.command.type==defines.command.stop and second.steps[2].type=='attack_area')
+end
+print('PASS a holding wave called to a breach leaves as its dispatch, split halves included')

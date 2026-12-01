@@ -255,10 +255,13 @@ script.on_event(defines.events.on_entity_died,function(event)
       budget.nest_lost(storage.fed_director,storage.fed_combat,event.entity,event.tick,budget.rules(o))
     end
   else
+    -- A unit may be a wave member; a turret, wall or gate may be a breach.
     waves.entity_died(event)
-    engagements.death(event.entity)
+    if event.entity.type=="unit" then engagements.death(event.entity) end
   end
-end,{{filter="type",type="unit"},{filter="type",type="unit-spawner"}})
+end,{{filter="type",type="unit"},{filter="type",type="unit-spawner"},{filter="type",type="turret"},
+  {filter="type",type="ammo-turret"},{filter="type",type="electric-turret"},{filter="type",type="fluid-turret"},
+  {filter="type",type="wall"},{filter="type",type="gate"}})
 
 script.on_event(defines.events.on_ai_command_completed,function(event)
   if waves.on_command_completed(event) then return end
@@ -312,7 +315,10 @@ script.on_nth_tick(15, function(event)
   local wave_rules=commanding and budget.wave_rules(state,rules,event.tick)
   if commanding then
     waves.poll(event.tick,wave_rules)
-    if event.tick%60==0 then waves.decide(event.tick,wave_rules) end
+    if event.tick%60==0 then
+      waves.decide(event.tick,wave_rules)
+      waves.field(event.tick,wave_rules)
+    end
   end
   if event.tick%60==0 and (rules.model_missions or storage.fed_brood) then
     brood.update(event.tick,rules,planner.scout_nursery(event.tick))

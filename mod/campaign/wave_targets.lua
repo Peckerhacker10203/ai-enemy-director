@@ -1,26 +1,32 @@
 -- The default order (spec 5.2.3): where a wave goes, decided from its base's
 -- book in the adoption tick, without a model call.
 --
--- 1. A breach in reach (5.2.6) and 2. a new weaker outpost (5.2.8): Tasks 17
---    and 18 add these candidates ahead of the sectors.
+-- 1. A breach in reach (5.2.6): an open breach queue entry within the call
+--    radius of the wave, which the wave joins. A Director clutch serves its
+--    base's next wave and joins no breach.
+-- 2. A new weaker outpost (5.2.8): Task 18 adds it ahead of the sectors.
 -- 3. The weakest witnessed sector. Among the base's cards seen within 36,000
 --    ticks, every 32-tile sector (contacts.sector) is represented by its card
 --    of the highest purpose rank, then nearest the base anchor, then the lowest
 --    id. Its score is the seen turrets whose reach the walk from the anchor to
 --    that card enters (trail.exposure over the book's defense sightings not
 --    marked destroyed) + 0.5 x the sector's recent deaths (death memory) - 2
---    when a filed weak point leads to the card. The lowest score goes first;
+--    when a filed weak point leads to the card: the scout's weak point the
+--    card was seen through, or a breach the book holds as a weak point
+--    within 24 tiles of the walk. The lowest score goes first;
 --    ties go to the higher purpose rank, the nearer goal, the lower card id.
 -- 4. No witnessed target (no current card, or no base): the wave marches the
 --    pollution trail (wave_trail).
 --
 -- A target is {kind="breach"|"outpost"|"sector"|"trail", card=, sector=,
--- goal=, score=, seen_turrets=, deaths=}; a trail target before any sighting
--- holds only its kind. Arguments named base are base ids.
+-- goal=, score=, seen_turrets=, deaths=}; a breach target holds its queue
+-- entry's id in entry=, and a trail target before any sighting only its
+-- kind. Arguments named base are base ids.
 local bases=require('field.bases')
 local trail=require('field.trail')
 local contacts=require('field.contact_map')
 local deaths=require('campaign.death_memory')
+local breach=require('field.breach')
 local targets={card_ticks=36000,death_weight=0.5,weak_point=2}
 
 local CARD_TICKS,DEATH_WEIGHT,WEAK_POINT=targets.card_ticks,targets.death_weight,targets.weak_point
@@ -73,6 +79,7 @@ local function score(s,base,row,turrets,tick)
   local seen=trail.exposure(turrets,{base.anchor,card.position})
   local dead=deaths.count(s,base.id,row.sector,tick)
   local weak=card.weak_point and trail.find_weak_point(base.book.weak_points or {},card.weak_point)
+    or breach.weak_point(base.book,base.anchor,card.position,tick)
   row.seen,row.dead=seen,dead
   row.score=seen+DEATH_WEIGHT*dead-(weak and WEAK_POINT or 0)
 end
@@ -116,8 +123,11 @@ function targets.commit(s,base_id,tick)
   return #list>0
 end
 
--- The wave's target: the first candidate of its base, or the pollution trail.
+-- The wave's target: a breach in reach, the first candidate of its base, or
+-- the pollution trail.
 function targets.choose(s,wave,tick)
+  local entry=not wave.clutch and breach.open_near(s,wave.base,wave.group.position,tick)
+  if entry then return {kind='breach',entry=entry.id,sector=contacts.sector(entry.position),goal=point(entry.position)} end
   return targets.candidates(s,wave.base,tick)[1] or {kind='trail'}
 end
 

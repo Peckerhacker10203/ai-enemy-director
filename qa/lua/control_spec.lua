@@ -1,13 +1,13 @@
 -- Run with ordinary Lua from the repository root. Only engine services are simulated.
 package.path = 'mod/?.lua;' .. package.path
-local handlers, nth, init, configure = {}, {}, nil, nil
+local handlers, filters, nth, init, configure = {}, {}, {}, nil, nil
 commands={add_command=function() end}
 defines = {events=setmetatable({}, {__index=function(_, k) return k end}),
   entity_status={working=1},
   command={attack=1,go_to_location=2,wander=3},distraction={none=0}}
 script = {on_init=function(f) init=f end, on_configuration_changed=function(f) configure=f end,
-  on_event=function(e,f)
-    for _,name in ipairs(type(e) == 'table' and e or {e}) do handlers[name]=f end
+  on_event=function(e,f,filter)
+    for _,name in ipairs(type(e) == 'table' and e or {e}) do handlers[name],filters[name]=f,filter end
   end, on_nth_tick=function(n,f) nth[n]=f end}
 local iface
 remote = {add_interface=function(_,i) iface=i end}
@@ -349,7 +349,7 @@ do
   defines.behavior_result={fail=1,success=2,deleted=3}
   setup()
   local function wave(id)
-    local g={unique_id=id,valid=true,members={units[1]}}
+    local g={unique_id=id,valid=true,members={units[1]},position={x=0,y=0}}
     g.set_command=function(c) g.command=c end
     g.destroy=function() g.valid,g.command=false,nil end
     local w=waves.register(g,nil,game.tick)
@@ -402,6 +402,36 @@ do
   waves.dissolve_all('disabled')
 end
 print('PASS the budget pause holds a lone clutch through the real wiring')
+
+-- A breach reaches the wave layer through the real wiring (5.2.6): the death
+-- event takes player turrets, walls and gates, a turret a wave member kills
+-- is queued, and the next minute's field work gives the witness its move.
+do
+  local waves=require('campaign.waves')
+  defines.command.attack_area=5
+  setup()
+  local types={}
+  for _,row in ipairs(filters.on_entity_died) do types[row.type]=true end
+  for _,kind in ipairs{'unit','unit-spawner','turret','ammo-turret','electric-turret','fluid-turret','wall','gate'} do
+    assert(types[kind],'the death event does not take '..kind)
+  end
+  local g={unique_id=904,valid=true,members={units[1]},position={x=2,y=0},surface=surface,force=enemy,state=1}
+  g.set_command=function(c) g.command=c end
+  g.destroy=function() g.valid,g.command=false,nil end
+  units[1].commandable.parent_group=g
+  local w=waves.register(g,nil,0)
+  w.phase,w.sent,w.dispatch_slots='dispatched',true,1
+  w.steps={{type='attack_area',destination={x=20,y=0},radius=16,distraction='by_enemy'}}
+  waves.advance(w,0)
+  local gun={unit_number=990,valid=true,type='ammo-turret',name='gun-turret',position={x=20,y=0},surface=surface,force=player.force}
+  handlers.on_entity_died{tick=game.tick,entity=gun,cause=units[1]}
+  step(game.tick+60-game.tick%60)
+  assert(w.phase=='breach' and g.command.type==defines.command.attack_area and g.command.destination.x==52,
+    'the witness did not take its breach move through the real wiring')
+  units[1].commandable.parent_group=nil
+  waves.dissolve_all('disabled')
+end
+print('PASS a breach reaches the wave layer through the real wiring')
 
 -- A configuration change retires 0.20 raids, savings and lead counts through
 -- the real wiring, before anything else reads them.

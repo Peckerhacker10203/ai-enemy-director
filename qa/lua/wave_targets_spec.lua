@@ -123,7 +123,7 @@ local targets=require('campaign.wave_targets')
 do
   local east,south,north=card(1,100,0,30000),card(2,0,100,30000),card(3,0,-100,0,5)
   reset_book({east,south,north},{gun(11,40,5),gun(12,60,5),gun(13,80,5),gun(14,5,50)})
-  local wave={base=base.id}
+  local wave={base=base.id,group={position={x=0,y=0}}}
   assert(targets.choose(s,wave,36000).card==north,'a card seen 36,000 ticks ago was not current')
   local target=targets.choose(s,wave,36001)
   assert(target.kind=='sector' and target.card==south and target.score==1 and target.seen_turrets==1,
@@ -150,7 +150,7 @@ print('PASS the weakest witnessed sector wins: turrets, recent deaths, weak poin
 -- Ties go to the higher purpose rank, then the nearer goal, then the lower
 -- card id. A sector is represented by its best card by the same order.
 do
-  local wave={base=base.id}
+  local wave={base=base.id,group={position={x=0,y=0}}}
   reset_book({card(21,100,0,10,2),card(22,0,100,10,3)})
   assert(targets.choose(s,wave,20).card.id==22,'the higher purpose rank did not win the tie')
   reset_book({card(23,0,100,10,3),card(24,0,-50,10,3)})
@@ -172,7 +172,7 @@ do
   deaths.record(s,base.id,contacts.sector(east.position),'physical',8,20)
   deaths.record(s,base.id,contacts.sector(south.position),'physical',6,20)
   assert(targets.commit(s,base.id,20)==true,'heavy deaths everywhere did not switch to commit')
-  assert(targets.choose(s,{base=base.id},20).card==south,'commit did not go at the least-bad sector')
+  assert(targets.choose(s,{base=base.id,group={position={x=0,y=0}}},20).card==south,'commit did not go at the least-bad sector')
   reset_book({})
   assert(targets.commit(s,base.id,20)==false,'a base without candidates committed')
 end
