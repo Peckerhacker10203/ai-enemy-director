@@ -4,7 +4,13 @@
 -- 1. A breach in reach (5.2.6): an open breach queue entry within the call
 --    radius of the wave, which the wave joins. A Director clutch serves its
 --    base's next wave and joins no breach.
--- 2. A new weaker outpost (5.2.8): Task 18 adds it ahead of the sectors.
+-- 2. A new weaker outpost (5.2.8): a current card whose objective lies more
+--    than 64 tiles from every other card and every defense sighting the
+--    book holds (old cards and destroyed turrets are still knowledge) and
+--    inside no seen turret's reach. The flag is computed on read
+--    (targets.outpost), so a turret seen covering the card later clears it.
+--    Such a card is alone in its 32-tile sector and is that sector's card:
+--    outposts go first, among themselves in the sector order of step 3.
 -- 3. The weakest witnessed sector. Among the base's cards seen within 36,000
 --    ticks, every 32-tile sector (contacts.sector) is represented by its card
 --    of the highest purpose rank, then nearest the base anchor, then the lowest
@@ -18,18 +24,21 @@
 -- 4. No witnessed target (no current card, or no base): the wave marches the
 --    pollution trail (wave_trail).
 --
--- A target is {kind="breach"|"outpost"|"sector"|"trail", card=, sector=,
--- goal=, score=, seen_turrets=, deaths=}; a breach target holds its queue
--- entry's id in entry=, and a trail target before any sighting only its
--- kind. Arguments named base are base ids.
+-- A target is {kind="breach"|"sector"|"trail", card=, sector=, goal=,
+-- score=, seen_turrets=, deaths=}; a breach target holds its queue entry's
+-- id in entry=, and a trail target before any sighting only its kind. A
+-- sector target is a card taken from the book, an outpost's included, so
+-- the sector retarget (R90, cycle.retarget) keeps or turns both alike.
+-- Arguments named base are base ids.
 local bases=require('field.bases')
 local trail=require('field.trail')
 local contacts=require('field.contact_map')
 local deaths=require('campaign.death_memory')
 local breach=require('field.breach')
-local targets={card_ticks=36000,death_weight=0.5,weak_point=2}
+local targets={card_ticks=36000,death_weight=0.5,weak_point=2,outpost_gap=64}
 
 local CARD_TICKS,DEATH_WEIGHT,WEAK_POINT=targets.card_ticks,targets.death_weight,targets.weak_point
+local OUTPOST_GAP=targets.outpost_gap
 
 local function distance(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 local function point(p) return {x=p.x,y=p.y} end
@@ -51,13 +60,35 @@ function targets.seen(s,base_id)
   return base and standing(base.book) or {}
 end
 
--- The order of the default: lower score, higher purpose rank, nearer goal,
+-- A new weaker outpost (5.2.8): the card is current, its objective lies more
+-- than 64 tiles from every other card and defense sighting of the book, and
+-- no seen turret covers it.
+function targets.outpost(book,card,tick)
+  if not current(card,tick) then return false end
+  local p=card.position
+  for _,other in ipairs(book.cards or {}) do
+    if other.id~=card.id and distance(other.position,p)<=OUTPOST_GAP^2 then return false end
+  end
+  for _,d in ipairs(book.defenses or {}) do
+    if distance(d.position,p)<=OUTPOST_GAP^2 then return false end
+  end
+  return not trail.in_reach(standing(book),p)
+end
+
+-- The order of the sectors: lower score, higher purpose rank, nearer goal,
 -- lower card id. Rows carry score (nil while unscored), rank, distance, card.
 local function before(a,b)
   if a.score~=b.score then return a.score<b.score end
   if a.rank~=b.rank then return a.rank>b.rank end
   if a.distance~=b.distance then return a.distance<b.distance end
   return a.card.id<b.card.id
+end
+
+-- The default order of the candidates: outposts first, each part in the
+-- order of the sectors.
+local function ahead(a,b)
+  if a.outpost~=b.outpost then return a.outpost end
+  return before(a,b)
 end
 
 -- Each sector's representative card among the base's current cards, by sector.
@@ -101,9 +132,10 @@ function targets.candidates(s,base_id,tick)
   local rows={}
   for _,row in pairs(representatives(base,tick)) do
     score(s,base,row,turrets,tick)
+    row.outpost=targets.outpost(base.book,row.card,tick)
     rows[#rows+1]=row
   end
-  table.sort(rows,before)
+  table.sort(rows,ahead)
   local list={}
   for i,row in ipairs(rows) do
     list[i]={kind='sector',card=row.card,sector=row.sector,goal=point(row.card.position),score=row.score,
