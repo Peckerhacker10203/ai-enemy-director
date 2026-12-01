@@ -329,33 +329,9 @@ game.players={{force=player}}
 tech.invalidate()
 print("PASS assault clutches hatch fair role units")
 
--- The brood menu: no research, switch or clutch for roles; the manoeuvres keep theirs.
-local trials=require("campaign.brood_trials")
-local tactics=require("campaign.brood_manoeuvres")
-tactics.evidenced=function() return true end
-local sector,front="nauvis/1,2","east:gun:grass"
+-- The cases below run on Nightmare, with a funded bank.
 storage={fed_director={credits=80,income_tick=0,booked={},recon_credits=0,recon_booked={}}}
 rules.difficulty="nightmare"
-trials.note(sector,front,"repair",1900)
-brood.update(2000,rules,hatchery)
-storage.fed_brood.research=24
-local function offered(tick)
-  local ids={}
-  for _,o in ipairs(brood.options(hatchery,sector,front,tick,rules)) do ids[#ids+1]=o.id end
-  table.sort(ids)
-  return table.concat(ids,",")
-end
-equal(offered(2000),"research-breach-reserve,research-stagger","only manoeuvre research")
-assert(#brood.options(hatchery,sector,"west:wall",2000,rules)==0,"research at a front without a witnessed field effect")
-assert(brood.choose("research-stagger",hatchery,sector,front,2000,rules),"manoeuvre research starts")
-equal(storage.fed_brood.research,18,"research costs 6 points")
-brood.update(4400,rules,hatchery)
-assert(storage.fed_brood.unlocked.stagger,"stagger researched after 40 s")
-equal(offered(4400),"activate-stagger,research-breach-reserve","the switch to a researched manoeuvre")
-for _,id in ipairs{"incubate-ranged","research-runner","activate-runner","research-armored","research-siege","incubate-siege-ii"} do
-  assert(not brood.choose(id,hatchery,sector,front,4400,rules),id.." is retired")
-end
-print("PASS the brood menu offers only the manoeuvres")
 
 -- A 0.20 brood with spent branch research migrates without error or refund.
 local old_unit={valid=true,name="fed-tank-biter-3",unit_number=77,force=enemy,commandable={}}

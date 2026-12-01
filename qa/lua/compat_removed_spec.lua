@@ -104,7 +104,4 @@ local nest={position={x=0,y=0},surface=surface,force=own}
 local readings={}
 require('field.local_experience').observe({routes={},alarms={},connections={}},readings,nest,30)
 assert(next(readings.cars)==nil and queried[#queried]=='car','a nest watched an empty vehicle')
-local tactics=require('campaign.brood_manoeuvres')
-assert(not tactics.evidenced('breach-reserve',{blocked=true}) and tactics.evidenced('breach-reserve',{repair=true}),
-  'a blocked-shot effect still evidences the breach reserve')
 print('PASS combat mods no longer change a gate, report or vehicle watch')

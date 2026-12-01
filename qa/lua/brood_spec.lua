@@ -45,8 +45,6 @@ local function count(list,name)
   return n
 end
 step(0)
-assert(#brood.options(nest,sector,front,0,rules)==0)
-assert(#brood.options({},sector,front,0,rules)==0)
 assert(brood.role("unknown-spitter")==nil and brood.role("big-spitter")=="ranged")
 assert(brood.role("fed-runner-biter-3")=="melee" and brood.role("fed-artillery-spitter-2")=="ranged")
 assert(brood.role("fed-reserve-spitter")==nil,"the 0.20 brood is retired")

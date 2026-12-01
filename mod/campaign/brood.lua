@@ -1,11 +1,13 @@
--- Research is global to the swarm and serves the two manoeuvres. Which one is
--- useful is determined by effects observed at the specific front. Role units
--- need no research: evolution and fairness alone field them.
+-- Research is global to the swarm and served the two manoeuvres, whose
+-- research and switch were bought from the retired raid menus: no menu
+-- offers them now (the wave and composition menus have no place for them).
+-- A manoeuvre project in flight from a 0.20 save still completes, and an
+-- active manoeuvre stays while it is fair. Role units need no research:
+-- evolution and fairness alone field them.
 local trials=require("campaign.brood_trials")
 local budget=require("campaign.wave_budget")
 local units=require("campaign.brood_units")
 local tech=require("campaign.brood_technology")
-local tactics=require("campaign.brood_manoeuvres")
 local families=require("compat.enemy_families")
 local funnel=require("field.funnel")
 local arrival=require("field.arrival")
@@ -96,59 +98,8 @@ end
 -- A scout clutch: two scouts at one recon credit each, hatching after 10 s.
 local scout_batch,scout_price,scout_delay=2,1,600
 
-local labels={
-  ["incubate-scout"]="Breed 2 scouts for 2 recon credits in 10 s",
-  ["research-stagger"]="Research staggered approach after observed line or area fire, 6 points over 40 s",
-  ["activate-stagger"]="Select staggered attacks for future waves, 2 points over 15 s",
-  ["research-breach-reserve"]="Research a melee breach with a ranged reserve, 6 points over 40 s",
-  ["activate-breach-reserve"]="Select breach reserve for future waves, 2 points over 15 s"
-}
-
-local function option(result,action,branch)
-  local id=action.."-"..branch
-  result[#result+1]={id=id,action=action,branch=branch,label=labels[id]}
-end
-
-function brood.options(nest,sector,front,tick,rules,target,refresh)
-  local result={}
-  if not rules or not rules.model_missions or not rules.experience or rules.defense_only
-    or not local_nest(nest) or not storage.fed_director or not trials.learning() then return result end
-  local effects=trials.effects(sector,front,tick)
-  -- A manoeuvre answers a field effect witnessed at this front. A bounded
-  -- view files none, so it cannot certify a swarm-wide research branch.
-  if not next(effects) then return result end
-  local s=state(tick)
-  local fair=fairness(tech.allowed,nest.force,refresh)
-  local hard=rules.difficulty=="hard" or rules.difficulty=="nightmare"
-  local between=not next(storage.fed_director.booked or {})
-  if hard and not s.project and storage.fed_director.credits>=3 then
-    for _,branch in ipairs{"stagger","breach-reserve"} do
-      if s.maneuver~=branch and fair(branch) and tactics.evidenced(branch,effects,nest,target) then
-        if not s.unlocked[branch] and s.research>=6 then option(result,"research",branch)
-        elseif s.unlocked[branch] and between and s.research>=2 and tick>=(s.switch_after or 0) then
-          option(result,"activate",branch)
-        end
-      end
-    end
-  end
-  return result
-end
-
--- A manoeuvre's research costs 6 points over 40 s, a switch 2 points over 15 s.
-function brood.choose(id,nest,sector,front,tick,rules,target)
-  for _,o in ipairs(brood.options(nest,sector,front,tick,rules,target,true)) do
-    if o.id==id then
-      local s=state(tick)
-      local study=o.action=="research"
-      local cost=study and 6 or 2
-      s.research=s.research-cost
-      s.research_spent=s.research_spent+cost
-      s.project={branch=o.branch,action=o.action,due=tick+(study and 2400 or 900),nest=nest}
-      return true
-    end
-  end
-  return false
-end
+-- The scout breeding option of the planner's menu.
+local SCOUT_LABEL="Breed 2 scouts for 2 recon credits in 10 s"
 
 -- The colony keeps a minimum scout stock and Liquid may top it up to six. Scout
 -- clutches are paid from recon credits when they start and, as basic colony
@@ -261,7 +212,7 @@ local unborn={scout_jobs={},assault_jobs={},stock={},stock_size=0,local_count={}
 function brood.scout_option(nest,tick,rules)
   local s=storage.fed_brood or unborn
   if scout_room(s,nest,rules) and scout_stock(s)<scout_ceiling then
-    return {id="incubate-scout",label=labels["incubate-scout"]}
+    return {id="incubate-scout",label=SCOUT_LABEL}
   end
 end
 
