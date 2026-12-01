@@ -116,7 +116,7 @@ end
 print('PASS a wave marked in every slot gets its full check within ceil(n/4) slots')
 
 local targets=require('campaign.wave_targets')
--- The wave rules the runtime hands the default order (control's 15-tick work).
+-- The wave rules the runtime hands the default order (waves.on_gathered).
 local function rules()
   local budget=require('campaign.wave_budget')
   return budget.wave_rules(storage.fed_director,budget.rules(require('campaign.map_rules').get()),game.tick)

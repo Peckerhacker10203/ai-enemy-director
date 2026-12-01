@@ -581,7 +581,12 @@ do
   local held={entry=3,point={x=1,y=2},from={x=3,y=4},tick=50,done={[7]=true},pushed=true,holding=true}
   local copied=breach.copy(held)
   for key,value in pairs(held) do
-    assert(type(value)=='table' and copied[key]~=value or copied[key]==value,'the breach copy lost or shared '..key)
+    if type(value)=='table' then
+      assert(type(copied[key])=='table','the breach copy lost '..key)
+      assert(copied[key]~=value,'the breach copy shared '..key)
+    else
+      assert(copied[key]==value,'the breach copy lost '..key)
+    end
   end
   assert(copied.point.x==1 and copied.from.y==4 and copied.done[7])
   -- The half walks its breach order through: its next order follows from

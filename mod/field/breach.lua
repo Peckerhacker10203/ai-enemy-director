@@ -8,8 +8,8 @@
 --   in its notes (delivered as 5.7.1) and marks the dead turret destroyed.
 --   A wall or gate is filed only where the notes hold no breach within 24
 --   tiles yet: one wave files at most one wall breach per 24 tiles between
---   deliveries. The book's own cap on filed breaches is wave_notes'. While the Director
---   commands no wave, nothing is looked for.
+--   deliveries. The book's own cap on filed breaches is wave_notes'. While
+--   the Director commands no wave, nothing is looked for.
 -- * The call. A base calls at most once per 600 ticks (a wave without a
 --   base counts as its own), into a queue of at most 16 entries; one entry is
 --   processed per 60 ticks. It reaches commanded waves within the call radius
@@ -27,12 +27,12 @@
 --   has not attacked yet; when it attacked every one still standing it
 --   holds in renewed stops of 600 ticks while the breach is younger than
 --   3,600 ticks, then walks home. Only once no turret the wave sees stands
---   within 24 tiles of the breach does it push: attack_area at its own goal if that
---   lies behind the line, else at the nearest card of its notes behind it,
---   else 32 tiles inward along its approach. The approach runs from where the
---   wave came from (a called wave: where the call found it; the witness: its
---   staging point, else where it gathered) through the breach. A wave
---   attacks each turret once, so its widening ends.
+--   within 24 tiles of the breach does it push: attack_area at its own goal
+--   if that lies behind the line, else at the nearest card of its notes
+--   behind it, else 32 tiles inward along its approach. The approach runs
+--   from where the wave came from (a called wave: where the call found it;
+--   the witness: its staging point, else where it gathered) through the
+--   breach. A wave attacks each turret once, so its widening ends.
 -- * The witness takes its move (Task 34 asks the model for it), one of
 --   breach:widen-left, breach:widen-right, breach:push or breach:hold (a
 --   hold renews its finite stops while the breach is younger than 3,600
