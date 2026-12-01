@@ -84,13 +84,13 @@ end
 local function use(memory,base,k)
   local entry=memory.fronts[k]
   if entry then
-    for i,key in ipairs(memory.order) do
-      if key==k then table.remove(memory.order,i) break end
+    for i,other in ipairs(memory.order) do
+      if other==k then table.remove(memory.order,i) break end
     end
   else
     local own=0
-    for _,key in ipairs(memory.order) do
-      if memory.fronts[key].base==base then own=own+1 end
+    for _,other in ipairs(memory.order) do
+      if memory.fronts[other].base==base then own=own+1 end
     end
     if own>=BASE_FRONTS then evict(memory,base) end
     if #memory.order>=MAX_FRONTS then evict(memory) end
