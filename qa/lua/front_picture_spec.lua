@@ -178,9 +178,19 @@ print('PASS each preset is offered on its witnessed condition, the nests\' mix a
 do
   front{walls=true,defenses={laser(1,100),flame(2,150)},water={[SECTOR]={seen=40}}}
   assert(offered()=='shore,siege-line,laser-shield,fire-shield,nests',offered())
-  local options,default=composition.options(s,3,100)
+  local options,default,menu_front=composition.options(s,3,100)
   assert(ids(options)=='mix:3:shore,mix:3:siege-line,mix:3:laser-shield,mix:3:nests',ids(options))
   assert(default=='mix:3:shore' and decisions.composition(s,3,100)=='shore')
+  -- The menu's front is the sector of the base's default target. The menu
+  -- and its front come from one reading of the base's targets.
+  assert(menu_front==SECTOR,'the menu front is '..tostring(menu_front))
+  local targets=require('campaign.wave_targets')
+  local candidates,reads=targets.candidates,0
+  targets.candidates=function(...) reads=reads+1 return candidates(...) end
+  local preset,chosen_front=decisions.composition(s,3,100)
+  targets.candidates=candidates
+  assert(preset=='shore' and chosen_front==SECTOR and reads==1,
+    'the composition read the targets '..reads..' times for front '..tostring(chosen_front))
   assert(options[1].label=='Shore: water seen at the east approach',options[1].label)
   assert(options[2].label=='Siege line: 1 flamethrower turret, 1 laser turret and walls seen at the east approach',options[2].label)
   assert(options[3].label=='Laser shield: lasers are 1 of 2 seen turrets at the east approach',options[3].label)
@@ -265,8 +275,9 @@ print('PASS the menu offers only presets the swarm may field now, the nests\' mi
 -- No witnessed front, no fitting preset: the nests' mix alone.
 do
   front{cards={}}
-  local options,default=composition.options(s,3,100)
+  local options,default,menu_front=composition.options(s,3,100)
   assert(ids(options)=='mix:3:nests' and default=='mix:3:nests' and decisions.composition(s,3,100)=='nests')
+  assert(menu_front==nil,'a base without a witnessed target has a menu front')
   front{cards={card(60,200,0,'G0L0F0W1',0)}}
   assert(ids(composition.options(s,3,36001))=='mix:3:nests','a card older than the target window made a front')
   assert(composition.picture(s,3,'nauvis/9,9',100)==nil,'a sector without a current card has a picture')

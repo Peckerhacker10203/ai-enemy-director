@@ -154,7 +154,7 @@ local function buy(s,wave,tick,rules,last)
   -- bank pays nothing, as brood spending does.
   local director=storage.fed_director
   if not director then return end
-  local chosen=decisions.composition(s,wave.base,tick)
+  local chosen,front=decisions.composition(s,wave.base,tick)
   local mix=composition.clutch(chosen)
   budget.advance(director,rules,tick,s)
   local gap=services.target_slots(rules,game.forces.enemy.get_evolution_factor(game.surfaces.nauvis))-last
@@ -166,7 +166,7 @@ local function buy(s,wave,tick,rules,last)
   end)
   local nursery=budget.scout_nursery(director,s,tick)
   local by=services.hold_deadline(rules,tick)
-  local clutch={preset=chosen,front=composition.front(s,wave.base,tick),bought=tick,buyer=wave.id,due=tick,nests={}}
+  local clutch={preset=chosen,front=front,bought=tick,buyer=wave.id,due=tick,nests={}}
   for _,n in ipairs(nests) do
     local each=heaviest(n,wave.base,mix)
     local want=each>0 and math.floor(gap/each) or 0

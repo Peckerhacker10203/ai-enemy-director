@@ -231,25 +231,14 @@ local function fieldable(preset,tier_of)
   return false
 end
 
--- The base's default target, which the composition menu is built for.
-local function front_target(s,base,tick)
-  local home=bases.get(s,base)
-  return home,home and targets.candidates(s,base,tick)[1]
-end
-
--- The front the base's composition is chosen for now: the sector of its
--- default target, nil without a witnessed target.
-function composition.front(s,base,tick)
-  local _,target=front_target(s,base,tick)
-  return target and target.sector
-end
-
 -- The composition menu of the base for its next wave, at the front of its
--- default target: the options in rank order and the default option's id. A
--- base without a witnessed target, or with no preset the swarm may field, is
--- offered the nests' mix alone.
+-- default target: the options in rank order, the default option's id and
+-- that front (the target's sector, nil without a witnessed target), from one
+-- reading of the base's targets. A base without a witnessed target, or with
+-- no preset the swarm may field, is offered the nests' mix alone.
 function composition.options(s,base,tick)
-  local home,target=front_target(s,base,tick)
+  local home=bases.get(s,base)
+  local target=home and targets.candidates(s,base,tick)[1]
   local picture=target and draw(s,base,home,target,tick)
   local ranked=picture and composition.ranked(s,base,target.sector,picture,tick) or {NESTS}
   local options,others,tier_of={},0,nil
@@ -263,7 +252,7 @@ function composition.options(s,base,tick)
     end
     if offer then options[#options+1]={id='mix:'..base..':'..id,preset=id,label=label(preset,picture)} end
   end
-  return options,options[1].id
+  return options,options[1].id,target and target.sector
 end
 
 -- The mix a clutch of the preset hatches now for brood.start_assault:

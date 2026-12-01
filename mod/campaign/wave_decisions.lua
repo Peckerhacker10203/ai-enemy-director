@@ -12,11 +12,12 @@ function decisions.at_staging(s,wave,tick)
   return {target=wave.target,hold=hold,steps=orders.plan_default(s,wave,tick)}
 end
 
--- The composition of the base's next clutch (5.5.3): by default the
--- top-ranked preset at the front of the base's default target, which leads
--- the base's composition menu.
+-- The composition of the base's next clutch (5.5.3) and the front it is
+-- chosen for: by default the top-ranked preset at the front of the base's
+-- default target, which leads the base's composition menu.
 function decisions.composition(s,base,tick)
-  return composition.options(s,base,tick)[1].preset
+  local options,_,front=composition.options(s,base,tick)
+  return options[1].preset,front
 end
 
 return decisions
