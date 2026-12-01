@@ -116,9 +116,10 @@ nest.valid=false
 step(16000)
 assert(#births==old+2 and brood.status(nil,nil,16000).queued==0,"a dead nest's clutch is dropped")
 nest.valid=true
+-- The composition outcomes do not depend on past experience.
 settings.global["fed-experience"].value=false
-assert(brood.status(nil,nil,16000).samples==0 and not trials.record(3,sector,"flood","success",16000),
-  "a world without past experience kept or read trials")
+assert(brood.status(nil,nil,16000).samples==3 and trials.record(3,sector,"flood","success",16000),
+  "a world without past experience hid or refused the composition outcomes")
 settings.global["fed-experience"].value=true
-assert(brood.status(nil,nil,16000).samples==3)
+assert(brood.status(nil,nil,16000).samples==4)
 assert(brood.status(nil,nil,999999).fronts==0,"expired outcomes are still evidence")

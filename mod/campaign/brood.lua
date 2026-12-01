@@ -653,11 +653,11 @@ function brood.update(tick,rules,nursery)
   progress_project(s,tick,rules,fair)
 end
 
--- The brood's state and the composition trials: of one base's front when a
--- base is given, else of every front; none when compact.
-function brood.status(base,front,tick,compact)
+-- The brood's state and the composition trials: of one base's target sector
+-- when a base is given, else of every front; none when compact.
+function brood.status(base,sector,tick,compact)
   local e={}
-  if not compact then e=base and trials.evidence(base,front,tick) or trials.summary(tick) end
+  if not compact then e=base and trials.evidence(base,sector,tick) or trials.summary(tick) end
   local s=storage.fed_brood or {}
   local queued=0
   for _,jobs in ipairs{s.scout_jobs or {},s.assault_jobs or {}} do

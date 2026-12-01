@@ -246,19 +246,22 @@ do
 end
 print('PASS two failures in a row move the top preset behind the next until it fails twice or a wave succeeds')
 
--- Without past experience the base keeps no outcomes: the table order.
+-- The outcomes and the rotation are the composition rule of 5.5.5, not
+-- learning from past experience: they hold with that setting off too.
 do
-  front{walls=true,defenses={gun(1,45),gun(2,70),laser(3,95),laser(4,120),laser(5,145),laser(6,170)}}
+  local turrets={gun(1,45),gun(2,70),laser(3,95),laser(4,120),laser(5,145),laser(6,170)}
+  front{walls=true,defenses=turrets}
   settings.global['fed-experience'].value=false
-  assert(not composition.record(s,3,SECTOR,'siege-line','failure',100))
-  assert(not composition.record(s,3,SECTOR,'siege-line','failure',200))
-  assert(ranked()=='siege-line,laser-shield,nests',ranked())
+  assert(composition.record(s,3,SECTOR,'siege-line','failure',100))
+  assert(composition.record(s,3,SECTOR,'siege-line','failure',200))
+  assert(ranked(300)=='laser-shield,nests,siege-line',ranked(300))
+  assert(decisions.composition(s,3,300)=='laser-shield','the rotation stopped without past experience')
   settings.global['fed-experience'].value=true
-  assert(trials.evidence(3,SECTOR,300).samples==0)
   -- Only a known preset, a wave outcome and a registered base are recorded.
+  front{walls=true,defenses=turrets}
   assert(not composition.record(s,3,SECTOR,'tank-rush','failure',100))
   assert(not composition.record(s,3,SECTOR,'siege-line','done',100))
   assert(not composition.record(s,99,SECTOR,'siege-line','failure',100))
   assert(trials.evidence(3,SECTOR,300).samples==0 and trials.evidence(99,SECTOR,300).samples==0)
 end
-print('PASS outcomes are kept only with past experience and only for known presets and bases')
+print('PASS outcomes and the rotation hold without past experience, for known presets and bases only')
