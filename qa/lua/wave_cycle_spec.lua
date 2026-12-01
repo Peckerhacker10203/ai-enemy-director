@@ -618,7 +618,14 @@ do
   assert(cycle.retarget(s,wave,200)=='turned' and wave.target.card.id==63,'the wave did not turn to the freshest card of its sector')
   assert(cycle.retarget(s,wave,210)=='kept','a standing card was replaced')
   base.book.cards={card(64,0,-200,90)}
+  -- The turn goes to the base's first candidate for the wave's own slots
+  -- (an outpost keeps first place only against a wave of enough slots).
+  local targets=require('campaign.wave_targets')
+  local candidates,asked=targets.candidates,nil
+  targets.candidates=function(...) asked=select(4,...) return candidates(...) end
   assert(cycle.retarget(s,wave,220)=='turned' and wave.target.card.id==64,'the wave did not turn to the weakest target')
+  targets.candidates=candidates
+  assert(asked==wave.slots,'the turn chose its target without the wave\'s slots: '..tostring(asked))
   base.book.cards={}
   assert(cycle.retarget(s,wave,230)==nil,'a wave without a card kept a target')
   -- A card the wave found on its own trail march is its own witness.
