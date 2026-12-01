@@ -575,5 +575,24 @@ do
   assert(second and second.phase=='breach' and second.breach and second.breach.point.x==10 and second.breach.done[n1.unit_number]
     and second.breach.done~=h.breach.done,'the split half did not share the breach')
   assert(second.group.command.type==defines.command.stop and second.steps[2].type=='attack_area')
+  for key,value in pairs(h.breach) do
+    assert(type(value)=='table' or second.breach[key]==value,'the split half lost the breach field '..key)
+  end
+  local held={entry=3,point={x=1,y=2},from={x=3,y=4},tick=50,done={[7]=true},pushed=true,holding=true}
+  local copied=breach.copy(held)
+  for key,value in pairs(held) do
+    assert(type(value)=='table' and copied[key]~=value or copied[key]==value,'the breach copy lost or shared '..key)
+  end
+  assert(copied.point.x==1 and copied.from.y==4 and copied.done[7])
+  -- The half walks its breach order through: its next order follows from
+  -- what it sees, in the completion event.
+  local sg=second.group
+  local set=sg.set_command
+  sg.log,sg.set_command={},function(c) set(c) sg.log[#sg.log+1]=c end
+  complete(sg,180)
+  assert(attack(sg,12,'by_damage',10,8))
+  gone[n1.unit_number]=true
+  complete(sg,400)
+  assert(second.phase=='breach' and attack(sg,16,'by_enemy'),'the split half did not push once the turret fell')
 end
 print('PASS a holding wave called to a breach leaves as its dispatch, split halves included')

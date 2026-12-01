@@ -322,6 +322,14 @@ local function learn(wave,turrets)
   end
 end
 
+-- A copy of a wave's breach state for another wave (a split half): every
+-- field, its tables copied.
+function breach.copy(b)
+  local done={}
+  for id in pairs(b.done) do done[id]=true end
+  return {entry=b.entry,point=point(b.point),from=point(b.from),tick=b.tick,done=done,pushed=b.pushed,holding=b.holding}
+end
+
 local function begin(wave,entry,from,tick)
   wave.breach={entry=entry.id,point=point(entry.position),from=point(from),tick=entry.tick,done={}}
   wave.redirected=tick

@@ -270,12 +270,8 @@ local function launch(wave,tick,rules)
     recount(wave)
     -- The split half of a wave is that wave for the clutch it buys now.
     second.dispatch_slots,second.mix,second.half_of=second.slots,wave.mix,wave.id
-    local b=wave.breach
-    if b then
-      local done={}
-      for id in pairs(b.done) do done[id]=true end
-      second.phase,second.redirected=wave.phase,wave.redirected
-      second.breach={entry=b.entry,point={x=b.point.x,y=b.point.y},from={x=b.from.x,y=b.from.y},done=done,pushed=b.pushed}
+    if wave.breach then
+      second.phase,second.redirected,second.breach=wave.phase,wave.redirected,breach.copy(wave.breach)
     end
     dispatched(second)
     waves.advance(second,tick)
