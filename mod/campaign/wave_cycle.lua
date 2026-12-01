@@ -5,9 +5,15 @@
 --   adopted: the base asks its composition question and buys the clutch that
 --   serves its second wave; the first wave goes with its nests' own mix.
 --   Every later dispatch (the first leg of a trail march included) asks
---   the next cycle's composition and buys its clutch at once, unless the
---   base's clutch still waits for its wave. A base has at most one clutch at
---   a time.
+--   the next cycle's composition, unless the base's clutch still waits for
+--   its wave or its composition for its answer. A base has at most one
+--   clutch and one composition question at a time.
+-- * The composition question (5.5.3, 5.2.13): when the operation model can
+--   take it (wave_decisions), the base asks its menu and buys the clutch of
+--   the answer, or of the default once the 300-tick window has passed;
+--   otherwise it buys the default at once. The clutch counts as bought in
+--   the tick the cycle asked, so a wave adopted while the answer comes
+--   still meets it.
 -- * The 0.20 pause: while the budget holds to defense (rules.defense_only:
 --   the grace period and the rest after player pressure) no clutch is bought
 --   and no ready clutch goes alone (waves.lua); it waits and may go once the
@@ -138,27 +144,23 @@ local function names_of(list)
   return names
 end
 
--- The base asks its composition and buys the next cycle's clutch of it: the
--- slot gap between the last wave's slots and the target size, as far as the
--- bank pays. A wave whose base left the registry starts no cycle; while the
--- budget holds to defense, or on a map without a bank, the base neither asks
--- nor buys.
-local function buy(s,wave,tick,rules,last)
-  local base=bases.get(s,wave.base)
-  if not base or rules.defense_only then return end
-  local services=wave_services()
-  local root=state()
-  local row=root.bases[wave.base] or {}
-  root.bases[wave.base]=row
+-- The base buys the next cycle's clutch of the chosen preset for the
+-- purchase its cycle ordered ({buyer, from, last, front, tick}): the slot
+-- gap between the last wave's slots and the target size, as far as the
+-- bank pays. A base that left the registry, a map without a bank and the
+-- budget's hold to defense buy nothing.
+local function buy(s,base_id,row,purchase,chosen,tick,rules)
+  local base=bases.get(s,base_id)
   -- The bank as it stands after its due income and cap; a map without a
   -- bank pays nothing, as brood spending does.
   local director=storage.fed_director
-  if not director then return end
-  local chosen,front=decisions.composition(s,wave.base,tick)
+  if not base or not director or rules.defense_only then return end
+  local services=wave_services()
+  local root=state()
   local mix=composition.clutch(chosen)
   budget.advance(director,rules,tick,s)
-  local gap=services.target_slots(rules,game.forces.enemy.get_evolution_factor(game.surfaces.nauvis))-last
-  local from=wave.staging or base.anchor
+  local gap=services.target_slots(rules,game.forces.enemy.get_evolution_factor(game.surfaces.nauvis))-purchase.last
+  local from=purchase.from
   local nests=living(s,base)
   table.sort(nests,function(a,b)
     local da,db=dist2(a.position,from),dist2(b.position,from)
@@ -166,12 +168,12 @@ local function buy(s,wave,tick,rules,last)
   end)
   local nursery=budget.scout_nursery(director,s,tick)
   local by=services.hold_deadline(rules,tick)
-  local clutch={preset=chosen,front=front,bought=tick,buyer=wave.id,due=tick,nests={}}
+  local clutch={preset=chosen,front=purchase.front,bought=purchase.tick,buyer=purchase.buyer,due=tick,nests={}}
   for _,n in ipairs(nests) do
-    local each=heaviest(n,wave.base,mix)
+    local each=heaviest(n,base_id,mix)
     local want=each>0 and math.floor(gap/each) or 0
     if want>=1 then
-      local started,due,list=brood.start_assault(n,want,tick,rules,wave.base,nursery,by,mix)
+      local started,due,list=brood.start_assault(n,want,tick,rules,base_id,nursery,by,mix)
       if started>0 then
         -- Stocked units of these names already at the nest are not the clutch's.
         local older={}
@@ -187,6 +189,25 @@ local function buy(s,wave,tick,rules,last)
     root.bought=root.bought+1
     funnel.count('clutches_bought',1)
   end
+end
+
+-- The wave's base orders the next cycle's clutch: it asks its composition
+-- and buys once the answer or the default decides, or buys the default at
+-- once when nothing was asked. A wave whose base left the registry starts
+-- no cycle; while the budget holds to defense, or on a map without a bank,
+-- the base neither asks nor buys.
+local function order(s,wave,tick,rules,last)
+  local base=bases.get(s,wave.base)
+  if not base or rules.defense_only then return end
+  local root=state()
+  local row=root.bases[wave.base] or {}
+  root.bases[wave.base]=row
+  if not storage.fed_director then return end
+  local purchase={buyer=wave.id,from=point(wave.staging or base.anchor),last=last,tick=tick}
+  local chosen
+  chosen,purchase.front=decisions.composition(s,wave.base,tick)
+  if chosen then return buy(s,wave.base,row,purchase,chosen,tick,rules) end
+  row.order=purchase
 end
 
 -- The clutch's units: at each of its nests, the free units hatched there for
@@ -228,7 +249,7 @@ function cycle.on_adopted(s,wave,tick,rules)
   wave.mix,wave.mix_front=NESTS,nil
   if not wave.base then return end
   local row=state().bases[wave.base]
-  if not row then return buy(s,wave,tick,rules,wave.slots) end
+  if not row then return order(s,wave,tick,rules,wave.slots) end
   local clutch=row.clutch
   if clutch and ready(clutch,wave.base,tick) then
     row.clutch=nil
@@ -249,8 +270,9 @@ function cycle.clutch_wave(s,base)
 end
 
 -- A wave of the base goes (a dispatch, or the first leg of a trail march):
--- the next cycle's clutch is bought at once, unless the base's clutch still
--- hatches or waits for its wave. A clutch going alone is counted.
+-- the base orders the next cycle's clutch, unless its clutch still hatches
+-- or waits for its wave, or its composition waits for its answer. A clutch
+-- going alone is counted.
 function cycle.on_dispatch(s,wave,tick,rules)
   local root=state()
   if wave.clutch then
@@ -259,8 +281,8 @@ function cycle.on_dispatch(s,wave,tick,rules)
   end
   if not wave.base then return end
   local row=root.bases[wave.base]
-  if row and (row.clutch or cycle.clutch_wave(s,wave.base)) then return end
-  buy(s,wave,tick,rules,wave.dispatch_slots or wave.slots)
+  if row and (row.clutch or row.order or cycle.clutch_wave(s,wave.base)) then return end
+  order(s,wave,tick,rules,wave.dispatch_slots or wave.slots)
 end
 
 -- The hatched clutch forms a group where its first unit stands and starts as
@@ -277,16 +299,27 @@ local function form(row,base_id,clutch,list,tick,rules)
   services.start(wave,tick,rules)
 end
 
--- Every 60 ticks, after the brood hatched: a hatched clutch forms its wave
--- once its base has a witnessed target. A base that left the registry ends
--- its cycle; its stocked units stay at their nests.
+-- Every 60 ticks, after the brood hatched: a base whose composition is
+-- decided (answered, or past its window) buys its clutch, and a hatched
+-- clutch forms its wave once its base has a witnessed target. A base that
+-- left the registry ends its cycle and its question; its stocked units stay
+-- at their nests.
 function cycle.update(s,tick,rules)
   local root=storage.fed_cycle
   if not root then return end
   for _,id in ipairs(ordered.keys(root.bases)) do
     local row=root.bases[id]
     local clutch=row.clutch
-    if not bases.get(s,id) then root.bases[id]=nil
+    if not bases.get(s,id) then
+      if row.order then decisions.close('mix',id) end
+      root.bases[id]=nil
+    elseif row.order then
+      local chosen=decisions.mix(id,tick)
+      if chosen then
+        local purchase=row.order
+        row.order=nil
+        buy(s,id,row,purchase,chosen,tick,rules)
+      end
     elseif clutch and ready(clutch,id,tick) and targets.candidates(s,id,tick)[1] then
       row.clutch=nil
       local list=hatched(clutch)
@@ -295,7 +328,9 @@ function cycle.update(s,tick,rules)
   end
 end
 
--- R90: a wave aims at its sector, not at one card. While its base's book
+-- A wave the operation model turned to another target (wave_decisions)
+-- turns there ('turned'). R90: a wave aims at its sector, not at one card.
+-- While its base's book
 -- holds its card the wave keeps it ('kept', with the book's current copy);
 -- when the card left the book (the target was found missing) the wave turns
 -- to the freshest current card of the same sector, else to its base's first
@@ -303,6 +338,11 @@ end
 -- when neither exists. Only targets taken from the book are checked: a card
 -- the wave found on its own trail is its own witness.
 function cycle.retarget(s,wave,tick)
+  local turn=decisions.turn(wave)
+  if turn then
+    wave.target=turn
+    return 'turned'
+  end
   local target=wave.target
   local base=target and target.kind=='sector' and bases.get(s,wave.base)
   if not base then return 'kept' end

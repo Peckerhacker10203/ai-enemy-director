@@ -166,6 +166,11 @@ local function reset(o)
   storage.fed_director.credits,storage.fed_director.grace_until,storage.fed_director.maturity=o.credits or 20,0,100
   base.book.cards,base.book.defenses,base.book.deaths=o.cards or {card(60,200,0)},o.defenses or {gun(1,180,0)},{}
   asked=0
+  -- The cases take the default composition with the operation model off,
+  -- unless they ask it (wave_questions_spec covers the questions).
+  storage.fed_link.roles.operation=o.model and 'ready' or 'off'
+  storage.fed_link.pending,storage.fed_questions=nil,nil
+  storage.fed_link.pending={}
 end
 local function eggs() return brood.assault_eggs(base.id) end
 local function clutch_waves()
@@ -231,6 +236,60 @@ do
   assert(eggs()==4,"the flood was sized by the nests' spawn: "..eggs())
 end
 print('PASS the bank, the brood room and the slot gap bound a clutch')
+
+-- The composition question (5.5.3, 5.2.13): with the operation model ready
+-- the base asks its menu once per cycle and buys the clutch of the answer,
+-- or of the default once the 300-tick window has passed. The clutch counts
+-- as bought in the tick the cycle asked. A reply after the purchase buys
+-- nothing.
+do
+  local session=require('inference.map_session')
+  local function reply(option,at)
+    local p=storage.fed_link.pending['operation:mix:'..base.id]
+    session.receive{payload=helpers.table_to_json{v=1,kind='choice',world='w',session='s',role='operation',
+      group='mix:'..base.id,request=p and p.request or storage.fed_link.closed[#storage.fed_link.closed].request,
+      generation=1,option=option,tick=p and p.tick,expires=p and p.expires},source_port=10,player_index=1,tick=at}
+  end
+  reset{model=true}
+  local wave=gathered(vanilla(5,0,5),0)
+  local row=storage.fed_cycle.bases[base.id]
+  assert(asked==1 and storage.fed_link.pending['operation:mix:'..base.id],'the first cycle did not ask its composition')
+  assert(row.clutch==nil and eggs()==0 and storage.fed_director.credits==20,'the clutch was bought before the answer')
+  -- One question per base per cycle: another adopted wave and a dispatch
+  -- of the cycle ask nothing more.
+  gathered(vanilla(5,0,3),10)
+  cycle.on_dispatch(s,wave,20,rules())
+  assert(asked==1,'the cycle asked its composition '..asked..' times')
+  -- The answer: the nests' mix, bought at the next minute of the cycle.
+  reply('mix:'..base.id..':nests',40)
+  minute(60)
+  assert(row.order==nil and row.clutch and row.clutch.preset=='nests' and row.clutch.bought==0,
+    'the answered composition was not bought for the tick the cycle asked')
+  assert(eggs()==7,'the clutch was not sized to the gap: '..eggs())
+  -- Without an answer the default (the top-ranked preset, a flood) is
+  -- bought once the window has passed, and a late reply buys nothing.
+  reset{model=true}
+  gathered(vanilla(5,0,5),0)
+  row=storage.fed_cycle.bases[base.id]
+  minute(300)
+  assert(row.clutch==nil and row.order,'the composition was decided inside its window')
+  minute(360)
+  assert(row.order==nil and row.clutch and row.clutch.preset=='flood' and eggs()==7,'the default was not bought')
+  local credits=storage.fed_director.credits
+  reply('mix:'..base.id..':nests',370)
+  minute(420)
+  assert(row.clutch.preset=='flood' and eggs()==7 and storage.fed_director.credits==credits,'a late reply bought a clutch')
+  assert(require('campaign.wave_decisions').status().late.mix==1,'the late reply was not counted')
+  -- A base that leaves the registry while it asks closes its question.
+  reset{model=true}
+  gathered(vanilla(5,0,5),0)
+  s.bases[base.id]=nil
+  minute(60)
+  s.bases[base.id]=base
+  assert(storage.fed_cycle.bases[base.id]==nil and storage.fed_link.pending['operation:mix:'..base.id]==nil,
+    'the question of a base that left stayed open')
+end
+print('PASS the base asks its composition once per cycle and buys the answer, or the default after the window')
 
 -- The cycle: the first wave goes without its clutch, and its dispatch buys
 -- nothing while that clutch waits. The clutch hatches, walks to the staging

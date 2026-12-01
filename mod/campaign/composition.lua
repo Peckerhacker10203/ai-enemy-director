@@ -156,8 +156,9 @@ local function listing(parts)
   return table.concat(parts,', ',1,#parts-1)..' and '..parts[#parts]
 end
 
--- The seen turrets by name, most first: "3 gun turrets", "2 laser turrets".
-local function seen_turrets(p)
+-- The seen turrets by name, most first: "3 gun turrets", "2 laser turrets",
+-- each noun after the adjective when one is given.
+local function seen_turrets(p,adjective)
   local by_noun,nouns={},{}
   for class,n in pairs(p.turrets) do
     local noun=NOUNS[class] or 'other turret'
@@ -166,8 +167,16 @@ local function seen_turrets(p)
   end
   table.sort(nouns,function(a,b) return by_noun[a]>by_noun[b] or (by_noun[a]==by_noun[b] and a<b) end)
   local parts={}
-  for i,noun in ipairs(nouns) do parts[i]=count(by_noun[noun],noun) end
+  for i,noun in ipairs(nouns) do parts[i]=count(by_noun[noun],(adjective or '')..noun) end
   return parts
+end
+
+-- The picture's seen turrets for a wave's menu: "3 seen gun turrets and 1
+-- seen laser turret", or "no seen turrets".
+function composition.seen(p)
+  local parts=seen_turrets(p,'seen ')
+  if #parts==0 then return 'no seen turrets' end
+  return listing(parts)
 end
 
 local function shield(p,class,weapon,damage,killer)

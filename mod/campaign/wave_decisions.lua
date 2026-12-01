@@ -1,23 +1,322 @@
--- Decisions on a wave (spec 5.2.9). Each has a deterministic default; Task 24
--- puts the model questions behind the same calls.
+-- Decisions on a wave and on a base's next composition (spec 5.2.9,
+-- 5.2.13, 5.5.3, 5.8). Each has a deterministic default; the models are
+-- asked within a budget, and their answers only replace that default.
+--
+-- * Kinds and roles: the wave question and the composition question (mix)
+--   go to the operation model (Liquid), the plan and breach questions to the
+--   tactic model (Laya). Reply windows: 300 ticks for wave and mix, 120 for
+--   plan and breach; after the window the default decides.
+-- * Capacity: the questions pending per role never exceed the reply window
+--   over the median inference time the host last reported for the role with
+--   a reply (map_session), at least 1; before any report, 1. A reply is a
+--   synchronized input, so every peer computes the same cap.
+-- * A question is asked only with at least two options; a subject whose
+--   question is not asked takes its default.
+-- * Waves: a wave of a base that reaches the staging point of a sector
+--   target waits for its one wave question. Waiting waves are asked as
+--   places free up, by slots x witnessed value (the purpose rank of the
+--   target card), ties by unique_id. The menu: go at the default target's
+--   sector (the default), go at one alternative sector, the base's outpost,
+--   and hold, offered only while another wave of the base walks to the same
+--   staging point before the hold deadline. An asked wave holds while its
+--   reply may come. The default: hold only below the target size before
+--   the hold deadline. A go answer sends the wave now; at another sector it
+--   turns there first (cycle.retarget takes the turn) and goes once it
+--   stands at that sector's staging point. A hold answer holds only while
+--   the other wave still walks here and never past the hold deadline. An
+--   answer no longer valid (the wave it held for arrived, the sector or
+--   outpost left the base's knowledge) gives way to the default.
+-- * Compositions: the base's composition question is asked at most once per
+--   cycle (wave_cycle); its menu and default come from composition.options.
+-- * A reply after the default, for a wave merged, released or dead, for a
+--   composition already bought, or naming an option not offered decides
+--   nothing and counts late (map_session).
 local orders=require('campaign.wave_orders')
 local composition=require('campaign.composition')
+local targets=require('campaign.wave_targets')
+local session=require('inference.map_session')
+local bases=require('field.bases')
+local ordered=require('field.ordered')
 local decisions={}
 
--- At its staging point: the default target, a hold only while the wave is
--- below its target size and before its hold deadline, and the default plan
--- (steps nil when no corridor leads to the target).
+local KINDS={'wave','mix','plan','breach'}
+local ROLE={wave='operation',mix='operation',plan='tactic',breach='tactic'}
+local WINDOW={operation=300,tactic=120}
+local BRIEF={
+  wave='A wave of this base stands at its staging point. Choose its target from what its units saw, or hold it for a wave on its way.',
+  mix='The next wave of this base gets a clutch. Choose its mix from what the base\'s units saw at this front.',
+  plan='A wave of this base is about to attack. Choose its plan from what its units saw.',
+  breach='A wave of this base saw a breach in the defense. Choose its move.',
+}
+-- Waves still on the way to, or holding at, their staging point.
+local STAGED={staging=true,holding=true}
+-- Waves merge when they hold at staging points within 16 tiles (waves.lua);
+-- a wave walking to a point that near walks to the same staging point.
+local SAME_STAGING=16
+
+local function state()
+  local root=storage.fed_questions
+  if not root then
+    root={open={},waves={}}
+    storage.fed_questions=root
+  end
+  return root
+end
+
+local function pending(root,role,tick)
+  local n=0
+  for _,q in pairs(root.open) do
+    if q.role==role and tick<=q.expires then n=n+1 end
+  end
+  return n
+end
+
+-- max(1, floor(window_ms / medianMs)) with window_ms = window x 1000/60.
+function decisions.capacity(role)
+  local median=session.median(role)
+  if not median then return 1 end
+  return math.max(1,math.floor(WINDOW[role]*1000/60/median))
+end
+
+-- Asks the question of the kind about the subject key with the options
+-- ({id, label}) unless the role is at its capacity, the subject is asked
+-- already, the menu offers no choice or the host cannot take it. Returns
+-- the request, or nil when nothing was asked.
+function decisions.ask(kind,key,options,default,window,tick)
+  local role=ROLE[kind]
+  local group=kind..':'..key
+  local root=state()
+  if root.open[group] or #options<2 or pending(root,role,tick)>=decisions.capacity(role) then return end
+  local request=session.request(role,group,storage.fed_generation,tick,window,BRIEF[kind],options)
+  if not request then return end
+  root.open[group]={role=role,request=request,expires=tick+window,default=default}
+  session.tally(kind,'asked')
+  return request
+end
+
+-- The decision on an asked question: the chosen option and 'answered' once
+-- the reply arrived in time; the default and 'default' once the window has
+-- passed or the request left the host link (a map rule change, a new host
+-- session). Nil while the reply may still come, and for a subject not asked.
+function decisions.answer(kind,key,tick)
+  local group=kind..':'..key
+  local root=state()
+  local q=root.open[group]
+  if not q then return end
+  local choice=session.take(q.role,group,tick)
+  if choice then
+    root.open[group]=nil
+    session.tally(kind,'answered')
+    return choice,'answered'
+  end
+  if tick<=q.expires and session.waiting(q.role,group,q.request) then return end
+  root.open[group]=nil
+  session.close(q.role,group,q.request)
+  session.tally(kind,'defaulted')
+  return q.default,'default'
+end
+
+-- The subject of an asked question went: its question closes unanswered.
+function decisions.close(kind,key)
+  local group=kind..':'..key
+  local root=state()
+  local q=root.open[group]
+  if not q then return end
+  root.open[group]=nil
+  session.close(q.role,group,q.request)
+end
+
+-- Per question kind the asked, answered, late and defaulted counts, and per
+-- role the reply latency (p50, p95 in milliseconds).
+function decisions.status()
+  local status={asked={},answered={},late={},defaulted={},latency={}}
+  for _,kind in ipairs(KINDS) do
+    local row=session.tallies(kind)
+    for _,field in ipairs{'asked','answered','late','defaulted'} do status[field][kind]=row[field] end
+  end
+  for _,role in ipairs{'operation','tactic'} do status.latency[role]=session.latency(role) end
+  return status
+end
+
+-- The wave holds by default while below its target size before its hold
+-- deadline.
+local function by_default(wave,tick)
+  return tick<wave.hold_deadline and not (wave.target_slots and wave.slots>=wave.target_slots)
+end
+
+-- Another wave of the base walks to the wave's staging point.
+local function incoming(wave)
+  local records=storage.fed_waves and storage.fed_waves.records or {}
+  for _,id in ipairs(ordered.keys(records)) do
+    local other=records[id]
+    if other~=wave and other.base==wave.base and other.phase=='staging' and other.staging
+        and (other.staging.x-wave.staging.x)^2+(other.staging.y-wave.staging.y)^2<=SAME_STAGING^2 then
+      return true
+    end
+  end
+  return false
+end
+
+local function losses(n)
+  n=math.floor(n+0.5)
+  if n==0 then return 'no recent losses' end
+  return n..' recent loss'..(n==1 and '' or 'es')
+end
+
+-- "Attack the sector with 3 seen gun turrets, 12 recent losses, 34 slots now".
+local function attack(s,wave,noun,sector,tick)
+  local picture=composition.picture(s,wave.base,sector,tick)
+  return string.format('Attack the %s with %s, %s, %d slots now',noun,
+    picture and composition.seen(picture) or 'no seen turrets',losses(picture and picture.deaths or 0),wave.slots)
+end
+
+-- The wave's menu and its default option's id.
+local function wave_options(s,wave,tick)
+  local own=wave.target
+  local key='wave:'..wave.id..':'
+  local options={{id=key..'go:'..own.sector,label=attack(s,wave,'sector',own.sector,tick)}}
+  local base=bases.get(s,wave.base)
+  if not base then return options,options[1].id end
+  local other,outpost
+  for _,c in ipairs(targets.candidates(s,wave.base,tick,wave.slots)) do
+    if c.sector~=own.sector then
+      if targets.outpost(base.book,c.card,tick) then outpost=outpost or c
+      else other=other or c end
+    end
+  end
+  if other then options[#options+1]={id=key..'go:'..other.sector,label=attack(s,wave,'sector',other.sector,tick)} end
+  if outpost then
+    options[#options+1]={id=key..'outpost:'..outpost.card.id,label=attack(s,wave,'outpost',outpost.sector,tick)}
+  end
+  if tick<wave.hold_deadline and incoming(wave) then
+    options[#options+1]={id=key..'hold',
+      label=string.format('Hold for the wave of this base on its way here: %d s left',math.floor((wave.hold_deadline-tick)/60))}
+  end
+  return options,options[1].id
+end
+
+local function value(wave)
+  return wave.slots*(wave.target.card.purpose_rank or 0)
+end
+
+-- Closes the questions of waves that left their staging point (merged,
+-- released, dead, called away) and asks waiting waves by rank while the
+-- operation role has room, once per tick unless a wave arrived since.
+local function ask_waiting(s,tick)
+  local root=state()
+  if root.passed==tick then return end
+  root.passed=tick
+  local records=storage.fed_waves and storage.fed_waves.records or {}
+  local queue={}
+  for _,id in ipairs(ordered.keys(root.waves)) do
+    local q,wave=root.waves[id],records[id]
+    if not (wave and STAGED[wave.phase]) then
+      if q.asked then decisions.close('wave',id) end
+      q.asked,q.queued=nil,nil
+      if not wave then root.waves[id]=nil end
+    elseif q.queued then queue[#queue+1]=wave end
+  end
+  table.sort(queue,function(a,b)
+    local x,y=value(a),value(b)
+    if x~=y then return x>y end
+    return a.id<b.id
+  end)
+  if not session.ready('operation') then return end
+  for _,wave in ipairs(queue) do
+    if pending(root,'operation',tick)>=decisions.capacity('operation') then return end
+    local options,default=wave_options(s,wave,tick)
+    if decisions.ask('wave',wave.id,options,default,WINDOW.operation,tick) then
+      local q=root.waves[wave.id]
+      q.queued,q.asked=nil,true
+    end
+  end
+end
+
+-- The answered choice of the wave: true holds, false goes (after the turn
+-- it set, when it chose another target), nil when it is no longer valid.
+local function follow(s,wave,q,tick)
+  local choice=q.choice
+  if choice:sub(-5)==':hold' then
+    if tick<wave.hold_deadline and incoming(wave) then return true end
+    return
+  end
+  local sector=choice:match(':go:(.+)$')
+  local card=choice:match(':outpost:(.+)$')
+  local own=wave.target
+  if sector==own.sector or (card and own.card and tostring(own.card.id)==card) then return false end
+  local base=bases.get(s,wave.base)
+  if not base then return end
+  for _,c in ipairs(targets.candidates(s,wave.base,tick,wave.slots)) do
+    if (sector and c.sector==sector) or (card and tostring(c.card.id)==card and targets.outpost(base.book,c.card,tick)) then
+      q.turn=c
+      return false
+    end
+  end
+end
+
+-- Whether the wave holds at its staging point now (true) or goes (false).
+-- The wave layer asks this at every decision on a holding wave.
+function decisions.hold(s,wave,tick)
+  ask_waiting(s,tick)
+  local q=state().waves[wave.id]
+  if q and q.asked then
+    local choice,how=decisions.answer('wave',wave.id,tick)
+    if not choice then return true end
+    q.asked=nil
+    if how=='answered' then q.choice=choice end
+  end
+  if q and q.choice then
+    local verdict=follow(s,wave,q,tick)
+    if verdict~=nil then return verdict end
+  end
+  local hold=by_default(wave,tick)
+  if q and q.queued and not hold then
+    q.queued=nil
+    session.tally('wave','defaulted')
+  end
+  return hold
+end
+
+-- The target a wave's answer turned it to, once: nil without one.
+function decisions.turn(wave)
+  local q=state().waves[wave.id]
+  local turn=q and q.turn
+  if turn then q.turn=nil end
+  return turn
+end
+
+-- At its staging point: the wave of a base with a sector target waits for
+-- its wave question; then the hold decision, a hold while a turn waits for
+-- the wave's next decision, and the default plan (steps nil when no
+-- corridor leads to the target).
 function decisions.at_staging(s,wave,tick)
-  local hold=wave.target_slots~=nil and wave.slots<wave.target_slots and tick<wave.hold_deadline
-  return {target=wave.target,hold=hold,steps=orders.plan_default(s,wave,tick)}
+  local steps=orders.plan_default(s,wave,tick)
+  local root=state()
+  if steps and wave.base and wave.target.kind=='sector' and not root.waves[wave.id] then
+    root.waves[wave.id]={queued=true}
+    root.passed=nil
+  end
+  local hold=decisions.hold(s,wave,tick)
+  local q=root.waves[wave.id]
+  return {target=wave.target,hold=hold or (q~=nil and q.turn~=nil),steps=steps}
 end
 
 -- The composition of the base's next clutch (5.5.3) and the front it is
--- chosen for: by default the top-ranked preset at the front of the base's
--- default target, which leads the base's composition menu.
+-- chosen for. The base's menu is asked when it can be; then the preset is
+-- nil until decisions.mix gives it. Otherwise the default: the top-ranked
+-- preset at the front of the base's default target, which leads the menu.
 function decisions.composition(s,base,tick)
-  local options,_,front=composition.options(s,base,tick)
+  local options,default,front=composition.options(s,base,tick)
+  if decisions.ask('mix',base,options,default,WINDOW.operation,tick) then return nil,front end
+  session.tally('mix','defaulted')
   return options[1].preset,front
+end
+
+-- The preset of the base's asked composition once decided (the answer, or
+-- the default after the window); nil while the reply may still come.
+function decisions.mix(base,tick)
+  local choice=decisions.answer('mix',base,tick)
+  return choice and choice:match('^mix:[^:]+:(.+)$')
 end
 
 return decisions
