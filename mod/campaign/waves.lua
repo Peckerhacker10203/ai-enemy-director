@@ -294,7 +294,7 @@ local function launch(wave,tick,rules)
   if second then
     recount(wave)
     -- The split half of a wave is that wave for the clutch it buys now.
-    second.dispatch_slots,second.mix,second.half_of=second.slots,wave.mix,wave.id
+    second.dispatch_slots,second.mix,second.mix_front,second.half_of=second.slots,wave.mix,wave.mix_front,wave.id
     if wave.breach then
       second.phase,second.redirected,second.breach=wave.phase,wave.redirected,breach.copy(wave.breach)
     end
@@ -514,7 +514,7 @@ local function arrive(wave,tick)
     if host.group.valid then
       if not donor.group.valid or next(donor.members)==nil then
         notes.absorb(storage.fed_combat,host,donor)
-        if clutch then host.mix,host.clutch,host.buyer=clutch.mix,nil,nil end
+        if clutch then host.mix,host.mix_front,host.clutch,host.buyer=clutch.mix,clutch.mix_front,nil,nil end
         donor.phase='merged'
         funnel.count('waves_merged',1)
         remove(donor)

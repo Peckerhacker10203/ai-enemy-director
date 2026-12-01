@@ -493,6 +493,35 @@ do
 end
 print('PASS a wave under 1 slot delivers inside the call radius before it dissolves')
 
+-- Lane E's composition outcome (T23 c1): the front a clutch's mix was
+-- chosen for (mix_front) goes with the mix, to the host of a merge and to
+-- the second group of a split.
+do
+  reset()
+  book({card(35,200,0)})
+  local big=vanilla(5,0,5)
+  local host=gathered(big,1000)
+  arrive(big,1100)
+  local small=vanilla(5,0,3)
+  local clutch=gathered(small,0)
+  clutch.clutch,clutch.buyer,clutch.mix,clutch.mix_front=0,0,'flood','front-a'
+  arrive(small,1200)
+  assert(host.mix=='flood' and host.mix_front=='front-a','the host did not take the clutch\'s front with its mix')
+  reset()
+  book({card(36,200,0)})
+  local g=vanilla(5,0,16,'fed-tank-biter-3')
+  local wave=gathered(g,0)
+  wave.mix_front='front-b'
+  arrive(g,100)
+  local second
+  for _,id in ipairs(require('field.ordered').keys(waves.state().records)) do
+    if waves.state().records[id]~=wave then second=waves.state().records[id] end
+  end
+  assert(second and second.mix_front=='front-b','the second group does not carry the front of the mix')
+end
+print('PASS the front of a clutch\'s mix goes with it through merges and splits')
+
+
 -- Fix round 1 (I1): the first clear point lies in a lake with land behind
 -- it on the line: the search steps back in 8-tile steps and stages there.
 -- A top candidate on a true island gives way to the next; three
