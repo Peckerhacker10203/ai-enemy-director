@@ -89,6 +89,8 @@ def run(args):
                     answer = read(deadline)
                 assert answer and answer["kind"] == "choice" and answer["session"] == token, answer
                 assert answer["request"] == packet["request"] and answer["option"] in options and answer["role"] == role
+                # The role's median inference time, from which the mod sizes its question capacity.
+                assert type(answer.get("medianMs")) is int and answer["medianMs"] > 0, answer
                 single_windows[role] = (sent_ns, utc_ns())
                 results[role] = dict(choice=answer["option"], reference=reference, latency_ms=round((time.monotonic()-started)*1000, 1))
                 send("observe", **packet)

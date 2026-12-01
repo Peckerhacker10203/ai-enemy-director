@@ -27,6 +27,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
         public readonly Dictionary<string, int> Jobs = new() { ["tactic"] = 0, ["operation"] = 0, ["plan"] = 0 };
         public long LastProbe = long.MinValue / 2;
         public bool Probing;
+        public readonly InferenceTimes Times = new();
     }
     private sealed record Pending(string Request, int Generation, long Tick, long Expires, string Payload, CancellationTokenSource Cancel)
     {
@@ -57,6 +58,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
             while (!token.IsCancellationRequested)
             {
                 var received = await socket.ReceiveAsync(token);
+                long arrived = TimeProvider.System.GetTimestamp();
                 if (!IPAddress.IsLoopback(received.RemoteEndPoint.Address) || received.Buffer.Length is < 2 or > 1200) continue;
                 try
                 {
@@ -74,7 +76,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
                             // Factorio may send from a distinct socket from its configured receive port.
                             switch (kind)
                             {
-                                case "observe": Observe(s, p); break;
+                                case "observe": Observe(s, p, arrived); break;
                                 case "episode": Episode(s, p); break;
                                 case "bye": Retire(s); break;
                             }
@@ -275,7 +277,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
     };
     private void Metric(Session s, string role, string result, long ms) =>
         log.Write($"decision metric session={s.DiagnosticId} mode={config.ModelMode} backend={metricBackend} role={role} result={result} ms={ms}");
-    private void Observe(Session s, JsonElement p)
+    private void Observe(Session s, JsonElement p, long arrived)
     {
         if (Id(p, "request") is not string request || Id(p, "role") is not ("operation" or "tactic" or "plan") ||
             Id(p, "group") is not string group || Text(p, "state", 650) is not string state) return;
@@ -331,6 +333,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
         var packet = role == "plan" || (role == "operation" && s.Experience) ? p.Clone() : default;
         var token = cts.Token;
         var timer = Stopwatch.StartNew();
+        var stages = new DecisionStages(TimeProvider.System, arrived);
         _ = Task.Run(async () =>
         {
             string outcome = "invalid";
@@ -340,8 +343,15 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
                 string? choice;
                 if (role == "plan")
                 {
+                    stages.Queued();
                     var b = await s.Brain.WaitAsync(token);
-                    choice = b == null ? null : await b.ChooseAsync(packet, token);
+                    if (b == null) choice = null;
+                    else
+                    {
+                        stages.Started();
+                        choice = await b.ChooseAsync(packet, token);
+                        stages.Ended();
+                    }
                 }
                 else
                 {
@@ -350,15 +360,18 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
                         var history = FrontHistory.Read(packet,b.History,sector);
                         if (history.Length > 0) state += "\nPrevious observations: " + history[..Math.Min(480, history.Length)];
                     }
-                    choice = await resident!.ChooseAsync(role, state, options, token);
+                    choice = await resident!.ChooseAsync(role, state, options, stages, token);
                 }
                 lock (gate)
                 {
+                    // Every inference that ended counts toward the role's median, whether or not its reply goes.
+                    if (stages.Inference is not { } inference) return;
+                    long median = s.Times.Record(role, inference);
                     if (choice == null || !options.ContainsKey(choice) || token.IsCancellationRequested || expires <= s.Tick ||
                         !s.Latest.TryGetValue(key, out var current) || !ReferenceEquals(job, current)) return;
-                    job.Reply = JsonSerializer.SerializeToUtf8Bytes(new { v = 1, kind = "choice", world = s.World, session = s.Id,
-                        request, group, generation = gen, role, tick, expires, option = choice });
+                    job.Reply = DecisionReply.Choice(s.World, s.Id, request, group, gen, role, tick, expires, choice, median);
                     Send(s.Peer, s.ConsoleReply, job.Reply);
+                    stages.Sent();
                     outcome = "sent";
                 }
                 log.Write($"choice role={role} latency_ms={timer.ElapsedMilliseconds}");
@@ -382,6 +395,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
                     }
                 }
                 Metric(s, role, outcome, timer.ElapsedMilliseconds);
+                log.Write(stages.Line(s.DiagnosticId, role, outcome));
             }
         });
     }

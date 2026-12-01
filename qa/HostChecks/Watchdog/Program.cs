@@ -5,6 +5,8 @@ using EnemyDirector.Host;
 
 DecisionQuestionChecks.Run();
 Console.WriteLine("Decision questions passed for local industry, strategic orders, alarms, squad tactics, reconnaissance, wave and composition menus.");
+DecisionTimingChecks.Run();
+Console.WriteLine("Decision timing passed: median of the last 32 inference times per role, the reply's medianMs, one stage line per question.");
 
 var cadence = TimeSpan.FromMilliseconds(20);
 var deadline = TimeSpan.FromMilliseconds(70);
