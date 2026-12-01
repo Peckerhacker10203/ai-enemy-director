@@ -232,16 +232,22 @@ do
   minute(3600)
   assert(a.phase=='dispatched' and a.dispatch_slots==5,'the first wave did not go with its own units')
   assert(asked==1 and eggs()==0,'the first dispatch bought while its clutch waited')
-  -- The next vanilla group joins the clutch, even though its own default
-  -- target now lies in another sector; the merged wave keeps the clutch's
-  -- earlier hold deadline and goes with 10 of its 12 slots, so its dispatch
-  -- buys a clutch of the 2-slot gap, once.
+  -- The clutch joins the next vanilla group, never the other way round
+  -- (T10 M3): the wave keeps its own default target, now in another sector,
+  -- and the clutch walks to the wave's staging point. The merged wave keeps
+  -- the clutch's earlier hold deadline and goes with 10 of its 12 slots, so
+  -- its dispatch buys a clutch of the 2-slot gap, once.
   base.book.cards[2]=card(66,0,-200)
   local bg=vanilla(5,0,3)
   local b=gathered(bg,3700)
-  assert(b.staging.x==clutch.staging.x and b.staging.y==clutch.staging.y,'the next wave did not walk to the clutch')
+  assert(b.target.card.id==66,'the next wave dropped its own target for the clutch')
+  assert(clutch.phase=='staging' and clutch.staging.x==b.staging.x and clutch.staging.y==b.staging.y
+    and cg.command.type==defines.command.go_to_location and cg.command.destination.y==b.staging.y,
+    'the clutch did not walk to the next wave')
   arrive(bg,3800)
+  arrive(cg,3820)
   assert(waves.state().records[clutch.id] and not waves.state().records[b.id],'the clutch did not take in the next wave')
+  assert(clutch.target.card.id==66,'the merged wave did not keep the next wave\'s target')
   assert(clutch.slots==10 and clutch.phase=='holding' and clutch.mix=='nests' and not clutch.clutch,
     'the merged wave does not hold as a wave with the mix of the clutch')
   for tick=3840,clutch.adopted+3540,60 do minute(tick) end

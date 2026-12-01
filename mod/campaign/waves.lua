@@ -323,24 +323,29 @@ local function own_staging(wave,target,tick)
   end
 end
 
--- A Director clutch and its base's next wave meet whatever their sectors: a
--- clutch walks to a staged wave of its base adopted in or after the tick it
--- was bought (not its buyer), and such a wave walks to the base's waiting
--- clutch.
-local function partner(wave)
-  if wave.clutch then return fellow(wave,STAGED,nil,true) end
+-- A Director clutch and its base's next wave meet whatever their sectors
+-- (5.2.11); the clutch joins the wave, never the other way round. A clutch
+-- walks to a staged wave of its base adopted in or after the tick it was
+-- bought (not its buyer). A wave that stages while its base's clutch waits
+-- keeps its own target and calls the clutch to its staging point.
+local function summon(wave,tick)
   local clutch=cycle.clutch_wave(storage.fed_combat,wave.base)
-  return clutch and joins(wave,clutch) and clutch or nil
+  if not (clutch and joins(wave,clutch)) then return end
+  if clutch.staging.x==wave.staging.x and clutch.staging.y==wave.staging.y then return end
+  clutch.target,clutch.staging=wave.target,wave.staging
+  clutch.phase,clutch.arrival='staging','staging'
+  clutch.steps,clutch.step=orders.walk(clutch,wave.staging,'by_damage'),1
+  waves.advance(clutch,tick)
 end
 
 -- The wave walks to the staging point of its target (5.2.5): the one a wave
--- of its base already uses for that sector or the one of its partner (a
--- clutch or the wave it serves), else its own; a target without one gives
--- way to the next candidate. With no standable staging point for any of
--- three targets the wave is released.
+-- of its base already uses for that sector, for a clutch the one of the
+-- wave it serves, else its own; a target without one gives way to the next
+-- candidate. With no standable staging point for any of three targets the
+-- wave is released.
 local function stage(wave,target,tick,rules)
   wave.target,wave.march,wave.first_casualty=target,nil,nil
-  local other=fellow(wave,STAGED) or partner(wave)
+  local other=fellow(wave,STAGED) or (wave.clutch and fellow(wave,STAGED,nil,true))
   if other then wave.target,wave.staging=other.target,other.staging
   else wave.staging=own_staging(wave,target,tick) end
   if not wave.staging then return waves.release(wave,'no_staging') end
@@ -349,6 +354,7 @@ local function stage(wave,target,tick,rules)
   wave.phase,wave.arrival='staging','staging'
   wave.steps,wave.step=orders.walk(wave,wave.staging,'by_damage'),1
   waves.advance(wave,tick)
+  if not wave.clutch then summon(wave,tick) end
 end
 
 -- One step of the pollution-trail march becomes the wave's next order: the
