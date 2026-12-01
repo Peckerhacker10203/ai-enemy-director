@@ -256,14 +256,17 @@ local function segment_dist2(p,a,b)
   return dist2(p,{x=a.x+t*dx,y=a.y+t*dy})
 end
 
+-- True when p lies within 24 tiles of the straight walk from one point to
+-- the other.
+function breach.near_walk(p,from,to) return segment_dist2(p,from,to)<=NEAR^2 end
+
 -- The breaches the book holds that still count as weak points and lie
--- within 24 tiles of the straight walk from one point to the other, newest
--- first.
+-- within 24 tiles of the straight walk from one point to the other, in
+-- book order.
 function breach.weak_points(book,from,to,tick)
   local list={}
   for _,b in ipairs(book.breaches or {}) do
-    if b.tick<=tick and tick-b.tick<OPEN and not rebuilt(book,b)
-        and segment_dist2(b.position,from,to)<=NEAR^2 then
+    if b.tick<=tick and tick-b.tick<OPEN and not rebuilt(book,b) and breach.near_walk(b.position,from,to) then
       list[#list+1]=b
     end
   end

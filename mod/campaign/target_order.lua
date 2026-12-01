@@ -32,9 +32,12 @@
 -- * Time to kill: the turret's health as seen (entity.health while a member
 --   sees it, else the prototype's maximum) over the wave's DPS less the
 --   base's repair rate for the turret's class (book.repair, 0 when never
---   observed), in ticks rounded up; infinite when the repair reaches the
---   DPS. Focus order: shortest time to kill, higher protection value, lower
---   unit number.
+--   observed), in ticks rounded up. A turret whose repair reaches the DPS is
+--   unkillable: it has no time to kill, and the estimate says killable=false
+--   and holds no time under fire, damage taken or cost, so no infinite
+--   number ever reaches storage. Focus order (the suppression set as it is
+--   attacked): shortest time to kill, higher protection value, lower unit
+--   number; unkillable turrets last.
 -- * Time under fire: the corridor path's length inside seen reach at the
 --   wave's group pace, plus the time to kill of the set.
 -- * Damage taken: each seen turret fires at its class's observed rate
@@ -42,25 +45,38 @@
 --   prior from its prototype's attack with the first ammunition of its
 --   category by name. It fires while the walk is inside its own reach, and
 --   on, while it covers the corridor, until it dies in focus order (a turret
---   outside the set until the set is dead).
+--   outside the set until the set is dead). A prior is known only when it
+--   comes from instant or projectile damage of the turret's own ammunition,
+--   or of the first magazine of an ammo turret: the runtime does not expose
+--   a beam, stream or chain reliably (laser, Tesla, the flamethrower's
+--   fluid fire), and the first ammunition of a fluid or electric turret's
+--   category is a handheld weapon's. A turret firing on the wave with an
+--   unknown prior and no observed rate makes the estimate prior_known=false
+--   with a win chance of 0: an unknown never raises it.
 -- * A sighting whose prototype a removed mod took away stands for nothing:
 --   it dies at once and deals no damage.
 -- * Win chance: the share of the wave's slots alive when the set is dead.
 --   Members absorb the damage weakest first (effective health against the
 --   turrets' damage types after their own resistances, ties to the lower
---   unit number); an infinite time to kill wins nothing. high from 0.6,
---   medium from 0.3, else low.
+--   unit number); an unkillable set wins nothing. high from 0.6, medium
+--   from 0.3, else low.
 -- * Destroyed value: the witnessed targets in the objective area, the
 --   objective twice, once the band is medium or high; 0 when low.
 -- * Corridors: the direct, left and right approaches (wave_staging) and one
---   corridor per filed weak point leading to the target (as the default
---   order counts them, 5.2.3: the weak point the target card was seen
---   through, and every breach that counts as a weak point within 24 tiles of
---   the walk), each through its weak point from the nearest staging point.
---   Sorted by suppression cost: the time to kill of the set plus the walk
+--   corridor per filed weak point leading to the target, each through its
+--   weak point from the nearest staging point. The weak points are the one
+--   the target card was seen through, then every scout-filed weak point of
+--   the book (5.7.3) within 24 tiles of the walk from the anchor to the goal
+--   that no seen turret covers (trail.covered), then every breach that
+--   still counts as a weak point within those 24 tiles; one per section
+--   (the position to a tile), at most 4. Killable corridors come first,
+--   sorted by suppression cost: the time to kill of the set plus the walk
 --   inside reach, which is the time under fire; ties to direct, left,
---   right, then the weak points in that order. A wave's corridors are worked
---   out at most once per 120 ticks for the same target (wave.planned).
+--   right, then the weak points in that order.
+-- * A wave's corridors are worked out again at once for another target,
+--   and for a changed set of seen turrets at most once per 120 ticks
+--   (wave.planned); otherwise the plan stands. A wave already suppressing
+--   keeps the corridor it chose (Task 20).
 --
 -- The walk inside seen reach (order.exposed_length) also measures any other
 -- walk, such as a breach widening (Task 20).
@@ -76,18 +92,20 @@ local weapons=require('compat.weapons')
 local units=require('campaign.brood_units')
 local staging=require('campaign.wave_staging')
 local targets=require('campaign.wave_targets')
-local order={sample=4,objective_area=8,attack_radius=16,replan_ticks=120,high=0.6,medium=0.3}
+local order={sample=4,objective_area=8,attack_radius=16,replan_ticks=120,high=0.6,medium=0.3,weak_corridors=4}
 
 local SAMPLE,AREA,ATTACK_RADIUS,REPLAN=order.sample,order.objective_area,order.attack_radius,order.replan_ticks
-local HIGH,MEDIUM=order.high,order.medium
+local HIGH,MEDIUM,WEAK_CORRIDORS=order.high,order.medium,order.weak_corridors
 local INF=math.huge
 local KINDS={direct=1,left=2,right=3,weak=4}
 -- The prototype types whose final attack result the runtime reads.
 local FINAL={projectile=true,['artillery-projectile']=true}
+-- The deliveries whose damage the runtime exposes reliably.
+local EXPOSED={instant=true,projectile=true,artillery=true}
 
 local function dist2(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 local function point(p) return {x=p.x,y=p.y} end
-local function inside(t,p) return dist2(t.position,p)<t.reach^2 end
+local function section(p) return string.format('%d,%d',math.floor(p.x+.5),math.floor(p.y+.5)) end
 
 local services
 -- The wave services: slots_of(name).
@@ -144,11 +162,11 @@ local function samples(corridor)
   return list
 end
 
--- How many of the points the turret covers.
+-- How many of the points the turret covers (trail.in_reach).
 local function covered(t,list)
-  local n=0
+  local one,n={t},0
   for _,p in ipairs(list) do
-    if inside(t,p) then n=n+1 end
+    if trail.in_reach(one,p) then n=n+1 end
   end
   return n
 end
@@ -207,9 +225,9 @@ function order.protection(turrets,list,corridors,objective)
     end
   end
   for _,t in ipairs(turrets) do
-    local value=0
+    local one,value={t},0
     for _,card in ipairs(list) do
-      if inside(t,card.position) then
+      if trail.in_reach(one,card.position) then
         value=value+(card.purpose_rank or 0)*(objective and card.id==objective.id and 2 or 1)
       end
     end
@@ -242,31 +260,33 @@ end
 -- direct effects, nested results, and the attack results of the
 -- projectiles, beams and streams they deliver as far as the runtime exposes
 -- them (a final attack result only on projectiles), at most 4 levels deep,
--- each once.
-local function damages(actions,list,visited,depth)
+-- each carrier once, into walk.hits. A delivery whose damage the runtime
+-- does not expose reliably marks the walk uncertain.
+local function damages(actions,walk,depth)
   if not actions or depth>4 then return end
   for _,action in ipairs(actions) do
     for _,delivery in ipairs(action.action_delivery or {}) do
+      if not EXPOSED[delivery.type] then walk.uncertain=true end
       for _,effect in ipairs(delivery.target_effects or {}) do
         if effect.type=='damage' and effect.damage then
-          list[#list+1]={amount=effect.damage.amount,type=effect.damage.type}
-        elseif effect.type=='nested-result' then damages(effect.action,list,visited,depth+1) end
+          walk.hits[#walk.hits+1]={amount=effect.damage.amount,type=effect.damage.type}
+        elseif effect.type=='nested-result' then damages(effect.action,walk,depth+1) end
       end
       local name=delivery.projectile or delivery.beam or delivery.stream
-      local carrier=name and not visited[name] and prototypes.entity[name]
+      local carrier=name and not walk.visited[name] and prototypes.entity[name]
       if carrier then
-        visited[name]=true
-        damages(carrier.attack_result,list,visited,depth+1)
-        if FINAL[carrier.type] then damages(carrier.final_attack_result,list,visited,depth+1) end
+        walk.visited[name]=true
+        damages(carrier.attack_result,walk,depth+1)
+        if FINAL[carrier.type] then damages(carrier.final_attack_result,walk,depth+1) end
       end
     end
   end
 end
 
--- A prototype's attack: {hits={{amount, type}}, cooldown} with its own
--- ammunition, else the first of its category by name, times its damage
--- modifier; nil without attack parameters. Prototypes never change while a
--- map runs, so each is read once.
+-- A prototype's attack: {hits={{amount, type}}, cooldown, prior_known}
+-- with its own ammunition, else the first of its category by name, times
+-- its damage modifier; nil without attack parameters. Prototypes never
+-- change while a map runs, so each is read once.
 local attacks={}
 local function attack_of(name,proto)
   local known=attacks[name]
@@ -274,16 +294,18 @@ local function attack_of(name,proto)
   local a=proto.attack_parameters
   local result=false
   if a then
-    local hits={}
-    damages(a.ammo_type and a.ammo_type.action,hits,{},0)
-    local category=#hits==0 and a.ammo_categories and a.ammo_categories[1]
+    local walk={hits={},visited={},uncertain=false}
+    damages(a.ammo_type and a.ammo_type.action,walk,0)
+    local own=#walk.hits>0
+    local category=not own and a.ammo_categories and a.ammo_categories[1]
     local first=category and weapons.ammo(category)[1]
     if first then
       local typ=prototypes.item[first.name].get_ammo_type('turret')
-      damages(typ and typ.action,hits,{},0)
+      damages(typ and typ.action,walk,0)
     end
-    for _,hit in ipairs(hits) do hit.amount=hit.amount*(a.damage_modifier or 1) end
-    result={hits=hits,cooldown=a.cooldown}
+    for _,hit in ipairs(walk.hits) do hit.amount=hit.amount*(a.damage_modifier or 1) end
+    result={hits=walk.hits,cooldown=a.cooldown,
+      prior_known=#walk.hits>0 and not walk.uncertain and (own or proto.type=='ammo-turret')}
   end
   attacks[name]=result
   return result or nil
@@ -392,7 +414,7 @@ function order.estimate(s,wave,corridor,set,tick)
   local protection=corridor.protection or {}
   local attacks_of={}
   for _,unit in ipairs(members) do attacks_of[#attacks_of+1]=member_attack(unit) end
-  local ttk={}
+  local ttk,killable={},true
   for _,t in ipairs(set) do
     local proto=prototypes.entity[t.name]
     if proto then
@@ -401,41 +423,47 @@ function order.estimate(s,wave,corridor,set,tick)
         if a.cooldown>0 then dps=dps+resisted(a.hits,proto.resistances)*60/a.cooldown end
       end
       local repair=rate(book,'repair',weapons.profile(proto,t.name,t.type).class) or 0
-      ttk[t.id]=dps>repair and math.ceil(health(t,proto,members)/(dps-repair)*60) or INF
+      if dps>repair then ttk[t.id]=math.ceil(health(t,proto,members)/(dps-repair)*60) else killable=false end
     else ttk[t.id]=0 end
   end
   local focus={}
   for i,t in ipairs(set) do focus[i]=t end
   table.sort(focus,function(a,b)
-    if ttk[a.id]~=ttk[b.id] then return ttk[a.id]<ttk[b.id] end
+    local ka,kb=ttk[a.id],ttk[b.id]
+    if (ka==nil)~=(kb==nil) then return ka~=nil end
+    if ka~=kb then return ka<kb end
     local pa,pb=protection[a.id] or 0,protection[b.id] or 0
     if pa~=pb then return pa>pb end
     return a.id<b.id
   end)
+  for i,t in ipairs(focus) do focus[i]=t.id end
+  if not killable then return {ttk=ttk,focus=focus,killable=false,win=0,band='low',destroyed_value=0} end
   local dies,killing={},0
-  for i,t in ipairs(focus) do
-    killing=killing+ttk[t.id]
-    dies[t.id]=killing
-    focus[i]=t.id
+  for _,id in ipairs(focus) do
+    killing=killing+ttk[id]
+    dies[id]=killing
   end
   local pace=deadlines.pace(members)
   local time_under_fire=order.exposed_length(seen,corridor.path)/pace+killing
   local list=samples(corridor)
-  local incoming,taken={},0
+  local incoming,taken,prior_known={},0,true
   for _,t in ipairs(seen) do
     local proto=prototypes.entity[t.name]
-    local a=proto and attack_of(t.name,proto)
-    local hits=a and a.hits or {}
-    local per_second=proto and rate(book,'fire',weapons.profile(proto,t.name,t.type).class)
-      or (a and a.cooldown>0 and raw(hits)*60/a.cooldown or 0)
-    local fire=order.exposed_length({t},corridor.path)/pace+(dies[t.id] or (covered(t,list)>0 and killing or 0))
-    if per_second>0 and fire>0 then
-      local amount=per_second*fire/60
-      incoming[#incoming+1]={amount=amount,hits=hits}
-      taken=taken+amount
+    if proto then
+      local a=attack_of(t.name,proto)
+      local hits=a and a.hits or {}
+      local fire=order.exposed_length({t},corridor.path)/pace+(dies[t.id] or (covered(t,list)>0 and killing or 0))
+      local observed=rate(book,'fire',weapons.profile(proto,t.name,t.type).class)
+      if fire>0 and not observed and not (a and a.prior_known) then prior_known=false end
+      local per_second=observed or (a and a.cooldown>0 and raw(hits)*60/a.cooldown or 0)
+      if per_second>0 and fire>0 then
+        local amount=per_second*fire/60
+        incoming[#incoming+1]={amount=amount,hits=hits}
+        taken=taken+amount
+      end
     end
   end
-  local win=killing<INF and survivors(members,incoming) or 0
+  local win=prior_known and survivors(members,incoming) or 0
   local value=0
   if band(win)~='low' then
     local goal=corridor.path[#corridor.path]
@@ -446,18 +474,32 @@ function order.estimate(s,wave,corridor,set,tick)
       end
     end
   end
-  return {ttk=ttk,focus=focus,time_under_fire=time_under_fire,damage_taken=taken,win=win,band=band(win),
-    destroyed_value=value}
+  return {ttk=ttk,focus=focus,killable=true,prior_known=prior_known,time_under_fire=time_under_fire,
+    damage_taken=taken,win=win,band=band(win),destroyed_value=value}
 end
 
--- The filed weak points leading to the target: the one its card was seen
--- through, then the breaches the book holds as weak points near the walk.
-local function weak_points(base,target,tick)
-  local list={}
-  local card=target.card
-  local w=card and card.weak_point and trail.find_weak_point(base.book.weak_points or {},card.weak_point)
-  if w then list[1]=w.position end
-  for _,b in ipairs(breach.weak_points(base.book,base.anchor,target.goal,tick)) do list[#list+1]=b.position end
+-- The filed weak points leading to the target, one per section, at most 4:
+-- the one its card was seen through, the book's uncovered scout-filed weak
+-- points near the walk, then the breaches the book holds as weak points
+-- near it.
+local function weak_points(base,target,seen,tick)
+  local list,taken={},{}
+  local function add(p)
+    local key=section(p)
+    if not taken[key] and #list<WEAK_CORRIDORS then
+      taken[key]=true
+      list[#list+1]=p
+    end
+  end
+  local book,card=base.book,target.card
+  local w=card and card.weak_point and trail.find_weak_point(book.weak_points or {},card.weak_point)
+  if w then add(w.position) end
+  for _,row in ipairs(book.weak_points or {}) do
+    if breach.near_walk(row.position,base.anchor,target.goal) and not trail.covered(seen,row.position) then
+      add(row.position)
+    end
+  end
+  for _,b in ipairs(breach.weak_points(book,base.anchor,target.goal,tick)) do add(b.position) end
   return list
 end
 
@@ -471,7 +513,7 @@ local function through(list,n,anchor,p,goal,seen)
     if not from or d<nearest then from,nearest=c,d end
   end
   local path={point(anchor),from.staging,point(p),point(goal)}
-  return {kind='weak',section=string.format('%d,%d',math.floor(p.x+.5),math.floor(p.y+.5)),staging=from.staging,
+  return {kind='weak',section=section(p),staging=from.staging,
     weak_point={position=point(p),radius=order.through_radius(p,seen)},path=path,exposure=trail.exposure(seen,path)}
 end
 
@@ -491,7 +533,7 @@ local function plan(s,wave,tick)
   end
   local approaches=#list
   if approaches>0 then
-    for _,p in ipairs(weak_points(base,target,tick)) do list[#list+1]=through(list,approaches,base.anchor,p,target.goal,seen) end
+    for _,p in ipairs(weak_points(base,target,seen,tick)) do list[#list+1]=through(list,approaches,base.anchor,p,target.goal,seen) end
   end
   local protection=order.protection(seen,current(base.book,tick),list,target.card)
   local rows={}
@@ -503,7 +545,9 @@ local function plan(s,wave,tick)
     rows[i]={corridor=c,index=i}
   end
   table.sort(rows,function(a,b)
-    if a.corridor.cost~=b.corridor.cost then return a.corridor.cost<b.corridor.cost end
+    local ka,kb=a.corridor.estimate.killable,b.corridor.estimate.killable
+    if ka~=kb then return ka end
+    if ka and a.corridor.cost~=b.corridor.cost then return a.corridor.cost<b.corridor.cost end
     if KINDS[a.corridor.kind]~=KINDS[b.corridor.kind] then return KINDS[a.corridor.kind]<KINDS[b.corridor.kind] end
     return a.index<b.index
   end)
@@ -511,13 +555,25 @@ local function plan(s,wave,tick)
   return list
 end
 
--- The wave's candidate corridors to its target by suppression cost, worked
--- out again only after 120 ticks or for another target.
+-- The base's seen turrets as their ids in order.
+local function sightings(s,wave)
+  local ids={}
+  for i,t in ipairs(targets.seen(s,wave.base)) do ids[i]=t.id end
+  table.sort(ids)
+  return table.concat(ids,',')
+end
+
+-- The wave's candidate corridors to its target, killable first by
+-- suppression cost: worked out again at once for another target, and for
+-- a changed set of seen turrets once 120 ticks have passed.
 function order.corridors(s,wave,tick)
   local planned=wave.planned
-  if planned and planned.target==wave.target and tick-planned.tick<REPLAN then return planned.corridors end
+  local seen=sightings(s,wave)
+  if planned and planned.target==wave.target and (planned.seen==seen or tick-planned.tick<REPLAN) then
+    return planned.corridors
+  end
   local list=plan(s,wave,tick)
-  wave.planned={tick=tick,target=wave.target,corridors=list}
+  wave.planned={tick=tick,target=wave.target,seen=seen,corridors=list}
   return list
 end
 

@@ -27,7 +27,8 @@ local function ammo(category,amount)
   return {ammo_category={name=category},get_ammo_type=function() return {action=damage(amount,'physical'),range_modifier=1} end}
 end
 -- Two magazines of the bullet category: the prior takes the first by name.
-prototypes.item={['firearm-magazine']=ammo('bullet',5),['piercing-rounds-magazine']=ammo('bullet',8)}
+prototypes.item={['firearm-magazine']=ammo('bullet',5),['piercing-rounds-magazine']=ammo('bullet',8),
+  ['flamethrower-ammo']=ammo('flamethrower',3)}
 prototypes.get_item_filtered=function() return prototypes.item end
 local gun_turret={name='gun-turret',type='ammo-turret',
   attack_parameters={cooldown=6,damage_modifier=1,ammo_categories={'bullet'},range=18,min_range=0,turn_range=1},
@@ -36,6 +37,16 @@ prototypes.entity['gun-turret']=gun_turret
 -- A modded turret: no resistances, its own ammunition.
 prototypes.entity['plain-turret']={name='plain-turret',type='electric-turret',
   attack_parameters={cooldown=60,damage_modifier=1,ammo_type={action=damage(30,'laser')},range=18,min_range=0,turn_range=1},
+  get_max_health=function() return 480 end}
+-- A beam turret, whose damage the runtime may not expose, and a fluid
+-- turret, whose category's first ammunition is a handheld weapon's.
+prototypes.entity['test-beam']={name='test-beam',type='beam',attack_result=damage(20,'laser')}
+prototypes.entity['beam-turret']={name='beam-turret',type='electric-turret',
+  attack_parameters={cooldown=40,damage_modifier=1,range=18,
+    ammo_type={action={{type='direct',action_delivery={{type='beam',beam='test-beam'}}}}}},
+  get_max_health=function() return 480 end}
+prototypes.entity['flame-turret']={name='flame-turret',type='fluid-turret',
+  attack_parameters={cooldown=4,damage_modifier=1,ammo_categories={'flamethrower'},range=18},
   get_max_health=function() return 480 end}
 
 local visible={}
@@ -154,8 +165,8 @@ do
   assert(e.ttk[950]==960,'the time to kill ignores the repair rate: '..tostring(e.ttk[950]))
   book.repair={gun={rate=48,tick=0}}
   e=order.estimate(s,wave,corridor,{t},0)
-  assert(e.ttk[950]==math.huge and e.band=='low' and e.win==0 and e.destroyed_value==0,
-    'repair at the DPS did not make the time to kill infinite and the band low')
+  assert(e.ttk[950]==nil and e.killable==false and e.time_under_fire==nil and e.damage_taken==nil
+    and e.band=='low' and e.win==0 and e.destroyed_value==0,'repair at the DPS did not leave the turret unkillable')
   -- The health as seen while a member sees the turret, else the prototype's.
   book.repair=nil
   visible[950]={valid=true,health=240,position={x=0,y=0}}
@@ -284,12 +295,109 @@ do
   assert(direct.protection[991]==6 and direct.protection[992]==0,'the objective is not worth twice its rank')
   assert(weak.weak_point.position.x==130 and weak.weak_point.radius==10 and weak.staging==direct.staging,
     'the weak point corridor does not pass the breach from the nearest staging point')
-  assert(order.corridors(s,wave,219)==list,'the corridors were worked out again within 120 ticks')
-  local again=order.corridors(s,wave,220)
-  assert(again~=list and #again==4,'the corridors were not worked out again after 120 ticks')
+  -- The plan stands while the seen turrets stay the same; a newly seen
+  -- turret re-plans, at most once per 120 ticks; another target at once.
+  assert(order.corridors(s,wave,500)==list,'the corridors were worked out again with the same seen turrets')
+  book.defenses[#book.defenses+1]=gun(993,-300,-300)
+  local again=order.corridors(s,wave,510)
+  assert(again~=list and #again==4,'a newly seen turret did not re-plan')
+  book.defenses[#book.defenses+1]=gun(994,-300,300)
+  assert(order.corridors(s,wave,629)==again,'a second new turret re-planned within 120 ticks')
+  local third=order.corridors(s,wave,630)
+  assert(third~=again,'a second new turret did not re-plan after 120 ticks')
   wave.target={kind='sector',card=objective,goal={x=200,y=0}}
-  assert(order.corridors(s,wave,221)~=again,'a new target kept the old corridors')
+  assert(order.corridors(s,wave,631)~=third,'a new target kept the old corridors')
   wave.target={kind='trail'}
-  assert(#order.corridors(s,wave,222)==0,'a target without a goal has corridors')
+  assert(#order.corridors(s,wave,632)==0,'a target without a goal has corridors')
 end
-print('PASS the corridors are the approaches and weak points sorted by suppression cost, at most once per 120 ticks')
+print('PASS the corridors are the approaches and weak points sorted by suppression cost, re-planned on a new turret at most once per 120 ticks')
+
+-- Fix round 1, I1: an unkillable turret leaves no infinite number in the
+-- plan: the corridors through it say killable=false, carry no cost and
+-- come after the killable ones; nothing non-finite reaches storage, with
+-- repair at or above the DPS or no DPS at all.
+local function finite(value,path,seen)
+  seen=seen or {}
+  if type(value)=='number' then
+    assert(value==value and value~=math.huge and value~=-math.huge,'a non-finite number at '..path)
+  elseif type(value)=='table' and not seen[value] then
+    seen[value]=true
+    for k,v in pairs(value) do finite(v,path..'.'..tostring(k),seen) end
+  end
+end
+do
+  local objective={id=1,name='assembling-machine-1',kind='assembling-machine',position={x=200,y=0},seen=0,purpose_rank=3}
+  local a,b=gun(991,190,0),{id=992,name='plain-turret',type='electric-turret',position={x=150,y=0},reach=18,seen=0}
+  reset({objective},{a,b})
+  -- The laser-like turret on the direct way out-repairs the wave.
+  book.repair={['electric-emplacement']={rate=1000,tick=0}}
+  local wave=wave_of(units(10,'small-biter',50,0),{kind='sector',card=objective,goal={x=200,y=0}})
+  local list=order.corridors(s,wave,100)
+  local kinds={}
+  for i,c in ipairs(list) do kinds[i]=c.kind..(c.estimate.killable and '' or '!') end
+  assert(table.concat(kinds,',')=='left,right,direct!','the unkillable corridor is not last: '..table.concat(kinds,','))
+  assert(list[3].cost==nil and list[3].estimate.ttk[992]==nil,'an unkillable corridor has a cost')
+  finite(wave.planned,'planned')
+  -- No DPS at all: members without an attack.
+  book.repair=nil
+  local idle=wave_of(units(10,'odd-biter',50,0),{kind='sector',card=objective,goal={x=200,y=0}})
+  list=order.corridors(s,idle,100)
+  assert(#list==3 and not list[1].estimate.killable,'a wave without damage can kill a turret')
+  finite(idle.planned,'planned')
+end
+print('PASS an unkillable turret leaves no infinite number in the plan')
+
+-- Fix round 1, I2 and M7: every filed weak point within 24 tiles of the walk
+-- that no seen turret covers is a corridor, the card's own first, then the
+-- scout-filed gaps, then the breaches; one per section, at most 4.
+do
+  local objective={id=1,name='assembling-machine-1',kind='assembling-machine',position={x=200,y=0},seen=0,purpose_rank=3,
+    weak_point={position={x=130,y=20}}}
+  local a,b=gun(991,190,0),gun(992,150,0)
+  reset({objective},{a,b})
+  book.weak_points={{id='130,20',position={x=130,y=20},span=30,seen=0},
+    {id='110,-15',position={x=110,y=-15},span=30,seen=0},
+    {id='100,-200',position={x=100,y=-200},span=30,seen=0},
+    {id='150,22',position={x=150,y=22},span=30,seen=0}}
+  book.breaches={{position={x=130,y=20},tick=0,type='wall'},{position={x=60,y=10},tick=0,type='wall'},
+    {position={x=70,y=10},tick=0,type='wall'},{position={x=80,y=10},tick=0,type='wall'}}
+  local wave=wave_of(units(10,'small-biter',50,0),{kind='sector',card=objective,goal={x=200,y=0}})
+  local sections={}
+  for _,c in ipairs(order.corridors(s,wave,100)) do
+    if c.kind=='weak' then
+      assert(not sections[c.section],'two corridors through section '..c.section)
+      sections[c.section]=true
+    end
+  end
+  local found={}
+  for key in pairs(sections) do found[#found+1]=key end
+  table.sort(found)
+  assert(table.concat(found,';')=='110,-15;130,20;60,10;70,10','the weak corridors are '..table.concat(found,';'))
+end
+print('PASS every uncovered filed weak point near the walk is a corridor, one per section, at most four')
+
+-- Fix round 1, M1: a turret whose damage prior is unknown (a beam, or a
+-- fluid turret's handheld first ammunition) never raises the win chance:
+-- while it fires on the wave without an observed rate, the win is 0.
+do
+  local corridor={path={{x=-100,y=0},{x=-50,y=0},{x=0,y=0}}}
+  for _,row in ipairs{{'beam-turret','electric-emplacement'},{'flame-turret','fluid-emplacement'}} do
+    local t={id=995,name=row[1],type=prototypes.entity[row[1]].type,position={x=0,y=0},reach=7.5,seen=0}
+    reset(nil,{t})
+    local wave=wave_of(units(10))
+    local e=order.estimate(s,wave,corridor,{t},0)
+    assert(e.prior_known==false and e.win==0 and e.band=='low',row[1]..' with an unknown prior raised the win chance')
+    book.fire={[row[2]]={rate=50,tick=0}}
+    e=order.estimate(s,wave,corridor,{t},0)
+    assert(e.prior_known==true and near(e.win,.8),row[1]..' with an observed rate was not estimated: '..e.win)
+  end
+end
+print('PASS an unknown damage prior never raises the win chance')
+
+-- Fix round 1, M2: coverage has trail's boundary: a target just inside the
+-- reach by less than its slack is not covered.
+do
+  local edge=panel(1,math.sqrt(18*18-5e-7),0)
+  assert(order.protection({gun(1,0,0,18)},{edge},{},nil)[1]==0,'a target on the reach edge counted as covered')
+end
+print('PASS coverage keeps the boundary of trail.in_reach')
