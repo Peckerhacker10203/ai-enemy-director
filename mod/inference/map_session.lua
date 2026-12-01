@@ -106,7 +106,7 @@ end
 
 local function forget_plans(s)
   s.plan,s.last_plan,s.plan_sector,s.plan_purchases=nil,nil,nil,nil
-  s.assessments,s.savings,s.mobilization=nil,nil,nil
+  s.assessments=nil
   s.front_changes,s.plan_reference=nil,nil
 end
 

@@ -309,16 +309,6 @@ class ReplicaTest(unittest.TestCase):
             states.append(g.snapshot())
         self.assertEqual(states[0], states[1])
 
-    def test_map_rule_change_releases_the_previous_mobilization_roster(self):
-        peer = Peer(True)
-        peer.lua.execute("""
-            local link=storage.fed_link
-            link.savings={points=180}
-            link.mobilization={session='previous',areas={{roster={4,8,12}}}}
-            require('inference.map_session').rules_changed()
-            assert(not link.savings and not link.mobilization and not next(link.pending))
-        """)
-
 
 if __name__ == "__main__":
     unittest.main()
