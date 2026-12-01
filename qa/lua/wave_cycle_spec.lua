@@ -21,13 +21,15 @@ f.map.peaceful_mode=false
 f.map.get_pollution=function() return 0 end
 table_size=function(t) local n=0 for _ in pairs(t) do n=n+1 end return n end
 script.register_on_object_destroyed=function(object) return object.unique_id end
--- Vanilla big biters take 2 slots (2.1.25), small biters 1. The swarm and
--- runner of tier 1 are role units the swarm may field, so a front's Flood
--- can be bought. Fairness is stubbed; role_fairness_spec runs it on a built
--- supply graph.
-prototypes.mod_data={['fed-roles']={data={units={['big-biter']={slots=2},
-  ['fed-swarm-biter-1']={role='swarm',tier=1,chassis='biter',slots=0.5,evolution=0},
-  ['fed-runner-biter-1']={role='runner',tier=1,chassis='biter',slots=1,evolution=0}}}}}
+-- Vanilla big biters take 2 slots (2.1.25), small biters 1; a clutch pays
+-- 1 credit for a small biter and 3 for a big one. The swarm and runner of
+-- tier 1 are role units the swarm may field, so a front's Flood can be
+-- bought; each costs 1 credit and, in this fixture, takes 1 slot.
+-- Fairness is stubbed; role_fairness_spec runs it on a built supply graph.
+prototypes.mod_data={['fed-roles']={data={units={['small-biter']={role='biter',tier=1,slots=1,price=1,evolution=0},
+  ['big-biter']={role='biter',tier=3,slots=2,price=3,evolution=.5},
+  ['fed-swarm-biter-1']={role='swarm',tier=1,chassis='biter',slots=1,price=1,evolution=0},
+  ['fed-runner-biter-1']={role='runner',tier=1,chassis='biter',slots=1,price=1,evolution=0}}}}}
 local fielded={['swarm-1']=true,['runner-1']=true}
 package.loaded['campaign.brood_technology']={allowed=function() return fielded end,kept=function() return fielded end}
 prototypes.entity['small-biter'].speed=.2
@@ -188,6 +190,10 @@ do
   assert(asked==1,'the first cycle asked its composition '..asked..' times')
   assert(storage.fed_cycle.bases[base.id].clutch.preset=='flood','the clutch did not take the top-ranked preset')
   assert(eggs()==7 and storage.fed_director.credits==13,'the first clutch was not sized to the gap: '..eggs())
+  -- The clutch hatches the flood: swarm and runner biters 60/40.
+  local hatch={}
+  for _,name in ipairs(storage.fed_brood.assault_jobs[home.unit_number].units) do hatch[name]=(hatch[name] or 0)+1 end
+  assert(hatch['fed-swarm-biter-1']==4 and hatch['fed-runner-biter-1']==3,'the clutch does not hatch its composition')
   -- A second wave of the same cycle buys nothing.
   gathered(vanilla(5,0,3),10)
   assert(asked==1 and eggs()==7,'a second adopted wave of the first cycle bought again')
@@ -209,11 +215,20 @@ do
   reset{credits=40,difficulty='hard',evolution=.3}
   gathered(vanilla(5,0,5),0)
   assert(eggs()==14,'the brood room did not bound the clutch: '..eggs())
-  -- At evolution 0.9 the nest hatches only 2-slot big biters: a gap of 4
-  -- slots takes 2 of them.
+  -- With no fair role unit the base takes its nests' mix. At evolution 0.9
+  -- the nest hatches only 2-slot big biters: a gap of 4 slots takes 2 of
+  -- them, at 3 credits each.
+  fielded['swarm-1'],fielded['runner-1']=nil,nil
   reset{evolution=.9}
   gathered(vanilla(5,0,40),0)
-  assert(eggs()==2,'the clutch overran the slot gap: '..eggs())
+  assert(storage.fed_cycle.bases[base.id].clutch.preset=='nests',"the clutch did not take its nests' own spawn")
+  assert(eggs()==2 and storage.fed_director.credits==14,'the clutch overran the slot gap: '..eggs())
+  fielded['swarm-1'],fielded['runner-1']=true,true
+  -- A flood takes the gap by its own 1-slot units, not the nest's 2-slot
+  -- spawn: 4 of them.
+  reset{evolution=.9}
+  gathered(vanilla(5,0,40),0)
+  assert(eggs()==4,"the flood was sized by the nests' spawn: "..eggs())
 end
 print('PASS the bank, the brood room and the slot gap bound a clutch')
 
@@ -427,7 +442,7 @@ do
   reset()
   brood.update(0,rules(),home)
   local stock=storage.fed_brood
-  local old=f.entity('unit','small-biter',1,1,f.enemy)
+  local old=f.entity('unit','fed-swarm-biter-1',1,1,f.enemy)
   old.ai_settings={join_attacks=true,allow_try_return_to_spawner=true}
   old.commandable={set_command=function(c) old.commandable.command=c end}
   born.wait_at_nest(old)
@@ -450,7 +465,7 @@ do
   reset()
   brood.update(0,rules(),home)
   local stock=storage.fed_brood
-  local survivor=f.entity('unit','small-biter',300,300,f.enemy)
+  local survivor=f.entity('unit','fed-swarm-biter-1',300,300,f.enemy)
   survivor.ai_settings={join_attacks=true,allow_try_return_to_spawner=true}
   survivor.commandable={set_command=function(c) survivor.commandable.command=c end}
   stock.stock[survivor.unit_number]={unit=survivor,origin=home.unit_number,home=home,base=base.id}

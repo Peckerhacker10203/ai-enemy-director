@@ -34,6 +34,10 @@
 --   (tech.allowed: the evolution unlock, tier 5 only on Nightmare, a counter
 --   for every hostile force), a vanilla unit (the normal spitter's tiers 1-4)
 --   once the evolution unlocks it, as nests hatch it.
+-- * The clutch (5.5.4): the preset's share roles at their fielded tiers,
+--   weighted by share; a role without a fielded tier drops out and the
+--   others keep their shares among themselves. A preset none of whose roles
+--   can be fielded now hatches the nests' mix (the spec leaves it open).
 local trials=require('campaign.brood_trials')
 local deaths=require('campaign.death_memory')
 local targets=require('campaign.wave_targets')
@@ -248,6 +252,28 @@ function composition.options(s,base,tick)
     if offer then options[#options+1]={id='mix:'..base..':'..id,preset=id,label=label(preset,picture)} end
   end
   return options,options[1].id
+end
+
+-- The mix a clutch of the preset hatches now for brood.start_assault:
+-- {{unit, w}}, each share role's fielded unit weighted by its share in
+-- percent, largest share first (ties by role id). Nil for the nests' mix and
+-- for a preset none of whose roles can be fielded: the clutch then hatches
+-- the nests' own spawn.
+function composition.clutch(preset)
+  local shares=order[preset] and composition.PRESETS[order[preset]].shares
+  if not shares then return end
+  local tier_of=fielded_tiers()
+  local mix={}
+  for role,share in pairs(shares) do
+    local name=tier_of(role)
+    if name then mix[#mix+1]={unit=name,w=math.floor(share*100+0.5),role=role} end
+  end
+  if #mix==0 then return end
+  table.sort(mix,function(a,b)
+    if a.w~=b.w then return a.w>b.w end
+    return a.role<b.role
+  end)
+  return mix
 end
 
 -- A wave of the base went at the front with the preset: outcome "success"

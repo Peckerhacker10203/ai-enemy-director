@@ -60,7 +60,10 @@ local n,due,list=brood.start_assault(nest,4,510,rules,1,nil,2110)
 assert(n==4 and due==510+math.ceil(4*160.5),"four eggs at the nest's cooldown")
 assert(count(list,"big-biter")==2 and count(list,"fed-tank-biter-3")==1 and count(list,"fed-artillery-spitter-3")==1,
   "the clutch is split by spawn weight")
-assert(storage.fed_director.credits==paid-4,"one main-bank credit per egg")
+-- Each egg costs its fed-roles price: a big biter 3, tank tier 3 6 and
+-- artillery tier 3 5 credits.
+assert(storage.fed_director.credits==paid-17 and brood.status(nil,nil,510,true).spent==17,
+  "the bank did not pay the clutch's prices")
 assert(brood.start_assault(nest,4,511,rules,2,nil,2110)==0,"one assault clutch per nest")
 step(570)
 assert(#births==0)
@@ -68,14 +71,13 @@ fair["artillery-3"]=nil
 step(2000)
 assert(#births==3,"three eggs hatch")
 assert(count(births,"fed-artillery-spitter-3")==0,"an egg whose role-tier became unfair fails")
-assert(brood.status(nil,nil,2000,true).failed==1)
+assert(brood.status(nil,nil,2000,true).failed==1 and brood.status(nil,nil,2000,true).lost==5,
+  "the unfair egg's credits were not counted as lost")
 local tank,biter
 for _,u in ipairs(births) do
   if u.name=="fed-tank-biter-3" then tank=u else biter=u end
 end
 assert(tank and brood.origin(tank)==85,"the role unit hatched from the clutch")
-assert(brood.birth_cost(tank)==6 and brood.birth_cost(biter)==0,"a role unit's price; vanilla units cost nothing here")
-assert(brood.birth_cost({name="fed-tank-biter-3",unit_number=999999})==0,"an unstocked unit cost nothing")
 local roster=require("campaign.brood_units")
 assert(roster.standby(births[1],births[1].commandable.command))
 assert(not roster.standby(births[1],births[2].commandable.command))

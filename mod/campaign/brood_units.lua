@@ -60,6 +60,13 @@ function units.tier(role,tier)
   if name then return name,catalog[name] end
 end
 
+-- The clutch price of a unit the fed-roles catalog lists, in main-bank
+-- credits (a scout's in recon credits); nil for any other unit.
+function units.price(name)
+  local row=rows()[name]
+  return row and row.price
+end
+
 -- recon for scouts; otherwise the chassis decides: spitters fight at range, biters in melee.
 function units.role(name)
   if vanilla[name] then return vanilla[name] end
@@ -111,11 +118,6 @@ function units.origin(unit)
   local s=storage and storage.fed_brood
   local record=s and unit.unit_number and s.stock[unit.unit_number]
   return record and record.origin
-end
--- The price of a Director role unit the swarm hatched; vanilla units cost nothing here.
-function units.birth_cost(unit)
-  local row=units.row(unit.name)
-  return row and units.origin(unit) and row.price or 0
 end
 local function standby_duration(unit)
   return 2147480000+unit.unit_number%8191

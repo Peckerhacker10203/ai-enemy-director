@@ -12,18 +12,20 @@
 --   the grace period and the rest after player pressure) no clutch is bought
 --   and no ready clutch goes alone (waves.lua); it waits and may go once the
 --   pause ends.
--- * The clutch: what the main bank can pay, at most the slot gap between the
---   base's last wave (the wave just adopted in the first cycle, the wave
---   dispatched after that) and its target size, within each nest's brood
---   room, which always leaves the next scout clutch its room (R85). It
---   hatches through brood.start_assault at the base's living member nests,
---   nearest the buying wave's staging point first (nearest the base anchor
---   in the first cycle, whose wave has no staging point yet at adoption),
---   each part no larger than can hatch within one hold window. The bank
---   pays at purchase, so the clutches of all bases share one account and no
---   credit is spent twice. Only the units hatched for the clutch belong to
---   it: stocked units of the same name standing at the nest at purchase stay
---   out.
+-- * The clutch: the chosen composition's units (composition.clutch: the
+--   preset's roles at their fielded tiers, by share; the nests' own spawn for
+--   the nests' mix), as many as the main bank pays at their fed-roles prices,
+--   at most the slot gap between the base's last wave (the wave just adopted
+--   in the first cycle, the wave dispatched after that) and its target size,
+--   within each nest's brood room, which always leaves the next scout clutch
+--   its room (R85). It hatches through brood.start_assault at the base's
+--   living member nests, nearest the buying wave's staging point first
+--   (nearest the base anchor in the first cycle, whose wave has no staging
+--   point yet at adoption), each part no larger than can hatch within one hold
+--   window. The bank pays at purchase, so the clutches of all bases share one
+--   account and no credit is spent twice. Only the units hatched for the
+--   clutch belong to it: stocked units of the same name standing at the nest
+--   at purchase stay out.
 -- * Hatched, the clutch's units form a group registered as a wave whose
 --   clutch field holds the tick it was bought and whose buyer field names the
 --   wave that bought it. It walks to the staging point of a staged wave of
@@ -41,6 +43,7 @@
 -- the cycle uses (cycle.bind) when it loads; every use asserts the binding.
 local brood=require('campaign.brood')
 local units=require('campaign.brood_units')
+local composition=require('campaign.composition')
 local budget=require('campaign.wave_budget')
 local decisions=require('campaign.wave_decisions')
 local targets=require('campaign.wave_targets')
@@ -87,11 +90,19 @@ local function living(s,base)
   return list
 end
 
--- The heaviest slots of a unit the nest can hatch for the base now.
-local function heaviest(nest,base_id)
+local function heaviest_of(names)
   local most=0
-  for _,name in ipairs(brood.assault_spawn(nest,base_id)) do most=math.max(most,wave_services().slots_of(name)) end
+  for _,name in ipairs(names) do most=math.max(most,wave_services().slots_of(name)) end
   return most
+end
+
+-- The heaviest slots of a unit the nest can hatch for the base now: of the
+-- composition's mix, else of the nest's own spawn.
+local function heaviest(nest,base_id,mix)
+  if not mix then return heaviest_of(brood.assault_spawn(nest,base_id)) end
+  local names={}
+  for i,row in ipairs(mix) do names[i]=row.unit end
+  return heaviest_of(names)
 end
 
 -- The stocked units born at the nest under the names, within the free-unit
@@ -120,9 +131,9 @@ local function names_of(list)
   return names
 end
 
--- The base asks its composition and buys the next cycle's clutch: the slot
--- gap between the last wave's slots and the target size, as far as the bank
--- pays. A wave whose base left the registry starts no cycle; while the
+-- The base asks its composition and buys the next cycle's clutch of it: the
+-- slot gap between the last wave's slots and the target size, as far as the
+-- bank pays. A wave whose base left the registry starts no cycle; while the
 -- budget holds to defense, or on a map without a bank, the base neither asks
 -- nor buys.
 local function buy(s,wave,tick,rules,last)
@@ -136,7 +147,8 @@ local function buy(s,wave,tick,rules,last)
   -- bank pays nothing, as brood spending does.
   local director=storage.fed_director
   if not director then return end
-  row.preset=decisions.composition(s,wave.base,tick)
+  local chosen=decisions.composition(s,wave.base,tick)
+  local mix=composition.clutch(chosen)
   budget.advance(director,rules,tick,s)
   local gap=services.target_slots(rules,game.forces.enemy.get_evolution_factor(game.surfaces.nauvis))-last
   local from=wave.staging or base.anchor
@@ -147,12 +159,12 @@ local function buy(s,wave,tick,rules,last)
   end)
   local nursery=budget.scout_nursery(director,s,tick)
   local by=services.hold_deadline(rules,tick)
-  local clutch={preset=row.preset,bought=tick,buyer=wave.id,due=tick,nests={}}
+  local clutch={preset=chosen,bought=tick,buyer=wave.id,due=tick,nests={}}
   for _,n in ipairs(nests) do
-    local each=heaviest(n,wave.base)
-    local want=each>0 and math.min(director.credits,math.floor(gap/each)) or 0
+    local each=heaviest(n,wave.base,mix)
+    local want=each>0 and math.floor(gap/each) or 0
     if want>=1 then
-      local started,due,list=brood.start_assault(n,want,tick,rules,wave.base,nursery,by)
+      local started,due,list=brood.start_assault(n,want,tick,rules,wave.base,nursery,by,mix)
       if started>0 then
         -- Stocked units of these names already at the nest are not the clutch's.
         local older={}
