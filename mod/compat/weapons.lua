@@ -32,7 +32,6 @@ function weapons.other_building_types()
   table.sort(other_buildings)
   return other_buildings
 end
-function weapons.carrier(kind) return mobile[kind] end
 
 local base={['gun-turret']='gun',['laser-turret']='laser',['flamethrower-turret']='flame',
   ['artillery-turret']='artillery',['stone-wall']='wall',gate='gate'}
