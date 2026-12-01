@@ -4,13 +4,18 @@
 -- 1. A breach in reach (5.2.6): an open breach queue entry within the call
 --    radius of the wave, which the wave joins. A Director clutch serves its
 --    base's next wave and joins no breach.
--- 2. A new weaker outpost (5.2.8): a current card whose objective lies more
---    than 64 tiles from every other card and every defense sighting the
---    book holds (old cards and destroyed turrets are still knowledge) and
---    inside no seen turret's reach. The flag is computed on read
---    (targets.outpost), so a turret seen covering the card later clears it.
---    Such a card is alone in its 32-tile sector and is that sector's card:
---    outposts go first, among themselves in the sector order of step 3.
+-- 2. A new weaker outpost (5.2.8): a current card of an outpost. The
+--    book's cards chained within 32 tiles of each other form one outpost,
+--    old cards included. It is flagged when every one of its cards lies
+--    more than 64 tiles from every card outside it and every defense
+--    sighting the book holds (destroyed turrets are still knowledge), and
+--    none lies inside a seen turret's reach. The flag is computed on read
+--    (targets.outpost), so a turret seen there later clears it. A sector
+--    holding a card of a flagged outpost holds only cards of that outpost,
+--    so its card carries the flag. An outpost goes first while the decayed
+--    deaths in its sector are fewer than half the slots of the wave
+--    choosing; among outposts the sector order of step 3 holds. With more
+--    deaths it ranks as a sector, where its deaths already weigh.
 -- 3. The weakest witnessed sector. Among the base's cards seen within 36,000
 --    ticks, every 32-tile sector (contacts.sector) is represented by its card
 --    of the highest purpose rank, then nearest the base anchor, then the lowest
@@ -35,10 +40,10 @@ local trail=require('field.trail')
 local contacts=require('field.contact_map')
 local deaths=require('campaign.death_memory')
 local breach=require('field.breach')
-local targets={card_ticks=36000,death_weight=0.5,weak_point=2,outpost_gap=64}
+local targets={card_ticks=36000,death_weight=0.5,weak_point=2,outpost_gap=64,outpost_chain=32}
 
 local CARD_TICKS,DEATH_WEIGHT,WEAK_POINT=targets.card_ticks,targets.death_weight,targets.weak_point
-local OUTPOST_GAP=targets.outpost_gap
+local OUTPOST_GAP,OUTPOST_CHAIN=targets.outpost_gap,targets.outpost_chain
 
 local function distance(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 local function point(p) return {x=p.x,y=p.y} end
@@ -60,20 +65,54 @@ function targets.seen(s,base_id)
   return base and standing(base.book) or {}
 end
 
--- A new weaker outpost (5.2.8): the card is current, its objective lies more
--- than 64 tiles from every other card and defense sighting of the book, and
--- no seen turret covers it.
-function targets.outpost(book,card,tick)
-  if not current(card,tick) then return false end
-  local p=card.position
-  for _,other in ipairs(book.cards or {}) do
-    if other.id~=card.id and distance(other.position,p)<=OUTPOST_GAP^2 then return false end
+-- The card's outpost: the book's cards chained to it within 32 tiles, one
+-- after another, the card included, and its members by id. Each card joins
+-- once, so the work is bounded by the square of the book's cards.
+local function cluster(cards,card)
+  local list,member={card},{[card.id]=true}
+  local i=1
+  while list[i] do
+    local p=list[i].position
+    for _,other in ipairs(cards) do
+      if not member[other.id] and distance(other.position,p)<=OUTPOST_CHAIN^2 then
+        list[#list+1],member[other.id]=other,true
+      end
+    end
+    i=i+1
   end
-  for _,d in ipairs(book.defenses or {}) do
-    if distance(d.position,p)<=OUTPOST_GAP^2 then return false end
-  end
-  return not trail.in_reach(standing(book),p)
+  return list,member
 end
+
+-- Whether a card of the list lies within 64 tiles of the position.
+local function within_gap(list,p)
+  for _,card in ipairs(list) do
+    if distance(card.position,p)<=OUTPOST_GAP^2 then return true end
+  end
+  return false
+end
+
+-- The outpost flag against the given seen turrets.
+local function outpost(book,card,tick,turrets)
+  if not current(card,tick) then return false end
+  local list,member=cluster(book.cards or {},card)
+  for _,other in ipairs(book.cards or {}) do
+    if not member[other.id] and within_gap(list,other.position) then return false end
+  end
+  -- Every defense sighting counts here, destroyed or standing, so the
+  -- coverage below only matters for turrets reaching beyond 64 tiles.
+  for _,d in ipairs(book.defenses or {}) do
+    if within_gap(list,d.position) then return false end
+  end
+  for _,c in ipairs(list) do
+    if trail.in_reach(turrets,c.position) then return false end
+  end
+  return true
+end
+
+-- A new weaker outpost (5.2.8): the card is current, every card of its
+-- outpost lies more than 64 tiles from every card outside the outpost and
+-- every defense sighting of the book, and no seen turret covers any of them.
+function targets.outpost(book,card,tick) return outpost(book,card,tick,standing(book)) end
 
 -- The order of the sectors: lower score, higher purpose rank, nearer goal,
 -- lower card id. Rows carry score (nil while unscored), rank, distance, card.
@@ -84,10 +123,10 @@ local function before(a,b)
   return a.card.id<b.card.id
 end
 
--- The default order of the candidates: outposts first, each part in the
--- order of the sectors.
+-- The default order of the candidates: the outposts that keep first place
+-- (rows marked first), then the rest, each part in the order of the sectors.
 local function ahead(a,b)
-  if a.outpost~=b.outpost then return a.outpost end
+  if a.first~=b.first then return a.first end
   return before(a,b)
 end
 
@@ -124,15 +163,18 @@ function targets.sector_score(s,base_id,sector,tick)
   return row.score
 end
 
--- The base's targets in the default order.
-function targets.candidates(s,base_id,tick)
+-- The base's targets in the default order for a wave of the given slots:
+-- an outpost keeps first place while the decayed deaths in its sector are
+-- fewer than half the slots. Without slots no wave chooses, and the order
+-- is that of the sectors alone.
+function targets.candidates(s,base_id,tick,slots)
   local base=bases.get(s,base_id)
   if not base then return {} end
   local turrets=standing(base.book)
   local rows={}
   for _,row in pairs(representatives(base,tick)) do
     score(s,base,row,turrets,tick)
-    row.outpost=targets.outpost(base.book,row.card,tick)
+    row.first=slots~=nil and 2*row.dead<slots and outpost(base.book,row.card,tick,turrets)
     rows[#rows+1]=row
   end
   table.sort(rows,ahead)
@@ -156,11 +198,11 @@ function targets.commit(s,base_id,tick)
 end
 
 -- The wave's target under the wave rules: a breach in reach, the first
--- candidate of its base, or the pollution trail.
+-- candidate of its base for the wave's slots, or the pollution trail.
 function targets.choose(s,wave,tick,rules)
   local entry=not wave.clutch and breach.open_near(s,wave.base,wave.group.position,tick,rules)
   if entry then return {kind='breach',entry=entry.id,sector=contacts.sector(entry.position),goal=point(entry.position)} end
-  return targets.candidates(s,wave.base,tick)[1] or {kind='trail'}
+  return targets.candidates(s,wave.base,tick,wave.slots)[1] or {kind='trail'}
 end
 
 return targets

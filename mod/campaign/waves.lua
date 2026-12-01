@@ -355,7 +355,7 @@ local function own_staging(wave,target,tick)
   end
   local point=try(target)
   if point then return point end
-  for _,c in ipairs(targets.candidates(storage.fed_combat,wave.base,tick)) do
+  for _,c in ipairs(targets.candidates(storage.fed_combat,wave.base,tick,wave.slots)) do
     if tried>=STAGING_TARGETS then return end
     if not taken[c.card.id] then
       point=try(c)
@@ -434,8 +434,8 @@ on_target=function(wave,tick)
 end
 
 -- The default order (5.2.3) in the adoption tick: a breach in reach, which
--- the wave joins at once, the base's weakest witnessed sector, or the
--- pollution trail.
+-- the wave joins at once, a new weaker outpost, the base's weakest
+-- witnessed sector, or the pollution trail.
 local function start(wave,tick,rules)
   local target=targets.choose(storage.fed_combat,wave,tick,rules)
   if target.kind=='breach' then
