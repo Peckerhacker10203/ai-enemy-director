@@ -115,7 +115,7 @@ end
 -- Repeat the current order after its command failed. Unlike a model choice,
 -- the same order may be given again.
 function orders.reissue(op)
-  if op.phase=="muster" or not groups.owned(op) then return false end
+  if not groups.owned(op) then return false end
   if not op.command_point and not observations.hostile(op.group,op.target) then return false end
   command(op,op.phase,op.command_point,op.target)
   return true
@@ -141,15 +141,11 @@ function orders.apply_order(op, generation, options, id, tick)
       end
       if op.phase=="feint" then op.feint_done=true end
       if op.phase == "intercept" then op.retry_intercept = tick+120 end
-      -- A group created at its assembly point must remain in Factorio's
-      -- gathering state while its recruits approach from different nests.
-      if choice.phase~="muster" then
-        retry.forget(op)
-        command(op,choice.phase,choice.point,choice.entity)
-        -- The attack window opens when the group turns to attacking. A switch
-        -- from one attack target to another keeps the open window.
-        if not choice.point and (op.command_point or not op.attack_started) then op.attack_started=tick end
-      end
+      retry.forget(op)
+      command(op,choice.phase,choice.point,choice.entity)
+      -- The attack window opens when the group turns to attacking. A switch
+      -- from one attack target to another keeps the open window.
+      if not choice.point and (op.command_point or not op.attack_started) then op.attack_started=tick end
       if op.model and (choice.phase=="intercept" or choice.phase=="detour" or choice.phase=="feint") then
         op.tactical_counts=op.tactical_counts or {}
         op.tactical_counts[choice.phase]=(op.tactical_counts[choice.phase] or 0)+1

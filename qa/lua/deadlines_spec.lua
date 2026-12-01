@@ -188,45 +188,9 @@ do
   assert(not s.operations[op.id] and notes[#notes]:find('End: return failed.',1,true),
     'a recall past its return window did not end as a failed return')
 end
--- An unanswered muster question, or one the host cannot take, resolves as an
--- advance would: on with a third of the paid animals present, else home.
--- Only an explicit recall brings a group home that could advance.
-do
-  local battle=require('field.battle')
-  local request,take=bridge.request,bridge.take
-  local function mustered(present,accepts,reply)
-    local first,g=walker(1,60)
-    for _=2,3 do
-      local u=f.guard(nest,'small-biter')
-      u.position={x=1,y=60}
-      g.add_member(u)
-    end
-    local op={id=g.unique_id,group=g,scout=first,nest=nest,cost=3,origin=nest.position,started=0,recruits={},deaths=0}
-    for _,u in ipairs(g.members) do op.recruits[u.unit_number]='melee' end
-    battle.begin_muster(op,0)
-    for i,u in ipairs(g.members) do if i>present then u.position={x=60,y=60} end end
-    bridge.request=function() return accepts end
-    bridge.take=function() return reply end
-    return op
-  end
-  local op=mustered(1,true)
-  assert(battle.muster_decision(op,1200,true)=='gather' and op.battle.muster.asked==1200,'the muster deadline asked nothing')
-  assert(battle.muster_decision(op,1349,true)=='gather','the muster question ended before it expired')
-  assert(battle.muster_decision(op,1350,true)=='advance' and not op.battle.recall,
-    'an unanswered muster question with a third present recalled the group')
-  op=mustered(1,false)
-  assert(battle.muster_decision(op,1200,true)=='advance','a muster question the host could not take recalled the group')
-  op=mustered(0,true)
-  assert(battle.muster_decision(op,1200,true)=='recall' and op.battle.recall,'a muster below a third did not recall')
-  op=mustered(1,true)
-  battle.muster_decision(op,1200,true)
-  bridge.take=function() return 'recall' end
-  assert(battle.muster_decision(op,1215,true)=='recall' and op.battle.recall,'an explicit recall did not recall')
-  bridge.request,bridge.take=request,take
-end
 -- Walks reopen the attack window, but no operation outlasts 18,000 ticks
 -- from its start. A 0.11 raid already on an attack order keeps its window
--- from its start; a mustering or walking one gets none.
+-- from its start; a walking one gets none.
 do
   local factory=f.entity('assembling-machine','assembling-machine-2',20,12,f.player)
   local member,g=walker(1,12)
@@ -245,9 +209,8 @@ do
   local battle=require('field.battle')
   local attacking={started=100,battle={}}
   local walking={started=100,command_point={x=1,y=1}}
-  local mustering={started=100,battle={muster={point={x=0,y=0},deadline=1300}}}
-  battle.migrate{operations={attacking,walking,mustering}}
-  assert(attacking.attack_started==100 and not walking.attack_started and not mustering.attack_started,
+  battle.migrate{operations={attacking,walking}}
+  assert(attacking.attack_started==100 and not walking.attack_started,
     'a 0.11 raid on an attack order lost its window from its start')
 end
 -- A survivor's danger note belongs to the base: a defense from another
@@ -283,16 +246,3 @@ do
 end
 bridge.record=record
 print('PASS deadlines per phase: missions by planned path, operations by travel and attack window')
-
--- N1: a muster lasts 1,200 ticks, or as long as its farthest unit needs at
--- the group pace; the assault's readiness and the lead's muster use this one
--- estimate.
-do
-  local function unit(x,speed) return {position={x=x,y=0},prototype={speed=speed}} end
-  local p={x=0,y=0}
-  assert(deadlines.muster({},p)==1200,'an empty muster')
-  assert(deadlines.muster({unit(30,.2),unit(5,.2)},p)==1200,'a near muster')
-  assert(deadlines.muster({unit(300,.2),unit(5,.2)},p)==3000,'a muster shorter than its farthest unit walk')
-  assert(deadlines.muster({unit(30,.2),unit(5,.04)},p)==1500,'a muster not at its slowest unit pace')
-end
-print('PASS a muster lasts 1,200 ticks or the farthest unit walk at the group pace')

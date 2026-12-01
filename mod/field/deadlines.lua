@@ -34,22 +34,6 @@ function deadlines.pace(units)
   return deadlines.group_pace(speed)
 end
 
--- How long a muster at the point lasts (R82): 1,200 ticks, or as long as
--- the farthest of the units needs to walk to it at their group pace.
-local MUSTER=1200
-function deadlines.muster(units,point)
-  local far=0
-  for _,u in ipairs(units) do
-    far=math.max(far,math.sqrt((u.position.x-point.x)^2+(u.position.y-point.y)^2))
-  end
-  return deadlines.muster_walk(far,#units>0 and deadlines.pace(units))
-end
-
--- A muster whose farthest unit stands far tiles out and walks at the pace.
-function deadlines.muster_walk(far,pace)
-  return math.max(MUSTER,pace and math.ceil(far/pace) or 0)
-end
-
 -- A recall's return window: from where its group stands to its home tile at
 -- the group's pace.
 function deadlines.recall(group,home,tick)

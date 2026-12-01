@@ -5,7 +5,6 @@ local losses=require('field.loss_observations')
 local foot_search=require('field.foot_search')
 local groups = require("field.recruitment")
 local flow=require('field.recruitment_flow')
-local bridge = require("inference.map_session")
 local arrival=require('field.arrival')
 local deadlines=require('field.deadlines')
 local battle = {}
@@ -281,7 +280,7 @@ function battle.migrate(s)
       (b and (b.recall or b.finished or b.rescue or b.rescue_all))
     if recall and not op.home_tile then op.home_tile=op.origin end
     -- A 0.11 raid already on an attack order keeps its window from its start.
-    if not op.command_point and not (b and b.muster) then op.attack_started=op.attack_started or op.started end
+    if not op.command_point then op.attack_started=op.attack_started or op.started end
     for _,party in ipairs{op,b and b.rescue} do
       if party.home_completed then party.walk_completed=true end
       party.home_completed=nil
@@ -464,56 +463,6 @@ function battle.at_muster(op,point)
   return present,alive,injured
 end
 
--- A muster lasts 1,200 ticks, or as long as its farthest recruit needs to
--- walk to the point at the group pace (R82).
-function battle.begin_muster(op,tick)
-  local p=op.group.position
-  state(op).muster={point={x=p.x,y=p.y},deadline=tick+deadlines.muster(op.group.members,p)}
-end
-
--- The engine gathers a muster group around its own centre, which can settle
--- several tiles from where the group was formed (2.1 megabase: 9 tiles, so
--- fewer than a third of 19 counted and the assault was recalled). Presence
--- is counted around the group.
-function battle.muster_decision(op,tick,goal_available)
-  local b=op.battle
-  local m=b.muster
-  local count=battle.at_muster(op,op.group.valid and op.group.position or m.point)
-  local key='muster:'..op.id
-  local advance=count>=math.ceil(op.cost*.75) and tick>=(m.release_after or op.started+90)
-  local recall=false
-  if not observations.is_nest(op.nest) or not goal_available then recall=true
-  elseif not advance and tick>=m.deadline then
-    -- An unanswered question, or one the host cannot take, resolves as an
-    -- advance would: on with a third of the paid animals present, else home.
-    -- Only an explicit recall brings a group home that could advance.
-    local quorum=count>=math.ceil(op.cost/3)
-    if m.asked then
-      local choice=bridge.take("operation",key,tick)
-      local go=choice=='advance' or (not choice and tick>=m.asked+150)
-      advance=go and quorum
-      if advance and choice=='advance' or choice=='recall' then bridge.applied("operation") end
-      recall=choice=='recall' or (go and not quorum)
-    elseif not quorum then recall=true
-    elseif not bridge.request("operation",key,storage.fed_generation,tick,150,
-      string.format("Muster deadline. %d/%d paid animals physically present. Advance with this strength or recall?",count,op.cost),
-      {{id="advance",label="Advance with the present group"},{id="recall",label="Return to the origin"}},op.sector) then
-      advance=true
-    else m.asked=tick end
-  end
-  if not advance and not recall then return "gather" end
-  bridge.cancel("operation",key)
-  b.muster,b.muster_arrived,b.recall=nil,count,recall
-  if recall then battle.recall_window(op,tick) end
-  return recall and "recall" or "advance"
-end
-
-local function muster_orders(op,b,tick)
-  if battle.muster_decision(op,tick,op.objective.valid)=="gather" then
-    return {option("muster","Assemble the paid front",nil,b.muster.point)},true
-  end
-end
-
 local function clear_gap(op,scout)
   local b=op.battle
   if not b.gap or distance(scout.position,b.gap)>math.min(36,scout.prototype.vision_distance or 30)^2 then return false end
@@ -593,10 +542,6 @@ function battle.candidates(op,scout,tick,rules)
   local b=stats(op,scout,tick)
   local maneuver=tactics.current(op,scout,tick,rules)
   if b.finished then return {},true end
-  if b.muster then
-    local opts,exclusive=muster_orders(op,b,tick)
-    if opts then return opts,exclusive end
-  end
   if b.rally_point then return {option("rally","Meet the other paid squad",nil,b.rally_point)},true end
   if b.recall or op.phase=="evacuate" or op.phase=="retreat" or op.phase=="probe_retreat" then
     local has_nest=observations.is_nest(op.nest)
