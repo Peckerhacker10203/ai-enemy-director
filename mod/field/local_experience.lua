@@ -157,7 +157,7 @@ function experience.observe(book,own,n,tick)
       samples[id]={d=d,tick=tick}
     end
   end
-  own.cars,own.inner=samples,inner
+  own.cars=samples
   if departed and not inner and (not own.last_departure or tick-own.last_departure>=180) then
     own.last_departure=tick
     own.departures=own.departures or {}
@@ -165,21 +165,6 @@ function experience.observe(book,own,n,tick)
     if #own.departures>4 then table.remove(own.departures) end
   end
   match_reactions(book,own)
-end
-
-function experience.open_front(book,own,tick,rules)
-  if not rules or rules.difficulty~="nightmare" then return true end
-  for _,connection in ipairs(book.connections) do
-    if connection.count>=2 and tick-connection.last<=age then
-      for _,alarm in ipairs(book.alarms) do
-        if alarm.foreign and alarm.origin==connection.origin and tick>=alarm.seen and tick-alarm.seen<=900 then
-          return not own.inner and own.last_departure and own.last_departure>=alarm.seen
-            and tick-own.last_departure<=600 or false
-        end
-      end
-    end
-  end
-  return true
 end
 
 -- A base's notebook takes over a member's routes and connections, newest first.

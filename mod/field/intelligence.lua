@@ -797,7 +797,7 @@ local function deliver_home(s,book,anchor,notes,op,tick,learn)
 end
 
 -- Readings a 0.11 notebook took at its own nest.
-local sensed={'observed','pollution','rising','cars','inner','departures','last_departure','last_match','last_alarm'}
+local sensed={'observed','pollution','rising','cars','departures','last_departure','last_match','last_alarm'}
 local function by_id(row) return row.id end
 
 -- One nest's notebook joins its base's: the best cards and the newest
