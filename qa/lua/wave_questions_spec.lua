@@ -3,8 +3,9 @@
 -- Laya the plan and breach questions. Every question has a deterministic
 -- default. Pending questions per role never exceed the host's capacity, the
 -- reply window over the median inference time the host reports with its
--- replies (synchronized input), at least 1. Waiting waves are asked by slots
--- x witnessed value, ties by unique_id; a wave not asked takes its default.
+-- replies (synchronized input), at least 1 and at most the host's lane limit
+-- for the role. Waiting waves are asked by slots x witnessed value, ties by
+-- unique_id; a wave not asked takes its default.
 -- A reply that decides nothing (after the default, for a subject that went,
 -- naming an option not offered) is counted late and changes nothing.
 package.path='mod/?.lua;'..package.path
@@ -129,11 +130,19 @@ do
     reply({group='plan:1',request='none'},'x',tick+14,{role='tactic',median=bad})
     equal(decisions.capacity('tactic'),4,'timing '..tostring(bad))
   end
+  -- The host keeps at most so many questions of a map open per role and
+  -- drops the rest unanswered (its lane limits, in the host contract): a
+  -- fast host is asked no more.
+  local lanes=dofile('qa/lua/host_contract.lua').lanes
+  reply({group='mix:1',request='none'},'x',tick+15,{median=1})
+  equal(decisions.capacity('operation'),lanes.operation,'5,000 ms over 1 ms, within the host lane')
+  reply({group='plan:1',request='none'},'x',tick+16,{role='tactic',median=1})
+  equal(decisions.capacity('tactic'),lanes.tactic,'2,000 ms over 1 ms, within the host lane')
   -- A new host session starts without timing.
   session.reset(false)
   equal(decisions.capacity('operation'),1,'a new session kept the old timing')
 end
-print('PASS the capacity per role is the reply window over the reported median inference time, at least 1')
+print('PASS the capacity per role is the reply window over the reported median inference time, at least 1 and within the host lane')
 
 -- Pending questions per role never exceed the capacity. Wave and
 -- composition questions share the operation role; plan and breach the

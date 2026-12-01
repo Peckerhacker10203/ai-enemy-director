@@ -7,7 +7,10 @@
 -- The host chooses the model's question by the prefix of the options (spec
 -- 5.9.3), so a question kind's menu offers only options of its kind and the
 -- model is asked the kind's question below, word for word the host's
--- (host_contract_spec checks them against host/DecisionQuestion.cs).
+-- (host_contract_spec checks them against host/DecisionQuestion.cs). The
+-- host keeps at most so many questions of a map open per role and drops the
+-- rest unanswered (lanes; host_contract_spec checks them against
+-- host/Bridge.cs).
 local OPERATION='Which funded colony operation should happen next? Compare observed approaches, likely damage, recruit costs, and reserves. Scout or hold when evidence is weak.'
 local TACTIC='Which move should this group take now? Use the latest observed danger, reachable targets, and its current mission.'
 
@@ -16,7 +19,7 @@ local contract={questions={
   mix='Which mix should this base\'s next wave take? Use what its units saw at this front: turret types, walls, water and recent losses.',
   plan=TACTIC,
   breach=TACTIC,
-}}
+},lanes={operation=16,tactic=32}}
 
 -- Checks a menu; with a question kind, also that it offers only that kind's
 -- options.

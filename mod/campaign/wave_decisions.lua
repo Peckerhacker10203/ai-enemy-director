@@ -8,8 +8,10 @@
 --   plan and breach; after the window the default decides.
 -- * Capacity: the questions pending per role never exceed the reply window
 --   over the median inference time the host last reported for the role with
---   a reply (map_session), at least 1; before any report, 1. A reply is a
---   synchronized input, so every peer computes the same cap.
+--   a reply (map_session), at least 1; before any report, 1. Nor do they
+--   exceed the questions the host keeps open per role, which drops the rest
+--   unanswered. A reply is a synchronized input, so every peer computes the
+--   same cap.
 -- * A question is asked only with at least two options; a subject whose
 --   question is not asked takes its default.
 -- * Waves: every wave of a base that reaches the staging point of a
@@ -50,6 +52,9 @@ local decisions={}
 local KINDS={'wave','mix','plan','breach'}
 local ROLE={wave='operation',mix='operation',plan='tactic',breach='tactic'}
 local WINDOW={operation=300,tactic=120}
+-- The questions of a map the host keeps open per role (host/Bridge.cs lane
+-- limits).
+local LANE={operation=16,tactic=32}
 local BRIEF={
   wave='A wave of this base stands at its staging point. Choose its target from what its units saw, or hold it for a wave on its way.',
   mix='The next wave of this base gets a clutch. Choose its mix from what the base\'s units saw at this front.',
@@ -79,11 +84,12 @@ local function pending(root,role,tick)
   return n
 end
 
--- max(1, floor(window_ms / medianMs)) with window_ms = window x 1000/60.
+-- min(lane, max(1, floor(window_ms / medianMs))) with window_ms = window x
+-- 1000/60.
 function decisions.capacity(role)
   local median=session.median(role)
   if not median then return 1 end
-  return math.max(1,math.floor(WINDOW[role]*1000/60/median))
+  return math.min(LANE[role],math.max(1,math.floor(WINDOW[role]*1000/60/median)))
 end
 
 -- Asks the question of the kind about the subject key with the options

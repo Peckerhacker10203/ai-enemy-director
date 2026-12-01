@@ -1,7 +1,8 @@
 -- The host contract the specs hold the mod to (qa/lua/host_contract.lua) is
 -- the host's: each question kind's menu is asked the question the host asks
 -- for its prefix (spec 5.9.3; qa/HostChecks/Watchdog checks the host's
--- choice).
+-- choice), and the host keeps as many questions open per role as the
+-- contract says.
 local contract=dofile('qa/lua/host_contract.lua')
 
 -- The question texts, word for word those of host/DecisionQuestion.cs.
@@ -19,6 +20,17 @@ do
   for kind in pairs(asked) do assert(contract.questions[kind],'the contract lists no question for '..kind..' menus') end
 end
 print('PASS the contract lists the host\'s question for each question kind')
+
+-- The questions the host keeps open per role, those of host/Bridge.cs.
+do
+  local file=assert(io.open('host/Bridge.cs','rb'))
+  local source=file:read('*a')
+  file:close()
+  local tactic,operation=source:match('laneLimit = role switch { "tactic" => (%d+), "operation" => (%d+),')
+  assert(tonumber(tactic)==contract.lanes.tactic and tonumber(operation)==contract.lanes.operation,
+    'the host keeps '..tostring(operation)..' operation and '..tostring(tactic)..' tactic questions open')
+end
+print('PASS the contract lists the host\'s lane limits')
 
 -- A question kind's menu offers only options of its kind: another kind's
 -- option would change the host's question.
