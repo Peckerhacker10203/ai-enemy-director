@@ -15,11 +15,10 @@
 --   every turret is worth 0.
 -- * Suppression set (point 2). The seen turrets covering any sample of the
 --   corridor: killing them opens it, and no other turret matters (point 3:
---   a coverage gap, not a wall gap). The greedy takes the turret covering
---   the most still-covered samples first; a sample stays covered while any
---   turret not yet taken covers it, so each turret's count is all the
---   samples it covers and the greedy is a sort by that count, ties to the
---   higher protection value, then the lower unit number.
+--   a coverage gap, not a wall gap), so the set is every one of them, not
+--   a smaller cover (decision 40). It is ordered by time to kill, the focus
+--   order below; the list itself comes most covered samples first, ties to
+--   the higher protection value, then the lower unit number.
 -- * Wave damage (point 4). Each member deals its prototype's attack per
 --   cooldown: the damage of its attack's instant effects and projectiles
 --   times the damage modifier. A spitter of fed-roles (units.role ranged)
@@ -37,7 +36,9 @@
 --   and holds no time under fire, damage taken or cost, so no infinite
 --   number ever reaches storage. Focus order (the suppression set as it is
 --   attacked): shortest time to kill, higher protection value, lower unit
---   number; unkillable turrets last.
+--   number; unkillable turrets last. A wave with a member that cannot move
+--   (speed 0) never walks a corridor that enters seen reach: its estimate
+--   is killable=false as well; a walk outside every reach takes no time.
 -- * Time under fire: the corridor path's length inside seen reach at the
 --   wave's group pace, plus the time to kill of the set.
 -- * Damage taken: each seen turret fires at its class's observed rate
@@ -243,8 +244,9 @@ function order.protection(turrets,list,corridors,objective)
   return values
 end
 
--- Point 2: the seen turrets covering the corridor, in greedy order, ties by
--- the corridor's protection values.
+-- Point 2: the seen turrets covering the corridor, which the wave attacks
+-- ordered by time to kill (order.estimate's focus); listed most covered
+-- samples first, ties by the corridor's protection values.
 function order.suppression_set(turrets,corridor)
   local list=samples(corridor)
   local protection=corridor.protection or {}
@@ -481,14 +483,19 @@ function order.estimate(s,wave,corridor,set,tick)
     return a.id<b.id
   end)
   for i,t in ipairs(focus) do focus[i]=t.id end
-  if not killable then return {ttk=ttk,focus=focus,killable=false,win=0,band='low',destroyed_value=0} end
+  local hopeless={ttk=ttk,focus=focus,killable=false,win=0,band='low',destroyed_value=0}
+  if not killable then return hopeless end
   local dies,killing={},0
   for _,id in ipairs(focus) do
     killing=killing+ttk[id]
     dies[id]=killing
   end
   local pace=deadlines.pace(members)
-  local time_under_fire=order.exposed_length(seen,corridor.path)/pace+killing
+  local exposed=order.exposed_length(seen,corridor.path)
+  -- A member that cannot move (speed 0) never walks a corridor in reach.
+  if exposed>0 and not (pace>0) then return hopeless end
+  local function walk(length) return length>0 and length/pace or 0 end
+  local time_under_fire=walk(exposed)+killing
   local list=samples(corridor)
   local incoming,taken,prior_known={},0,true
   for _,t in ipairs(seen) do
@@ -496,7 +503,7 @@ function order.estimate(s,wave,corridor,set,tick)
     if proto then
       local a=turret_attack(t.name,proto)
       local hits=a and a.hits or {}
-      local fire=order.exposed_length({t},corridor.path)/pace+(dies[t.id] or (covered(t,list)>0 and killing or 0))
+      local fire=walk(order.exposed_length({t},corridor.path))+(dies[t.id] or (covered(t,list)>0 and killing or 0))
       local observed=rate(book,'fire',weapons.profile(proto,t.name,t.type).class)
       if fire>0 and not observed and not (a and a.prior_known) then prior_known=false end
       local per_second=observed or (a and a.cooldown>0 and raw(hits)*60/a.cooldown or 0)

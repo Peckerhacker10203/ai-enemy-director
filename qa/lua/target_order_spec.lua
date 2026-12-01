@@ -435,3 +435,35 @@ do
 end
 print('PASS a laser turret takes its data-stage prior times the hostile damage bonus')
 
+-- T19 re-review N1: a turret with an unknown prior that never fires on the
+-- corridor (its reach is far from the walk and the samples) leaves the
+-- estimate known.
+do
+  local corridor={path={{x=-100,y=0},{x=-50,y=0},{x=0,y=0}}}
+  local t=gun(997,0,0,7.5)
+  local far={id=998,name='beam-turret',type='electric-turret',position={x=0,y=100},reach=7.5,seen=0}
+  reset(nil,{t,far})
+  local e=order.estimate(s,wave_of(units(10)),corridor,{t},0)
+  assert(e.prior_known==true and near(e.win,.8),'an unknown turret that never fires zeroed the win chance')
+end
+print('PASS an unknown turret off the corridor leaves the estimate known')
+
+-- T19 re-review: a member that cannot move (speed 0) leaves no infinite or
+-- undefined number: a wave that cannot walk the corridor in reach cannot
+-- win it; with no walk in reach the walk takes no time.
+do
+  local corridor={path={{x=-100,y=0},{x=-50,y=0},{x=0,y=0}}}
+  local t=gun(999,0,0,7.5)
+  reset(nil,{t})
+  local members=units(10)
+  members[1].prototype.speed=0
+  local wave=wave_of(members)
+  local e=order.estimate(s,wave,corridor,{t},0)
+  finite(e,'estimate')
+  assert(e.killable==false and e.win==0 and e.band=='low','a wave that cannot move won a corridor in reach')
+  local outside={path={{x=-100,y=0},{x=-50,y=0},{x=-30,y=0}}}
+  e=order.estimate(s,wave,outside,{},0)
+  finite(e,'estimate')
+  assert(e.killable and e.time_under_fire==0,'a walk outside every reach took time')
+end
+print('PASS a member that cannot move leaves no infinite number in the estimate')
