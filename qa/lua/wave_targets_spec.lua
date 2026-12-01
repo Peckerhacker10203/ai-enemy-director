@@ -116,6 +116,11 @@ end
 print('PASS a wave marked in every slot gets its full check within ceil(n/4) slots')
 
 local targets=require('campaign.wave_targets')
+-- The wave rules the runtime hands the default order (control's 15-tick work).
+local function rules()
+  local budget=require('campaign.wave_budget')
+  return budget.wave_rules(storage.fed_director,budget.rules(require('campaign.map_rules').get()),game.tick)
+end
 
 -- Cards older than 36,000 ticks are ignored. The lowest sector score wins:
 -- 1 seen turret beats 3; 6 recent deaths in the 1-turret sector (score
@@ -124,15 +129,15 @@ do
   local east,south,north=card(1,100,0,30000),card(2,0,100,30000),card(3,0,-100,0,5)
   reset_book({east,south,north},{gun(11,40,5),gun(12,60,5),gun(13,80,5),gun(14,5,50)})
   local wave={base=base.id,group={position={x=0,y=0}}}
-  assert(targets.choose(s,wave,36000).card==north,'a card seen 36,000 ticks ago was not current')
-  local target=targets.choose(s,wave,36001)
+  assert(targets.choose(s,wave,36000,rules()).card==north,'a card seen 36,000 ticks ago was not current')
+  local target=targets.choose(s,wave,36001,rules())
   assert(target.kind=='sector' and target.card==south and target.score==1 and target.seen_turrets==1,
     'the 1-turret sector did not beat the 3-turret sector')
   assert(target.sector==contacts.sector(south.position) and target.goal.x==0 and target.goal.y==100 and target.deaths==0)
   assert(targets.sector_score(s,base.id,contacts.sector(east.position),36001)==3)
   assert(targets.sector_score(s,base.id,contacts.sector(north.position),36001)==nil,'a sector of stale cards scored')
   deaths.record(s,base.id,target.sector,'physical',6,36001)
-  target=targets.choose(s,wave,36001)
+  target=targets.choose(s,wave,36001,rules())
   assert(target.card==east and target.score==3,'six recent deaths did not flip the choice')
   local list=targets.candidates(s,base.id,36001)
   assert(#list==2 and list[2].card==south and list[2].score==4 and list[2].deaths==6 and list[2].seen_turrets==1)
@@ -152,11 +157,11 @@ print('PASS the weakest witnessed sector wins: turrets, recent deaths, weak poin
 do
   local wave={base=base.id,group={position={x=0,y=0}}}
   reset_book({card(21,100,0,10,2),card(22,0,100,10,3)})
-  assert(targets.choose(s,wave,20).card.id==22,'the higher purpose rank did not win the tie')
+  assert(targets.choose(s,wave,20,rules()).card.id==22,'the higher purpose rank did not win the tie')
   reset_book({card(23,0,100,10,3),card(24,0,-50,10,3)})
-  assert(targets.choose(s,wave,20).card.id==24,'the nearer goal did not win the tie')
+  assert(targets.choose(s,wave,20,rules()).card.id==24,'the nearer goal did not win the tie')
   reset_book({card(26,-50,0,10,3),card(25,0,-50,10,3)})
-  assert(targets.choose(s,wave,20).card.id==25,'the lower card id did not win the tie')
+  assert(targets.choose(s,wave,20,rules()).card.id==25,'the lower card id did not win the tie')
   reset_book({card(27,100,1,10,1),card(28,101,2,10,4),card(29,102,3,10,4)})
   local list=targets.candidates(s,base.id,20)
   assert(#list==1 and list[1].card.id==28,'a sector was not represented by its best card')
@@ -172,7 +177,7 @@ do
   deaths.record(s,base.id,contacts.sector(east.position),'physical',8,20)
   deaths.record(s,base.id,contacts.sector(south.position),'physical',6,20)
   assert(targets.commit(s,base.id,20)==true,'heavy deaths everywhere did not switch to commit')
-  assert(targets.choose(s,{base=base.id,group={position={x=0,y=0}}},20).card==south,'commit did not go at the least-bad sector')
+  assert(targets.choose(s,{base=base.id,group={position={x=0,y=0}}},20,rules()).card==south,'commit did not go at the least-bad sector')
   reset_book({})
   assert(targets.commit(s,base.id,20)==false,'a base without candidates committed')
 end
