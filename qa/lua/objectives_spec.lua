@@ -23,10 +23,6 @@ surface.find_entities_filtered=function(q)
   end
   return {wall}
 end
-local targets=obs.model_targets(nest,45)
-local by_id={}
-for _,v in ipairs(targets) do by_id[v.id]=true end
-assert(by_id[2] and by_id[3] and by_id[4] and not by_id[6], 'missing industrial/defensive choices or revealing neutral equipment')
 assert(#obs.structures(nest,45)==1, 'baseline objective changed')
 local scout=entity(7,'unit',130)
 scout.force,scout.commandable=enemies,{spawner=nest}

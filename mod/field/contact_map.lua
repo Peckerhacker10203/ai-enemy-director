@@ -1,6 +1,5 @@
 local observations = {}
 local weapons=require('compat.weapons')
-local purpose=require('field.target_purpose')
 local units=require('campaign.brood_units')
 local origin_sight = 36
 local families=require("compat.enemy_families")
@@ -325,45 +324,6 @@ function observations.rank_sighting(a,b)
   if a.purpose_rank~=b.purpose_rank then return a.purpose_rank>b.purpose_rank end
   if a.distance~=b.distance then return a.distance<b.distance end
   return a.id<b.id
-end
-
--- Separate bounded queries keep dense infrastructure from hiding industry.
-function observations.model_targets(nest,tick)
-  local sections={observations.structures(nest,tick)}
-  local visible_defenses
-  for _,types in ipairs{industries,defenses} do
-    local visible={}
-    local found=visible_entities(nest,origin_sight,types,types==defenses and 48 or 12)
-    if types==defenses then visible_defenses=found end
-    for _,e in ipairs(found) do
-      if observations.is_objective(e) and observations.at_nest(nest,e) then
-        visible[#visible+1]={id=e.unit_number,entity=e,seen=tick}
-      end
-    end
-    sections[#sections+1]=visible
-  end
-  local infrastructure={}
-  for _,e in ipairs(observations.infrastructure(nest,origin_sight)) do
-    if observations.is_objective(e) and observations.at_nest(nest,e) then
-      infrastructure[#infrastructure+1]={id=e.unit_number,entity=e,seen=tick}
-    end
-  end
-  sections[#sections+1]=infrastructure
-  local ranked={}
-  for _,section in ipairs(sections) do
-    for _,v in ipairs(section) do
-      v.front,v.risk,v.guns,v.approach_guns=observations.front_key(nest,v.entity,visible_defenses)
-      v.purpose_rank,v.purpose=purpose.observe(v.entity,nest)
-      v.distance=distance2(nest.position,v.entity.position)
-      ranked[#ranked+1]=v
-    end
-  end
-  table.sort(ranked,observations.rank_sighting)
-  local result,seen={},{}
-  for _,entry in ipairs(ranked) do
-    if not seen[entry.id] then result[#result+1]=entry;seen[entry.id]=true end
-  end
-  return result
 end
 
 -- Sparse, relative sketch. Unknown cells stay unknown, including off-map cells.

@@ -1,67 +1,6 @@
 local fixture=dofile('qa/lua/front_fixture.lua')
 local contacts=require('field.contact_map')
-local combat=require('field.engagements')
 
--- The weaker observed side leads the nest's targets, whatever the facility
--- type; unseen and friendly structures are no targets. Every attack is a
--- commanded wave (spec 5.2.12): no planner menu offers these as raids.
-local function scene(covered,without_radar)
-  local f=fixture()
-  local nest=f.entity('unit-spawner','biter-spawner',0,0,f.enemy)
-  combat.on_spawned{spawner=nest}
-  local radar=f.entity('radar','radar',-21,0,f.player)
-  radar.valid=not without_radar
-  local factory=f.entity('assembling-machine','assembling-machine-2',21,0,f.player)
-  factory.status=defines.entity_status.working
-  local hidden=f.entity('lab','lab',100,0,f.player)
-  f.entity('reactor','nuclear-reactor',1,0,f.enemy)
-  for i=1,2 do
-    local turret=f.entity('ammo-turret','gun-turret',covered=='factory' and 24 or -24,i*4,f.player)
-    turret.prototype.attack_parameters={range=18}
-  end
-  local targets=contacts.model_targets(nest,600)
-  local safer=covered=='factory' and radar or factory
-  assert(targets[1].entity==safer,'weaker observed side must lead regardless of facility type')
-  for _,v in ipairs(contacts.model_targets(nest,901)) do
-    assert(v.entity~=hidden and v.entity.force==f.player,'stale or friendly target offered')
-  end
-end
-
-scene('radar',false)
-scene('factory',false)
-scene('radar',true)
-do
-  local f=fixture()
-  local nest=f.entity('unit-spawner','biter-spawner',0,0,f.enemy)
-  local belt=f.entity('transport-belt','transport-belt',5,0,f.player)
-  local modded=f.entity('simple-entity-with-owner','test-mod-process-vessel',8,0,f.player)
-  prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}},get_entity_filtered=function() return {belt.prototype,modded.prototype} end}
-  for _,e in ipairs{belt,modded} do e.prototype.type=e.type;e.prototype.is_building=true end
-  local counts={}
-  for _,v in ipairs(contacts.model_targets(nest,600)) do counts[v.id]=true end
-  assert(counts[belt.unit_number] and counts[modded.unit_number],'missing fallback structures with no radar or industry')
-  for i=1,20 do local b=f.entity('transport-belt','transport-belt',i,1,f.player);b.prototype=belt.prototype end
-  local plant=f.entity('assembling-machine','chemical-plant',27,0,f.player)
-  assert(contacts.model_targets(nest,601)[1].entity==plant,'belt saturation hid valuable production')
-end
-print('PASS local industry, mirrored fire coverage, no radar and stale reports')
-
--- A dense bank of factories must not consume every slot before other sides are inspected.
-for turn=0,3 do
-  local f=fixture()
-  local n=f.entity('unit-spawner','biter-spawner',0,0,f.enemy)
-  local function place(kind,name,x,y)
-    for _=1,turn do x,y=-y,x end
-    return f.entity(kind,name,x,y,f.player)
-  end
-  for col=0,2 do for row=-2,2 do place('assembling-machine','assembling-machine-2',13+col*4,row*4) end end
-  local open=place('assembling-machine','assembling-machine-2',-21,0)
-  local gun=place('ammo-turret','gun-turret',26,0)
-  gun.prototype.attack_parameters={range=18}
-  local found=false
-  for _,target in ipairs(contacts.model_targets(n,600)) do if target.entity==open then found=true end end
-  assert(found,'an entire exposed industrial side fell outside the bounded candidate scan')
-end
 do
   local f=fixture()
   local n=f.entity('unit-spawner','biter-spawner',0,0,f.enemy)
@@ -78,11 +17,8 @@ do
     'a change of observer angle changed the identity of the destination')
   gun.position,gun.valid={x=4,y=0},true
   assert(contacts.front_key(n,goal)==guarded,'restored approach lost its comparable trial key')
-  for _,target in ipairs(contacts.model_targets(n,600)) do
-    if target.entity==goal then
-      assert(target.guns==0 and target.approach_guns==1 and target.risk>0,'uncovered goal behind covered approach')
-    end
-  end
+  local _,risk,guns,approach_guns=contacts.front_key(n,goal)
+  assert(guns==0 and approach_guns==1 and risk>0,'uncovered goal behind covered approach')
 end
 do
   local f=fixture()

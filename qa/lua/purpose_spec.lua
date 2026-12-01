@@ -1,6 +1,6 @@
 local fixture=dofile('qa/lua/front_fixture.lua')
 local f=fixture()
-local contacts=require('field.contact_map')
+local purpose=require('field.target_purpose')
 local n=f.entity('unit-spawner','biter-spawner',0,0,f.enemy)
 local function machine(x,product)
   local e=f.entity('assembling-machine','assembling-machine-2',x,0,f.player)
@@ -15,26 +15,16 @@ local ammo=machine(12,'cartridge')
 local gun=machine(14,'rifle')
 local turret=machine(16,'sentry')
 local power=f.entity('solar-panel','solar-panel',27,0,f.player)
-local function compare()
-  local positions,rows={},{}
-  for i,v in ipairs(contacts.model_targets(n,100)) do positions[v.id]=i;rows[v.id]=v end
-  return positions,rows
-end
-local pos,rows=compare()
-assert(pos[power.unit_number]<pos[ammo.unit_number],'exposed energy supply should lead')
+local function rank(e) return purpose.observe(e,n) end
+assert(rank(power)>rank(ammo),'energy supply should lead')
 for _,e in ipairs{ammo,gun,turret} do
-  assert(pos[e.unit_number]<pos[plain.unit_number] and rows[e.unit_number].purpose:find(e.get_recipe().products[1].name,1,true),
-    'observed production output missing')
+  local value,evidence=rank(e)
+  assert(value>rank(plain) and evidence:find(e.get_recipe().products[1].name,1,true),'observed production output missing')
 end
 ammo.status=17
 ammo.get_recipe=function() error('reading a stopped recipe') end
-pos=compare()
-assert(pos[ammo.unit_number]>pos[plain.unit_number])
-local guard=f.entity('ammo-turret','gun-turret',30,4,f.player)
-guard.prototype.attack_parameters={range=9}
-pos=compare()
-assert(pos[power.unit_number]>pos[gun.unit_number],'purpose overrode visible fire exposure')
-print('PASS exposed supply, active weapon outputs and guarded or idle alternatives')
+assert(rank(ammo)<rank(plain),'a stopped weapon line kept its production rank')
+print('PASS supply, active weapon outputs and idle alternatives')
 
 local survey=require('field.industry_survey')
 local book={}
