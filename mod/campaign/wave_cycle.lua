@@ -123,7 +123,8 @@ end
 -- The base asks its composition and buys the next cycle's clutch: the slot
 -- gap between the last wave's slots and the target size, as far as the bank
 -- pays. A wave whose base left the registry starts no cycle; while the
--- budget holds to defense the base neither asks nor buys.
+-- budget holds to defense, or on a map without a bank, the base neither asks
+-- nor buys.
 local function buy(s,wave,tick,rules,last)
   local base=bases.get(s,wave.base)
   if not base or rules.defense_only then return end
@@ -131,11 +132,11 @@ local function buy(s,wave,tick,rules,last)
   local root=state()
   local row=root.bases[wave.base] or {}
   root.bases[wave.base]=row
-  row.preset=decisions.composition(s,wave.base,tick)
   -- The bank as it stands after its due income and cap; a map without a
   -- bank pays nothing, as brood spending does.
   local director=storage.fed_director
   if not director then return end
+  row.preset=decisions.composition(s,wave.base,tick)
   budget.advance(director,rules,tick,s)
   local gap=services.target_slots(rules,game.forces.enemy.get_evolution_factor(game.surfaces.nauvis))-last
   local from=wave.staging or base.anchor

@@ -184,6 +184,12 @@ do
   -- A second wave of the same cycle buys nothing.
   gathered(vanilla(5,0,3),10)
   assert(asked==1 and eggs()==7,'a second adopted wave of the first cycle bought again')
+  -- A map without a bank buys no clutch, so its base asks no composition:
+  -- the question would cost a model answer for nothing.
+  reset()
+  storage.fed_director=nil
+  gathered(vanilla(5,0,5),0)
+  assert(asked==0 and eggs()==0,'a base without a bank asked its composition '..asked..' times')
 end
 print('PASS the first adopted wave asks the composition and buys a clutch sized to the gap')
 
