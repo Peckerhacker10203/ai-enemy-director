@@ -139,7 +139,8 @@ do
   equal(storage.fed_director.credits,200-50,"the bank paid the prices")
   equal(storage.fed_director.brood_spent,50,"brood spending")
   equal(brood.status(nil,nil,0,true).spent,50,"the brood's spent credits")
-  -- Twenty units split exactly 8/7/5.
+  -- Sixteen units split 6/6/4: 6.4/5.6/4 by share, and the largest
+  -- remainder (0.6) gives the artillery the sixteenth.
   reset()
   _,_,list=brood.start_assault(spawner(),16,0,rules,7,nil,100000,composition.clutch("siege-line"))
   c=counts(list)
@@ -214,6 +215,24 @@ do
   equal(storage.fed_brood.assault_jobs[next_nest],nil,"a refused clutch was queued")
 end
 print("PASS the bank pays the sum of the prices and bounds the clutch")
+
+-- Small clutches keep the shares as far as whole units go: one unit goes to
+-- the largest share, two to the two largest, three to all three roles.
+do
+  for n,expected in ipairs{
+      {["fed-tank-biter-3"]=1},
+      {["fed-tank-biter-3"]=1,["fed-artillery-spitter-3"]=1},
+      {["fed-tank-biter-3"]=1,["fed-artillery-spitter-3"]=1,["big-spitter"]=1}} do
+    reset()
+    local started,_,list=brood.start_assault(spawner(),n,0,rules,7,nil,100000,composition.clutch("siege-line"))
+    equal(started,n,n.." units")
+    local c=counts(list)
+    for name,k in pairs(expected) do equal(c[name],k,n.." units: "..name) end
+    equal(#list,n,n.." units in the list")
+    equal(storage.fed_director.credits,200-price_of(list),n.." units: the bank paid their prices")
+  end
+end
+print("PASS a clutch of one to three units keeps the largest shares")
 
 -- R85: at the scout nursery a composition clutch leaves the next scout
 -- clutch its room (16 - 2 of the nest's own room).

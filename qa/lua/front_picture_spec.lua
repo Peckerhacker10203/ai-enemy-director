@@ -248,6 +248,9 @@ do
     ids(composition.options(s,3,100)))
   -- Without the normal spitter in the catalog, Shore has no fieldable role
   -- (artillery is not fair) and leaves its place to the fire shield.
+  -- brood_units indexes the catalog once per prototypes table, as
+  -- prototypes never change while a map runs; a new table stands for the
+  -- changed catalog, and another for the restored one.
   local spitter=prototypes.mod_data['fed-roles'].data.units['small-spitter']
   prototypes.mod_data['fed-roles'].data.units['small-spitter']=nil
   prototypes={entity=prototypes.entity,mod_data=prototypes.mod_data}
