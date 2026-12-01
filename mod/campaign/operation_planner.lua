@@ -7,7 +7,6 @@ local missions = require("field.missions")
 local colonies = require("campaign.colonies")
 local strategy = require("campaign.strategy_brief")
 local directives=require("campaign.directives")
-local actions=require("campaign.strategy_actions")
 local kinds=require("campaign.mission_kinds")
 local budget=require("campaign.wave_budget")
 local brood=require("campaign.brood")
@@ -17,7 +16,7 @@ local origin_reports=require('field.origin_reports')
 local funnel=require('field.funnel')
 
 -- Every attack is a commanded wave (spec 5.2.12). The planner offers
--- defense, reconnaissance, colony jobs and brood purchases; it never
+-- defense, reconnaissance, colony jobs and scout breeding; it never
 -- recruits idle units for an attack.
 
 -- Keep only aggregate counts. Targets, routes and entity references never enter this history.
@@ -42,8 +41,8 @@ local function operations_model(link)
   return link.model_mode=='compact' and 'laya' or 'liquid'
 end
 
--- Reconnaissance has its own slots. Defense, colony jobs and brood purchases
--- are fronts. Scout breeding is paid from recon credits and takes no slot.
+-- Reconnaissance has its own slots. Defense and colony jobs are fronts.
+-- Scout breeding is paid from recon credits and takes no slot.
 local function slot_class(v)
   if v.source=='scouts' then return 'none' end
   return kinds.is_recon(v.kind) and 'recon' or 'front'
@@ -58,11 +57,6 @@ end
 -- A front option a plan can weigh: not reconnaissance, wait or defense.
 local function planned_front(v)
   return v.id~='wait' and v.kind~='defend' and slot_class(v)=='front'
-end
-
--- Front-only paths see no offer while fronts are gated, as before reconnaissance had slots.
-local function front_offer(offer)
-  if offer and not offer.front_gate then return offer end
 end
 
 local function relief_capacity(s,nest,alarm,rules)
@@ -109,7 +103,6 @@ local function eligible(s,v,rules,tick,memo)
   if not rules or not contacts.is_nest(v.nest) or not v.nest.active or v.nest.surface.peaceful_mode
     or v.nest.surface.no_enemies_mode then return false end
   if v.source=='scouts' then return brood.scout_option(v.nest,tick,rules)~=nil end
-  if v.source=='brood' then return actions.current(v,tick,rules) end
   if v.kind=='colony' then return colonies.valid(v,tick,rules) end
   if v.source=='intel' then
     if not rules.model_missions then return false end
@@ -136,8 +129,6 @@ end
 -- The reserve protects main-bank credits; reconnaissance and scout breeding are paid from recon credits.
 local function reserve_option(v,available)
   if not available or v.kind=='defend' or v.id=='wait' or slot_class(v)~='front' then return v end
-  -- Research consumes separate study points.
-  if v.source=='brood' then return v end
   if available<(v.min_count or 1) then return end
   if math.max(v.capacity or 0,v.limit or 0)<=available then return v end
   local limited={}
@@ -215,12 +206,6 @@ local function submit_wave(s,draft,link,tick,rules,memo)
     end
   end
   if #candidates<2 then return end
-  local developments=not draft.alarm and actions.brood_candidates(candidates,tick,rules) or {}
-  local seen={}
-  for _,v in ipairs(candidates) do seen[v.id]=true end
-  for _,v in ipairs(developments) do
-    if #candidates<8 and not seen[v.id] and slot_open(v,rules) and reserve_option(v,available) and eligible(s,v,rules,tick,memo) then candidates[#candidates+1]=v;seen[v.id]=true end
-  end
   local using_plan
   local recommended={}
   local present={}
@@ -334,15 +319,7 @@ function planner.model_operation(offer,tick,options,gate)
   local plan=session.take("plan","front",tick)
   if plan and link.plan_sector and not (link.plan and link.plan.stage) then
     local subject=link.plan_purchases and link.plan_purchases[plan]
-    if subject and subject.source=='brood' then
-      if actions.purchase(subject,tick,front_offer(offer)) then
-        session.applied("plan")
-        directives.accept(link,plan,storage.fed_generation,tick,link.plan_sector,nil,'mother-brain',plan_request)
-        offer.recruit_limit=math.min(offer.recruit_limit,storage.fed_director.credits)
-        -- An empty bank gates fronts; reconnaissance and a waiting plan stay.
-        if offer.recruit_limit==0 then offer.front_gate=offer.front_gate or 'no_credits' end
-      end
-    elseif not (plan=='test-route' or plan=='verify-supply') or (subject and subject.condition and
+    if not (plan=='test-route' or plan=='verify-supply') or (subject and subject.condition and
         offer and tick<subject.deadline and not engagements.has_alarm(tick) and eligible(s,subject.condition,offer,tick)) then
       directives.accept(link,plan,storage.fed_generation,tick,subject and subject.area or link.plan_sector,subject,'mother-brain',plan_request)
       session.applied("plan")
@@ -403,10 +380,6 @@ function planner.model_operation(offer,tick,options,gate)
             return
           end
           if not eligible(s,v,offer,tick) then return end
-          if v.source=='brood' then
-            if actions.purchase(v,tick,offer) then session.applied("operation") end
-            return
-          end
           local function dispatch(id,count)
             if id and order then
               order.selected=chosen
@@ -576,19 +549,6 @@ function planner.model_operation(offer,tick,options,gate)
         purchases[id]={area=contacts.sector(v.nest.position),origin=v.nest.unit_number,goal=v.contact_id,
           condition=v,deadline=tick+1800}
         offered[v.kind]=true
-      end
-    end
-    for _,v in ipairs(list) do
-      if v.source=='brood' and #intents<7 then
-        intents[#intents+1]={id=v.id,label=v.label}
-        purchases[v.id]=v
-      end
-    end
-    for _,v in ipairs(actions.brood_candidates(list,tick,offer)) do
-      if #intents>=7 then break end
-      if not purchases[v.id] then
-        intents[#intents+1]={id=v.id,label=v.label}
-        purchases[v.id]=v
       end
     end
     if session.request("plan","front",storage.fed_generation,tick,1800,description,intents,area,grid,evidence,first.front,front_list,panels,descriptions) then

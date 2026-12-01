@@ -7,7 +7,6 @@ local budget=require('campaign.wave_budget')
 local planner=require('campaign.operation_planner')
 local bridge=require('inference.map_session')
 local intel=require('field.intelligence')
-local actions=require('campaign.strategy_actions')
 local colonies=require('campaign.colonies')
 local kinds=require('campaign.mission_kinds')
 
@@ -174,36 +173,6 @@ do
 end
 print('PASS a reserved front respects the front gate')
 
--- Buying brood is a front.
-do
-  local w=scene()
-  local wait={id='wait',label='Hold units at nests'}
-  local current,purchase=actions.current,actions.purchase
-  local bought={}
-  actions.current=function() return true end
-  actions.purchase=function(_,_,rules) bought[#bought+1]=rules or false return false end
-  local clutch={id='incubate-ranged',label='Incubate ranged',source='brood',kind='brood',nest=w.nest,sector='nauvis/0,0'}
-  w.s.proposed={clutch,wait}
-  w.choose(w.offer(660,2,2),660,'incubate-ranged')
-  assert(#bought==0,'a brood purchase was chosen while fronts were gated')
-  local open=w.offer(675,0,2)
-  w.s.proposed={clutch,wait}
-  w.choose(open,675,'incubate-ranged')
-  assert(#bought==1 and bought[1]==open,'an open brood purchase was refused')
-
-  -- A strategist's brood purchase sees no offer while fronts are gated.
-  local link=storage.fed_link
-  link.plan,link.plan_sector,link.plan_purchases=nil,'nauvis/0,0',{['incubate-ranged']=clutch}
-  w.choose(w.offer(720,2,2),720,'incubate-ranged','plan')
-  assert(#bought==2 and bought[2]==false,'a plan purchase saw a gated front offer')
-  link.plan,link.plan_sector,link.plan_purchases=nil,'nauvis/0,0',{['incubate-ranged']=clutch}
-  open=w.offer(780,0,2)
-  w.choose(open,780,'incubate-ranged','plan')
-  assert(#bought==3 and bought[3]==open,'an open plan purchase lost its offer')
-  actions.current,actions.purchase=current,purchase
-end
-print('PASS chosen brood and planned brood purchases follow the front gate')
-
 -- A draft waiting for the strategist is filtered against the offer at submission.
 do
   local w=scene()
@@ -314,28 +283,6 @@ do
   assert(ids[#ids-1]=='incubate-scout' and ids[#ids]=='wait','scout breeding did not come right before wait: '..table.concat(ids,','))
 end
 print('PASS scout breeding follows the drafted pools, right before wait')
-
--- A strategist's brood purchase that empties the bank gates the fronts but
--- keeps the offer: the same update still drafts reconnaissance.
-do
-  local w=scene()
-  local current,purchase=actions.current,actions.purchase
-  actions.current=function() return true end
-  actions.purchase=function() w.state.credits=0 return true end
-  local clutch={id='incubate-ranged',label='Incubate ranged',source='brood',kind='brood',nest=w.nest,sector='nauvis/0,0'}
-  local link=storage.fed_link
-  link.plan,link.plan_sector,link.plan_purchases=nil,'nauvis/0,0',{['incubate-ranged']=clutch}
-  queued={plan='incubate-ranged'}
-  menu=nil
-  local open=w.offer(600,0,2)
-  planner.model_operation(open,600,{brain='off',difficulty='hard',experience=false,economy={start_credits=40,credit_cap=40,recruit_max=6}})
-  actions.current,actions.purchase=current,purchase
-  assert(open.front_gate=='no_credits','the emptied bank did not gate the fronts')
-  local ids={}
-  for i,v in ipairs(menu or {}) do ids[i]=v.id end
-  assert(tally(ids).recon==1 and tally(ids).front==0,'the purchase discarded the reconnaissance draft: '..table.concat(ids,','))
-end
-print('PASS a plan purchase that empties the bank keeps reconnaissance')
 
 -- The released host's contract holds on every option of a full draft.
 do

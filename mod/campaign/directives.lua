@@ -1,8 +1,7 @@
 local directives={}
 
--- Plans weigh defense, reconnaissance, colony jobs and brood purchases;
--- every attack is a commanded wave (spec 5.2.12), so no plan saves for a
--- raid or focuses one.
+-- Plans weigh defense, reconnaissance and colony jobs; every attack is a
+-- commanded wave (spec 5.2.12), so no plan saves for a raid or focuses one.
 
 -- 0.20 links: savings for a raid, the mobilization roster and a plan that
 -- favored, focused or massed an attack retire with the raids.
