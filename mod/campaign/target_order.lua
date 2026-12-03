@@ -48,11 +48,11 @@
 -- * Time under fire: the corridor path's length inside seen reach at the
 --   wave's group pace, plus the time to kill of the set.
 -- * Damage taken: each seen turret fires at its class's observed rate
---   (book.fire, health per second, once the base has one), else at the
---   prior from its prototype's attack with the first ammunition of its
---   category by name. It fires while the walk is inside its own reach, and
---   on, while it covers the corridor, until it dies in focus order (a turret
---   outside the set until the set is dead).
+--   (book.fire, damage per second before its victims' resistances, once
+--   the base has one), else at the prior from its prototype's attack with
+--   the first ammunition of its category by name. It fires while the walk
+--   is inside its own reach, and on, while it covers the corridor, until it
+--   dies in focus order (a turret outside the set until the set is dead).
 -- * Priors. A turret that carries its own ammunition (the laser's beam,
 --   the flamethrower's stream, the Tesla's chain) takes its prior from the
 --   fed-turret-priors mod-data, which the data stage builds from data.raw

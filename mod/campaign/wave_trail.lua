@@ -5,9 +5,12 @@
 -- read only inside its vision; five probes at most 90 degrees from the mean
 -- heading; every leg keeps reach + 8 from every turret the wave's members have
 -- seen. The first player building a member sees becomes the wave's target.
--- The trip ends home when the trail stops gaining, meets ground it cannot
--- walk (water, ungenerated chunks) or a defended line, after twelve legs, or
--- at the mission deadline.
+-- Where a leg would end in water the march follows the shore, as the scout
+-- does, for at most four detour legs (trail.plan_leg). The trip ends home when
+-- the trail stops gaining, when no leg leads on past water, ungenerated chunks
+-- or a defended line, after twelve legs, or at the mission deadline. The wave
+-- files no note of the water that ended its march, as a scout's report does:
+-- its members note the water they see (wave_notes).
 --
 -- wave.march = {trail=t, deadline=tick}: the trail scout's notes shape, so
 -- the trail planner reads it unchanged.
