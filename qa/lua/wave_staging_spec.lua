@@ -187,7 +187,10 @@ do
   local wave=gathered(g,0)
   assert(wave.phase=='staging' and g.command.type==defines.command.go_to_location and g.command.destination.x==150)
   arrive(g,300)
-  assert(wave.phase=='holding' and g.command.type==defines.command.stop and g.command.ticks_to_wait==600)
+  -- It fights back only: by_enemy its members leave for a turret they see 30
+  -- tiles off, the distance a wave may hold at (engine-calls, holds).
+  assert(wave.phase=='holding' and g.command.type==defines.command.stop and g.command.ticks_to_wait==600
+    and g.command.distraction==defines.distraction.by_damage)
   for tick=900,3500,600 do
     complete(g,tick)
     assert(wave.phase=='holding' and g.command.type==defines.command.stop and g.command.ticks_to_wait<=600,'the hold was not renewed')

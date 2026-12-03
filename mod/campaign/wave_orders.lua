@@ -302,11 +302,12 @@ function orders.replan(s,wave,step,tick)
   return joined and steps or nil
 end
 
--- The wave holds: a stop of 600 ticks (by_enemy), renewed in each
--- completion until it goes, then the given steps.
+-- The wave holds: a stop of 600 ticks, renewed in each completion until it
+-- goes, then the given steps. It only fights back (by_damage): a unit sees as
+-- far as a staging point lies from a gun turret, and would leave for it.
 function orders.hold(wave,steps)
   wave.phase='holding'
-  wave.steps,wave.step={{type='stop',ticks=orders.hold_ticks,distraction='by_enemy'}},1
+  wave.steps,wave.step={{type='stop',ticks=orders.hold_ticks,distraction='by_damage'}},1
   for _,step in ipairs(steps) do wave.steps[#wave.steps+1]=step end
 end
 

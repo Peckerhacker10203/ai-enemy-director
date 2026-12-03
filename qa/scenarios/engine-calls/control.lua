@@ -8,6 +8,7 @@
 --   fight   a commanded wave with its support group against walls and turrets
 --   repair  waves that give up on a turret repaired as fast as they hit it
 --   walled  a wave whose turret stands behind walls that take it long to tear down
+--   holds   a wave below its target size that holds in sight of a turret
 --   joined  a Director clutch that joins its base's next wave, over the unit limit
 --   ends    waves whose group something else destroys, and one that dies
 --
@@ -842,6 +843,79 @@ function walled.update(q,tick)
   finish(q)
 end
 
+-- A group of the named units beside the nest that the product adopts: it takes
+-- the engine's own groups alone, so this one passes for such a group.
+local function adopted(q,name,count,tick)
+  local list={}
+  for i=1,count do list[i]=name end
+  local group=group_at(q.s,at(q.o,24,0),list)
+  local eligible=adoption.eligible
+  adoption.eligible=function() return true end
+  waves.on_gathered{group=group,tick=tick}
+  adoption.eligible=eligible
+  return assert(waves.state().records[group.unique_id],'the product did not adopt the group')
+end
+
+-- A nest at the origin whose base knows an assembler the given tiles east.
+local function base_with_card(q,x)
+  local nest=build(q.s,'biter-spawner',q.o,'enemy')
+  engagements.on_spawned{entity=nest,tick=game.tick}
+  local base=assert(bases.of(storage.fed_combat,nest),'the nest has no base')
+  local target=build(q.s,'assembling-machine-1',at(q.o,x,0))
+  base.book.cards={{id=target.unit_number,name=target.name,kind=target.type,position={x=target.position.x,y=target.position.y},
+    seen=game.tick,purpose_rank=1}}
+  return base
+end
+
+-- holds ---------------------------------------------------------------------
+
+-- A unit sees 30 tiles far, and a wave may hold 30 tiles from a gun turret (reach
+-- 18 and 12 more). One turret covers the wave's target; the wave stops 11 tiles
+-- before its staging point, beside the other. It holds there to its deadline
+-- without a fight.
+local holds={limit=8000}
+variants.holds=holds
+
+function holds.setup(q)
+  q.o={x=4000,y=4000}
+  q.s=prepare(q.o,-64,-64,224,64)
+  local base=base_with_card(q,192)
+  base.book.defenses={}
+  for i,p in ipairs{{176,0},{135,30}} do
+    local turret=build(q.s,'gun-turret',at(q.o,p[1],p[2]))
+    turret.insert{name='firearm-magazine',count=100}
+    base.book.defenses[i]={id=turret.unit_number,name=turret.name,type=turret.type,
+      position={x=turret.position.x,y=turret.position.y},reach=18,seen=game.tick}
+    q.turret=turret
+  end
+  q.m.lost,q.m.fights=0,0
+  q.wave=adopted(q,'medium-biter',6,game.tick)
+end
+
+function holds.died(q,event)
+  if event.entity.type=='unit' and q.holding then q.m.lost=q.m.lost+1 end
+end
+
+function holds.update(q,tick)
+  local wave=q.wave
+  if not q.holding then
+    if wave.phase~='holding' then return end
+    q.holding=tick
+    q.m.distance={}
+    for i,u in ipairs(wave.group.members) do
+      q.m.distance[i]=round(math.sqrt((u.position.x-q.turret.position.x)^2+(u.position.y-q.turret.position.y)^2))
+    end
+    return
+  end
+  local state=wave.group.valid and state_names[wave.group.state] or 'invalid'
+  if state~='moving' and state~='finished' then q.m.fights=q.m.fights+1 end
+  if wave.phase=='holding' and wave.group.valid then return end
+  q.m.held,q.m.phase=tick-q.holding,wave.phase
+  expect(q,wave.phase=='dispatched' and tick>=wave.hold_deadline,'the wave held '..q.m.held..' ticks and is '..wave.phase)
+  expect(q,q.m.lost==0,q.m.lost..' units died while the wave held')
+  finish(q)
+end
+
 -- joined --------------------------------------------------------------------
 
 -- A clutch holds at its staging point, its base's next wave comes, and the two
@@ -852,32 +926,12 @@ variants.joined=joined
 local CLUTCH,NATIVE=20,190
 
 function joined.setup(q)
-  local o={x=4000,y=4000}
-  local s=prepare(o,-64,-64,224,64)
-  q.o,q.s=o,s
-  local nest=build(s,'biter-spawner',o,'enemy')
-  engagements.on_spawned{entity=nest,tick=game.tick}
-  local base=assert(bases.of(storage.fed_combat,nest),'the nest has no base')
-  local target=build(s,'assembling-machine-1',at(o,192,0))
-  base.book.cards={{id=target.unit_number,name=target.name,kind=target.type,position={x=target.position.x,y=target.position.y},
-    seen=game.tick,purpose_rank=1}}
-  q.base=base.id
-  q.clutch=joined.adopt(q,CLUTCH,game.tick)
+  q.o={x=4000,y=4000}
+  q.s=prepare(q.o,-64,-64,224,64)
+  local base=base_with_card(q,192)
+  q.clutch=adopted(q,'fed-swarm-biter-1',CLUTCH,game.tick)
   q.clutch.clutch,q.clutch.buyer=q.clutch.adopted,0
-  storage.fed_cycle={bases={[q.base]={wave=q.clutch.id}},bought=1,alone=0,ended={},outcomes={}}
-end
-
--- A group of swarm biters beside the nest that the product adopts: it takes the
--- engine's own groups alone, so this one passes for such a group.
-function joined.adopt(q,count,tick)
-  local list={}
-  for i=1,count do list[i]='fed-swarm-biter-1' end
-  local group=group_at(q.s,at(q.o,24,0),list)
-  local eligible=adoption.eligible
-  adoption.eligible=function() return true end
-  waves.on_gathered{group=group,tick=tick}
-  adoption.eligible=eligible
-  return assert(waves.state().records[group.unique_id],'the product did not adopt the group')
+  storage.fed_cycle={bases={[base.id]={wave=q.clutch.id}},bought=1,alone=0,ended={},outcomes={}}
 end
 
 function joined.update(q,tick)
@@ -885,7 +939,7 @@ function joined.update(q,tick)
   if not native then
     if clutch.phase~='holding' then return end
     q.m.clutch_holds=tick-q.start
-    q.native=joined.adopt(q,NATIVE,tick)
+    q.native=adopted(q,'fed-swarm-biter-1',NATIVE,tick)
     expect(q,q.native.phase=='staging' and q.native.staging.x==clutch.staging.x,'the wave does not come to its clutch')
     return
   end
