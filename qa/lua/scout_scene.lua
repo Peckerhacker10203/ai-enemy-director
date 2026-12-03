@@ -33,29 +33,10 @@ local bases=require('field.bases')
 local bridge=require('inference.map_session')
 bridge.record=function() end
 
-local function canonical(v,open)
-  local kind=type(v)
-  if kind=='string' then return string.format('%q',v) end
-  if kind=='number' then return string.format('%.17g',v) end
-  if kind~='table' then return tostring(v) end
-  if v.valid~=nil and v.unit_number then return '<entity '..v.unit_number..'>' end
-  if v.valid~=nil and v.unique_id then return '<group '..v.unique_id..'>' end
-  if v==f.map then return '<surface>' end
-  assert(not open[v],'storage holds a cycle')
-  open[v]=true
-  local rows={}
-  for key,value in pairs(v) do
-    if type(value)=='function' then error('storage holds a function at '..tostring(key)) end
-    rows[#rows+1]=canonical(key,open)..'='..canonical(value,open)
-  end
-  open[v]=nil
-  table.sort(rows)
-  return '{'..table.concat(rows,',')..'}'
-end
-
+local canonical=dofile(qa_dir..'/canonical.lua')
 checkpoints={}
 local function checkpoint()
-  checkpoints[#checkpoints+1]=canonical({director=storage.fed_director,brood=storage.fed_brood,combat=storage.fed_combat},{})
+  checkpoints[#checkpoints+1]=canonical{director=storage.fed_director,brood=storage.fed_brood,combat=storage.fed_combat}
 end
 
 local nest=f.entity('unit-spawner','biter-spawner',0,0,f.enemy)
