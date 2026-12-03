@@ -1049,10 +1049,10 @@ local function follow_trail(s,op,unit,tick,arrived,rules)
     watch(notes,unit,defenses,tick,op.nest.position)
     -- A full turret scan leaves the caution list incomplete: no leg, step or
     -- weak point can be judged from it.
-    if defenses.blind then return trail.return_home(op,unit,'blind') end
+    if defenses.blind then return trail.return_home(s,op,unit,'blind') end
     local worth=worthwhile(news(book,cards,tick),defenses,t.turrets)
     if #worth>0 then
-      if trail.halfway(t,arrived) or no_decoy(worth,seen) then return trail.return_home(op,unit,'objective') end
+      if trail.halfway(t,arrived) or no_decoy(worth,seen) then return trail.return_home(s,op,unit,'objective') end
       if not t.passed_decoy then
         t.passed_decoy=true
         funnel.count('trail_end_lure_continue',1,op.spec.kind)
@@ -1067,7 +1067,7 @@ local function follow_trail(s,op,unit,tick,arrived,rules)
     watch(notes,unit,defenses,tick,op.nest.position)
     -- On the way out a full read judges nothing either; on the way home the
     -- scout only chooses among its own trail points.
-    if defenses.blind and notes.stage=='out' then return trail.return_home(op,unit,'blind') end
+    if defenses.blind and notes.stage=='out' then return trail.return_home(s,op,unit,'blind') end
   end
   return trail.step(s,op,unit,tick,arrived,rules)
 end

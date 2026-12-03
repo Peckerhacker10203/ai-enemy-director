@@ -100,10 +100,10 @@ local function stalled(op,unit)
   return false
 end
 
--- A carrier reports to its base at the living member nearest to it, which
+-- A carrier reports to its base at the living member its trip chooses, which
 -- becomes the nest the trip answers to.
 local function walk_home(s,op,unit)
-  op.nest=bases.home(s,bases.get(s,op.base),unit) or op.nest
+  trail.answer(s,op,unit)
   walk(op,arrival.home_point(op.nest,unit))
 end
 

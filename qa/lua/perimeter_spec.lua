@@ -930,7 +930,7 @@ do
   local s,u,op=fixture()
   local t=op.field_notes.trail
   for leg=1,3 do reach(s,op,u,leg) end
-  op.destination=trail.return_home(op,u,'budget').position
+  op.destination=trail.return_home(s,op,u,'budget').position
   assert(near(op.destination,point(67)),"The way home does not start toward x=67")
   local gun=turret("gun",62,24)
   local tick,result=15
@@ -970,7 +970,10 @@ do
   assert(not step(s,op,u,60,false) and #t.turrets==0,"The scout saw the guns from x=40")
   u.position=point(44.5)
   local result=step(s,op,u,75,false)
+  local legs=#t.legs
+  local again=step(s,op,u,90,false)
   surface.find_entities_filtered=find
+  assert(not again and #t.legs==legs,"A blind read on the way home turned the scout again")
   assert(op.field_notes.stage=="back" and t.ended=="blind","A blind 15-tick read did not turn the scout home")
   assert(result and result.position and not t.perimeter and #(op.field_notes.weak_points or {})==0,
     "A blind 15-tick read planned a walk out")
@@ -993,7 +996,7 @@ do
   assert(#notes.defenses==1 and row.id==gun.unit_number and row.seen==75 and row.reach==18,
     "A turret seen by a 15-tick read was not filed as a dated defense sighting")
   assert(notes.bearer==u.unit_number,"The scout does not carry its defense sightings")
-  trail.return_home(op,u,'budget')
+  trail.return_home(s,op,u,'budget')
   local other=turret("laser",44.5,39)
   step(s,op,u,90,false)
   local filed
@@ -1242,7 +1245,7 @@ do
   turret("gun",67,30)
   for leg=1,3 do reach(s,op,u,leg) end
   equal(#t.turrets,1,"the gun seen on the way out")
-  op.destination=trail.return_home(op,u,'budget').position
+  op.destination=trail.return_home(s,op,u,'budget').position
   assert(near(op.destination,point(67)),"The way home does not start toward x=67")
   u.position=point(85,14)
   local result=step(s,op,u,101,false)
@@ -1259,7 +1262,7 @@ do
   local t=op.field_notes.trail
   for leg=1,3 do reach(s,op,u,leg) end
   t.turrets[#t.turrets+1]={id=999,name="gun-turret",position=point(50,8),reach=18}
-  local result=trail.return_home(op,u,'budget')
+  local result=trail.return_home(s,op,u,'budget')
   assert(result and result.position and not near(result.position,u.position),"The scout has no way home")
   assert(walk_clear(t,u.position,result.position),"The way home crosses a seen turret's reach + 8")
 end
@@ -1296,7 +1299,7 @@ do
     "The go-around does not turn from the heading to the next point home: "..off_heading(u,result.position,t.legs[2]))
   -- Turning home where it stands on its newest trail point.
   s,u,op,t=bent_trail()
-  result=trail.return_home(op,u,'budget')
+  result=trail.return_home(s,op,u,'budget')
   assert(result and result.position and not near(result.position,u.position),"The scout has no way home")
   assert(off_heading(u,result.position,t.legs[2])<=30+1e-6,
     "The go-around after turning home does not head for the next point home: "..off_heading(u,result.position,t.legs[2]))
@@ -1313,7 +1316,7 @@ do
   turret("gun",30,27)
   reach(s,op,u,1)
   equal(#t.turrets,1,"the gun seen on the way out")
-  op.destination=trail.return_home(op,u,'budget').position
+  op.destination=trail.return_home(s,op,u,'budget').position
   equal(op.field_notes.stage,"home","stage of the walk to the nest")
   u.position=point(40,10)
   local result=step(s,op,u,101,false)

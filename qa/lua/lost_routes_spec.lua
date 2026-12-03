@@ -337,6 +337,36 @@ do
 end
 print('PASS a living scout timed out away from home counts as recon_timeout')
 
+-- The member a trip chose stays its goal through every order home, also when
+-- another member is nearer.
+do
+  local w=world()
+  local other=w.f.entity('unit-spawner','biter-spawner',0,30,w.f.enemy)
+  combat.on_spawned{spawner=other}
+  equal(bases.of(w.s,other).id,bases.of(w.s,w.nest).id,'base of the second nest')
+  local scout=w.scout()
+  local offer=w.offer(200)
+  local id=missions.launch(w.s,assert(w.offered('trail',200,offer)),offer,200)
+  local op=w.s.missions[id]
+  -- A turret the trip knows stands before the near nest.
+  scout.position=point(40,-10)
+  op.field_notes.trail.turrets={{id=7,position=point(20,-5),reach=1}}
+  op.field_notes.trail.homing={nest=w.nest.unit_number,best=41,walks=2,changes=2}
+  op.field_notes.trail.ended,op.field_notes.stage,op.field_notes.trail.back='hit','back',1
+  op.field_notes.trail.home=point(40,-10)
+  op.destination=point(40,-10)
+  missions.update(w.s,225,offer)
+  equal(op.nest,other,'nest after the nearest failed')
+  equal(op.field_notes.stage,'home','stage with a clear way to the next member')
+  local function goal() return op.group.command.destination end
+  assert((goal().x)^2+(goal().y-30)^2<=12^2,'the scout is not sent to the next member')
+  scout.position=point(12,2)
+  op.field_notes.trail.turrets={}
+  missions.update(w.s,240,offer)
+  equal(op.nest,other,'nest while another is nearer')
+end
+print('PASS the next member stays the goal of the way home')
+
 -- Losses of other reconnaissance kinds within 45 degrees of an escorted route
 -- inherit its mark: two of them never call for a second escort on that route.
 do
