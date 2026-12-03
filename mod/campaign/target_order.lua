@@ -33,18 +33,18 @@
 --   of the turret prototype's resistance to its type, at least 0; a
 --   prototype without one resists nothing.
 -- * Time to kill: the turret's health as seen (entity.health while a member
---   sees it, else the prototype's maximum) over the wave's DPS less the
---   repair rate for the turret's class, in ticks rounded up: the higher of
---   the base's (book.repair) and the wave's own, filed in its notes and not
---   delivered yet, 0 when never observed. A turret whose repair reaches the
---   DPS is unkillable: it has no time to kill, and the estimate says
---   killable=false and holds no time under fire, damage taken or cost, so
---   no infinite number ever reaches storage. Focus order (the suppression
---   set as it is attacked): shortest time to kill, higher protection value,
---   lower unit number; unkillable turrets last. A wave with a member that
---   cannot move (speed 0) never walks a corridor that enters seen reach:
---   its estimate is killable=false as well; a walk outside every reach
---   takes no time.
+--   sees it, else the prototype's maximum at the quality it was seen with)
+--   over the wave's DPS less the repair rate for the turret's class, in ticks
+--   rounded up: the higher of the base's (book.repair) and the wave's own,
+--   filed in its notes and not delivered yet, 0 when never observed. A turret
+--   whose repair reaches the DPS is unkillable: it has no time to kill, and
+--   the estimate says killable=false and holds no time under fire, damage
+--   taken or cost, so no infinite number ever reaches storage. Focus order
+--   (the suppression set as it is attacked): shortest time to kill, higher
+--   protection value, lower unit number; unkillable turrets last. A wave
+--   with a member that cannot move (speed 0) never walks a corridor that
+--   enters seen reach: its estimate is killable=false as well; a walk
+--   outside every reach takes no time.
 -- * Time under fire: the corridor path's length inside seen reach at the
 --   wave's group pace, plus the time to kill of the set.
 -- * Damage taken: each seen turret fires at its class's observed rate
@@ -387,15 +387,17 @@ local function rate(held,field,class)
 end
 
 -- The turret's health as seen: the entity's while a member sees it, else
--- its prototype's maximum.
+-- its prototype's maximum at the quality it was seen with. A quality whose
+-- mod was removed counts as normal.
 local function health(t,proto,members)
   for _,unit in ipairs(members) do
     if dist2(unit.position,t.position)<=units.sight(unit)^2 then
       local e=seen_turret.find(t.id,{name=t.name,position=t.position,surface=unit.surface.name})
-      return e and e.health or proto.get_max_health()
+      if e then return e.health end
+      break
     end
   end
-  return proto.get_max_health()
+  return proto.get_max_health(t.quality and prototypes.quality[t.quality])
 end
 
 -- The share of the members' slots alive after the incoming damage, each

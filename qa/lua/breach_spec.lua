@@ -196,6 +196,16 @@ do
       name..': the called wave learned more than the point and the seen turrets around it')
     assert(inside.breach.point.x==10 and inside.breach.point.y==0)
   end
+  -- A sighting keeps its quality on the way to the called wave.
+  reset()
+  local teller=wave_at(0,0,5,base.id)
+  local dead,fine=turret(10,0),turret(10,8)
+  saw(teller,{dead,fine})
+  notes.of(teller).defenses[2].quality='legendary'
+  local told=wave_at(-20,0,3,base.id)
+  kill(dead,100,teller.group.members[1])
+  waves.field(120,rules())
+  assert(notes.of(told).defenses[1].quality=='legendary','the called wave lost the quality of a seen turret')
   -- A turret the called wave already saw destroyed stays destroyed for it
   -- unless the witness saw it standing later.
   reset()

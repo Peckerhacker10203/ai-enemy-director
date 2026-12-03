@@ -228,6 +228,22 @@ do
   assert(order.estimate(s,wave_of(mixed),corridor,{t},0).ttk[950]==400,'a bite below the decrease took damage away')
   gun_turret.resistances={physical={decrease=3,percent=0.125}}
   assert(e.ttk[950]==300,'a turret a member sees did not take its health as seen: '..tostring(e.ttk[950]))
+  -- The maximum is the one of the quality the turret was seen with; a
+  -- quality whose mod is gone counts as normal.
+  local normal=gun_turret.get_max_health
+  prototypes.quality={normal={name='normal'},legendary={name='legendary'}}
+  gun_turret.get_max_health=function(quality) return quality and quality.name=='legendary' and 1200 or 480 end
+  local far=wave_of(units(8))
+  t.quality='legendary'
+  assert(order.estimate(s,far,corridor,{t},0).ttk[950]==1500,'a legendary turret took the health of normal quality')
+  visible={}
+  assert(order.estimate(s,wave_of(units(8,'small-biter',-20,0)),corridor,{t},0).ttk[950]==1500,
+    'a turret no longer at its spot has no health')
+  t.quality='normal'
+  assert(order.estimate(s,far,corridor,{t},0).ttk[950]==600)
+  t.quality='gone'
+  assert(order.estimate(s,far,corridor,{t},0).ttk[950]==600,'a removed quality did not count as normal')
+  gun_turret.get_max_health=normal
 end
 print('PASS the time to kill weighs resistances, repair and the seen health')
 
