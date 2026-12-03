@@ -294,6 +294,21 @@ do
 end
 print('PASS a wave above 150 slots splits; the second group follows 60 ticks later')
 
+-- Merges and clutches may bring small units together: more units than
+-- max_unit_group_size split as well, whatever their slots.
+do
+  for count,split in pairs{[200]=false,[202]=true} do
+    reset()
+    book({card(34,200,0)})
+    local g=vanilla(5,0,count,'fed-swarm-biter-1')
+    local wave=gathered(g,0)
+    arrive(g,100)
+    assert(wave.phase=='dispatched' and table_size(waves.state().records)==(split and 2 or 1),count..' units of half a slot')
+    assert(#g.members==(split and 101 or 200),'the wave leaves with '..#g.members..' of '..count..' units')
+  end
+end
+print('PASS a wave of more units than max_unit_group_size splits')
+
 -- Regroup: half the dispatch slots lost within 1,200 ticks of the first
 -- casualty sends the wave back to its staging point without fighting; it
 -- holds there as a reserve and, with nobody holding there by its deadline,

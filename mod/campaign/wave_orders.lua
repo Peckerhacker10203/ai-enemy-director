@@ -331,15 +331,16 @@ function orders.merge(host,donor,tick)
   return moved
 end
 
--- A wave above 150 slots splits: a new group at its position takes the
--- highest-numbered tracked units until it holds half the slots. The new wave
--- (registered through register(group, base, tick), the wave layer's
--- service) shares the target, staging point and dispatch, and waits 60 ticks
--- before its first step. Each half plans again with the units it has.
--- slots(unit) counts a unit's slots. Returns the new wave, or nil when the
--- wave is not above 150 slots.
+-- A wave above 150 slots, or of more units than max_unit_group_size, splits: a
+-- new group at its position takes the highest-numbered tracked units until it
+-- holds half the slots. The new wave (registered through register(group, base,
+-- tick), the wave layer's service) shares the target, staging point and
+-- dispatch, and waits 60 ticks before its first step. Each half plans again with
+-- the units it has. slots(unit) counts a unit's slots. Returns the new wave, or
+-- nil when the wave is not above either.
 function orders.split(wave,tick,register,slots)
-  if wave.slots<=orders.split_slots then return end
+  local most=game.map_settings.unit_group.max_unit_group_size
+  if wave.slots<=orders.split_slots and table_size(wave.members)<=most then return end
   local units={}
   for _,unit in ipairs(wave.group.members) do
     if unit.valid and wave.members[unit.unit_number] then units[#units+1]=unit end

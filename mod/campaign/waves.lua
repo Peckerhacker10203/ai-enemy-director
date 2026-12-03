@@ -325,8 +325,8 @@ local function paused(wave,tick,rules)
 end
 
 -- The wave leaves with what it has on its current steps and counts as
--- dispatched: a wave above 150 slots splits, the second group 60 ticks
--- behind on the same steps and the same breach. The base's next cycle
+-- dispatched: a wave too large for one group splits (wave_orders), the second
+-- group 60 ticks behind on the same steps and the same breach. The base's next cycle
 -- starts under the rules.
 local function launch(wave,tick,rules)
   wave.first_casualty=nil
