@@ -494,8 +494,9 @@ end
 print('PASS a wave under 1 slot delivers inside the call radius before it dissolves')
 
 -- Lane E's composition outcome (T23 c1): the front a clutch's mix was
--- chosen for (mix_front) goes with the mix, to the host of a merge and to
--- the second group of a split.
+-- chosen for (mix_front) goes with the mix to the host of a merge. Of a
+-- split only the wave itself keeps it, so one purchase records one outcome;
+-- the second group carries the mix alone.
 do
   reset()
   book({card(35,200,0)})
@@ -511,15 +512,16 @@ do
   book({card(36,200,0)})
   local g=vanilla(5,0,16,'fed-tank-biter-3')
   local wave=gathered(g,0)
-  wave.mix_front='front-b'
+  wave.mix,wave.mix_front='flood','front-b'
   arrive(g,100)
   local second
   for _,id in ipairs(require('field.ordered').keys(waves.state().records)) do
     if waves.state().records[id]~=wave then second=waves.state().records[id] end
   end
-  assert(second and second.mix_front=='front-b','the second group does not carry the front of the mix')
+  assert(second and wave.mix_front=='front-b' and second.mix_front==nil,'a split does not keep the front on the wave alone')
+  assert(wave.mix=='flood' and second.mix=='flood','a half of the split lost the mix')
 end
-print('PASS the front of a clutch\'s mix goes with it through merges and splits')
+print('PASS the front of a clutch\'s mix goes to a merge\'s host and stays with one half of a split')
 
 -- T23 c2: a wave that ends without coming home still reports its outcome to
 -- the cycle: dissolved under one slot it was destroyed, with its home out of

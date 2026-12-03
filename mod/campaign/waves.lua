@@ -299,8 +299,10 @@ local function launch(wave,tick,rules)
   local second=orders.split(wave,tick,waves.register,waves.slots)
   if second then
     recount(wave)
-    -- The split half of a wave is that wave for the clutch it buys now.
-    second.dispatch_slots,second.mix,second.mix_front,second.half_of=second.slots,wave.mix,wave.mix_front,wave.id
+    -- The split half of a wave is that wave for the clutch it buys now. The
+    -- front its mix was chosen for (mix_front) stays with the wave alone, so
+    -- one purchase records one composition outcome.
+    second.dispatch_slots,second.mix,second.half_of=second.slots,wave.mix,wave.id
     if wave.breach then
       second.phase,second.redirected,second.breach=wave.phase,wave.redirected,breach.copy(wave.breach)
     end
