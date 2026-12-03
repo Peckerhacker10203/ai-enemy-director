@@ -23,7 +23,8 @@
 --   waves_polled    waves the poll visited
 --   breach_entries  breach entries processed, each one look over the
 --                   commanded waves, of which there are at most 256
---   follow_steps    chains given their follow step
+--   follow_steps    follow steps of the chains, in phase 3 and, while the front
+--                   attacks its focused turret, in every slot's poll
 --
 -- The profiler (spec 5.10.4) writes the script time of each slot to the log
 -- while it is on. Its flag is in storage, so every peer, a joining one too,
@@ -48,15 +49,19 @@ end
 
 function work.phase(tick) return math.floor(tick/15)%4 end
 
--- At most limit entries of the list. A longer list is taken in turns: each
--- cycle of four phases takes the entries after those of the cycle before, so
--- every entry's turn comes within ceil(n / limit) cycles.
-function work.share(list,limit,tick)
-  if #list<=limit then return list end
-  local first=math.floor(tick/60)*limit
+-- At most limit of the ids (ascending), and the cursor for the next call.
+-- More ids than that are taken in turns, the next ones above the cursor,
+-- which is the last id taken: an id that stays has its turn within
+-- ceil(n / limit) calls, whichever others come and go.
+function work.share(ids,limit,cursor)
+  if #ids<=limit then return ids,cursor end
+  local first=1
+  for i,id in ipairs(ids) do
+    if id>cursor then first=i break end
+  end
   local share={}
-  for i=1,limit do share[i]=list[(first+i-1)%#list+1] end
-  return share
+  for i=1,limit do share[i]=ids[(first+i-2)%#ids+1] end
+  return share,share[limit]
 end
 
 function work.count(key,n)

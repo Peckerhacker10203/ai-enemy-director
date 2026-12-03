@@ -931,24 +931,29 @@ end
 -- joins the attack, and a turret whose health has not fallen over 300 ticks
 -- aborts the suppression. A slot in which the group does not attack its
 -- target starts the 300 ticks again, and so does the support group's first
--- fire at the turret, once, so the rate filed is that of what fired.
+-- fire at the turret, once, so the rate filed is that of what fired. Returns
+-- the follow steps given.
 local function watch(wave,tick)
   local focus=wave.focus
   local e=seen_turret.find(focus.id,focus)
-  if not e then return next_step(wave,tick) end
+  if not e then
+    next_step(wave,tick)
+    return 0
+  end
   if wave.group.state~=defines.group_state.attacking_target then
     focus.health=nil
-    return
+    return 0
   end
+  local followed=0
   if wave.support then
     chain.follow(waves.state(),wave,tick)
+    followed=1
     if not focus.support and chain.fires(wave,e) then focus.support,focus.health=true,nil end
   end
   if not focus.health or e.health<focus.health then
     focus.health,focus.tick=e.health,tick
-    return
-  end
-  if tick-focus.tick>=REPAIR_TICKS then abort(wave,e,focus,tick) end
+  elseif tick-focus.tick>=REPAIR_TICKS then abort(wave,e,focus,tick) end
+  return followed
 end
 
 -- Safety net, every 15-tick slot: every wave a member event marked has its
@@ -956,7 +961,8 @@ end
 -- round-robin by unique_id get the full check (with the scan and the
 -- delivery), then every focused wave's turret is watched. A marked wave
 -- stays in the round-robin, so every wave gets a full check within ceil(n/4)
--- slots. Returns the number of distinct waves visited.
+-- slots. Returns the number of distinct waves visited and the follow steps
+-- the watch gave.
 function waves.poll(tick,rules)
   local s=waves.state()
   local visited,n={},0
@@ -982,11 +988,12 @@ function waves.poll(tick,rules)
       check(wave,tick)
     end
   end
+  local followed=0
   for _,id in ipairs(ids) do
     local wave=s.records[id]
-    if wave and wave.focus and wave.group.valid then watch(wave,tick) end
+    if wave and wave.focus and wave.group.valid then followed=followed+watch(wave,tick) end
   end
-  return n
+  return n,followed
 end
 
 -- Decisions due every 60 ticks: each holding wave's target size and hold

@@ -233,6 +233,50 @@ do
   print('PASS nests are observed by count: eight per slot, and at most 32 watched fronts in phase 1')
 end
 
+-- A front that stays is looked at within its fair turn, ceil(n / 32) cycles,
+-- while another front comes and goes (the lowest or the highest unit number),
+-- and also when the save is loaded in every cycle.
+for _,row in ipairs{{from=2,to=65,guest=1},{from=1,to=64,guest=65},{from=1,to=64,guest=65,load=true}} do
+  boot()
+  for i=1,96 do require('field.engagements').on_spawned{spawner=nest(i,i*200),tick=0} end
+  local looks
+  -- The brood buys and hatches nothing here: only the looks are watched.
+  local function listen()
+    require('field.intelligence').observe=function(_,n) looks[#looks+1]=n.unit_number end
+    require('campaign.brood').update=function() end
+  end
+  listen()
+  local last={}
+  for cycle=1,80 do
+    if row.load then load_control() listen() end
+    local fronts={}
+    for id=row.from,row.to do fronts[id]=game.tick end
+    if cycle%2==1 then fronts[row.guest]=game.tick end
+    storage.fed_combat.watch_nests=fronts
+    looks={}
+    run(game.tick+15)
+    assert(#looks==40,#looks..' looks in cycle '..cycle)
+    for i=1,32 do last[looks[i]]=cycle end
+    for id=row.from,row.to do
+      local gap=cycle-(last[id] or 0)
+      assert(gap<3,'front '..id..' waits for its look since '..gap..' cycles, while front '..row.guest..' comes and goes')
+    end
+    run(game.tick+45)
+  end
+end
+do
+  local work=require('campaign.work_phases')
+  local ids,cursor,share={},0,nil
+  for i=1,64 do ids[i]=i*10 end
+  for cycle=1,4 do
+    share,cursor=work.share(ids,32,cursor)
+    for i=1,32 do
+      assert(share[i]==((cycle-1)%2*32+i)*10,'the turn of cycle '..cycle..' does not go on after the last one')
+    end
+  end
+end
+print('PASS a front waits no longer than its turn while others come and go')
+
 -- The field work of phase 3 returns its counts, and control records them.
 do
   boot()
@@ -260,13 +304,58 @@ do
   assert(field(345)=='0 1')
   assert(storage.fed_work==nil,'the wave layer counts for itself')
   for _,w in pairs(storage.fed_waves.records) do w.support=nil end
-  waves.poll=function() return 5 end
+  waves.poll=function() return 5,0 end
   waves.field=function() return {breach=1,follow=3} end
   run(60)
   local work=iface.status().work
   assert(work.waves_polled==20 and work.breach_entries==1 and work.follow_steps==3,
     string.format('four slots counted %d polled, %d entries, %d steps',work.waves_polled,work.breach_entries,work.follow_steps))
   print('PASS phase 3 counts its breach entries and follow steps, and every slot its polled waves')
+end
+
+-- While a chain's front attacks its focused turret the poll gives the support
+-- group its follow step in every slot; those count as the steps of phase 3 do.
+do
+  boot()
+  local waves,chain=require('campaign.waves'),require('campaign.wave_chain')
+  local w,g=wave(1,50)
+  local _,behind=wave(2,40)
+  waves.state().records[2]=nil
+  waves.state().groups[2]=1
+  w.members[20]=true
+  w.support={id=2,group=behind,followed=0,failed=1000000,issued=behind.command.type}
+  w.focus={id=7,name='gun-turret',position={x=60,y=0},surface=1,tick=0}
+  -- A focused wave without a support group takes no follow step.
+  local alone,single=wave(3,60)
+  alone.focus={id=7,name='gun-turret',position={x=60,y=0},surface=1,tick=0}
+  single.state=defines.group_state.attacking_target
+  local turret={health=100000}
+  require('field.seen_turret').find=function(id) return id==7 and turret or nil end
+  chain.fires=function() return false end
+  local steps=0
+  local follow=chain.follow
+  chain.follow=function(...) steps=steps+1 return follow(...) end
+  local function over(ticks,polled)
+    local before,given=iface.status().work,steps
+    for _=15,ticks,15 do
+      turret.health=turret.health-1
+      run(game.tick+15)
+    end
+    local after=iface.status().work
+    assert(after.waves_polled-before.waves_polled==polled,'the polled waves are not '..polled)
+    assert(after.follow_steps-before.follow_steps==steps-given,
+      string.format('%d follow steps were given, %d counted',steps-given,after.follow_steps-before.follow_steps))
+    return steps-given
+  end
+  g.state=defines.group_state.attacking_target
+  assert(over(480,64)==32,'a focused chain did not follow in every slot')
+  g.state=defines.group_state.moving
+  -- Phase 3 finds it due first at 645, then every 120 ticks.
+  assert(over(480,64)==3,'a marching chain did not follow every 120 ticks')
+  -- A focused turret that is gone ends the attack, with no follow step.
+  alone.focus.id=8
+  assert(over(15,2)==0 and not waves.state().records[3],'the wave without a turret went on')
+  print('PASS the follow steps of the focus watch are counted with those of phase 3')
 end
 
 -- The status shows the questions, and the waves in a fight by the state of

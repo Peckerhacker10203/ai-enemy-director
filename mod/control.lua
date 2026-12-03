@@ -288,7 +288,8 @@ local function paid_party_size(job,roster)
 end
 
 -- At most 32 watched fronts are looked at per cycle, as many as quiet nests;
--- with more the fronts take turns, and the quiet nests' cursor meets them too.
+-- with more the fronts take turns. Up to 320 fronts each have their turn
+-- within the 600 ticks a front stays watched without a confirming look.
 local FRONT_LOOKS = 32
 
 -- One 15-tick slot: the polls of every slot, and the 60-tick work of its
@@ -323,7 +324,9 @@ local function update(event)
   -- The wave layer decides under the budget's pause (defense_only).
   local wave_rules=commanding and budget.wave_rules(state,rules,event.tick)
   if commanding then
-    work.count('waves_polled',waves.poll(event.tick,wave_rules))
+    local polled,followed=waves.poll(event.tick,wave_rules)
+    work.count('waves_polled',polled)
+    work.count('follow_steps',followed)
     if phase==2 then waves.decide(event.tick,wave_rules) end
     if phase==3 then
       local done=waves.field(event.tick,wave_rules)
@@ -365,8 +368,8 @@ local function update(event)
           end
         end
       end
-      -- Prioritize the few currently observed fronts. Even with 96 quiet nests
-      -- the background cursor revisits a nest within 180 simulation ticks.
+      -- Prioritize the few currently observed fronts. Even with the registry's
+      -- 512 nests the background cursor revisits a nest within 960 ticks.
       -- Base members share alarms, so the order of the looks decides which
       -- member claims one: nests are looked at by unit number.
       if phase==1 then
@@ -376,7 +379,9 @@ local function update(event)
           if event.tick-s.watch_nests[id]>600 or not s.index[id] then s.watch_nests[id]=nil
           else fronts[#fronts+1]=id end
         end
-        for _,id in ipairs(work.share(fronts,FRONT_LOOKS,event.tick)) do see(s.nests[s.index[id]].nest) end
+        local share
+        share,s.front_cursor=work.share(fronts,FRONT_LOOKS,s.front_cursor or 0)
+        for _,id in ipairs(share) do see(s.nests[s.index[id]].nest) end
       end
       for _=1,math.min(8,#s.nests) do
         local i=math.min(s.ecology_cursor or 1,#s.nests)
