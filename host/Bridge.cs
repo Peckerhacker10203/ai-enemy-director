@@ -8,7 +8,8 @@ using EnemyDirector.Brain;
 
 namespace EnemyDirector.Host;
 
-internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : IAsyncDisposable
+// The models are supplied, so checks can drive the bridge with a fake; clock times each question's stages.
+internal sealed class Bridge(Settings config, UdpClient socket, HostLog log, Func<IDecisionModels> loadModels, TimeProvider clock) : IAsyncDisposable
 {
     private sealed class Session
     {
@@ -43,7 +44,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
     private readonly Dictionary<(int Port, string World, string Boot), Challenge> challenges = [];
     private readonly object gate = new();
     private readonly LoopbackRcon? console = config.RconKey is null ? null : new(config.RconPort, config.RconKey, log);
-    private DecisionWorkers? workers;
+    private IDecisionModels? workers;
     private Task unloading = Task.CompletedTask;
     private readonly CancellationTokenSource shutdown = new();
     private bool slotMarked;
@@ -58,7 +59,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
             while (!token.IsCancellationRequested)
             {
                 var received = await socket.ReceiveAsync(token);
-                long arrived = TimeProvider.System.GetTimestamp();
+                long arrived = clock.GetTimestamp();
                 if (!IPAddress.IsLoopback(received.RemoteEndPoint.Address) || received.Buffer.Length is < 2 or > 1200) continue;
                 try
                 {
@@ -217,7 +218,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
         active.SourcePort = source.Port;
         active.Seen = Environment.TickCount64;
         active.Tick = Math.Max(active.Tick, Num(p, "tick"));
-        if (workers == null && unloading.IsCompleted) workers = new DecisionWorkers(config, log);
+        if (workers == null && unloading.IsCompleted) workers = loadModels();
         if (Flag(p, "probe") && !active.Probing && active.Seen - active.LastProbe >= 5000)
         {
             active.Probing = true;
@@ -333,7 +334,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
         var packet = role == "plan" || (role == "operation" && s.Experience) ? p.Clone() : default;
         var token = cts.Token;
         var timer = Stopwatch.StartNew();
-        var stages = new DecisionStages(TimeProvider.System, arrived);
+        var stages = new DecisionStages(clock, arrived);
         _ = Task.Run(async () =>
         {
             string outcome = "invalid";

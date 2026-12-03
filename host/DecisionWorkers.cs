@@ -57,7 +57,7 @@ internal sealed class WorkerJob : IDisposable
     public void Dispose() => handle.Dispose();
 }
 
-internal sealed class DecisionWorkers : IAsyncDisposable
+internal sealed class DecisionWorkers : IDecisionModels
 {
     private readonly CancellationTokenSource lifetime = new();
     private readonly Task[] tasks;

@@ -101,7 +101,7 @@ internal static class Program
             // A closed game can leave a pending ICMP Port Unreachable on a Windows UDP socket.
             if (OperatingSystem.IsWindows())
                 socket.Client.IOControl(unchecked((int)0x9800000C), BitConverter.GetBytes(false), null);
-            await using var bridge = new Bridge(config, socket, log);
+            await using var bridge = new Bridge(config, socket, log, () => new DecisionWorkers(config, log), TimeProvider.System);
             log.Write($"listening loopback:{config.Port}; model processes idle");
             await bridge.RunAsync(stop.Token);
             return 0;
