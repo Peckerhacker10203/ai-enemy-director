@@ -318,6 +318,20 @@ do
 end
 print("PASS a scout goes home to a member outside every known reach when there is one")
 
+-- A party without a trail walks straight home: to the nearest member it reaches
+-- through no known reach, and without one as a trail does.
+do
+  for _,row in ipairs{{60,30,41,"behind a reach"},{60,56,40,"from inside a reach"},{60,-60,40,"with a clear way"}} do
+    local op,u=scene(row[1],{},{others={{0,30}}})
+    op.field_notes.trail,op.field_notes.caution=nil,{margin=8,turrets={{id=101,position=point(row[2]),reach=10}}}
+    trail.answer(s,op,u)
+    equal(op.nest.unit_number,row[3],"nest of a party without a trail "..row[4])
+  end
+  -- A trail goes around the turret.
+  local op,u=scene(60,{{30,0,10}},{others={{0,30}}})
+  trail.answer(s,op,u)
+  equal(op.nest.unit_number,40,"nest of a trail behind a reach")
+end
 -- The choice reads each member's position once, however many turrets it knows.
 do
   local turrets={}

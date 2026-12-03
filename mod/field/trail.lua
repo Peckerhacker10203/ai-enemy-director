@@ -1179,7 +1179,8 @@ end
 -- the actual reach of every turret it knows, or without one the nearest. A trail
 -- keeps its choice on the whole way home, unless another becomes safer, or it is
 -- to choose anew. Members its way home failed to reach are left out, until all
--- have failed.
+-- have failed. A party without a trail walks straight home: a member it reaches
+-- through no known reach comes first.
 function trail.answer(s,op,unit,anew)
   local notes=op.field_notes
   local t=notes.trail
@@ -1201,7 +1202,10 @@ function trail.answer(s,op,unit,anew)
   end
   local function untried(row) return not (h and h.failed and h.failed[row.id]) end
   local nest
-  if h and not anew and h.nest==op.nest.unit_number then
+  if not t then
+    local here=unit.position
+    nest=choose(function(row) return trail.exposure(turrets,{here,row.position})==0 end)
+  elseif h and not anew and h.nest==op.nest.unit_number then
     nest=choose(function(row) return row.id==h.nest and untried(row) end)
   end
   nest=nest or choose(untried)
