@@ -289,9 +289,11 @@ local SQUADS={
 -- A way of 30, 60 and 120 tiles: to an area without a seen turret, through a
 -- hole the front meets its first enemy at, or the one 32 tiles behind it, and
 -- to a turret with the reach of a gun or a laser turret.
--- Or from the staging point at 160,0 to a standing gun turret at 190,0.
-local function departed(way,kind,rows)
+-- Or from the staging point at 160,0 to a standing gun turret at 190,0. With
+-- ground that is how the map finds free ground.
+local function departed(way,kind,rows,ground)
   reset()
+  f.map.find_non_colliding_position=ground or f.map.find_non_colliding_position
   local x=60+way
   if kind=='staged' then
     book({{id=50,name='assembling-machine-1',kind='assembling-machine',position={x=200,y=0},seen=0,purpose_rank=3}},{turret(10,190,0,true)})
@@ -479,6 +481,80 @@ do
   assert(at(wave.support.group.command,189),'a fallen turret ends the way')
 end
 print('PASS the support group waits before a seen reach until the front enters it, and walks on to its stand-off')
+
+-- The ground there is blocked: the support group waits on ground outside every
+-- seen reach the front has not entered, if need be up to 32 tiles back along
+-- the way, else where the front stands.
+do
+  -- A gun turret at 150,0 (reach from 132,0: it waits at 130,0), one at 180,0
+  -- (reach from 162,0: at 160,0) and more of them, and where blocked ground
+  -- sends it: to ground(p), else p is free.
+  local function blocked(ground,more,first)
+    reset()
+    local seen={{id=10,name='gun-turret',type='ammo-turret',position={x=first or 150,y=0},reach=18,seen=0},
+      {id=11,name='gun-turret',type='ammo-turret',position={x=180,y=0},reach=18,seen=0}}
+    for _,t in ipairs(more or {}) do seen[#seen+1]=t end
+    book({},seen)
+    breach.state().queue[1]={id=1,position={x=180,y=0},tick=0,type='wall',base=base.id,turrets={seen[2]},near={},waves=0,assigned={},called=0}
+    f.map.find_non_colliding_position=function(_,p,radius)
+      assert(radius==8)
+      return ground(p)
+    end
+    local wave=gathered(squad(60,0,{{'biter',1,8},{'spitter',1,4}}),10)
+    return wave.support.group,wave.group
+  end
+  -- Blocked from the given x on to 1.5 tiles inside the reach, where the
+  -- nearest free ground is.
+  local function border(from,to)
+    return function(p) return p.x>from and p.x<to and {x=to,y=0} or {x=p.x,y=p.y} end
+  end
+  local support,front=blocked(border(126,133.5))
+  assert(at(support.command,126),'blocked ground sends the support group to '..support.command.destination.x..' before the front')
+  move(front,133)
+  arrive(support,300)
+  assert(at(support.command,160),'the way did not open with the front in the reach')
+  -- No ground at all there is the same.
+  support=blocked(function(p) return p.x<=126 and {x=p.x,y=p.y} or nil end)
+  assert(at(support.command,126),'without ground before the reach it does not wait farther back')
+  -- Ground in another seen reach, though the way never enters that one.
+  local beside={id=12,name='gun-turret',type='ammo-turret',position={x=130,y=-25},reach=18,seen=0}
+  local function aside(p) return p.x>126 and p.x<134 and {x=130,y=-8} or {x=p.x,y=p.y} end
+  support=blocked(aside,{beside})
+  assert(at(support.command,126),'it waits in the reach beside the way')
+  support=blocked(aside)
+  assert(at(support.command,130,-8),'free ground outside every reach was not taken')
+  support=blocked(function(p) return p.x==130 and {x=131.5,y=0} or {x=p.x,y=p.y} end)
+  assert(at(support.command,131.5),'free ground just outside the reach was not taken')
+  -- The reach the front is in is open to it.
+  support,front=blocked(function(p) return p.x==160 and {x=159,y=5} or {x=p.x,y=p.y} end)
+  move(front,133)
+  chain.follow(waves.state(),waves.state().records[front.unique_id],300)
+  assert(at(support.command,159,5),'the reach the front has entered is still closed')
+  -- 32 tiles back and no farther; never behind where it left.
+  support=blocked(border(98,133.5))
+  assert(at(support.command,98),'it does not look 32 tiles back')
+  support=blocked(border(97,133.5))
+  assert(at(support.command,60),'without ground it does not stay with the front')
+  local looked={}
+  blocked(function(p) looked[#looked+1]=p.x end,nil,88)
+  assert(table.concat(looked,' ')=='68 64 60','it looks for ground at '..table.concat(looked,' '))
+end
+-- On its own orders, with an obstacle from 6 tiles before the border of the
+-- reach to 1.5 behind it.
+for _,row in ipairs(SQUADS) do
+  for _,run in ipairs{{30,18},{60,18},{60,24},{120,18},{120,24}} do
+    local way,reach=run[1],run[2]
+    local from,to=60+way-reach-6,60+way-reach+1.5
+    local wave,g,goal,gun=departed(way,reach,row[2],function(_,p)
+      return p.x>from and p.x<to and {x=to,y=0} or {x=p.x,y=p.y}
+    end)
+    local late,entered=approach(g,wave.support.group,10,goal,gun)
+    local name=row[1]..', '..way..' tiles, blocked before a reach of '..reach
+    assert(entered.front and (not entered.support or entered.support>=entered.front),name..': the support group went in first')
+    assert(late and late<=(way==30 and 60 or 120),name..': the support group came in range '..tostring(late)..' ticks after the contact')
+  end
+end
+print('PASS where the ground before a reach is blocked the support group waits farther back, never inside')
 
 -- The split: the spitters and the artillery go into one script group made
 -- where the wave stands at dispatch; everything else stays in the wave's own

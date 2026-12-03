@@ -15,7 +15,9 @@
 --   way. The support group walks the way to its stand-off before that first
 --   target, and 2 tiles before the reach of a seen turret, or the hole of a
 --   push, it waits until the front has entered it. One that is not slower
---   than the front walks no farther than the front stands.
+--   than the front walks no farther than the front stands. Where that ground
+--   is blocked it takes none inside a seen reach the front has not entered,
+--   but looks up to 32 tiles back along the way.
 -- * One wave. The support group is no wave of its own: its units stay the
 --   wave's tracked members, so its slots, losses, sightings of a dead
 --   defense and the outcome are the wave's (wave_roster finds the wave of
@@ -56,10 +58,12 @@ local breach=require('field.breach')
 local deadlines=require('field.deadlines')
 local exposure=require('field.walk_exposure')
 local limits=require('field.command_limits')
-local chain={limit=64,follow_ticks=120,slack=2,head_ticks=600,head_stops=4,lead_radius=1,gate_ticks=15}
+local chain={limit=64,follow_ticks=120,slack=2,head_ticks=600,head_stops=4,lead_radius=1,gate_ticks=15,
+  back_step=4,back_steps=8}
 
 local SLACK,WALK_RADIUS,WAIT=chain.slack,orders.walk_radius,limits.spacing
 local HEAD_TICKS,HEAD_STOPS,LEAD_RADIUS,GATE_TICKS=chain.head_ticks,chain.head_stops,chain.lead_radius,chain.gate_ticks
+local BACK_STEP,BACK_STEPS=chain.back_step,chain.back_steps
 
 local function dist(a,b) return math.sqrt((a.x-b.x)^2+(a.y-b.y)^2) end
 
@@ -145,8 +149,9 @@ local function locate(points,p)
   return best,off
 end
 
--- The point the given length along the way.
+-- The point the given length along the way, at least its start.
 local function point_at(points,length)
+  length=math.max(length,0)
   for i=1,#points-1 do
     local a,b=points[i],points[i+1]
     local stretch=dist(a,b)
@@ -164,9 +169,10 @@ local function entries(wave,points)
   return list
 end
 
--- The point the support group walks to while the front is on its way to its
--- first target, and, before a reach, the ticks until the front enters it;
--- nil once the front is there.
+-- Where the support group walks to while the front is on its way to its first
+-- target: the way's points, the length along it and how far the front has
+-- come; and, before a reach, the ticks until the front enters it. Nil once the
+-- front is there.
 local function lead(wave,ranged)
   local points=way(wave)
   if not points then return end
@@ -179,7 +185,34 @@ local function lead(wave,ranged)
     if entry>walked and entry-SLACK<limit then limit,gate=entry-SLACK,entry end
   end
   if deadlines.pace(ranged)>=pace and walked<limit then limit=walked end
-  return point_at(points,math.max(limit,0)),gate and (gate-walked)/pace
+  return {points=points,length=limit,walked=walked},gate and (gate-walked)/pace
+end
+
+-- Ground near the point that the unit can stand on.
+local function ground(name,p) return game.surfaces.nauvis.find_non_colliding_position(name,p,WALK_RADIUS,1) end
+
+-- Ground for the support group ahead on the way, outside every seen reach the
+-- front has not entered: near its place there, else farther back along the
+-- way in 4-tile steps, at most 32 tiles and to its start; nil when all of it
+-- is blocked.
+local function ground_ahead(wave,name,ahead)
+  local closed={}
+  for _,t in ipairs(order.seen(storage.fed_combat,wave)) do
+    local entry=exposure.entry(t,ahead.points)
+    if not entry or entry>ahead.walked then closed[#closed+1]=t end
+  end
+  local function open(q)
+    for _,t in ipairs(closed) do
+      if dist(q,t.position)<t.reach then return false end
+    end
+    return true
+  end
+  for i=0,BACK_STEPS do
+    local length=ahead.length-i*BACK_STEP
+    local q=ground(name,point_at(ahead.points,length))
+    if q and open(q) then return q end
+    if length<=0 then return end
+  end
 end
 
 -- The order that follows the front as it stands now; nil when either group
@@ -200,8 +233,13 @@ local function following(wave)
   end
   local d=stand_off(ranged)
   if fights then ahead=nil end
-  local p=ahead or behind(approach(wave),front.position,d)
-  local q=game.surfaces.nauvis.find_non_colliding_position(order.largest(wave),p,WALK_RADIUS,1) or front.position
+  local name,p,q=order.largest(wave)
+  if ahead then p,q=point_at(ahead.points,ahead.length),ground_ahead(wave,name,ahead)
+  else
+    p=behind(approach(wave),front.position,d)
+    q=ground(name,p)
+  end
+  q=q or front.position
   local destination={x=q.x,y=q.y}
   if fights then return {type='attack_area',destination=destination,aim=p,radius=d,distraction='by_enemy'} end
   return {type='go_to',destination=destination,aim=p,radius=ahead and LEAD_RADIUS or WALK_RADIUS,distraction='by_damage'},opens
