@@ -10,7 +10,7 @@ script = {on_init=function(f) init=f end, on_configuration_changed=function(f) c
     for _,name in ipairs(type(e) == 'table' and e or {e}) do handlers[name]=f end
   end, on_nth_tick=function(n,f) nth[n]=f end}
 local iface
-remote = {add_interface=function(_,i) iface=i end}
+remote = {add_interface=function(_,i) iface=i end,call=function(_,name) return iface[name]() end}
 table_size = function(t) local n=0 for _ in pairs(t) do n=n+1 end return n end
 local gui=dofile('qa/lua/gui_fixture.lua')
 local buttons=gui(nil,{})

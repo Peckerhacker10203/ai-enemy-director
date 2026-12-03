@@ -94,6 +94,22 @@ local function update_fields(section, fields, snapshot, can_edit, reason)
   end
 end
 
+-- "Recon: 2 out, 5 home, 1 lost · scouts 3 of minimum 4 · trails ended: budget 4, blocked 2, water 3"
+local function recon_caption(director, snapshot, stock)
+  local funnel = director.funnel or {}
+  return {'fed-campaign.recon', director.active_recon or 0, funnel.recon_returned or 0, funnel.recon_lost or 0,
+    stock.stock, budget.rules(snapshot).scout_minimum,
+    funnel.trail_end_budget or 0, funnel.trail_end_blocked or 0, funnel.trail_end_water or 0}
+end
+
+-- The release reasons are open-ended keys, so the line sums them.
+local function waves_caption(director)
+  local waves = director.waves or {}
+  local released = 0
+  for _, count in pairs(waves.released or {}) do released = released + count end
+  return {'fed-campaign.waves', waves.commanded or 0, waves.holding or 0, waves.engaged or 0, waves.breaches or 0, released}
+end
+
 local function update_panel(player, panel, snapshot, status)
   update_fields(panel.map_rules, map_fields, snapshot, false, localized('locked'))
   update_fields(panel.live_rules, live_fields, snapshot, player.admin, localized('admin-required'))
@@ -119,13 +135,20 @@ local function update_panel(player, panel, snapshot, status)
   end
   panel.host_test.visible=snapshot.enabled and not snapshot.reference
   panel.host_test.enabled=player.admin
-  local campaign=panel.fed_campaign_status or panel.add{type='label',name='fed_campaign_status'}
+  local campaign=panel.fed_campaign_status
+  local recon=panel.fed_recon_status
+  local waves=panel.fed_waves_status
   campaign.visible=player.admin and snapshot.enabled
+  recon.visible=campaign.visible
+  waves.visible=campaign.visible
   local account=storage.fed_director
   if campaign.visible and account then
     local stock=brood.status(nil,nil,game.tick,true)
     campaign.caption={'fed-campaign.status',account.credits,budget.cap(account,budget.rules(snapshot)),
-      budget.active_units(account),stock.research,{'fed-campaign.'..stock.active},stock.queued,{'fed-campaign.'..(stock.maneuver or 'none')}}
+      budget.active_units(account),stock.queued}
+    local director=remote.call('factorio-enemy-director','status')
+    recon.caption=recon_caption(director,snapshot,stock)
+    waves.caption=waves_caption(director)
   end
   local echoes=panel.fed_echoes
   if not echoes then
@@ -178,7 +201,7 @@ local function update_panel(player, panel, snapshot, status)
 end
 
 local function current_panel(panel)
-  return panel.host_detail and panel.live_rules and panel.live_rules.fields['fed-native-map-pacing']
+  return panel.host_detail and panel.live_rules and panel.live_rules.fields['fed-native-map-pacing'] and panel.fed_waves_status
 end
 
 function ui.sync(player, status)
@@ -228,6 +251,9 @@ function ui.open(player, status)
     help.style.maximal_width = 440
     fields_table(panel, 'map_rules', 'map-rules', map_fields)
     fields_table(panel, 'live_rules', 'live-rules', live_fields)
+    panel.add{type='label',name='fed_campaign_status'}
+    panel.add{type='label',name='fed_recon_status'}
+    panel.add{type='label',name='fed_waves_status'}
     panel.force_auto_center()
   end
 
