@@ -8,8 +8,9 @@
 --   in its notes (delivered as 5.7.1) and marks the dead turret destroyed.
 --   A wall or gate is filed only where the notes hold no breach within 24
 --   tiles yet: one wave files at most one wall breach per 24 tiles between
---   deliveries. The book's own cap on filed breaches is wave_notes'. While
---   the Director commands no wave, nothing is looked for.
+--   deliveries. The notes and the book hold the same number of breaches at
+--   most (intelligence.merge_breaches). While the Director commands no wave,
+--   nothing is looked for.
 -- * The call. A base calls at most once per 600 ticks (a wave without a
 --   base counts as its own), into a queue of at most 16 entries; one entry is
 --   processed per 60 ticks. It reaches commanded waves within the call radius
@@ -199,7 +200,7 @@ function breach.record(event)
   if not (WALLS[e.type] and filed(own,p)) then
     local kept={}
     for id in pairs(near) do kept[id]=true end
-    own.breaches[#own.breaches+1]={position=point(p),tick=tick,type=e.type,near=kept}
+    own.breaches=intel.merge_breaches(own.breaches,{{position=point(p),tick=tick,type=e.type,near=kept}})
   end
   local st=breach.state()
   prune(st,tick)

@@ -548,6 +548,24 @@ do
 end
 print('PASS wall segments keep turret breaches')
 
+-- A wave that is far from home for long keeps the 16 newest turret breaches
+-- and the 16 newest of walls and gates, not every one.
+do
+  reset()
+  local w=wave_at(-200,0,3,base.id)
+  for i=1,20 do
+    kill(turret(i*10,0),1000+i,w.group.members[1])
+    kill(f.entity('wall','stone-wall',i*30,500,f.player),1000+i,w.group.members[1])
+  end
+  local turrets,walls=0,0
+  for _,b in ipairs(notes.of(w).breaches) do
+    if b.type=='wall' then walls=walls+1 else turrets=turrets+1 end
+    assert(b.tick>1004,'an old breach pushed out a newer one')
+  end
+  assert(turrets==16 and walls==16,'the notes hold '..turrets..' turret and '..walls..' wall breaches')
+end
+print('PASS a wave notes at most 16 breaches of each kind between two deliveries')
+
 -- A turret that stood beside the dead wall when it fell does not close the
 -- breach when it is seen again; a turret that was not there does.
 do
