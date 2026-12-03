@@ -26,6 +26,15 @@ function observations.hostile(observer, target)
     not own.get_friend(other) and not own.get_cease_fire(other)
 end
 
+-- A turret, wall or gate of a force hostile to the enemy, standing or dying:
+-- its loss is a breach (spec 5.2.6).
+local line={turret=true,['ammo-turret']=true,['electric-turret']=true,['fluid-turret']=true,wall=true,gate=true}
+function observations.player_defense(e)
+  local enemy,force=game.forces.enemy,e.force
+  return line[e.type] and force~=enemy and force~=game.forces.neutral and not enemy.get_friend(force)
+    and not enemy.get_cease_fire(force) or false
+end
+
 function observations.at_nest(nest, target)
   return observations.hostile(nest, target) and distance2(nest.position,target.position) <= origin_sight^2
 end

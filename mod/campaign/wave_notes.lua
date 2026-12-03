@@ -17,7 +17,9 @@
 --                                      -- a later sighting replaces the record
 --   book.defenses[i].unconfirmed = tick -- a scout saw its spot empty; a later
 --                                      -- sighting replaces the record
---   book.breaches = {{position, tick, type}}, newest first, at most 16
+--   book.breaches = {{position, tick, type, near}}, newest first, at most
+--     16, from waves and reconnaissance parties (intelligence.file_breaches);
+--     near={[turret id]=true} stood at the spot when it opened
 --   book.repair = {[class]={rate, tick}}  -- health per second regained by
 --                                         -- attacked defenses; Task 19 reads
 --                                         -- it, 0 when absent
@@ -32,7 +34,7 @@ local units=require('campaign.brood_units')
 local bases=require('field.bases')
 local registry=require('field.nest_registry')
 local ordered=require('field.ordered')
-local notes={call_radius={easy=96,medium=128,hard=160,nightmare=192},breach_limit=16}
+local notes={call_radius={easy=96,medium=128,hard=160,nightmare=192}}
 local CARDS,DEFENSES=intel.trip_cards,intel.trip_defenses
 
 local function distance(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
@@ -122,7 +124,6 @@ local function copy(t)
   return c
 end
 
-
 -- Something the base has not been told yet.
 local function pending(own)
   return own.sightings_changed or #own.cards>0 or next(own.deaths)~=nil or #own.breaches>0 or next(own.repair)~=nil
@@ -144,11 +145,7 @@ function notes.deliver(s,wave,tick)
   for _,d in ipairs(own.defenses) do
     if d.destroyed then intel.mark_gone(book,d.id,'destroyed',d.destroyed) end
   end
-  book.breaches=book.breaches or {}
-  for i=#own.breaches,1,-1 do
-    table.insert(book.breaches,1,own.breaches[i])
-    if #book.breaches>notes.breach_limit then table.remove(book.breaches) end
-  end
+  intel.file_breaches(book,own.breaches)
   local base_id=bases.of(s,nest).id
   for _,sector in ipairs(ordered.keys(own.deaths)) do
     local row=own.deaths[sector]

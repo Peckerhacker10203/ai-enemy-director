@@ -1,13 +1,13 @@
 -- Run with ordinary Lua from the repository root. Only engine services are simulated.
 package.path = 'mod/?.lua;' .. package.path
-local handlers, nth, init, configure = {}, {}, nil, nil
+local handlers, filters, nth, init, configure = {}, {}, {}, nil, nil
 commands={add_command=function() end}
 defines = {events=setmetatable({}, {__index=function(_, k) return k end}),
   entity_status={working=1},
   command={attack=1,go_to_location=2,wander=3},distraction={none=0}}
 script = {on_init=function(f) init=f end, on_configuration_changed=function(f) configure=f end,
-  on_event=function(e,f)
-    for _,name in ipairs(type(e) == 'table' and e or {e}) do handlers[name]=f end
+  on_event=function(e,f,filter)
+    for _,name in ipairs(type(e) == 'table' and e or {e}) do handlers[name],filters[name]=f,filter end
   end, on_nth_tick=function(n,f) nth[n]=f end}
 local iface
 remote = {add_interface=function(_,i) iface=i end}
@@ -213,6 +213,23 @@ assert(group and group.command.target==attacker and iface.status().credits==6,'d
 deliver(choose(req,selected))
 assert(iface.status().operation_count==1)
 handlers.on_entity_died{tick=game.tick,entity=units[2]}
+-- Every player defense that dies reaches the reconnaissance parties.
+do
+  local missions=require('field.missions')
+  local defense_died,seen=missions.defense_died,{}
+  missions.defense_died=function(s,event)
+    assert(s==storage.fed_combat)
+    seen[event.entity.type]=true
+  end
+  local passes={}
+  for _,row in ipairs(filters.on_entity_died) do passes[row.type]=row.filter=='type' end
+  for _,kind in ipairs{'turret','ammo-turret','electric-turret','fluid-turret','wall','gate'} do
+    assert(passes[kind],kind..' deaths are filtered out')
+    handlers.on_entity_died{tick=game.tick,entity={type=kind,valid=true,force=player.force,surface=surface,position={x=900,y=900}}}
+    assert(seen[kind],'the death of a '..kind..' did not reach the parties')
+  end
+  missions.defense_died=defense_died
+end
 handlers.on_entity_damaged{tick=game.tick,cause=units[1],entity=attacker,final_damage_amount=7,final_health=243}
 assert(iface.status().combat.paid_objective_hits==1,'confirmed paid hit missing from campaign ledger')
 assert(iface.status().funnel.paid_objective_hits==1,'confirmed paid hit missing from the funnel')

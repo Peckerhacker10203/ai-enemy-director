@@ -458,6 +458,32 @@ function missions.wounded(s,unit)
   if op and op.group==group and op.scout==unit and op.field_notes then op.field_notes.hit=true end
 end
 
+-- The party's living member nearest the entity (ties to the lower unit
+-- number) that has it in its own sight.
+local function witness(op,e)
+  local best,nearest
+  for _,unit in ipairs(op.group.members) do
+    local p=unit.valid and unit.surface==e.surface and unit.position
+    local d=p and (p.x-e.position.x)^2+(p.y-e.position.y)^2
+    if d and d<=units.sight(unit)^2 and (not best or d<nearest or d==nearest and unit.unit_number<best.unit_number) then
+      best,nearest=unit,d
+    end
+  end
+  return best
+end
+
+-- A player defense died (on_entity_died): every party with a living carrier
+-- and a member that saw it takes it into its field notes (spec 5.2.6).
+function missions.defense_died(s,event)
+  local e=event.entity
+  if not (s and s.missions and next(s.missions) and contacts.player_defense(e)) then return end
+  for _,id in ipairs(ordered.keys(s.missions)) do
+    local op=s.missions[id]
+    local unit=op.field_notes and op.scout.valid and op.group.valid and witness(op,e)
+    if unit then intelligence.defense_died(op,unit,e,event.tick) end
+  end
+end
+
 function missions.suspend(s,tick)
   for _,op in pairs(s and s.missions or {}) do finish(s,op,tick,'aborted','mode changed') end
 end

@@ -248,6 +248,7 @@ script.on_event(defines.events.on_entity_damaged, function(event)
 end, damage_filters)
 
 script.on_event(defines.events.on_entity_died,function(event)
+  missions.defense_died(storage.fed_combat,event)
   if event.entity.type=="unit-spawner" then
     bases.remove(storage.fed_combat,event.entity.unit_number)
     local o=map_rules.get()
@@ -255,10 +256,13 @@ script.on_event(defines.events.on_entity_died,function(event)
       budget.nest_lost(storage.fed_director,storage.fed_combat,event.entity,event.tick,budget.rules(o))
     end
   else
+    -- A unit may be a wave member; a turret, wall or gate may be a breach.
     waves.entity_died(event)
-    engagements.death(event.entity)
+    if event.entity.type=="unit" then engagements.death(event.entity) end
   end
-end,{{filter="type",type="unit"},{filter="type",type="unit-spawner"}})
+end,{{filter="type",type="unit"},{filter="type",type="unit-spawner"},{filter="type",type="turret"},
+  {filter="type",type="ammo-turret"},{filter="type",type="electric-turret"},{filter="type",type="fluid-turret"},
+  {filter="type",type="wall"},{filter="type",type="gate"}})
 
 script.on_event(defines.events.on_ai_command_completed,function(event)
   if waves.on_command_completed(event) then return end
