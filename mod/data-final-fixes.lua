@@ -6,5 +6,8 @@ require("campaign.role_spawners").apply(data.raw["unit-spawner"], startup["fed-n
 data:extend{
   {type="mod-data",name="fed-nauvis-counter-supply",data=require("campaign.brood_catalog").build(data.raw)},
   -- Read after every other mod's data stage, so slots and ranges are final.
-  {type="mod-data",name="fed-roles",data=require("campaign.role_prototypes").catalog(data.raw)}
+  {type="mod-data",name="fed-roles",data=require("campaign.role_prototypes").catalog(data.raw)},
+  -- The damage of turrets that carry their own ammunition, for the target
+  -- order's estimates (5.2.14).
+  {type="mod-data",name="fed-turret-priors",data=require("campaign.turret_priors").build(data.raw)}
 }

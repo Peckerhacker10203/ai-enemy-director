@@ -11,6 +11,25 @@
 -- * Death: the last tracked member dying or leaving marks the wave, and the
 --   next 15-tick check finds it dead outside the poll budget.
 --   on_object_destroyed arrives 43-56 ticks later and only cleans up.
+-- * Focus fire (5.2.14 points 5 and 6): while an attack step on a seen
+--   turret runs, the wave's focus is that turret. Every 15-tick slot the
+--   poll checks each focused wave: a turret that no longer stands gives the
+--   next step (the completion usually gives it first), and a turret whose
+--   health has not fallen over 300 ticks in which the group attacked its
+--   target aborts the suppression: the wave files the repair rate it saw
+--   in its notes, regroups to its staging point and holds there as a
+--   reserve for a merge. A turret a member newly sees re-plans a wave on an
+--   attack plan of any kind, at most once per 120 ticks: once it covers the
+--   wave's corridor, focus steps on that corridor replace the rest of the
+--   plan, a direct strike's compound order included.
+-- * Attack chain (5.6, wave_chain): a wave that leaves with melee and ranged
+--   members has a support group that follows its front. wave.members and
+--   wave.slots count both groups. The wave's orders go to the front; the
+--   support group gets its own from the chain. A wave that regroups, goes
+--   home or dissolves ends its chain first, and when the front is gone the
+--   support group goes on as the wave's group, under the same record: with
+--   more than half its dispatch slots on its current step, else it
+--   regroups, or without a staging point walks home.
 -- * Release = dissolve: a released wave walks home to its base's nearest
 --   living member nest and is destroyed there; with home out of reach, or when
 --   the map is switched off, it is destroyed in place. destroy() only unlinks
@@ -31,6 +50,10 @@ local wave_trail=require('campaign.wave_trail')
 local decisions=require('campaign.wave_decisions')
 local cycle=require('campaign.wave_cycle')
 local funnel=require('field.funnel')
+local breach=require('field.breach')
+local order=require('campaign.target_order')
+local roster=require('campaign.wave_roster')
+local chain=require('campaign.wave_chain')
 local waves={limit=256,poll_budget=4,stale_ticks=3600,stale_limit=2}
 
 local LIMIT,BUDGET,STALE,STALE_LIMIT=waves.limit,waves.poll_budget,waves.stale_ticks,waves.stale_limit
@@ -49,11 +72,16 @@ local REGROUP_TICKS=1200
 local STALE_CEILING=18000
 -- A wave tries at most three targets for a staging point (5.2.5).
 local STAGING_TARGETS=3
+-- Repair abort (5.2.14): a focused turret's health has not fallen over
+-- 300 ticks of attack.
+local REPAIR_TICKS=300
+-- Re-plan (5.2.14 point 6) at most once per 120 ticks.
+local REPLAN_TICKS=order.replan_ticks
 
 function waves.state()
   local s=storage.fed_waves
   if not s then
-    s={records={},cursor=0,registrations={},marked={},released={}}
+    s={records={},groups={},cursor=0,registrations={},marked={},released={}}
     storage.fed_waves=s
   end
   return s
@@ -97,6 +125,16 @@ local function remove(wave)
   local s=waves.state()
   s.records[wave.id]=nil
   s.marked[wave.id]=nil
+  for id,key in pairs(s.groups) do
+    if key==wave.id then s.groups[id]=nil end
+  end
+end
+
+-- A wave whose group turned invalid while it still tracks members ends
+-- like a wave at its end (done): the cycle records its outcome.
+local function vanish(wave,tick)
+  cycle.on_outcome(storage.fed_combat,wave,'done',tick)
+  remove(wave)
 end
 
 -- Bound: above 256 records the oldest wave is released once its current
@@ -125,7 +163,8 @@ function waves.register(group,base,tick)
     slots=slots+waves.slots(unit)
   end
   local wave={id=group.unique_id,group=group,registration=script.register_on_object_destroyed(group),base=base,
-    adopted=tick,slots=slots,members=members,phase='adopted',steps={},step=1,order_tick=tick,completed=tick,stale=0}
+    adopted=tick,origin={x=group.position.x,y=group.position.y},slots=slots,members=members,phase='adopted',steps={},
+    step=1,order_tick=tick,completed=tick,stale=0}
   s.records[wave.id]=wave
   s.registrations[wave.registration]=wave.id
   return wave
@@ -136,12 +175,14 @@ end
 local function order_key(step)
   if step.type=='compound' then return order_key(step.commands[#step.commands]) end
   if step.destination then return {x=step.destination.x,y=step.destination.y} end
-  return nil,step.target and step.target.unit_number
+  return nil,step.target_id
 end
 
+-- An attack step makes its turret the wave's focus, watched from the tick.
 local function give(wave,step,tick)
   wave.waiting=nil
   wave.command_point,wave.target_id=order_key(step)
+  wave.focus=step.type=='attack' and {id=step.target_id,tick=tick} or nil
   orders.issue(wave,step,tick)
 end
 
@@ -162,23 +203,28 @@ local function home_tile(wave)
   return nest and arrival.home_point(nest,unit)
 end
 
--- The tracked members still in the group, and their slots.
+-- The tracked members still in the wave's groups, and their slots.
 local function recount(wave)
   local present,slots={},0
-  for _,unit in ipairs(wave.group.members) do
-    local number=unit.unit_number
-    if wave.members[number] then
-      present[number]=true
-      slots=slots+waves.slots(unit)
-    end
+  for _,unit in ipairs(roster.units(wave)) do
+    present[unit.unit_number]=true
+    slots=slots+waves.slots(unit)
   end
   wave.members,wave.slots=present,slots
 end
 
+-- A wave that walks back does so as one group.
+local function end_chain(wave,reason)
+  if not wave.support then return end
+  chain.finish(waves.state(),wave,reason)
+  recount(wave)
+end
+
 -- The wave walks home in legs, or is dissolved in place when no home is in
--- reach. A trail march ends either way.
+-- reach. A trail march, a breach or a chain ends either way.
 local function walk_home(wave,tick)
-  wave.march=nil
+  wave.march,wave.breach=nil,nil
+  end_chain(wave,'home')
   local tile=home_tile(wave)
   if not tile then return waves.dissolve(wave,'home_unreachable') end
   wave.phase='home'
@@ -186,9 +232,32 @@ local function walk_home(wave,tick)
   waves.advance(wave,tick)
 end
 
--- Gives the wave its current step, or sends it home once its steps are done.
+-- A breach order (5.2.6): a widen is attack_area at the seen turret and a
+-- wait attack_area at the breach (radius 12, by_damage), a push
+-- attack_area at its point (16, by_enemy), each at the end of the walk
+-- there; a hold is a stop of 600 ticks where the wave stands.
+local function breach_steps(wave,order)
+  if order.kind=='hold' then return {{type='stop',ticks=orders.hold_ticks,distraction='by_enemy'}} end
+  if order.kind=='push' then return orders.strike(wave,order.position,orders.attack_radius,'by_enemy') end
+  return orders.strike(wave,order.position,breach.widen_radius,'by_damage')
+end
+
+-- Gives the wave its current step; an attack on a turret that no longer
+-- stands is skipped. Once its steps are done a wave at a breach takes its
+-- next breach order, and any other wave walks home.
 function waves.advance(wave,tick)
   local step=wave.steps[wave.step]
+  while step and orders.gone(step) do
+    wave.step=wave.step+1
+    step=wave.steps[wave.step]
+  end
+  if not step and wave.breach then
+    local order=breach.next(storage.fed_combat,wave,tick)
+    if order then
+      wave.steps,wave.step=breach_steps(wave,order),1
+      step=wave.steps[1]
+    end
+  end
   if not step then return walk_home(wave,tick) end
   retry.forget(wave)
   give(wave,step,tick)
@@ -234,34 +303,59 @@ local function dispatched(wave)
   funnel.count('waves_dispatched',1)
 end
 
+-- The wave leaves on its current step, as a chain when it has melee and
+-- ranged members, with a head start of its support group.
+local function leave(wave,tick)
+  dispatched(wave)
+  if chain.depart(waves.state(),wave,tick) then recount(wave) end
+  waves.advance(wave,tick)
+end
+
 -- A lone Director clutch does not go while the budget holds to defense.
 local function paused(wave,rules)
   return wave.clutch~=nil and rules.defense_only
 end
 
+-- The wave leaves with what it has on its current steps and counts as
+-- dispatched: a wave above 150 slots splits, the second group 60 ticks
+-- behind on the same steps and the same breach. The base's next cycle
+-- starts under the rules.
+local function launch(wave,tick,rules)
+  wave.first_casualty=nil
+  local second=orders.split(wave,tick,waves.register,waves.slots)
+  if second then
+    recount(wave)
+    -- The split half of a wave is that wave for the clutch it buys now. The
+    -- front its mix was chosen for (mix_front) stays with the wave alone, so
+    -- one purchase records one composition outcome.
+    second.dispatch_slots,second.mix,second.half_of=second.slots,wave.mix,wave.id
+    if wave.breach then
+      second.phase,second.redirected,second.breach=wave.phase,wave.redirected,breach.copy(wave.breach)
+    end
+    leave(second,tick)
+  end
+  wave.dispatch_slots=wave.slots
+  cycle.on_dispatch(storage.fed_combat,wave,tick,rules)
+  leave(wave,tick)
+end
+
 -- A holding wave goes with its next step: a reserve walks home, a lone
 -- clutch in the budget's pause renews its hold, a wave whose card left its
 -- base's book turns first (R90; checked is true when the caller just did
--- that), a wave above 150 slots splits, the second group 60 ticks behind.
--- The base's next cycle starts under the rules.
+-- that), a wave that waited to merge takes the default plan now (with no
+-- corridor left it is released), then it leaves.
 local function go(wave,tick,rules,checked)
   if wave.reserve then return walk_home(wave,tick) end
   if paused(wave,rules) then return waves.advance(wave,tick) end
   if not checked and not on_target(wave,tick) then return end
-  wave.phase,wave.first_casualty='dispatched',nil
-  wave.step=wave.step+1
-  local second=orders.split(wave,tick,waves.register,waves.slots)
-  if second then
-    recount(wave)
-    -- The split half of a wave is that wave for the clutch it buys now.
-    second.dispatch_slots,second.mix,second.half_of=second.slots,wave.mix,wave.id
-    dispatched(second)
-    waves.advance(second,tick)
+  if wave.merging then
+    local steps=orders.plan_default(storage.fed_combat,wave,tick)
+    if not steps then return waves.release(wave,'no_staging') end
+    orders.hold(wave,steps)
   end
-  wave.dispatch_slots=wave.slots
-  dispatched(wave)
-  cycle.on_dispatch(storage.fed_combat,wave,tick,rules)
-  waves.advance(wave,tick)
+  wave.phase='dispatched'
+  wave.step=wave.step+1
+  launch(wave,tick,rules)
 end
 
 -- The wave goes at its target's goal with what it has: an attack_area there.
@@ -269,7 +363,7 @@ end
 local function attack(wave,target,tick)
   wave.target,wave.phase,wave.dispatch_slots=target,'dispatched',wave.slots
   wave.steps,wave.step={{type='attack_area',destination=target.goal,radius=orders.attack_radius,distraction='by_enemy'}},1
-  waves.advance(wave,tick)
+  leave(wave,tick)
 end
 
 local STAGED={staging=true,holding=true,regrouping=true}
@@ -314,7 +408,7 @@ local function own_staging(wave,target,tick)
   end
   local point=try(target)
   if point then return point end
-  for _,c in ipairs(targets.candidates(storage.fed_combat,wave.base,tick)) do
+  for _,c in ipairs(targets.candidates(storage.fed_combat,wave.base,tick,wave.slots)) do
     if tried>=STAGING_TARGETS then return end
     if not taken[c.card.id] then
       point=try(c)
@@ -323,24 +417,64 @@ local function own_staging(wave,target,tick)
   end
 end
 
--- A Director clutch and its base's next wave meet whatever their sectors: a
--- clutch walks to a staged wave of its base adopted in or after the tick it
--- was bought (not its buyer), and such a wave walks to the base's waiting
--- clutch.
-local function partner(wave)
-  if wave.clutch then return fellow(wave,STAGED,nil,true) end
+-- The base's hatched clutch that waits for a wave and may join this one.
+local function clutch_for(wave)
   local clutch=cycle.clutch_wave(storage.fed_combat,wave.base)
-  return clutch and joins(wave,clutch) and clutch or nil
+  return clutch and clutch.group.valid and joins(wave,clutch) and clutch or nil
+end
+
+-- True when the clutch's staging point is the wave's.
+local function shares_staging(clutch,wave)
+  return clutch.staging.x==wave.staging.x and clutch.staging.y==wave.staging.y
+end
+
+-- A Director clutch and its base's next wave meet whatever their sectors
+-- (5.2.11); the clutch joins the wave, never the other way round. A clutch
+-- walks to a staged wave of its base adopted in or after the tick it was
+-- bought (not its buyer). A wave that stages while its base's clutch waits
+-- keeps its own target and calls the clutch to its staging point.
+local function summon(wave,tick)
+  local clutch=clutch_for(wave)
+  if not clutch or shares_staging(clutch,wave) then return end
+  clutch.target,clutch.staging=wave.target,wave.staging
+  clutch.phase,clutch.arrival='staging','staging'
+  clutch.steps,clutch.step=orders.walk(clutch,wave.staging,'by_damage'),1
+  waves.advance(clutch,tick)
+end
+
+-- The wave leaves its own order for a breach order.
+local function take_breach(wave,order)
+  wave.march,wave.arrival,wave.phase=nil,nil,'breach'
+  wave.steps,wave.step=breach_steps(wave,order),1
+end
+
+-- The wave takes a breach order (5.2.6) in place of its own: a wave not
+-- sent yet (on its way to or holding at its staging point, or just adopted)
+-- leaves with it as its dispatch. The base's clutch on its way to the
+-- wave's staging point, or waiting there, goes to the breach with it as its
+-- part, while the entry takes another wave: it serves the wave now and no
+-- longer waits for one.
+local function to_breach(wave,order,tick,rules)
+  local entry=breach.entry(wave.breach.entry)
+  local clutch=STAGED[wave.phase] and entry.waves<breach.waves_per_entry and clutch_for(wave)
+  if clutch and not shares_staging(clutch,wave) then clutch=nil end
+  if clutch then clutch.clutch,clutch.buyer=nil,nil end
+  take_breach(wave,order)
+  if wave.sent then leave(wave,tick) else launch(wave,tick,rules) end
+  if not clutch then return end
+  take_breach(clutch,breach.join(clutch,entry,tick))
+  clutch.dispatch_slots=clutch.slots
+  leave(clutch,tick)
 end
 
 -- The wave walks to the staging point of its target (5.2.5): the one a wave
--- of its base already uses for that sector or the one of its partner (a
--- clutch or the wave it serves), else its own; a target without one gives
--- way to the next candidate. With no standable staging point for any of
--- three targets the wave is released.
+-- of its base already uses for that sector, for a clutch the one of the
+-- wave it serves, else its own; a target without one gives way to the next
+-- candidate. With no standable staging point for any of three targets the
+-- wave is released.
 local function stage(wave,target,tick,rules)
   wave.target,wave.march,wave.first_casualty=target,nil,nil
-  local other=fellow(wave,STAGED) or partner(wave)
+  local other=fellow(wave,STAGED) or (wave.clutch and fellow(wave,STAGED,nil,true))
   if other then wave.target,wave.staging=other.target,other.staging
   else wave.staging=own_staging(wave,target,tick) end
   if not wave.staging then return waves.release(wave,'no_staging') end
@@ -349,6 +483,7 @@ local function stage(wave,target,tick,rules)
   wave.phase,wave.arrival='staging','staging'
   wave.steps,wave.step=orders.walk(wave,wave.staging,'by_damage'),1
   waves.advance(wave,tick)
+  if not wave.clutch then summon(wave,tick) end
 end
 
 -- One step of the pollution-trail march becomes the wave's next order: the
@@ -386,19 +521,25 @@ on_target=function(wave,tick)
   return false
 end
 
--- The default order (5.2.3) in the adoption tick: the base's weakest
+-- The default order (5.2.3) in the adoption tick: a breach in reach, which
+-- the wave joins at once, a new weaker outpost, the base's weakest
 -- witnessed sector, or the pollution trail.
 local function start(wave,tick,rules)
-  local target=targets.choose(storage.fed_combat,wave,tick)
+  local target=targets.choose(storage.fed_combat,wave,tick,rules)
+  if target.kind=='breach' then
+    wave.target=target
+    return to_breach(wave,breach.join(wave,breach.entry(target.entry),tick),tick,rules)
+  end
   if target.kind~='trail' then return stage(wave,target,tick,rules) end
   wave.target=target
   march(wave,wave_trail.begin(wave,tick),tick)
 end
 
 -- At the staging point (5.2.9 default): a wave whose card left the book
--- turns first (R90); hold while below target size before the deadline,
--- then go with the default plan; with no corridor left the wave is released.
--- A lone clutch in the budget's pause holds and checks its card when it goes.
+-- turns first (R90); hold while below target size before the deadline, or
+-- while its plan waits to merge, then go with the default plan; with no
+-- corridor left the wave is released. A lone clutch in the budget's pause
+-- holds and checks its card when it goes.
 local function at_staging(wave,tick)
   local rules=rules_now(tick)
   local hold=paused(wave,rules)
@@ -406,7 +547,7 @@ local function at_staging(wave,tick)
   local d=decisions.at_staging(storage.fed_combat,wave,tick)
   if not d.steps then return waves.release(wave,'no_staging') end
   orders.hold(wave,d.steps)
-  if d.hold or hold then return waves.advance(wave,tick) end
+  if d.hold or hold or wave.merging then return waves.advance(wave,tick) end
   go(wave,tick,rules,true)
 end
 
@@ -430,14 +571,14 @@ local function arrive(wave,tick)
     if host.group.valid then
       if not donor.group.valid or next(donor.members)==nil then
         notes.absorb(storage.fed_combat,host,donor)
-        if clutch then host.mix,host.clutch,host.buyer=clutch.mix,nil,nil end
+        if clutch then host.mix,host.mix_front,host.clutch,host.buyer=clutch.mix,clutch.mix_front,nil,nil end
         donor.phase='merged'
         funnel.count('waves_merged',1)
         remove(donor)
       end
       stays=host
     else
-      remove(host)
+      vanish(host,tick)
       stays=donor
     end
     recount(stays)
@@ -461,6 +602,12 @@ local function finish(wave,tick)
   wave.group.destroy()
 end
 
+-- A holding wave waits before its deadline while it is below its target
+-- size or its plan waits to merge.
+local function waits(wave,tick)
+  return tick<wave.hold_deadline and (wave.merging or not (wave.target_slots and wave.slots>=wave.target_slots))
+end
+
 -- The wave's current order completed: a release falls due, the march takes
 -- its next step, a hold is renewed until the wave goes, the next leg of a
 -- walk follows, the walk home ends, or the wave arrives where it walked to.
@@ -468,7 +615,7 @@ local function proceed(wave,tick)
   if wave.release_due then return waves.release(wave,wave.release_due) end
   if wave.march then return march(wave,wave_trail.step(storage.fed_combat,wave,tick),tick) end
   if wave.phase=='holding' and wave.hold_deadline then
-    if tick<wave.hold_deadline and not (wave.target_slots and wave.slots>=wave.target_slots) then
+    if waits(wave,tick) then
       return waves.advance(wave,tick)
     end
     return go(wave,tick,rules_now(tick))
@@ -484,7 +631,7 @@ end
 local function recover(wave,tick)
   local outcome=retry.update(wave,tick,function()
     local step=wave.steps[wave.step]
-    if not step then return false end
+    if not step or orders.gone(step) then return false end
     give(wave,step,tick)
     return true
   end)
@@ -494,8 +641,12 @@ local function recover(wave,tick)
   orders.issue(wave,{type='stop',ticks=SPACING-(tick-wave.retry.failed_at)},tick)
 end
 
+-- A failed order is retried; a failed attack on a turret that no longer
+-- stands has done its work, and the wave takes its next step.
 local function failed(wave,tick)
   if wave.release_due then return waves.release(wave,wave.release_due) end
+  local step=wave.steps[wave.step]
+  if step and orders.gone(step) then return next_step(wave,tick) end
   retry.failed(wave,'wave',tick)
   if wave.phase=='home' and wave.retry.reissues>=HOME_REISSUES then return waves.dissolve(wave,'home_unreachable') end
   recover(wave,tick)
@@ -509,9 +660,10 @@ end
 -- order back. Only the command's type is compared; its destination is never
 -- read.
 function waves.on_command_completed(event)
-  local s=storage.fed_waves
-  local wave=s and s.records[event.unit_number]
-  if not (wave and wave.group.valid) then return false end
+  local wave=roster.wave(event.unit_number)
+  if not wave then return false end
+  if wave.support and wave.support.id==event.unit_number then return chain.completed(wave,event) end
+  if not (wave.group.valid and wave.group.unique_id==event.unit_number) then return false end
   local current=wave.group.command
   if current and current.type==wave.issued then return false end
   wave.stale,wave.completed=0,event.tick
@@ -524,18 +676,19 @@ function waves.on_command_completed(event)
 end
 
 local function wave_of(group)
-  local s=storage.fed_waves
-  return s and group and group.valid and s.records[group.unique_id]
+  return group and group.valid and roster.wave(group.unique_id)
 end
 
--- True when the group is a commanded wave.
+-- True when the group is a commanded wave or its support group.
 function waves.is_wave(group)
   return wave_of(group) and true or false
 end
 
 -- A vanilla group finished gathering: adoption decides whether it becomes a
--- wave, and a new wave gets its first order in the same tick.
+-- wave, and a new wave gets its first order in the same tick. A group that
+-- belongs to a wave already (a support group that starts) is none.
 function waves.on_gathered(event)
+  if waves.is_wave(event.group) then return end
   local options=map_rules.get()
   local wave=options and adoption.adopt(event.group,event.tick,budget.rules(options),waves.register,waves.is_wave)
   if not wave then return end
@@ -545,13 +698,16 @@ function waves.on_gathered(event)
   start(wave,event.tick,rules)
 end
 
+-- A wave's group is gone. With a support group the wave stays until the next
+-- check, which makes it fall back.
 function waves.on_destroyed(event)
   local s=storage.fed_waves
   local id=s and s.registrations[event.registration_number]
   if not id then return end
   s.registrations[event.registration_number]=nil
   local wave=s.records[id]
-  if wave and wave.registration==event.registration_number then remove(wave) end
+  if not (wave and wave.registration==event.registration_number) then return end
+  if wave.support then s.marked[id]=true else remove(wave) end
 end
 
 local function lose(wave,unit)
@@ -562,7 +718,13 @@ local function lose(wave,unit)
   waves.state().marked[wave.id]=true
 end
 
+-- A unit died: a tracked member of a wave is lost. Any other entity is a
+-- player defense, which may be a breach (5.2.6).
 function waves.entity_died(event)
+  if event.entity.type~='unit' then
+    breach.record(event)
+    return
+  end
   local commandable=event.entity.commandable
   local wave=wave_of(commandable and commandable.parent_group)
   if not wave then return end
@@ -573,9 +735,15 @@ function waves.entity_died(event)
   lose(wave,event.entity)
 end
 
+-- A unit left a group of a wave. One that stands in the wave's other group
+-- by now (a chain formed or ended) has not left the wave.
 function waves.unit_removed(event)
   local wave=wave_of(event.group)
-  if wave then lose(wave,event.unit) end
+  if not wave then return end
+  local commandable=event.unit.commandable
+  local now=commandable and commandable.parent_group
+  if now and now.valid and now.unique_id~=event.group.unique_id and wave_of(now)==wave then return end
+  lose(wave,event.unit)
 end
 
 -- While the Director commands, a recon unit the engine adds to a group goes
@@ -597,9 +765,16 @@ function waves.dead(wave,tick)
   remove(wave)
 end
 
--- Dissolve in place: the group is unlinked where it stands.
+-- The outcome a wave dissolved in place reports to the cycle: under one
+-- slot it was destroyed, with its home out of reach it is at its end
+-- (done), and a switch of the map rules ends it without a verdict.
+local DISSOLVED={small='destroyed',home_unreachable='done'}
+
+-- Dissolve in place: the wave's groups are unlinked where they stand.
 function waves.dissolve(wave,reason)
   count(reason)
+  chain.finish(waves.state(),wave,'dissolved')
+  cycle.on_outcome(storage.fed_combat,wave,DISSOLVED[reason] or 'dissolved',game.tick)
   wave.phase='released'
   remove(wave)
   if wave.group.valid then wave.group.destroy() end
@@ -626,11 +801,26 @@ function waves.switch(options)
   return false
 end
 
+-- The wave falls back as one group: to its staging point without fighting
+-- on the way, where it holds as a reserve (5.2.7). A breach ends.
+local function regroup(wave,tick)
+  cycle.on_outcome(storage.fed_combat,wave,'regrouped',tick)
+  end_chain(wave,'regroup')
+  wave.breach=nil
+  orders.regroup(wave)
+  waves.advance(wave,tick)
+end
+
 -- Settles the wave's members: an invalid group or no tracked member left ends
--- the record, under 1 slot the wave dissolves. True while the wave stays.
+-- the record, under 1 slot the wave dissolves. A chain whose front is gone
+-- counts as one wave (5.6): with more than half its dispatch slots the
+-- support group takes over the current step, else the wave falls back. A
+-- front whose support group is gone waits no longer for it. True while the
+-- wave goes on with its order.
 local function settle(wave,tick)
+  local whole=wave.support and chain.settle(waves.state(),wave)
   if not wave.group.valid then
-    if next(wave.members)==nil then waves.dead(wave,tick) else remove(wave) end
+    if next(wave.members)==nil then waves.dead(wave,tick) else vanish(wave,tick) end
     return false
   end
   recount(wave)
@@ -644,17 +834,50 @@ local function settle(wave,tick)
     waves.dissolve(wave,'small')
     return false
   end
+  if whole and wave.slots<=whole/2 then
+    if wave.staging then regroup(wave,tick) else walk_home(wave,tick) end
+    return false
+  end
+  local skipped=not wave.support and chain.skip_head(wave)
+  if whole then orders.take_over(wave) end
+  if whole or skipped then waves.advance(wave,tick) end
   return true
 end
 
--- A budgeted visit: the members are settled, the wave observes and delivers,
--- and a stale wave gets its next step or is released.
+-- Re-plan (5.2.14 point 6): a wave on an attack plan whose members saw a new
+-- turret works out its corridor again, at most once per 120 ticks; the
+-- focus steps replace its plan from the first plan step not yet done. A
+-- running step is replaced by a new order only when the first focus step is
+-- another one: an attack on the same turret runs on, its repair watch
+-- included.
+local function replan(wave,tick)
+  if not wave.replan or (wave.replanned and tick-wave.replanned<REPLAN_TICKS) then return end
+  wave.replan,wave.replanned=nil,tick
+  local first
+  for i=wave.step,#wave.steps do
+    if wave.steps[i].plan then
+      first=i
+      break
+    end
+  end
+  local steps=first and orders.replan(storage.fed_combat,wave,wave.steps[first],tick)
+  if not steps then return end
+  local old=wave.steps[first]
+  for i=#wave.steps,first,-1 do wave.steps[i]=nil end
+  for _,step in ipairs(steps) do wave.steps[#wave.steps+1]=step end
+  if first==wave.step and (old.type~=steps[1].type or old.target_id~=steps[1].target_id) then waves.advance(wave,tick) end
+end
+
+-- A budgeted visit: the members are settled, the wave observes and delivers
+-- (a new turret seen asks a wave on an attack plan to re-plan), and a stale
+-- wave gets its next step or is released.
 local function check(wave,tick)
   if not settle(wave,tick) then return end
   local g=wave.group
   local s=storage.fed_combat
-  notes.observe(s,wave,tick)
+  if #notes.observe(s,wave,tick)>0 and wave.plan then wave.replan=true end
   notes.deliver(s,wave,tick)
+  if wave.replan then replan(wave,tick) end
   -- Stale: finished without a command, or 3,600 ticks with neither a
   -- completed order nor a visit that saw the group fight (state
   -- attacking_target or attacking_distraction, the engine's state of the wave
@@ -684,12 +907,50 @@ local function regroup_due(wave,tick)
     and tick-wave.first_casualty<=REGROUP_TICKS and wave.slots<=wave.dispatch_slots/2
 end
 
+-- The repair abort (5.2.14): the wave files the repair rate it saw for the
+-- turret's class (the damage per second on the turret of its front, and of a
+-- support group that fired at it, plus the health the turret gained per
+-- second), regroups to its staging point and holds there as a reserve for a
+-- merge.
+local function abort(wave,e,focus,tick)
+  local members=roster.among(wave,{wave.group,focus.support and wave.support and wave.support.group or nil})
+  local class,rate=order.repair(members,e,focus.health,tick-focus.tick)
+  notes.of(wave).repair[class]={rate=rate,tick=tick}
+  wave.focus=nil
+  regroup(wave,tick)
+end
+
+-- The focus watch, every 15-tick slot: the focused turret gone gives the
+-- next step; while the group attacks its target, a chain's support group
+-- joins the attack, and a turret whose health has not fallen over 300 ticks
+-- aborts the suppression. A slot in which the group does not attack its
+-- target starts the 300 ticks again, and so does the support group's first
+-- fire at the turret, once, so the rate filed is that of what fired.
+local function watch(wave,tick)
+  local focus=wave.focus
+  local e=game.get_entity_by_unit_number(focus.id)
+  if not (e and e.valid) then return next_step(wave,tick) end
+  if wave.group.state~=defines.group_state.attacking_target then
+    focus.health=nil
+    return
+  end
+  if wave.support then
+    chain.follow(waves.state(),wave,tick)
+    if not focus.support and chain.fires(wave,e) then focus.support,focus.health=true,nil end
+  end
+  if not focus.health or e.health<focus.health then
+    focus.health,focus.tick=e.health,tick
+    return
+  end
+  if tick-focus.tick>=REPAIR_TICKS then abort(wave,e,focus,tick) end
+end
+
 -- Safety net, every 15-tick slot: every wave a member event marked has its
 -- members settled (and regroups when due), then at most 4 records
 -- round-robin by unique_id get the full check (with the scan and the
--- delivery). A marked wave stays in the round-robin, so every wave gets a
--- full check within ceil(n/4) slots. Returns the number of distinct waves
--- visited.
+-- delivery), then every focused wave's turret is watched. A marked wave
+-- stays in the round-robin, so every wave gets a full check within ceil(n/4)
+-- slots. Returns the number of distinct waves visited.
 function waves.poll(tick,rules)
   local s=waves.state()
   local visited,n={},0
@@ -698,11 +959,7 @@ function waves.poll(tick,rules)
     local wave=s.records[id]
     if wave then
       visited[id],n=true,n+1
-      if settle(wave,tick) and regroup_due(wave,tick) then
-        cycle.on_outcome(storage.fed_combat,wave,'regrouped',tick)
-        orders.regroup(wave)
-        waves.advance(wave,tick)
-      end
+      if settle(wave,tick) and regroup_due(wave,tick) then regroup(wave,tick) end
     end
   end
   local ids=ordered.keys(s.records)
@@ -718,6 +975,10 @@ function waves.poll(tick,rules)
       if not visited[id] then visited[id],n=true,n+1 end
       check(wave,tick)
     end
+  end
+  for _,id in ipairs(ids) do
+    local wave=s.records[id]
+    if wave and wave.focus and wave.group.valid then watch(wave,tick) end
   end
   return n
 end
@@ -735,10 +996,22 @@ function waves.decide(tick,rules)
         evo=evo or evolution()
         refresh(wave,rules,evo)
       end
-      if wave.hold_deadline and not paused(wave,rules) and (tick>=wave.hold_deadline or (wave.target_slots and wave.slots>=wave.target_slots)) then
+      if wave.hold_deadline and not paused(wave,rules) and not waits(wave,tick) then
         go(wave,tick,rules)
       end
     end
+  end
+end
+
+-- The field work, every call (each 60 ticks): the breach queue calls its
+-- next entry, and the waves it reaches take their breach orders; then each
+-- chain takes its follow step when 120 ticks have passed since its last.
+function waves.field(tick,rules)
+  for _,row in ipairs(breach.update(storage.fed_combat,tick,rules)) do to_breach(row.wave,row.order,tick,rules) end
+  local s=waves.state()
+  for _,id in ipairs(ordered.keys(s.records)) do
+    local wave=s.records[id]
+    if wave.support and tick-wave.support.followed>=chain.follow_ticks then chain.follow(s,wave,tick) end
   end
 end
 
@@ -765,7 +1038,13 @@ local function take(wave,list)
   recount(wave)
 end
 
+-- Another wave of the base walks to a staging point within 16 tiles of
+-- the wave's for its sector, where they would merge (5.2.14 merge).
+local COMING={staging=true,regrouping=true}
+local function coming(wave) return fellow(wave,COMING,MERGE_NEAR)~=nil end
+
 cycle.bind{register=waves.register,start=start,take=take,target_slots=waves.target_slots,
   hold_deadline=waves.hold_deadline,slots_of=waves.slots_of}
+order.bind{slots_of=waves.slots_of,coming=coming,steps=orders.plan_steps}
 
 return waves

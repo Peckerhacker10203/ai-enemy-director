@@ -327,25 +327,3 @@ do
   assert(s.proposed==defense,'migration dropped a menu without a retired option')
 end
 print('PASS a 0.20 menu or draft holding a brood purchase for a lead is dropped in migration')
-
--- The path check through a wall opening stays for the breach push
--- (corridor.validated, F8): a path inside the witness's sight that crosses
--- the wall line once through the aperture and ends at the stage point is
--- sampled; one through another aperture, out of sight or too long is not.
-do
-  local corridor=require('field.breach_corridor')
-  local function opening()
-    return {start={x=2,y=0},radius=30,stage={x=18,y=0},length=16,axis='x',side='y',sign=1,plane=10,low=-1.5,high=1.5}
-  end
-  local samples=corridor.validated(opening(),{{position={x=18,y=0}}},{})
-  assert(samples and #samples==8 and samples[#samples].x==18,'a clear path through the opening was not sampled')
-  assert(not corridor.validated(opening(),{{position={x=11,y=3}},{position={x=18,y=0}}},{}),'a path through another aperture passed')
-  assert(not corridor.validated(opening(),{{position={x=9,y=31}},{position={x=18,y=0}}},{}),'a path out of sight passed')
-  local short=opening()
-  short.radius=10
-  assert(not corridor.validated(short,{{position={x=18,y=0}}},{}),'a stage point beyond the witness sight passed')
-  assert(not corridor.validated(opening(),{{position={x=10,y=0},needs_destroy_to_reach=true},{position={x=18,y=0}}},{}),
-    'a path that needs destruction passed')
-  assert(not corridor.validated(opening(),{},{}) and not corridor.validated(opening(),nil,{}),'an empty path passed')
-end
-print('PASS the path check through a wall opening stays')

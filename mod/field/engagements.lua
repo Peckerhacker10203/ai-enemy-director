@@ -336,8 +336,8 @@ local function model_order(op, options, tick)
   end
   local chosen,generation=bridge.take("tactic",group,tick)
   if chosen and generation==op.generation and (not op.last_model_order or tick-op.last_model_order>=45) then
-    -- A proposal cannot prolong a chase, replace another script's command,
-    -- or select an option that disappeared between observation and reply.
+    -- A proposal cannot replace another script's command, or select an
+    -- option that disappeared between observation and reply.
     if orders.apply_order(op,op.generation+1,options,chosen,tick) then
       bridge.applied("tactic")
       op.last_model_order=tick

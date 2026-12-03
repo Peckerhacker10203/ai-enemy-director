@@ -47,7 +47,7 @@ function wave_trail.step(s,wave,tick)
   if card then
     return {target={kind='trail',card=card,sector=contacts.sector(card.position),goal={x=card.position.x,y=card.position.y}}}
   end
-  local witnessed=targets.candidates(s,wave.base,tick)[1]
+  local witnessed=targets.candidates(s,wave.base,tick,wave.slots)[1]
   if witnessed then return {target=witnessed} end
   local unit=notes.observer(wave)
   if not unit or tick>=march.deadline then return {home=true} end
