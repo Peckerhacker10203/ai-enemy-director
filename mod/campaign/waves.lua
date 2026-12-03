@@ -911,14 +911,13 @@ local function check(wave,tick)
   notes.deliver(s,wave,tick)
   if wave.replan then replan(wave,tick) end
   -- Stale: finished without a command, or 3,600 ticks with neither a
-  -- completed order nor a visit that saw the group fight (state
+  -- completed order nor a slot that saw the group fight (state
   -- attacking_target or attacking_distraction, the engine's state of the wave
   -- itself), counted since the last completion or the last stale verdict.
   -- Inside one attack_area the group passes through moving between targets,
   -- so a seen fight refreshes this quiet clock. No completed order for
   -- 18,000 ticks makes a wave stale in any state. Only a completion resets
   -- the count, so a wave stale twice in a row had none in between.
-  if attacking(g) then wave.fought=tick end
   local quiet=math.max(wave.completed,wave.stale_tick or wave.completed)
   if (g.state==defines.group_state.finished and not g.command) or tick-math.max(quiet,wave.fought or quiet)>=STALE
       or tick-quiet>=STALE_CEILING then
@@ -986,10 +985,11 @@ end
 -- Safety net, every 15-tick slot: every wave a member event marked has its
 -- members settled (and regroups when due), then at most 4 records
 -- round-robin by unique_id get the full check (with the scan and the
--- delivery), then every focused wave's turret is watched. A marked wave
--- stays in the round-robin, so every wave gets a full check within ceil(n/4)
--- slots. Returns the number of distinct waves visited and the follow steps
--- the watch gave.
+-- delivery), then every wave that fights is noted (a fight reads otherwise
+-- for 2 ticks of every 30, which every visit of a wave may meet) and every
+-- focused wave's turret is watched. A marked wave stays in the round-robin, so
+-- every wave gets a full check within ceil(n/4) slots. Returns the number of
+-- distinct waves visited and the follow steps the watch gave.
 function waves.poll(tick,rules)
   local s=waves.state()
   local visited,n={},0
@@ -1018,7 +1018,10 @@ function waves.poll(tick,rules)
   local followed=0
   for _,id in ipairs(ids) do
     local wave=s.records[id]
-    if wave and wave.focus and wave.group.valid then followed=followed+watch(wave,tick) end
+    if wave and wave.group.valid then
+      if attacking(wave.group) then wave.fought=tick end
+      if wave.focus then followed=followed+watch(wave,tick) end
+    end
   end
   return n,followed
 end

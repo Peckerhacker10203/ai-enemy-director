@@ -737,6 +737,31 @@ do
 end
 print('PASS a seen fight refreshes the quiet clock; 3,600 ticks after the last one the wave is stale')
 
+-- An attacking group reads moving for 2 ticks of every 30. With eight waves
+-- every wave is visited in each second slot, so each visit of a wave may meet
+-- these ticks: the slots between show the fight.
+do
+  reset()
+  book({card(47,200,0)},{})
+  local list={}
+  for i=1,8 do
+    local g=vanilla(5,0,3)
+    list[i]=waves.register(g,base.id,0)
+    list[i].phase='dispatched'
+    list[i].steps={{type='attack_area',destination={x=200,y=0},radius=16,distraction='by_enemy'}}
+    waves.advance(list[i],0)
+  end
+  for tick=15,7200,15 do
+    for _,wave in ipairs(list) do
+      wave.group.state=tick%30==0 and defines.group_state.moving or defines.group_state.attacking_target
+    end
+    game.tick=tick
+    waves.poll(tick,{})
+  end
+  for i,wave in ipairs(list) do assert(wave.stale==0 and wave.phase=='dispatched','fighting wave '..i..' of eight was found stale') end
+end
+print('PASS a fight that every visit meets in its gap does not go stale')
+
 -- Fix round 1 (M1): a wave that took a casualty on its trail march and then
 -- staged regroups when half its dispatch slots die within 1,200 ticks of the
 -- first casualty of its real dispatch.
