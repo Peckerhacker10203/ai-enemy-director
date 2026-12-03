@@ -298,9 +298,19 @@ do
   assert(#home(s,op,u,120).cards==3)
   assert(#card_missions(s,3721)==2,"Expected exactly two card-based missions")
 end
--- Cards too old to report leave the notebook, so a fresh card always gets in.
+-- Cards too old to report stay a direction for waves (spec 5.2.3), 12 at most,
+-- up to 36,000 ticks after they were seen. They take no current card's place,
+-- so a fresh card always gets in, and scouts search only current ones.
 do
   local s,u,op=fixture()
+  local targets=require("campaign.wave_targets")
+  local bases=require("field.bases")
+  local id=bases.of(s,n).id
+  local function aims(tick)
+    local list={}
+    for _,t in ipairs(targets.candidates(s,id,tick)) do list[t.sector]=t end
+    return list
+  end
   local old=field(12)
   u.position=point(48)
   step(s,op,u,60,true)
@@ -311,10 +321,55 @@ do
   u.position=point(48)
   step(s,op,u,20060,true)
   local book=home(s,op,u,20120)
-  assert(#book.cards==1 and book.cards[1].id==fresh.unit_number,"Stale cards kept a fresh card out")
+  assert(#book.cards==13 and book.cards[1].id==fresh.unit_number,"Old cards kept a fresh card out, or were dropped")
   local offered=card_missions(s,23721)
-  assert(#offered==1 and offered[1].kind=="search" and offered[1].contact_id==fresh.unit_number)
+  assert(#offered==1 and offered[1].kind=="search" and offered[1].contact_id==fresh.unit_number,"An old card was searched")
+  local by=aims(20200)
+  assert(by[contacts.sector(point(48))] and by[contacts.sector(point(66))],"A wave lost the direction of an old card")
+
+  -- The older set keeps its best 12: the second dozen outranks the first.
+  fresh.valid=false
+  local next_dozen={}
+  for i=0,11 do next_dozen[i+1]=building("assembling-machine",38+i,0,1) end
+  intel.begin(s,op,20200)
+  u.position=point(48)
+  step(s,op,u,20260,true)
+  assert(#home(s,op,u,20300).cards==24,"Expected 12 current and 12 older cards")
+  for _,e in ipairs(next_dozen) do e.valid=false end
+  local last=building("assembling-machine",60,8,2)
+  intel.begin(s,op,30000)
+  u.position=point(48)
+  step(s,op,u,30060,true)
+  book=home(s,op,u,30120)
+  local ids_now={}
+  for _,card in ipairs(book.cards) do ids_now[card.id]=true end
+  assert(#book.cards==13 and ids_now[last.unit_number],"The older cards exceed their bound, got "..#book.cards)
+  for _,e in ipairs(next_dozen) do assert(ids_now[e.unit_number],"The older set dropped a better card") end
+
+  -- 36,000 ticks after the sighting a card is gone.
+  last.valid=false
+  local newest=building("assembling-machine",60,-8,2)
+  intel.begin(s,op,56300)
+  u.position=point(48)
+  step(s,op,u,56360,true)
+  book=home(s,op,u,56420)
+  ids_now={}
+  for _,card in ipairs(book.cards) do ids_now[card.id]=true end
+  assert(#book.cards==2 and ids_now[last.unit_number] and ids_now[newest.unit_number],
+    "Cards older than 36,000 ticks stayed, got "..#book.cards)
 end
+-- A card delivered late is filed while a wave may still aim at it.
+do
+  local s,u=fixture()
+  local function card(id,seen)
+    return {id=id,kind="assembling-machine",name="assembling-machine",position=point(48),seen=seen,hops=0,trail={},
+      front="G0L0F0W0",risk=0,guns=0,purpose_rank=3}
+  end
+  intel.file_sightings(s,n,{card(1,40000-36000),card(2,40000-36001)},{},40000)
+  local book=require("field.bases").book(s,n)
+  assert(#book.cards==1 and book.cards[1].id==1,"A late card was dropped, or one past 36,000 ticks filed")
+end
+print("PASS the notebook keeps 12 current and 12 older cards, up to 36,000 ticks")
 -- Hits on walls and turrets are no cards and cannot push a target out.
 do
   local s,u,op=fixture()

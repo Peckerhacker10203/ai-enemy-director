@@ -6,8 +6,10 @@
 -- A registry entry names its base in entry.base; the base lists its members
 -- by unit number. Bases are indexed by the 64-tile cell of their anchor.
 local contacts=require('field.contact_map')
--- A notebook card stays current for report_ticks after it was seen.
-local bases={anchor_radius=32,member_limit=16,cell_size=64,report_ticks=9600}
+-- A notebook card stays current for report_ticks after it was seen. What is
+-- older, up to memory_ticks, still stands for what rarely moves: the direction
+-- of a wave, a turret to keep clear of, a gap in a line.
+local bases={anchor_radius=32,member_limit=16,cell_size=64,report_ticks=9600,memory_ticks=36000}
 local RADIUS,MEMBERS,CELL=bases.anchor_radius,bases.member_limit,bases.cell_size
 
 local function distance(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end

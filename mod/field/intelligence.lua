@@ -14,10 +14,9 @@ local brood=require('campaign.brood')
 local budget=require('campaign.wave_budget')
 local kinds=require('campaign.mission_kinds')
 local intel = {}
-local fresh_ticks, report_ticks, search_ticks = 1800, bases.report_ticks, 3600
--- Trip guards are technical bounds, never a reason to turn home. The base
--- book keeps its dated defense sightings as base knowledge; no Phase 1 code
--- reads them yet.
+local fresh_ticks, report_ticks, search_ticks, memory_ticks = 1800, bases.report_ticks, 3600, bases.memory_ticks
+-- Trip guards are technical bounds, never a reason to turn home. book_cards
+-- bounds the book's current cards and its older ones alike.
 local trip_cards, trip_defenses, book_cards, book_defenses, searches_per_base = 24, 64, 12, 128, 2
 -- A wave's notes keep the trip bounds when two waves merge.
 intel.trip_cards,intel.trip_defenses=trip_cards,trip_defenses
@@ -222,14 +221,30 @@ local function mark_radar(book,card)
   record(book.radars,{id=sector,seen=card.seen,count=card.productive and 0 or previous+1},kept.radars)
 end
 
--- The notebook keeps the best current cards as ranked from its base's anchor. Cards
--- too old to report are dropped first, so a fresh card always finds room.
-local function file_card(book,card,from,tick)
-  for i=#book.cards,1,-1 do
-    if tick-book.cards[i].seen>report_ticks then table.remove(book.cards,i) end
+-- The notebook keeps the best 12 current cards as ranked from its base's
+-- anchor, and beside them the best 12 older ones up to memory_ticks, which
+-- still give a wave its direction (spec 5.2.3). An old card never takes a
+-- current one's place, so a fresh card always finds room.
+local function bound_cards(cards,from,tick)
+  local current,older={},{}
+  for _,card in ipairs(cards) do
+    local age=tick-card.seen
+    if age<=report_ticks then current[#current+1]=card
+    elseif age<=memory_ticks then older[#older+1]=card end
   end
+  local kept={}
+  for _,set in ipairs{current,older} do
+    keep_best(set,from,book_cards)
+    for _,card in ipairs(set) do kept[card.id]=true end
+  end
+  for i=#cards,1,-1 do
+    if not kept[cards[i].id] then table.remove(cards,i) end
+  end
+end
+
+local function file_card(book,card,from,tick)
   if not record(book.cards,card,math.huge) then return false end
-  keep_best(book.cards,from,book_cards)
+  bound_cards(book.cards,from,tick)
   return get(book.cards,card.id)==card
 end
 
@@ -680,7 +695,7 @@ local function deliver_sightings(s,member,book,cards,defenses,from,tick,learn,ki
   local filed={}
   for i=#cards,1,-1 do
     local card=cards[i]
-    if tick-card.seen<=report_ticks and accept(book,card,learn,from,tick) then filed[#filed+1]=card end
+    if tick-card.seen<=memory_ticks and accept(book,card,learn,from,tick) then filed[#filed+1]=card end
   end
   for _,card in ipairs(filed) do
     if get(book.cards,card.id)==card then delivered(s,member,kind,tick) end
