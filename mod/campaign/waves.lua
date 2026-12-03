@@ -502,7 +502,7 @@ local function march(wave,result,tick)
     -- The first leg of a trail march is the wave's dispatch for its cycle.
     local first=wave.phase~='dispatched'
     wave.phase='dispatched'
-    wave.steps,wave.step={{type='go_to',destination=result.position,radius=orders.walk_radius,distraction='by_damage'}},1
+    wave.steps,wave.step={orders.leg(wave,result.position)},1
     if first then
       dispatched(wave)
       cycle.on_dispatch(storage.fed_combat,wave,tick,rules_now(tick))

@@ -30,6 +30,8 @@ local orders={leg_ticks=3000,walk_radius=8,attack_radius=order.attack_radius,hol
 local COMMANDS={go_to='go_to_location',attack_area='attack_area',attack='attack',stop='stop',compound='compound'}
 local LEG_TICKS,WALK_RADIUS,ATTACK_RADIUS=orders.leg_ticks,orders.walk_radius,orders.attack_radius
 local RAZE_NEAR,RAZE_STEPS=orders.raze_near,orders.raze_steps
+-- How far a group spreads per root of its members, and the search for ground.
+local SPREAD,LEG_SEARCH=1.4,4
 
 local function dist(a,b) return math.sqrt((a.x-b.x)^2+(a.y-b.y)^2) end
 
@@ -70,6 +72,31 @@ function orders.walk(wave,to,distraction)
   end
   steps[#steps+1]={type='go_to',destination={x=to.x,y=to.y},radius=WALK_RADIUS,distraction=distraction}
   return steps
+end
+
+-- One leg of a trail march to its end point. The engine ends a group's walk
+-- once its centre is the radius and 1.4 tiles times the root of its members
+-- from the destination (both engines, 13 to 235 members, within a tile): 28
+-- tiles for 220 units, nearly a whole leg. So the order goes that far past the
+-- end point, or to the last spot before it where the largest member can stand.
+function orders.leg(wave,to)
+  local group=wave.group
+  local from,surface=group.position,game.surfaces.nauvis
+  local length=dist(from,to)
+  local name=order.largest(wave)
+  local destination=to
+  local past=WALK_RADIUS+SPREAD*math.sqrt(#group.members)
+  while past>0 and length>0 do
+    local p={x=to.x+(to.x-from.x)*past/length,y=to.y+(to.y-from.y)*past/length}
+    local q=surface.is_chunk_generated{x=math.floor(p.x/32),y=math.floor(p.y/32)}
+      and surface.find_non_colliding_position(name,p,LEG_SEARCH,1)
+    if q then
+      destination={x=q.x,y=q.y}
+      break
+    end
+    past=past-2*LEG_SEARCH
+  end
+  return {type='go_to',destination=destination,radius=WALK_RADIUS,distraction='by_damage'}
 end
 
 -- A walk that ends in an attack: the go_to legs of a walk to the point, the

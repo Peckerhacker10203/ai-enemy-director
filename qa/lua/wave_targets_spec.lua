@@ -75,10 +75,16 @@ local function gathered(g,tick)
   waves.on_gathered{group=g,tick=tick}
   return waves.state().records[g.unique_id]
 end
--- The group walked its leg: it stands at the destination and reports success.
+-- The group walked its leg and reports success. Both engines end the walk once
+-- the centre is the radius and 1.4 times the root of the number of members
+-- from the destination.
+local function short(g) return g.command.radius+1.4*math.sqrt(#g.members) end
 local function arrive(g,tick)
-  move(g,g.command.destination)
   local command=g.command
+  local from,to=g.position,command.destination
+  local d=dist(from,to)
+  local left=math.min(d,short(g))
+  move(g,{x=to.x+(from.x-to.x)*left/d,y=to.y+(from.y-to.y)*left/d})
   g.command=nil
   game.tick=tick
   waves.on_command_completed{unit_number=g.unique_id,result=defines.behavior_result.success,tick=tick}
@@ -260,14 +266,15 @@ do
     local start=g.members[1].position
     local c=g.command
     assert(c.type==defines.command.go_to_location and c.radius==8 and c.distraction==defines.distraction.by_damage)
-    assert(math.abs(dist(start,c.destination)-case.leg)<1e-6 and math.abs(c.destination.y)<1e-6,'the first leg is wrong')
+    assert(math.abs(dist(start,c.destination)-case.leg-short(g))<1e-6 and math.abs(c.destination.y)<1e-6,'the first leg is wrong')
     for _,p in ipairs(probes) do
       assert(dist(p,start)<1e-6 or dist(p,start)<=case.vision+1e-6,'a probe lay outside the prober\'s sight')
     end
     for leg=2,4 do
-      local from=g.command.destination
       probes={}
       arrive(g,10+leg*100)
+      local from=g.position
+      assert(math.abs(dist(start,from)-case.leg*(leg-1))<1e-6,'leg '..(leg-1)..' did not bring the wave to its end')
       local mean=heading(start,from)
       for _,p in ipairs(probes) do
         if dist(p,from)>1e-6 then
@@ -275,12 +282,34 @@ do
           assert(gap(heading(from,p),mean)<=90+1e-6,'a probe lay more than 90 degrees off the mean heading')
         end
       end
-      assert(math.abs(dist(from,g.command.destination)-case.leg)<1e-6,'leg '..leg..' has the wrong length')
+      assert(math.abs(dist(from,g.command.destination)-case.leg-short(g))<1e-6,'leg '..leg..' has the wrong length')
     end
     waves.dissolve_all('disabled')
   end
 end
 print('PASS the trail march probes inside the prober\'s sight, one leg out, within 90 degrees of the mean')
+
+-- A wave of 200 comes to the end of its leg too. Where the ground past it is
+-- no place for the largest member, or not generated, the order goes to the
+-- nearest spot before it that is, at the least to the end of the leg.
+do
+  for _,case in ipairs{{past=90,to=32+8+1.4*math.sqrt(200)},{past=50,to=50},{past=10,to=32}} do
+    reset_book({})
+    pollution=rising
+    local find=f.map.find_non_colliding_position
+    f.map.find_non_colliding_position=function(name,p,radius,precision)
+      if p.x>310+case.past+1e-6 then return end
+      return find(name,p,radius,precision)
+    end
+    local g=vanilla(310,0,200,36)
+    gathered(g,10)
+    local to=g.command.destination.x-310
+    assert(to<=case.to+1e-6 and to>case.to-8 and to>=32-1e-6,'ground up to '..case.past..' gave a walk of '..to)
+    f.map.find_non_colliding_position=find
+    waves.dissolve_all('disabled')
+  end
+end
+print('PASS a large wave walks its whole leg, as far as the ground carries it')
 
 -- A turret a member sees joins the march's caution: the next leg keeps reach
 -- + 8 from it.
