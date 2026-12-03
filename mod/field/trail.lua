@@ -155,13 +155,13 @@ local function kept(t,turret,home)
 end
 
 -- A walk is acceptable while its straight path and endpoint stay that far from
--- every turret the trip knows. On the perimeter, and for a scout inside the
--- margin on its way home, a walk that starts closer may only lead away: it
--- never comes closer than where it starts.
+-- every turret the trip knows. On the perimeter, and for a scout inside a
+-- margin as it leaves (leaving) or on its way home, a walk that starts closer
+-- may only lead away: it never comes closer than where it starts.
 local function clear(t,from,to,retreat,home)
   for _,turret in ipairs(t.turrets) do
     local limit=kept(t,turret,home)^2
-    if retreat then limit=math.min(limit,dist2(from,turret.position)) end
+    if retreat or t.leaving then limit=math.min(limit,dist2(from,turret.position)) end
     if segment_gap2(from,to,turret.position)<limit-slack then return false end
   end
   return true
@@ -367,9 +367,11 @@ end
 -- later ones do to keep clear of the known turrets. With no such leg a scout
 -- in the reach of one it sees stays at home, one inside a margin leads away
 -- from the turrets, and any other walks as far toward the pollution as stays
--- clear and judges the line from there. A turret whose margin covers the nest
--- or the scout's place would leave no clear way home: after the first leg the
--- trip comes no nearer to it than the nearer of the two lies.
+-- clear and judges the line from there. A scout that leaves from inside a margin
+-- may walk out of it, over several legs if need be, until it is outside every
+-- one. A turret whose margin covers the nest or the scout's place would leave no
+-- clear way home: the trip keeps as far off it as the nearer of the two lies, but
+-- never less than its actual reach.
 function trail.begin(op,routes,tick,length,book,seen)
   length=length or leg
   local unit=op.scout
@@ -430,6 +432,7 @@ function trail.begin(op,routes,tick,length,book,seen)
   t.turrets=along(t.turrets,here,toward(here,heading,max_legs*leg))
   -- The trip remembers where it was sent: the heading and the first leg's end.
   t.goal,t.sent=p,{heading=heading,position=point(p)}
+  t.leaving=retreat or nil
   steer(t,heading)
   op.field_notes.trail=t
   return {position=point(p)}
@@ -1346,6 +1349,7 @@ function trail.step(s,op,unit,tick,arrived,rules)
     end
     return
   end
+  t.leaving=t.leaving and inside(t,unit.position) or nil
   if notes.hit then return trail.return_home(s,op,unit,'hit') end
   if not arrived then
     if (tick%60~=0 or not spent(op,t,unit,tick)) and clear(t,unit.position,t.goal,t.perimeter~=nil) then return end

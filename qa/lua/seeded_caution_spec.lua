@@ -321,6 +321,64 @@ do
   assert(start.outcome=='failure' and start.reason:find('no way out',1,true),"A scout left through the turrets that reach it")
   assert(not book.defenses[1].unconfirmed,"A standing turret was reported gone")
 end
+-- A scout that leaves from inside a reach walks out of it and goes on with its
+-- trip: the turret covers the nest and the start, or only the start. The engine
+-- may end a walk up to 14 tiles short of its goal, still inside.
+do
+  local ended_inside=0
+  for _,kind in ipairs{'gun','laser','flame'} do
+    local r=weapons[kind][3]
+    for _,at in ipairs{{0,15},{17,0},{-5,0},{4,-6},{r+2,0}} do
+      for _,short in ipairs{4.5,14} do
+        scene()
+        local e=turret(kind,at[1],at[2])
+        local op,u,start=leave('trail')
+        local label=string.format("the trip from a start in the reach of a %s at %d,%d",kind,at[1],at[2])
+        assert(start.position,label.." did not leave")
+        local t=op.field_notes.trail
+        local tick,last=NOW,math.sqrt(dist(u.position,e.position))
+        assert(last<r,label.." starts outside")
+        while dist(u.position,point(0))<=60^2 do
+          tick=tick+15
+          local d=math.sqrt(dist(u.position,op.destination))
+          local f=d>4.5 and 4.5/d or 1
+          u.position=point(u.position.x+(op.destination.x-u.position.x)*f,u.position.y+(op.destination.y-u.position.y)*f)
+          local now=math.sqrt(dist(u.position,e.position))
+          assert(now>=r or now>last,label.." does not lead straight out")
+          last=now
+          if d<=short and now<r then ended_inside=ended_inside+1 end
+          step(op,u,tick,d<=short)
+          equal(op.field_notes.stage,'out',label..", stage "..math.floor(now).." tiles from the turret")
+          if now>=r+8 then equal(t.leaving,nil,label..", the allowance outside the margin") end
+        end
+      end
+    end
+  end
+  assert(ended_inside>0,"No walk ended inside a reach")
+  -- A walk that would come closer ends at once, and the next one leads away.
+  scene()
+  local e=turret('gun',17,0)
+  local op,u=leave('trail')
+  local t=op.field_notes.trail
+  t.goal,op.destination=point(40),point(40)
+  local result=step(op,u,NOW+15,false)
+  equal(op.field_notes.stage,'out',"stage after a walk toward the turret")
+  local d=dist(u.position,e.position)
+  for i=1,10 do
+    local p=result.position
+    local q=point(u.position.x+(p.x-u.position.x)*i/10,u.position.y+(p.y-u.position.y)*i/10)
+    assert(dist(q,e.position)>=d-1e-6,"The next walk comes closer to the turret")
+  end
+  -- A trail of a save without the allowance still comes home.
+  scene()
+  turret('gun',0,15)
+  op,u=leave('trail')
+  op.field_notes.trail.leaving=nil
+  local tick=walk_out(op,u,NOW)
+  equal(home(op,u,tick).outcome,'success',"a saved trip that left from inside a reach")
+end
+print("PASS a trail that leaves from inside a reach walks out of it and goes on")
+
 -- Turrets that vanished, in view as the scout leaves, neither stop nor turn
 -- it, and the base knows at once: two guns 24 tiles off, a ring around it.
 for _,list in ipairs{{{'gun',20,17},{'gun',20,-17}},ring('gun',17)} do
