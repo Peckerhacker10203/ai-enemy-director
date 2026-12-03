@@ -385,8 +385,9 @@ end
 
 -- Each check of the wave: a support group without members ends the chain.
 -- When the front is gone, the support group becomes the wave's group under
--- the same record, and the slots the wave had when it split are returned:
--- the caller gives the wave its order.
+-- the same record, and the slots the wave was dispatched with are returned,
+-- or those it split with when it has none (called from its trail march): the
+-- caller gives the wave its order.
 function chain.settle(s,wave)
   local support,front=wave.support,wave.group
   if #units_in(wave,support.group)==0 then
@@ -397,7 +398,7 @@ function chain.settle(s,wave)
   wave.registration=script.register_on_object_destroyed(support.group)
   s.registrations[wave.registration]=wave.id
   if front.valid then front.destroy() end
-  return support.slots
+  return wave.dispatch_slots or support.slots
 end
 
 return chain

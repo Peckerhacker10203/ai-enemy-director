@@ -28,7 +28,7 @@
 --   support group gets its own from the chain. A wave that regroups, goes
 --   home or dissolves ends its chain first, and when the front is gone the
 --   support group goes on as the wave's group, under the same record: with
---   more than half the slots the wave left with on its current step, else it
+--   more than half its dispatch slots on its current step, else it
 --   regroups, or without a staging point walks home.
 -- * Release = dissolve: a released wave walks home to its base's nearest
 --   living member nest and is destroyed there; with home out of reach, or when
@@ -813,7 +813,7 @@ end
 
 -- Settles the wave's members: an invalid group or no tracked member left ends
 -- the record, under 1 slot the wave dissolves. A chain whose front is gone
--- counts as one wave (5.6): with more than half the slots it left with the
+-- counts as one wave (5.6): with more than half its dispatch slots the
 -- support group takes over the current step, else the wave falls back. A
 -- front whose support group is gone waits no longer for it. True while the
 -- wave goes on with its order.

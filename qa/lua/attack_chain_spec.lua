@@ -1003,6 +1003,31 @@ do
     assert(wave.step==steps and (front or #g.log==orders+1))
   end
 end
+-- Half of the slots it was sent with, however few of them were left when it
+-- split: 20 went whole because 64 chains were out, a breach called the 12
+-- left as a chain, and its front of 5 dies. A wave called from its trail
+-- march has no dispatch slots: there the slots at the split count.
+for _,slots in ipairs{20,false} do
+  local limit=chain.limit
+  chain.limit=0
+  local wave,g=sent(false,13,7,0)
+  chain.limit=limit
+  assert(wave.dispatch_slots==20 and not wave.support)
+  for _,u in ipairs{table.unpack(g.members,1,8)} do die(u,400) end
+  waves.poll(405,{})
+  assert(wave.slots==12 and wave.phase=='dispatched')
+  wave.dispatch_slots=slots or nil
+  breach.state().queue[1]={id=1,position={x=190,y=0},tick=410,type='wall',base=base.id,turrets={},near={},waves=0,assigned={}}
+  field(420)
+  local support=wave.support and wave.support.group
+  assert(wave.phase=='breach' and support and #g.members==5 and #support.members==7,'the breach did not make the 12 a chain')
+  for _,u in ipairs{table.unpack(g.members)} do die(u,500) end
+  local orders=#support.log
+  waves.poll(510,{})
+  assert(#support.log==orders+1,'the support group got no order of the wave')
+  assert(wave.group==support and wave.slots==7 and wave.phase==(slots and 'regrouping' or 'breach'),
+    '7 left of 12 at the split, sent with '..tostring(slots)..', are '..wave.phase)
+end
 print('PASS when the front dies the support group goes on with the wave\'s step while more than half its slots live')
 
 -- The front dies and at most half the slots live: the support group goes
