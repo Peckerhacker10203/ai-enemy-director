@@ -1,6 +1,9 @@
 local contacts=require("field.contact_map")
 local units=require("campaign.brood_units")
 local bases=require("field.bases")
+-- What a base's survivors learned on their trips. The routes (book.routes) and
+-- their failures were filed by raids, which retired (spec 5.2.12): a 0.20 save
+-- still holds its own for 9,600 ticks, and no new one is filed.
 local experience={}
 local age=9600
 local routes_kept,connections_kept=12,4
@@ -39,42 +42,6 @@ end
 function experience.approved(book,target,tick)
   local a=book.approved
   if a and a.target==target and a.goal and a.side and a.shape and tick>=a.seen and tick-a.seen<=1800 then return a end
-end
-
-function experience.sample(op,unit,tick)
-  if not op.model or op.kind=="defend" or not unit or not unit.valid or not op.objective
-    or not op.objective.valid or not contacts.is_objective(op.objective)
-    or (op.terrain_tick and tick-op.terrain_tick<60) then return end
-  op.terrain_tick=tick
-  local target=op.objective
-  local d=dist(unit.position,target.position)
-  if d<6^2 or d>sight(unit)^2 or not contacts.hostile(unit,target) then return end
-  op.terrain_note={target=target.unit_number,name=target.name,kind=target.type,goal=point(target.position),
-    position=point(unit.position),side=side(target.position,unit.position),shape=signature(unit,unit.position),seen=tick}
-end
-
-function experience.outcome(book,op,tick,outcome)
-  local note=op.terrain_note
-  if not note or op.terrain_recorded or (outcome~="success" and outcome~="failure")
-    or tick-note.seen>1800 then return end
-  op.terrain_recorded=true
-  local approved=experience.approved(book,note.target,tick)
-  if approved and outcome=="failure" and note.side==approved.side and note.seen>=approved.seen
-    and dist(note.position,approved.position)<=8^2 then book.approved=nil end
-  book.routes=book.routes or {}
-  local failures=0
-  for i,old in ipairs(book.routes) do
-    if old.target==note.target and old.side==note.side then
-      if tick-old.seen<=age and dist(note.position,old.position)<=12^2 and old.shape==note.shape then
-        failures=old.failures
-      end
-      table.remove(book.routes,i)
-      break
-    end
-  end
-  note.failures=outcome=="failure" and math.min(3,failures+1) or 0
-  table.insert(book.routes,1,note)
-  if #book.routes>routes_kept then table.remove(book.routes) end
 end
 
 function experience.resight(book,unit,tick)

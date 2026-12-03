@@ -72,7 +72,6 @@ function rules.install(next_profile,existing)
           op.battle.source_class,op.battle.source_name,op.battle.turret_seen=nil,nil,nil
         end
         forget_shooter(op.known_danger)
-        op.terrain_note=nil
         local notes,spec=op.field_notes,op.spec
         if notes then
           local kept={}

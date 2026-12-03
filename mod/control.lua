@@ -316,8 +316,6 @@ local function update(event)
     local s=storage.fed_combat
     for _,op in pairs(s and s.operations or {}) do
       if recruitment.owned(op) then all[#all+1]=op.group end
-      local reserve=op.battle and op.battle.reserve
-      if reserve and recruitment.owned(reserve) then all[#all+1]=reserve.group end
       local rescue=op.battle and op.battle.rescue
       if rescue and recruitment.owned(rescue) then all[#all+1]=rescue.group end
     end

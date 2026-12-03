@@ -4,8 +4,10 @@
 local contacts=require('field.contact_map')
 local units=require('campaign.brood_units')
 local bases=require('field.bases')
+-- A check (book.industry.checks) is the machine that ran beside a pole a raid
+-- destroyed. Raids retired (spec 5.2.12): a 0.20 save still holds its own, and
+-- no new one is filed.
 local survey={}
-local producers={'mining-drill','assembling-machine','furnace','lab'}
 local function point(p) return {x=p.x,y=p.y} end
 local function distance(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 local function fresh(time,tick,age) return time and time<=tick and tick-time<=age end
@@ -18,28 +20,6 @@ local kept={checks=4,effects=8,sites=10,shifts=8}
 local function prepend(list,row,limit)
   table.insert(list,1,row)
   if #list>limit then table.remove(list) end
-end
-
-function survey.before(nest,pole,tick)
-  if not (pole and pole.valid and pole.type=='electric-pole' and contacts.at_nest(nest,pole)) then return end
-  local best,nearest
-  for _,machine in ipairs(nest.surface.find_entities_filtered{position=pole.position,radius=12,type=producers,force=pole.force,limit=12}) do
-    local d=distance(machine.position,pole.position)
-    if contacts.at_nest(nest,machine) and machine.status==defines.entity_status.working and machine.unit_number and
-      (not nearest or d<nearest or d==nearest and machine.unit_number<best.unit_number) then best,nearest=machine,d end
-  end
-  if best then
-    return {pole=pole.unit_number,id=best.unit_number,name=best.name,position=point(best.position),
-      force_index=best.force.index,seen=tick}
-  end
-end
-
-function survey.strike(book,observation,tick)
-  if not observation or not fresh(observation.seen,tick,1800) then return end
-  local checks=store(book).checks
-  for _,check in ipairs(checks) do if check.pole==observation.pole then return end end
-  observation.struck=tick
-  prepend(checks,observation,kept.checks)
 end
 
 function survey.pending(book,tick)
@@ -79,17 +59,6 @@ function survey.brief(book,tick)
     return string.format('Scout report at %d: %s %s after the pole raid.',row.seen,row.machine,descriptions[row.result])
   end
 end
-function survey.history(book,pole,tick)
-  if pole.type~='electric-pole' or not book or not book.industry then return end
-  local interrupted,working=0,0
-  for _,row in ipairs(book.industry.effects) do
-    if row.force_index==pole.force.index and fresh(row.seen,tick,9600) and distance(row.position,pole.position)<=64^2 then
-      if row.result=='interrupted' then interrupted=interrupted+1 elseif row.result=='working' then working=working+1 end
-    end
-  end
-  if interrupted+working>0 then return string.format('Nearby post-raid checks: %d unpowered, %d working.',interrupted,working) end
-end
-
 -- A pole at an ore site can justify a future scout only after two distinct
 -- earlier sites developed a working drill. Only a fully visible local
 -- footprint with an unsaturated drill scan supports a negative observation.

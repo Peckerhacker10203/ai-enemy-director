@@ -46,12 +46,10 @@ script.on_nth_tick(30,function(event)
     local status
     for key,value in pairs(defines.entity_status) do if value==plant.status then status=key end end
     assert(plant.status==defines.entity_status.working,'test setup must power an active machine: '..tostring(status))
-    local raid={id=7,nest=n,kind='objective',model=true,objective=state.pole,objective_id=state.pole.unit_number}
-    intel.observe_industry(raid,tick)
-    assert(raid.industry_before and raid.industry_before.id==plant.unit_number,'no witnessed working baseline')
+    -- The check a 0.20 save holds from a raid on the pole.
+    bases.book(state.campaign,n).industry={effects={},sites={},checks={{pole=state.pole.unit_number,id=plant.unit_number,
+      name=plant.name,position=plant.position,force_index=plant.force.index,seen=tick,struck=tick}}}
     assert(state.pole.destroy())
-    raid.lethal_hit=true
-    intel.outcome(state.campaign,raid,tick,'success')
     state.stage,state.since='cut',tick
   elseif state.stage=='cut' and tick-state.since>=180 then
     local candidate

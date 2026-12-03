@@ -247,23 +247,21 @@ unit.position=a.position
 assert(intel.step(s,sweep,unit,601,true).outcome=='success' and targeted(s,a,602,79))
 kettle.valid=false
 
--- Known approaches are attached to observed targets. Two distinct operations count,
--- multiple callbacks for one operation and unobserved wall edits do not.
+-- Known approaches are attached to observed targets, as a 0.20 save holds them
+-- from its raids: two failures on one side call for another one, one failure and
+-- unobserved wall edits do not.
 s=state()
 local goal=entity(81,'mining-drill',point(75))
 local obstruction=entity(82,'wall',point(58))
-local function battle(id,x,y,tick,outcome)
-  local op={id=id,model=true,kind='objective',nest=a,objective=goal,objective_id=goal.unit_number,
-    origin=a.position,destination=point(goal.position.x,goal.position.y),started=tick-60,hits=0,deaths=0}
-  unit.position=point(x,y)
-  intel.sample_combat(op,unit,tick)
-  intel.outcome(s,op,tick+1,outcome)
-  intel.outcome(s,op,tick+2,outcome)
+local function route(side,x,y,tick,failures,shape)
+  return {target=goal.unit_number,name=goal.name,kind=goal.type,goal=point(goal.position.x,goal.position.y),
+    position=point(x,y),side=side,shape=shape,seen=tick,failures=failures}
 end
-battle(100,75,13,8300,'success')
-battle(101,58,0,8450,'failure')
-assert(not proposal(s,a,8452,'probe'),'one loss counted repeatedly')
-battle(102,58,0,8700,'failure')
+local function wall_at(p) return obstruction.name..'@'..p.x..','..p.y end
+local blocked=route('west',58,0,8450,1,wall_at(obstruction.position))
+bases.book(s,a).routes={blocked,route('south',75,13,8300,0,'')}
+assert(not proposal(s,a,8452,'probe'),'one loss called for another approach')
+blocked.failures,blocked.seen=2,8700
 local unlearned={reserve=true,alternate_route=true,difficulty='nightmare',experience=false}
 for _,v in ipairs(intel.propose(s,a,8701,unlearned)) do assert(v.kind~='probe','probe offered with learning disabled') end
 local alternate=assert(proposal(s,a,8702,'probe'),'known second approach not offered after independent losses')
@@ -282,8 +280,7 @@ goal.valid=false
 s=state()
 goal=entity(83,'mining-drill',point(-65))
 obstruction=entity(84,'wall',point(-46))
-battle(103,-46,0,9200,'failure')
-battle(104,-46,0,9350,'failure')
+bases.book(s,a).routes={route('east',-46,0,9350,2,wall_at(obstruction.position))}
 local unrelated=entity(85,'wall',point(25,-22))
 unrelated.valid=false
 intel.observe(s,a,9400)

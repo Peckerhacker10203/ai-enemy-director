@@ -32,10 +32,10 @@ do
   local function offer(kind,t)
     for _,v in ipairs(i.propose(s,n,t,{experience=true,alternate_route=true})) do if v.kind==kind then return v end end
   end
-  local attack={id=31,nest=n,objective=pole,objective_id=pole.unit_number,kind='objective',model=true}
-  i.observe_industry(attack,20)
-  pole.valid=false;attack.lethal_hit=true
-  i.outcome(s,attack,50,'success')
+  -- A 0.20 save holds the machine that ran beside a pole its raid destroyed.
+  require("field.bases").book(s,n).industry={effects={},sites={},checks={{pole=pole.unit_number,id=drill.unit_number,
+    name=drill.name,position={x=22,y=0},force_index=drill.force.index,seen=20,struck=50}}}
+  pole.valid=false
   local v=assert(offer('survey',60))
   assert(v.contact_id==drill.unit_number)
   local trip={nest=n,spec=v,origin=n.position,scout=scout,destination=n.position}
@@ -80,11 +80,9 @@ do
   assert(not book.industry.sites[2].confirmed,'an older report overrode newer field evidence')
   assert(not survey.prediction(book,20000),'expired construction evidence still bought a visit')
   local f=fixture()
-  local n=f.entity('unit-spawner','biter-spawner',0,0,f.enemy)
-  local pole=f.entity('electric-pole','substation',12,0,f.player)
   local plant=f.entity('assembling-machine','assembling-machine-2',13,0,f.player)
   plant.status=defines.entity_status.working
-  local observed=assert(survey.before(n,pole,10))
+  local observed={id=plant.unit_number,name=plant.name,position={x=13,y=0},force_index=plant.force.index}
   assert(survey.verdict(observed,plant)=='working')
   defines.entity_status.not_plugged_in_electric_network=9
   plant.status=9

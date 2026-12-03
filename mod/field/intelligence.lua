@@ -1234,22 +1234,4 @@ function intel.alarm(s,n,tick,rules)
   end
 end
 
-function intel.observe_industry(op,tick)
-  if op.model and op.kind=='objective' and learning() then
-    op.industry_before=survey.before(op.nest,op.objective,tick)
-  end
-end
-
-function intel.sample_combat(op,unit,tick)
-  if learning() then experience.sample(op,unit,tick) end
-end
-
-function intel.outcome(s,op,tick,outcome)
-  local book=bases.book(s,op.nest)
-  if book and learning() then
-    experience.outcome(book,op,tick,outcome)
-    if op.lethal_hit and not op.legacy_profile then survey.strike(book,op.industry_before,tick) end
-  end
-end
-
 return intel

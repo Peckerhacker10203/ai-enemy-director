@@ -173,7 +173,6 @@ local function start(s,rules,tick,nest,target,model,group,first,count)
   local options = orders.candidates(op,first,tick,rules)
   local first_order = model and options[#options] or options[1]
   if not first_order or not orders.apply_order(op,1,options,first_order.id,tick) then return end
-  intelligence.observe_industry(op,tick)
   s.operations[op.id] = op
   funnel.count("raids_launched",1,op.kind)
   return op.id, count
@@ -367,7 +366,6 @@ local function finish(s,op,tick,reason)
   battle.finish_whole_escort(op,reason)
   bridge.cancel("tactic",tostring(op.id))
   local outcome=battle.outcome(op,reason)
-  intelligence.outcome(s,op,tick,outcome)
   if op.nest.valid then battle.deliver_danger(bases.book(s,op.nest),op,tick) end
   local note=string.format("%s damage goal. %d units committed, %d observed recruit deaths. %d observed objective hits, %.1f damage, %s. End: %s.",
     op.kind,op.cost,op.deaths or 0,op.hits,op.damage,op.lethal_hit and "lethal hit" or "no confirmed kill",reason)
@@ -444,7 +442,6 @@ function engagements.update(tick, rules)
     local expired = scout and not path_failed and not within_window(op,tick)
     local options
     if scout and not path_failed and not expired and not scout.surface.peaceful_mode and not scout.surface.no_enemies_mode then
-      if op.model then intelligence.sample_combat(op,scout,tick) end
       options = orders.candidates(op,scout,tick,rules)
     end
     if options and options[1] then
