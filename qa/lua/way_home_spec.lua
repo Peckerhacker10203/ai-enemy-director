@@ -325,6 +325,41 @@ do
   equal(t.turrets[1].reach,18,"reach a wave keeps its margin from")
 end
 
+-- On the last walk the scout still reads the turrets in view every 15 ticks.
+do
+  local op,u,t=scene(75)
+  at(turn(op,u),0,0,"way home before the turret is in view")
+  standing={gun(101,28,10)}
+  local result
+  local goal=point(0)
+  for i=1,60 do
+    local d=math.sqrt(dist(u.position,goal))
+    local f=math.min(1,4.5/d)
+    u.position=point(u.position.x+(goal.x-u.position.x)*f,u.position.y+(goal.y-u.position.y)*f)
+    assert(dist(u.position,point(28,10))>=18^2,"The scout walks into the reach of a turret it passes on its last walk")
+    result=intel.step(s,op,u,15*i,f==1,rules)
+    if result and result.outcome then break end
+    if result then goal=result.position end
+  end
+  equal(result and result.outcome,'success',"the trip past a turret on the last walk")
+  equal(bases.book(s,home_nest).defenses[1].id,101,"turret the base learned of")
+  equal(t.turrets[1].reach,14,"reach the trip keeps its margin from, 30 tiles from its nest")
+  -- Between two reads it does not look, however often it is stepped.
+  op,u=scene(75)
+  turn(op,u)
+  local find,scans=surface.find_entities_filtered,0
+  surface.find_entities_filtered=function(q)
+    scans=scans+1
+    return find(q)
+  end
+  intel.step(s,op,u,15,false,rules)
+  local one=scans
+  for tick=20,75,5 do intel.step(s,op,u,tick,false,rules) end
+  surface.find_entities_filtered=find
+  assert(one>0 and scans==5*one,"The scout does not look every 15 ticks on its last walk")
+end
+print("PASS a scout sees a turret on its last walk and goes around it")
+
 -- Each trail ends once, for one reason, and the funnel counts it by its kind.
 do
   local ends={budget='budget',no_gain='no_gain',blocked='blocked',blind='blocked',perimeter='perimeter_done',

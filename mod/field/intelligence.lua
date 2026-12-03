@@ -1025,6 +1025,17 @@ local function watch(notes,unit,defenses,tick,home)
   trail.viewed(notes,unit)
 end
 
+-- The turrets in view, filed and taken over by the trail. True when the scan was full.
+local function read_turrets(notes,unit,tick,home)
+  local defenses=turret_scan(unit,tick)
+  if #defenses>0 then
+    file_defenses(notes,defenses)
+    notes.bearer=unit.unit_number
+  end
+  watch(notes,unit,defenses,tick,home)
+  return defenses.blind
+end
+
 -- A trail scout scans from where it stands at each leg end and every 60 ticks
 -- on the way out. News of an unguarded worthwhile objective turns it back
 -- along its trail, once half its legs lie behind it or when the objective is no
@@ -1059,15 +1070,9 @@ local function follow_trail(s,op,unit,tick,arrived,rules)
       end
     end
   elseif tick%15==0 then
-    local defenses=turret_scan(unit,tick)
-    if #defenses>0 then
-      file_defenses(notes,defenses)
-      notes.bearer=unit.unit_number
-    end
-    watch(notes,unit,defenses,tick,op.nest.position)
     -- On the way out a full read judges nothing either; on the way home the
     -- scout only chooses among its own trail points.
-    if defenses.blind and notes.stage=='out' then return trail.return_home(s,op,unit,'blind') end
+    if read_turrets(notes,unit,tick,op.nest.position) and notes.stage=='out' then return trail.return_home(s,op,unit,'blind') end
   end
   return trail.step(s,op,unit,tick,arrived,rules)
 end
@@ -1082,8 +1087,12 @@ function intel.step(s,op,unit,tick,arrived,rules)
   if notes.bearer and notes.bearer~=unit.unit_number then return {outcome="failure",reason="Field report carrier lost"} end
   if kinds.follows_trail(v.kind) then
     if notes.stage~='home' then return follow_trail(s,op,unit,tick,arrived,rules) end
-    local back=not arrived and trail.guard_home(s,op,unit)
-    if back then return back end
+    -- The last walk may cross ground the scout has not seen.
+    if not arrived then
+      if tick%15==0 then read_turrets(notes,unit,tick,op.nest.position) end
+      local back=trail.guard_home(s,op,unit)
+      if back then return back end
+    end
   end
   -- A scout can see useful ground before the engine finishes its group walk.
   -- Keep a real witness and require the same return trip as a waypoint sighting.
