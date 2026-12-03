@@ -11,7 +11,7 @@
 --     sightings_changed=true|nil, -- defenses changed since the last delivery
 --     missing={[card id]=tick}|nil, -- cards of the book whose spot a member saw
 --                                 -- without the building
---     breaches={{position, tick, type}},
+--     breaches={{position, tick, type, near}}, -- near as in the book, below
 --     deaths={[sector]={[damage_type]=slots}},  -- sector from contacts.sector
 --     repair={[class]={rate, tick}},            -- Task 20 writes it
 --     fire={[class]={damage, ticks, tick}}|nil, -- what seen turrets dealt the
@@ -97,10 +97,8 @@ end
 -- the ticks between its hits. The first volley only starts the clock.
 function notes.hit(event)
   local unit,turret=event.entity,event.cause
-  if not (turret and turret.valid and unit.type=='unit') then return end
-  local group=unit.commandable and unit.commandable.parent_group
-  local wave=group and group.valid and roster.wave(group.unique_id)
-  if not (wave and wave.members[unit.unit_number] and contacts.player_defense(turret)
+  local wave=turret and turret.valid and roster.of(unit)
+  if not (wave and contacts.player_defense(turret)
       and distance(unit.position,turret.position)<=units.sight(unit)^2) then return end
   local own,profile,tick=notes.of(wave),weapons.of(turret),event.tick
   local id,till=turret.unit_number,tick+FIRE_PAUSE+(profile.cooldown or 0)

@@ -22,8 +22,6 @@ static class AfterAction
         "verify-breach" => "Check the observed opening before advancing the reserved group.",
         "recheck-route" => "Recheck the observed route before spending on another advance.",
         "confirm-contact" => "Use the returned survey to locate the objective. Reconfirm its defenses before committing a larger force.",
-        "compare-supply-sites" => "This machine still worked after the pole loss. Compare other witnessed sites before repeating that raid.",
-        "recheck-outage" => "The scout saw the machine without power after the raid. Recheck the same site before assuming the outage continues.",
         "relay-report" => "Prioritize delivery of dated observations between the same witnessed colonies.",
         "reuse-supply-route" => "Consider another delivery over the observed route while the supplier and destination remain viable.",
         "find-supply-route" => "Recheck the supply approach or request another observed supplier before sending more carriers.",
@@ -40,15 +38,7 @@ static class AfterAction
         string first=episode.Summary.Split('.',2)[0];
         if (first.StartsWith("Colony ",StringComparison.Ordinal)) first=first[7..];
         return first is "scout" or "search" or "probe" or "lead" or "relay" or "supply" or "evacuate" or
-            "settle" or "fortify" or "guard" or "raid" or "defend" or "survey" ? first : "";
-    }
-
-    internal static string? SupplyResult(string mission,string outcome,string summary)
-    {
-        if (mission!="survey" || outcome!="success") return null;
-        if (summary.EndsWith("Returned industry survey: interrupted",StringComparison.Ordinal)) return "interrupted";
-        if (summary.EndsWith("Returned industry survey: working",StringComparison.Ordinal)) return "working";
-        return null;
+            "settle" or "fortify" or "guard" or "raid" or "defend" ? first : "";
     }
 
     internal static string[] Options(Episode episode)
@@ -57,8 +47,6 @@ static class AfterAction
         string mission=MissionOf(episode);
         string primary = mission switch
         {
-            "survey" => SupplyResult(mission,episode.Outcome,episode.Summary) switch {
-                "working" => "compare-supply-sites", "interrupted" => "recheck-outage", _ => "recheck-route" },
             "scout" or "search" or "probe" or "lead" => success ? "confirm-contact" : "recheck-route",
             "relay" => success ? "relay-report" : "recheck-route",
             "supply" or "evacuate" => success ? "reuse-supply-route" : "find-supply-route",

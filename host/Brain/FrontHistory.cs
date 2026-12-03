@@ -54,19 +54,11 @@ static class FrontHistory
         string? contrary=evidence.Skip(1).FirstOrDefault(line=>Success(line)!=Success(evidence[0]));
         var facts=new List<string>{evidence[0]};
         if (contrary!=null) facts.Add(contrary);
-        if (evidence[0].Contains("[survey success] machine ",StringComparison.Ordinal))
-        {
-            string other=evidence[0].Contains("] machine working.",StringComparison.Ordinal)?"interrupted":"working";
-            string? counterexample=evidence.Skip(1).FirstOrDefault(line=>line.Contains($"[survey success] machine {other}.",StringComparison.Ordinal));
-            if (counterexample!=null && counterexample!=contrary) facts.Add(counterexample);
-        }
         string? lesson=lines.FirstOrDefault(line=>line.StartsWith("Lesson ",StringComparison.Ordinal));
         if (lesson!=null) facts.Add(lesson);
         int budget=limit-(facts.Count-1);
         int share=budget/facts.Count;
-        return string.Join(" ",facts.Select(f=>Prefix(f
-            .Replace("[survey success] machine working.","machine working.",StringComparison.Ordinal)
-            .Replace("[survey success] machine interrupted.","machine interrupted.",StringComparison.Ordinal),share)));
+        return string.Join(" ",facts.Select(f=>Prefix(f,share)));
     }
     static string Prefix(string text,int limit)
     {

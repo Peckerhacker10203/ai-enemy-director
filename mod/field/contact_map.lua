@@ -18,21 +18,23 @@ function observations.is_nest(n)
     n.surface.name == "nauvis"
 end
 
+-- The force fights the other one.
+local function fights(own, other)
+  return own ~= other and other ~= game.forces.neutral and
+    not own.get_friend(other) and not own.get_cease_fire(other)
+end
+
 function observations.hostile(observer, target)
   if not (target and target.valid and target.surface == observer.surface and target.destructible
       and target.health and target.health > 0) then return false end
-  local own, other = observer.force, target.force
-  return own ~= other and other ~= game.forces.neutral and
-    not own.get_friend(other) and not own.get_cease_fire(other)
+  return fights(observer.force, target.force)
 end
 
 -- A turret, wall or gate of a force hostile to the enemy, standing or dying:
 -- its loss is a breach (spec 5.2.6).
 local line={turret=true,['ammo-turret']=true,['electric-turret']=true,['fluid-turret']=true,wall=true,gate=true}
 function observations.player_defense(e)
-  local enemy,force=game.forces.enemy,e.force
-  return line[e.type] and force~=enemy and force~=game.forces.neutral and not enemy.get_friend(force)
-    and not enemy.get_cease_fire(force) or false
+  return line[e.type] and fights(game.forces.enemy,e.force) or false
 end
 
 function observations.at_nest(nest, target)
@@ -211,6 +213,12 @@ end
 function observations.is_objective(entity)
   return entity and entity.valid and entity.unit_number and
     (objectives[entity.type] or (entity.prototype and entity.prototype.is_building))
+end
+
+-- The unit fights the force of the building, which its hit may just have
+-- destroyed.
+function observations.strikes(unit,target)
+  return observations.is_objective(target) and fights(unit.force,target.force) or false
 end
 
 function observations.role(kind)

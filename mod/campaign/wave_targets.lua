@@ -164,6 +164,9 @@ local function score(s,base,row,turrets,tick)
   row.score=seen+DEATH_WEIGHT*dead-(weak and WEAK_POINT or 0)
 end
 
+-- The losses at an outpost leave it open to a wave of the given slots.
+local function open(dead,slots) return 2*dead<slots end
+
 -- The base's targets in the default order for a wave of the given slots:
 -- an outpost keeps first place while the decayed deaths in its sector are
 -- fewer than half the slots. Without slots no wave chooses, and the order
@@ -175,7 +178,7 @@ function targets.candidates(s,base_id,tick,slots)
   local rows={}
   for _,row in pairs(representatives(base,tick)) do
     score(s,base,row,turrets,tick)
-    row.first=slots~=nil and not row.lured and 2*row.dead<slots and outpost(base.book,row.card,tick,turrets)
+    row.first=slots~=nil and not row.lured and open(row.dead,slots) and outpost(base.book,row.card,tick,turrets)
     rows[#rows+1]=row
   end
   table.sort(rows,ahead)
@@ -187,15 +190,31 @@ function targets.candidates(s,base_id,tick,slots)
   return list
 end
 
--- Commit (5.2.7): every candidate scores above twice its seen turret count,
--- so every sector the base knows has heavy deaths. The base still goes at the
+-- Commit (5.2.7): every candidate has recent deaths and scores above twice its
+-- seen turret count, so every sector the base knows is a killing ground. Its
+-- waves hold to their full size or deadline (wave_decisions), then go at the
 -- least-bad one. Lured cards do not count while there is another candidate.
+-- Returns false, or {outpost=the fewest deaths at an outpost, nil without one}.
 function targets.commit(s,base_id,tick)
   local list=targets.candidates(s,base_id,tick)
+  if not list[1] then return false end
   for _,target in ipairs(list) do
-    if target.lured==list[1].lured and target.score<=2*target.seen_turrets then return false end
+    if target.lured==list[1].lured and (target.deaths<deaths.least or target.score<=2*target.seen_turrets) then return false end
   end
-  return #list>0
+  local ground={}
+  local book=bases.get(s,base_id).book
+  for _,target in ipairs(list) do
+    if not target.lured and targets.outpost(book,target.card,tick) then
+      ground.outpost=math.min(ground.outpost or target.deaths,target.deaths)
+    end
+  end
+  return ground
+end
+
+-- Whether the commit binds a wave of the slots: an outpost it would go to
+-- first is no killing ground.
+function targets.bound(ground,slots)
+  return ground~=false and not (ground.outpost and open(ground.outpost,slots))
 end
 
 -- The wave's target under the wave rules: a breach in reach, the first

@@ -2,7 +2,7 @@
 -- fronts; every attack is a commanded wave.
 local kinds={}
 
-local recon={scout=true,trail=true,escort=true,relay=true,search=true,probe=true,survey=true}
+local recon={scout=true,trail=true,escort=true,relay=true,search=true,probe=true}
 
 function kinds.is_recon(kind)
   return recon[kind]==true

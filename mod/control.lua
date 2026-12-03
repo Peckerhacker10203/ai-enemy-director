@@ -216,7 +216,6 @@ for _,kind in ipairs(weapons.other_building_types()) do damage_filters[#damage_f
 script.on_event(defines.events.on_entity_damaged, function(event)
   local o=map_rules.get()
   if not o or not o.enabled or o.recruitment~="free-units" or game.simulation or event.final_damage_amount <= 0 then return end
-  local observed
   local s=storage.fed_combat
   if not o.reference then
     engagements.battle_damage(event)
@@ -224,8 +223,9 @@ script.on_event(defines.events.on_entity_damaged, function(event)
     colonies.on_damage(event)
   end
   if event.entity.type == "unit-spawner" then
-    observed = engagements.on_damage(event)
-    if observed and not o.reference then intelligence.alarm(engagements.state(),event.entity,event.tick,o) end
+    if engagements.on_damage(event) and not o.reference then
+      intelligence.alarm(engagements.state(),event.entity,event.tick,o)
+    end
   else
     if event.entity.type=='unit' then
       missions.wounded(s,event.entity)
@@ -234,12 +234,13 @@ script.on_event(defines.events.on_entity_damaged, function(event)
     local trip=missions.attacker(s,event.cause)
     if not trip then
       if not o.reference then engagements.report_contact(event) end
-      observed=engagements.hit(event.cause,event.entity,event.final_damage_amount,event.final_health)
+      engagements.hit(event.cause,event.entity,event.final_damage_amount,event.final_health)
     end
-  end
-  if observed then
-    budget.pressure(storage.fed_director,event.tick,budget.rules(o),
-      recovery.impact(event.entity,event.final_damage_amount,event.final_health))
+    -- The Director's own attacks bring the rest after a heavy attack.
+    if cycle.strikes(event.cause,event.entity) then
+      budget.pressure(storage.fed_director,event.tick,budget.rules(o),
+        recovery.impact(event.entity,event.final_damage_amount,event.final_health))
+    end
   end
 end, damage_filters)
 

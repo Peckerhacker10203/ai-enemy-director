@@ -326,7 +326,7 @@ function director.phase(state, rules, tick)
 end
 
 -- The budget holds to defense in the grace period and outside the build
--- phase (the peak, fade and rest after player pressure).
+-- phase (the peak, fade and rest after a heavy attack of the Director).
 function director.defense_only(state,rules,tick)
   return tick<state.grace_until or director.phase(state,rules,tick)~="build"
 end
@@ -341,9 +341,12 @@ function director.wave_rules(state,rules,tick)
   return paced
 end
 
+-- A hit of a Director attack counts by its impact, within a second only the
+-- heaviest one. Impacts of three in all, with no gap above 600 ticks, start the
+-- pause.
 function director.pressure(state, tick, rules, impact)
   impact=impact or 1
-  if impact<=0 or (rules and director.phase(state,rules,tick)~="build") then return end
+  if rules and director.phase(state,rules,tick)~="build" then return end
   local previous=0
   if state.last_pressure and tick-state.last_pressure<60 then
     previous=state.pressure_weight or 1

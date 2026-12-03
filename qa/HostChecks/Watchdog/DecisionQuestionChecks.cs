@@ -38,8 +38,7 @@ internal static class DecisionQuestionChecks
             ["escort:9:lost:500"] = "Send a scout with up to 4 escorts along the lost route; 1 recon credit and escort units",
             ["relay:7:9:77:100"] = "Carry a dated field report to the neighboring nest",
             ["search:7:77:100"] = "Search old position of radar",
-            ["probe:7:77:west:100"] = "Test the observed west approach to radar with one scout",
-            ["survey:7:77:100"] = "Survey the supply of radar",
+            ["probe:7:nauvis/6,0:100"] = "Look from outside the known reach at what stands where the last wave was lost",
             ["wave:901:go:nauvis/6,0"] = "Attack the sector with 3 seen gun turrets, 12 recent losses, 34 slots now"
         };
         foreach (var (id, label) in operations)
@@ -58,7 +57,7 @@ internal static class DecisionQuestionChecks
             ["escort:9:lost:500"] = operations["escort:9:lost:500"],
             ["relay:7:9:77:100"] = operations["relay:7:9:77:100"],
             ["search:7:77:100"] = operations["search:7:77:100"],
-            ["probe:7:77:west:100"] = operations["probe:7:77:west:100"],
+            ["probe:7:nauvis/6,0:100"] = operations["probe:7:nauvis/6,0:100"],
             ["wait"] = "Hold units at nests"
         };
         Check(DecisionQuestion.Operation, normal, recon);
@@ -91,7 +90,7 @@ internal static class DecisionQuestionChecks
         const string n = "99999999999999";
         foreach (var id in new[] {
             $"trail:{n}:scent", $"escort:{n}:lost:{n}", $"relay:{n}:{n}:{n}:{n}", $"relay:{n}:{n}:alarm-{n}-{n}:{n}",
-            $"lead:{n}:{n}:{n}", $"lead:{n}:{n}:{n}:via:{n}", $"search:{n}:{n}:{n}", $"probe:{n}:{n}:north:{n}",
+            $"lead:{n}:{n}:{n}", $"lead:{n}:{n}:{n}:via:{n}", $"search:{n}:{n}:{n}", $"probe:{n}:nauvis/-{n},-{n}:{n}",
             "incubate-scout", $"wave:{n}:go:nauvis/-{n},-{n}", $"wave:{n}:outpost:{n}", $"wave:{n}:hold",
             $"mix:{n}:siege-line", $"mix:{n}:laser-shield" })
             if (!PacketId.Valid(id)) throw new Exception($"The host drops option id {id}");

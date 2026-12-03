@@ -335,7 +335,7 @@ local function launch(wave,tick,rules)
     -- The split half of a wave is that wave for the clutch it buys now. The
     -- front its mix was chosen for (mix_front) stays with the wave alone, so
     -- one purchase records one composition outcome.
-    second.dispatch_slots,second.mix,second.half_of=second.slots,wave.mix,wave.id
+    second.dispatch_slots,second.mix,second.half_of,second.funded=second.slots,wave.mix,wave.id,wave.funded
     if wave.breach then
       second.phase,second.redirected,second.breach=wave.phase,wave.redirected,breach.copy(wave.breach)
     end
@@ -564,10 +564,11 @@ end
 -- purchase's outcome, so a donor's front goes with its mix to a host without
 -- one. When both carry a front the host keeps its own, and the donor's
 -- purchase ends without a trial: the merged wave's result cannot be
--- separated. A host that was a clutch, or took one in, is none any more.
+-- separated. A host that was a clutch, or took one in, is none any more, but
+-- units the Director bought keep it funded.
 local function take_mix(host,donor)
   if donor.mix_front and not host.mix_front then host.mix,host.mix_front=donor.mix,donor.mix_front end
-  host.clutch,host.buyer=nil,nil
+  host.clutch,host.buyer,host.funded=nil,nil,host.funded or donor.funded
 end
 
 -- Arrived at the staging point, or back at it to regroup as a reserve. A

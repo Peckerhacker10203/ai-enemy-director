@@ -466,6 +466,47 @@ do
   assert(called.phase=='holding','the clutch went alone on the answer from its old staging point')
   print('PASS an answer ends with what it was asked about: a breach call, a card that went, a clutch called to a wave')
 
+  -- Commit (5.2.7): both sectors are killing grounds, the north the less bad
+  -- one. A wave holds there to its deadline, or goes as a merge fills it, and
+  -- a go answer asked for before the losses sends it no earlier. The attacks
+  -- never stop: every wave goes.
+  local function grounds(at)
+    for sector,n in pairs{[contacts.sector({x=200,y=0})]=40,[contacts.sector({x=0,y=-200})]=30} do
+      base.book.deaths[sector]={count=n,tick=at,by_type={}}
+    end
+  end
+  for _,case in ipairs{'deadline','merge','answer'} do
+    ask_model()
+    if case~='answer' then grounds(1900) end
+    g=vanilla(5,0,7)
+    wave=gathered(g,2000)
+    arrive(g,2100)
+    assert(wave.phase=='holding' and wave.target.card.id==61,case..': the wave does not hold at the least-bad sector')
+    assert((storage.fed_link.pending['operation:wave:'..wave.id]~=nil)==(case=='answer'),case..': the question')
+    if case=='answer' then
+      grounds(2110)
+      answer('wave:'..wave.id,'wave:'..wave.id..':go:'..wave.target.sector,2120)
+    end
+    minute(2180)
+    complete(g,2190)
+    assert(wave.phase=='holding','an early go sent a small wave into a killing ground')
+    if case=='merge' then
+      local second=vanilla(5,0,5)
+      gathered(second,2200)
+      arrive(second,2300)
+      assert(wave.slots==12,'the waves did not merge')
+      minute(2360)
+      answer('wave:'..wave.id,'wave:'..wave.id..':go:'..wave.target.sector,2370)
+      minute(2420)
+    else
+      for tick=2240,wave.hold_deadline-60,60 do minute(tick) end
+      assert(wave.phase=='holding',case..': the wave went before its full size and its deadline')
+      minute(wave.hold_deadline)
+    end
+    assert(wave.phase=='dispatched' and wave.target.card.id==61,case..': the wave did not go at the least-bad sector')
+  end
+  print('PASS in commit mode a wave goes at its full size or deadline to the least-bad sector, not on an early answer')
+
   -- A lone clutch in the budget's pause renews its hold and goes on its answer
   -- when the pause ends within the reply's window: the one it got where it
   -- holds, and the one it follows to another sector.
@@ -667,6 +708,7 @@ do
   local trail=gathered(tg,due+120)
   assert(trail.march and trail.phase=='dispatched','the wave did not march the trail')
   assert(trail.slots==10 and #tg.members==10 and trail.mix=='flood','the trail wave did not take the waiting clutch')
+  assert(trail.funded and not a.funded,'a wave is funded exactly when it carries units of a clutch')
   assert(trail.mix_front==contacts.sector({x=200,y=0}),'the wave did not take the front the clutch was chosen for')
   for _,u in ipairs(tg.members) do assert(u.commandable.parent_group==tg) end
   assert(asked==2 and eggs()==2,'the trail wave\'s dispatch did not buy the next clutch')
@@ -784,6 +826,40 @@ do
     'a clutch in the pause marched the trail alone from its staging point')
 end
 print('PASS a clutch at its staging point holds in the pause whatever its card')
+
+-- A wave that carries units of a clutch is funded, so its hits start the
+-- budget's rest (control_spec): the clutch itself, the larger wave that takes it
+-- in, and both halves of one that splits. Its buyer is not.
+do
+  reset()
+  local ag=vanilla(5,0,5)
+  local a=gathered(ag,0)
+  arrive(ag,100)
+  local due=storage.fed_brood.assault_jobs[home.unit_number].due
+  for tick=60,due+60,60 do minute(tick) end
+  local clutch=clutch_waves()[1]
+  arrive(clutch.group,due+120)
+  assert(clutch.funded and not a.funded,'a clutch wave is not funded, or its buyer is')
+  waves.dissolve(a,'disabled')
+  local bg=vanilla(5,0,11)
+  local b=gathered(bg,due+200)
+  assert(not b.funded,'a vanilla wave is funded before the clutch joined it')
+  arrive(clutch.group,due+300)
+  arrive(bg,due+320)
+  assert(waves.state().records[b.id] and not waves.state().records[clutch.id] and b.funded,'the wave that took the clutch in is not funded')
+  reset{difficulty='nightmare',evolution=1}
+  local wg=vanilla(5,0,76,'big-biter')
+  local w=gathered(wg,0)
+  w.funded=true
+  arrive(wg,100)
+  local halves=0
+  for _,other in pairs(waves.state().records) do
+    assert(other.funded,'a half of a funded wave is not funded')
+    halves=halves+1
+  end
+  assert(halves==2,'the wave did not split')
+end
+print('PASS a wave with units of a clutch is funded through merge and split')
 
 -- T10 re-review (split-half edge): the half a buyer above 150 slots splits
 -- off in its purchase tick is the buyer; the clutch never meets it.

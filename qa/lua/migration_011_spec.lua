@@ -154,8 +154,9 @@ for _,e in ipairs(s.nests) do assert(e.used==nil and e.queue=='fresh' and e.note
 local ids={}
 for _,c in ipairs(base.book.cards) do ids[c.id]=true end
 assert(ids[90] and ids[96] and not ids[95],'per-nest notebooks did not merge into the base without defense cards')
--- Approach routes merge by target and side, connections by origin and survey
--- lists by their keys; the newest row of each identity is kept.
+-- Connections merge by origin and ore sites by their poles; the newest row of
+-- each identity is kept. The route lessons and supply checks of its raids do
+-- not come along.
 local book=base.book
 local function rows(list,field)
   local out={}
@@ -163,12 +164,9 @@ local function rows(list,field)
   table.sort(out)
   return table.concat(out,',')
 end
-local west_route
-for _,row in ipairs(book.routes or {}) do if row.side=='west' then west_route=row end end
-assert(#book.routes==2 and west_route.seen==1000,'approach routes did not merge by target and side')
 assert(rows(book.connections,'last')=='1000,900','connections did not merge by origin')
-assert(#book.industry.checks==1 and book.industry.checks[1].struck==1000,'survey checks did not merge by pole')
-assert(rows(book.industry.sites,'pole')=='6,7' and #book.industry.effects==1,'survey sites and effects did not merge')
+assert(rows(book.industry.sites,'pole')=='6,7','ore sites did not merge')
+assert(not book.routes and not book.industry.checks and not book.industry.effects,'a lesson of the raids was kept')
 assert(trip.deadline==4200 and trip.base==base.id,'the scout trip did not gain its deadline and base')
 assert(trip.field_notes.card==nil and trip.field_notes.cards[1]==carried and #trip.field_notes.defenses==0,
   'the scout lost its card')

@@ -226,7 +226,7 @@ do
     local old_a={cards={},defenses=dated(nil,1,70,0),visits=dated('v',1,8,0),radars={},alarms={},connections={},
       opening={seen=40,facility='old'},rising=true,pollution=3}
     local old_b={cards={},defenses=dated(nil,61,130,0),visits=dated('v',5,12,100),radars={},alarms={},connections={},
-      opening={seen=90,facility='new'},approved={seen=80,target=7},pollution=9}
+      opening={seen=90,facility='new'},pollution=9}
     for i=1,8 do old_a.cards[#old_a.cards+1]=card(100+i,40+i*10,50) end
     for i=1,8 do old_b.cards[#old_b.cards+1]=card(105+i,40+i*10+5,60) end
     -- The registry holds the later nest first; unit-number order still decides.
@@ -247,7 +247,6 @@ do
   assert(not nearest[113] and nearest[106].seen==60 and nearest[106].position.x==55,'an older copy replaced a newer card')
   assert(#book.defenses==128 and book.defenses[1].id==130 and book.defenses[128].id==3,'the newest defense sightings were not kept')
   assert(#book.visits==12 and book.visits[1].id=='v12' and book.visits[12].id=='v1','the newest visits were not kept')
-  assert(book.approved.target==7,'the newest tested approach was not kept')
   assert(s.nests[2].readings.rising and s.nests[2].readings.pollution==3 and s.nests[1].readings.pollution==9,
     'a nest lost its own readings')
   local snapshot={}

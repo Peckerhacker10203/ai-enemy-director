@@ -211,10 +211,16 @@ local function recon_party(spec,limit,rules)
   return recruits.recruit(spec.nest,limit,rules.garrison or (rules.reserve and 3 or 2))
 end
 
--- Missions saved before deadlines were planned keep the old fixed limit.
+-- Missions saved before deadlines were planned keep the old fixed limit. The
+-- supply check and the route test of a 0.20 save retired with the raids they
+-- served: one on its way goes on as a search of its place, or as a probe that
+-- has no card to look for there.
 function missions.migrate(s)
   for _,op in pairs(s and s.missions or {}) do
     if not op.deadline then op.deadline=op.started+3600 end
+    local v=op.spec
+    if v.kind=='survey' then v.kind,v.subject='search',nil
+    elseif v.route_side then v.route_side,v.contact_id=nil,nil end
   end
 end
 
@@ -274,12 +280,15 @@ local function finish(s,op,tick,outcome,reason)
   elseif reason=='carrier lost' or (reason=='mission deadline' and not at_home(op)) then
     intelligence.record_loss(s,op,tick)
   else funnel.count("recon_failed",1,kind) end
-  local book=op.spec.kind=='probe' and bases.book(s,op.nest)
-  local route=book and book.approved
-  local confirmed=route and op.field_notes and op.field_notes.approach and route.seen==op.field_notes.approach.seen
-    and route.target==op.spec.contact_id and route.target
+  -- A probe confirms its goal when it saw it (directives.outcome).
+  local confirmed
+  if kind=='probe' then
+    for _,card in ipairs(op.field_notes.cards) do
+      if card.id==op.spec.contact_id then confirmed=card.id end
+    end
+  end
   bridge.record(op.sector,outcome,tick,string.format('%s. %d committed. %s',op.spec.kind,op.cost,reason):sub(1,384),
-    nil,op.legacy_profile,op.id,op.spec.kind,confirmed or op.confirmed_supply_goal)
+    nil,op.legacy_profile,op.id,op.spec.kind,confirmed)
   if owned(op) then op.group.destroy() end
   release(op,tick)
   s.missions[op.id]=nil

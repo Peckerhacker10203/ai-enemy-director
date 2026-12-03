@@ -2,8 +2,8 @@
 -- main-bank credits for the follow-up of the probe it linked, only while that
 -- probe is out, at most 3,600 ticks, released when the probe ends.
 -- Reconnaissance itself never holds the bank, and with Mother Brain off nothing
--- is held. The plans are accepted as the planner accepts them: a route test or
--- a supply check with the mission it linked, by the model that chose it.
+-- is held. The plans are accepted as the planner accepts them: with the probe
+-- they linked, by the model that chose it (probe_spec plays the planner).
 package.path='mod/?.lua;'..package.path
 local d=require('campaign.directives')
 local area='nauvis/0,0'
@@ -21,7 +21,7 @@ local plan=brain.plan
 assert(plan.stage=='recon' and plan.goal==99,'the plan did not link its probe')
 assert(plan.reserve_floor==74,'the plan holds no main-bank credits for its follow-up: '..tostring(plan.reserve_floor))
 assert(plan.enforced_until==1901,'the hold does not last as long as the probe may be out: '..tostring(plan.enforced_until))
-print('PASS a Mother Brain route test holds credits for its follow-up')
+print('PASS a Mother Brain plan for a probe holds credits for its follow-up')
 
 -- A small bank holds half, so the rest stays free.
 storage.fed_director.credits=5
@@ -39,9 +39,6 @@ print('PASS the hold is half the bank at most six credits short of it')
 local long=link()
 d.accept(long,'test-route',1,100,area,mission(99,100000),'mother-brain','p1')
 assert(long.plan.enforced_until==3700,'the hold outlasted 3,600 ticks: '..tostring(long.plan.enforced_until))
-local survey=link()
-d.accept(survey,'verify-supply',1,100,area,mission(22,100000),'mother-brain','outage')
-assert(survey.plan.reserve_floor==74 and survey.plan.enforced_until==3700,'a supply check holds no credits or holds too long')
 print('PASS the hold ends 3,600 ticks after the plan at the latest')
 
 -- Released when its probe ends, whichever way it ends.
@@ -58,10 +55,6 @@ local lost=link()
 d.accept(lost,'test-route',1,100,area,mission(99,1900),'mother-brain','p1')
 d.outcome(lost,area,'probe','failure',140,'p1',99)
 assert(lost.plan==nil,'a lost probe left its plan and hold')
-local gone=link()
-d.accept(gone,'verify-supply',1,100,area,mission(22,1900),'mother-brain','outage')
-d.outcome(gone,area,'survey','success',140,'outage',22)
-assert(gone.plan.stage=='exploit' and gone.plan.reserve_floor==nil,'the returned survey did not release the hold')
 local late=link()
 d.accept(late,'test-route',1,100,area,mission(99,1900),'mother-brain','p1')
 d.refresh(late,1901,1,false)
@@ -79,8 +72,6 @@ for _,author in ipairs{'liquid','laya'} do
   d.accept(operations,'test-route',1,100,area,mission(99,1900),author,'p1')
   assert(operations.plan.stage=='recon' and operations.plan.reserve_floor==nil and operations.plan.enforced_until==nil,
     author..' reconnaissance held the main bank')
-  d.accept(operations,'verify-supply',1,100,area,mission(22,1900),author,'outage')
-  assert(operations.plan.reserve_floor==nil and operations.plan.enforced_until==nil,author..' supply check held the main bank')
 end
 local unlinked=link()
 d.accept(unlinked,'test-route',1,100,area,nil,'mother-brain','p1')

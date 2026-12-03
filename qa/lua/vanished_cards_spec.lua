@@ -62,7 +62,7 @@ local function search(card,at,build,change,kind)
   local u={type="unit",name="fed-scout-biter-1",surface=surface,force=enemy,unit_number=60,position=point(3),
     valid=true,active=true,prototype={vision_distance=40,speed=.3},health=15}
   local op={id=1,nest=n,origin=n.position,started=0,cost=1,scout=u,destination=n.position,group={valid=true,members={u}},
-    spec={source="intel",kind=kind or "search",nest=n,route_side='left',position=point(card.position.x),id="search:40:test",contact_id=card.id,seen=card.seen}}
+    spec={source="intel",kind=kind or "search",nest=n,position=point(card.position.x),id="search:40:test",contact_id=card.id,seen=card.seen}}
   intel.begin(s,op,50)
   local rules={difficulty='medium',alternate_route=true,experience=false}
   u.position=point(at)
@@ -113,14 +113,14 @@ do
     equal(has(book,7)==nil,missing,"the card gone from the notebook")
   end
 end
--- A probe of an approach judges the approach, not the building.
+-- So does a probe after a lost wave.
 do
   local book=scene()
   book.cards={card_of(7,80,10)}
   local trip,home=search(book.cards[1],60,nil,nil,'probe')
-  assert(not trip.field_notes.missing,"A probe found its goal missing")
+  equal(trip.field_notes.missing,7,"the card a probe found missing")
   home(200)
-  assert(has(book,7),"A probe dropped a card")
+  assert(not has(book,7),"A probe kept the card of a building that is gone")
 end
 print("PASS a scout looks at the spot of its goal before it takes the building for gone")
 

@@ -1,5 +1,4 @@
 local contacts=require('field.contact_map')
-local industry=require('field.industry_survey')
 local compatibility=require('compat.rules')
 local bases=require('field.bases')
 local brief={}
@@ -56,15 +55,6 @@ function brief.for_nest(book,tick,enabled)
   local function fresh(seen)
     return seen and seen<=tick and tick-seen<=9600
   end
-  local failed
-  for _,route in ipairs(book.routes or {}) do
-    if route.failures>=2 and fresh(route.seen) then
-      failed=route
-      lines[#lines+1]=string.format('At tick %d, %d failed trips on the %s approach to goal %d.',
-        route.seen,route.failures,route.side,route.target)
-      break
-    end
-  end
   for _,connection in ipairs(book.connections or {}) do
     if connection.count>=2 and fresh(connection.last) then
       lines[#lines+1]=string.format('Alarm from nest %d preceded a locally seen departure %d times; last tick %d.',
@@ -78,16 +68,6 @@ function brief.for_nest(book,tick,enabled)
       break
     end
   end
-  if failed then
-    for _,route in ipairs(book.routes) do
-      if route.target==failed.target and route.failures==0 and route.side~=failed.side and fresh(route.seen) then
-        table.insert(lines,2,string.format('Counterexample at tick %d: successful %s approach to the same goal.',route.seen,route.side))
-        break
-      end
-    end
-  end
-  local effect=industry.brief(book,tick)
-  if effect then table.insert(lines,1,effect) end
   return lines
 end
 

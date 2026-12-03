@@ -44,14 +44,6 @@ static class Checks
                 "positive repair reports can teach a breach lesson");
             Check(!AfterAction.Options(seen with { Summary = "Inconclusive trial: railgun damage source unclear" }).Contains("space-approach"),
                 "inconclusive observations cannot teach a spacing lesson");
-            var survey=seen with { Mission="survey",Outcome="success",Summary="survey. 1 committed. Returned industry survey: working" };
-            var outage=survey with { Tick=200,Summary="survey. 1 committed. Returned industry survey: interrupted" };
-            Check(AfterAction.Options(survey).Contains("compare-supply-sites") && !AfterAction.Options(survey).Contains("confirm-contact")
-                && AfterAction.Options(outage).Contains("recheck-outage")
-                && !AfterAction.Options(survey with {Summary="survey. 1 committed. Returned industry survey: unknown"}).Contains("recheck-outage"),
-                "a scout returning home cannot by itself establish a power outage");
-            var power=SectorCard.Empty.Observe(survey).Observe(outage).Observe(outage with {Tick=205}).Describe("east");
-            Check(power.Contains("machine working") && power.Contains("machine interrupted"),"preserve both observed supply effects across successful scout returns");
             Memory(path);
             using (var evidence = new BrainService(Path.Combine(path,"attribution")))
             {

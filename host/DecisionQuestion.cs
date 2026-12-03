@@ -9,7 +9,7 @@ internal static class DecisionQuestion
 
     // A menu with a coordinated operation, a wave or reconnaissance (spec 5.9.3) is an operation,
     // never an industry comparison.
-    private static readonly string[] OperationPrefixes = ["joint:", "mass:", "wave:", "scout:", "trail:", "escort:", "relay:", "search:", "probe:", "survey:"];
+    private static readonly string[] OperationPrefixes = ["joint:", "mass:", "wave:", "scout:", "trail:", "escort:", "relay:", "search:", "probe:"];
 
     internal static string For(bool tactical, string state, IReadOnlyDictionary<string, string> options)
     {

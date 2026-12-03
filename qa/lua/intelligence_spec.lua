@@ -247,57 +247,6 @@ unit.position=a.position
 assert(intel.step(s,sweep,unit,601,true).outcome=='success' and targeted(s,a,602,79))
 kettle.valid=false
 
--- Known approaches are attached to observed targets, as a 0.20 save holds them
--- from its raids: two failures on one side call for another one, one failure and
--- unobserved wall edits do not.
-s=state()
-local goal=entity(81,'mining-drill',point(75))
-local obstruction=entity(82,'wall',point(58))
-local function route(side,x,y,tick,failures,shape)
-  return {target=goal.unit_number,name=goal.name,kind=goal.type,goal=point(goal.position.x,goal.position.y),
-    position=point(x,y),side=side,shape=shape,seen=tick,failures=failures}
-end
-local function wall_at(p) return obstruction.name..'@'..p.x..','..p.y end
-local blocked=route('west',58,0,8450,1,wall_at(obstruction.position))
-bases.book(s,a).routes={blocked,route('south',75,13,8300,0,'')}
-assert(not proposal(s,a,8452,'probe'),'one loss called for another approach')
-blocked.failures,blocked.seen=2,8700
-local unlearned={reserve=true,alternate_route=true,difficulty='nightmare',experience=false}
-for _,v in ipairs(intel.propose(s,a,8701,unlearned)) do assert(v.kind~='probe','probe offered with learning disabled') end
-local alternate=assert(proposal(s,a,8702,'probe'),'known second approach not offered after independent losses')
-assert(distance(alternate.position,point(75,13))<1,'unobserved route invented')
-obstruction.valid=false
-local probe=start(s,a,alternate,8720)
-unit.position=alternate.position
-assert(intel.step(s,probe,unit,8860,true).position)
-unit.position=a.position
-assert(intel.step(s,probe,unit,9000,true).outcome=='success')
-local tested=assert(bases.book(s,a).approved,'the tested alternative was not filed')
-assert(distance(tested.position,alternate.position)<1,'the base forgot the physically tested alternate waypoint')
-goal.valid=false
-
--- A fresh look at the very same blocked approach can contradict a route lesson.
-s=state()
-goal=entity(83,'mining-drill',point(-65))
-obstruction=entity(84,'wall',point(-46))
-bases.book(s,a).routes={route('east',-46,0,9350,2,wall_at(obstruction.position))}
-local unrelated=entity(85,'wall',point(25,-22))
-unrelated.valid=false
-intel.observe(s,a,9400)
-assert(not proposal(s,a,9401,'probe'),'unrelated wall changed the diagnosis')
-obstruction.valid=false
-assert(not proposal(s,a,9402,'probe'),'hidden demolition changed Nest knowledge')
-local look=assert(proposal(s,a,9402,'scout'))
-local investigator=start(s,a,look,9402)
-unit.position=look.position
-assert(intel.step(s,investigator,unit,9510,true).position)
-assert(not proposal(s,a,9511,'probe'),'unreturned scout prematurely overturned a route lesson')
-unit.position=a.position
-assert(intel.step(s,investigator,unit,9600,true).outcome=='success')
-local changed=assert(proposal(s,a,9601,'probe'),'returned scout failed to reopen a changed approach')
-assert(distance(changed.position,point(-46))<1)
-goal.valid=false
-
 -- A remote alarm is evidence only after a courier arrives, and a departure must
 -- be visible. Losing sight of an idle vehicle gives no positive departure.
 s=state()
@@ -325,4 +274,4 @@ for i=1,3 do
   assert(not proposal(quiet,a,13001+i*400,'relay'),'learning-disabled nest sent a correlation alarm')
 end
 settings=nil
-print('PASS radar decoys, real pollution samples, distinguishing failed approaches, bounded measured two-front reactions')
+print('PASS radar decoys, real pollution samples, bounded measured two-front reactions')

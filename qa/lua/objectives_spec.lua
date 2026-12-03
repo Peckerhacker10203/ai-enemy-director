@@ -61,6 +61,20 @@ local grid=obs.grid(nest,radar.position)
 assert(grid[3]:sub(2,2)=='#' and grid[3]:sub(3,3)=='G' and grid[3]:sub(4,4)=='T')
 local distant_grid=obs.grid(nest,distant.position)
 assert(distant_grid[3]:sub(4,4)=='!' and distant_grid[1]=='?????')
+-- What a member of a commanded wave hits is in the wave's notes: only their
+-- delivery brings it home (5.7.1), also for a unit born at a nest.
+do
+  local before=#cards
+  distant,scout.position=entity(50,'electric-pole',100),{x=100,y=0}
+  local pack={valid=true,unique_id=70}
+  scout.unit_number,scout.commandable.parent_group=7,pack
+  storage.fed_waves={records={[70]={id=70,group=pack,members={[7]=1}}},groups={}}
+  report(500)
+  for _,card in ipairs(cards) do assert(card.id~=50,'a hit of a wave member reached the base at once') end
+  scout.commandable.parent_group=nil
+  report(500)
+  assert(cards[1].id==50 and #cards==before,'a hit of a free unit was not reported')
+end
 -- Drive the real planner in two save branches. An old save might hold a
 -- now-invalid remote LuaEntity: migrating must not even access that handle.
 local planner=require('campaign.operation_planner')

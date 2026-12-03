@@ -411,26 +411,7 @@ do
     "An unobserved risk ranked as the safest")
   assert(contacts.rank_sighting({id=2,risk=3,purpose_rank=0,distance=900},{id=1,purpose_rank=5,distance=1}))
 end
--- A survey delivers everything else it saw. The goal follows its own rule.
-do
-  local s,u,op=fixture()
-  local goal=building("assembling-machine",48,10,1)
-  local other=building("assembling-machine",48,-10,1)
-  local guard=gun(40,-20)
-  op.spec={source="intel",nest=n,kind="survey",position=point(48),id="survey:40:test",label="test",limit=1,
-    contact_id=goal.unit_number,seen=0,subject={id=goal.unit_number,name=goal.name,force_index=1,
-    position=point(48,10),pole=1,struck=0}}
-  intel.begin(s,op,0)
-  u.position=point(48)
-  step(s,op,u,60,true)
-  assert(op.field_notes.stage=="home" and #op.field_notes.cards==2)
-  u.position=point(0)
-  assert(step(s,op,u,120,true).outcome=="success")
-  local book=require("field.bases").book(s,s.nests[1].nest)
-  assert(#book.cards==1 and book.cards[1].id==other.unit_number,"A survey lost its other sightings")
-  assert(#book.defenses==1 and book.defenses[1].id==guard.unit_number,"A survey lost its defense sightings")
-end
-print("PASS fresh cards, observed risk first, no defense cards from hits, full survey delivery, two missions")
+print("PASS fresh cards, observed risk first, no defense cards from hits, two missions")
 
 -- Field notes from 0.11 carried one card. The migration converts them once.
 do

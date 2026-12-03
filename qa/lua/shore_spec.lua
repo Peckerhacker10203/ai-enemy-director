@@ -165,12 +165,11 @@ do
   assert(counted==1 and #book.cards==1 and not book.water,"Water out of view was noted")
 end
 -- Every other scouting party notes it as well.
-for _,kind in ipairs{'scout','search','probe','survey'} do
+for _,kind in ipairs{'scout','search','probe'} do
   local book=scene(function(p) return p.x>=30 and p.x<34 end)
   solid=function() return false end
   local e=plant(70,0)
-  local op,u=leave(kind,{position=point(45),contact_id=kind~='scout' and e.unit_number or nil,seen=0,route_side='left',
-    subject={id=e.unit_number,name=e.name,force_index=1,position=e.position,pole=1,struck=0}})
+  local op,u=leave(kind,{position=point(45),contact_id=kind~='scout' and e.unit_number or nil,seen=0})
   reach(op,u,61)
   home(op,u,200)
   equal(sectors(book.water),sector(70,0),"the sectors a "..kind.." reported")
