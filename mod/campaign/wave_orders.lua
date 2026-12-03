@@ -109,6 +109,9 @@ function orders.withdraw(wave,to)
   return steps
 end
 
+-- The distance from the group's centre to the end of its walk.
+function orders.left(wave) return dist(wave.group.position,wave.steps[#wave.steps].destination) end
+
 -- A walk that ends in an attack: the go_to legs of a walk to the point, the
 -- last replaced by attack_area there with the radius and distraction.
 function orders.strike(wave,to,radius,distraction)

@@ -73,6 +73,8 @@ local HOLD_TICKS={easy=1800,medium=3600,hard=5400,nightmare=7200}
 local REGROUP_TICKS=1200
 -- No completed order for 18,000 ticks makes a wave stale even while it fights.
 local STALE_CEILING=18000
+-- A wave on its way home came nearer when it gained 16 tiles.
+local HOME_GAIN=16
 -- A wave tries at most three targets for a staging point (5.2.5), and stages
 -- again at most twice for one target.
 local STAGING_TARGETS,RESTAGES=3,2
@@ -227,7 +229,8 @@ end
 
 -- The wave walks home in legs without fighting, so it leaves the fight it is
 -- in and its notes arrive (ruling N-2), or is dissolved in place when no home
--- is in reach. A trail march, a breach or a chain ends either way.
+-- is in reach. A trail march, a breach or a chain ends either way. wave.left
+-- is the distance to its home at the last look.
 local function walk_home(wave,tick)
   wave.march,wave.breach=nil,nil
   end_chain(wave,'home')
@@ -235,6 +238,7 @@ local function walk_home(wave,tick)
   if not tile then return waves.dissolve(wave,'home_unreachable') end
   wave.phase='home'
   wave.steps,wave.step=orders.walk(wave,tile,'none'),1
+  wave.left=orders.left(wave)
   waves.advance(wave,tick)
 end
 
@@ -965,12 +969,18 @@ local function check(wave,tick)
   -- Inside one attack_area the group passes through moving between targets,
   -- so a seen fight refreshes this quiet clock. No completed order for
   -- 18,000 ticks makes a wave stale in any state. Only a completion resets
-  -- the count, so a wave stale twice in a row had none in between.
+  -- the count, so a wave stale twice in a row had none in between. A stale
+  -- walk home gets its leg again while it comes nearer; else it ends in place.
   local quiet=math.max(wave.completed,wave.stale_tick or wave.completed)
   if (g.state==defines.group_state.finished and not g.command) or tick-math.max(quiet,wave.fought or quiet)>=STALE
       or tick-quiet>=STALE_CEILING then
     wave.stale,wave.stale_tick=wave.stale+1,tick
-    if wave.phase=='home' then return waves.dissolve(wave,'home_unreachable') end
+    if wave.phase=='home' then
+      local left=orders.left(wave)
+      if left>wave.left-HOME_GAIN then return waves.dissolve(wave,'home_unreachable') end
+      wave.left=left
+      return waves.advance(wave,tick)
+    end
     if wave.stale>=STALE_LIMIT then return waves.release(wave,'stale') end
     return proceed(wave,tick)
   end

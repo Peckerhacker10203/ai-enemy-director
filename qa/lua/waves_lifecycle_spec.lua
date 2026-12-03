@@ -363,6 +363,28 @@ do
 end
 print('PASS a released wave walks home and dissolves there, or in place when home is out of reach')
 
+-- A walk home under way for 3,600 ticks goes on while the wave came at least 16
+-- tiles nearer to its home since the last verdict; else its home is out of reach.
+do
+  local s=fresh()
+  local g=group(44)
+  rawset(g,'position',{x=153,y=0})
+  local wave=waves.register(g,1,0)
+  waves.release(wave,'stale')
+  local function waits(to,tick)
+    rawset(g,'position',{x=to,y=0})
+    for t=tick-3585,tick,15 do waves.poll(t,{}) end
+  end
+  waits(137,3600)
+  local orders=g.orders
+  assert(s.records[44] and orders==2 and g.command.destination.x==53,'a wave on its way home was dissolved, or not sent on')
+  waits(121,7200)
+  assert(s.records[44] and g.orders==3 and s.released.home_unreachable==nil,'a wave that came nearer again was dissolved')
+  waits(106,10800)
+  assert(not g.valid and s.released.home_unreachable==1,'a wave that came no nearer still walks')
+end
+print('PASS a slow walk home goes on while it comes nearer')
+
 -- Something else destroys the group of a living wave (a script of another
 -- mod). 2.0 reports every member as removed from a group that is invalid by
 -- then, 2.1 none (engine-calls, ends): the wave is at its end (done) on both,
