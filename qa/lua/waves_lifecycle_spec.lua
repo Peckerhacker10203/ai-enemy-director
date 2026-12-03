@@ -20,7 +20,7 @@ prototypes={entity={},mod_data={['fed-roles']={data={units={
   ['small-biter']={slots=1},['fed-tank-biter-3']={slots=3},['fed-swarm-biter-1']={slots=0.5}}}}}}
 local surface={name='nauvis',index=1,peaceful_mode=false}
 surface.find_non_colliding_position=function(_,p) return {x=p.x+3,y=p.y} end
-game={tick=0,forces={enemy={name='enemy'}},surfaces={nauvis=surface}}
+game={tick=0,forces={enemy={name='enemy'}},surfaces={nauvis=surface},map_settings={unit_group={max_unit_group_size=200}}}
 local enemy=game.forces.enemy
 local nest={valid=true,name='biter-spawner',type='unit-spawner',unit_number=1,active=true,force=enemy,surface=surface,
   position={x=50,y=0}}
