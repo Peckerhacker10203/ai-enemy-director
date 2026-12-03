@@ -224,6 +224,16 @@ local function past_staging(wave,corridor)
   return false
 end
 
+-- The wave's current step for a group that takes it over on the way: the
+-- compound dispatch without the walk to the staging point behind it.
+function orders.take_over(wave)
+  local step=wave.steps[wave.step]
+  if step.type~='compound' or not past_staging(wave,wave.corridor) then return end
+  local commands={}
+  for i=2,#step.commands do commands[i-1]=step.commands[i] end
+  wave.steps[wave.step]={type='compound',commands=commands,plan=true}
+end
+
 -- A re-plan (5.2.14 point 6) of a wave on an attack plan, whatever its
 -- kind: it takes its own corridor worked out again as it counts the turrets
 -- now. Returns the focus steps that replace its plan from the given step

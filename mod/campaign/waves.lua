@@ -27,7 +27,8 @@
 --   wave.slots count both groups. The wave's orders go to the front; the
 --   support group gets its own from the chain. A wave that regroups, goes
 --   home or dissolves ends its chain first, and when the front is gone the
---   support group goes on as the wave's group, under the same record: it
+--   support group goes on as the wave's group, under the same record: with
+--   more than half the slots the wave left with on its current step, else it
 --   regroups, or without a staging point walks home.
 -- * Release = dissolve: a released wave walks home to its base's nearest
 --   living member nest and is destroyed there; with home out of reach, or when
@@ -811,10 +812,13 @@ local function regroup(wave,tick)
 end
 
 -- Settles the wave's members: an invalid group or no tracked member left ends
--- the record, under 1 slot the wave dissolves, and a chain whose front is
--- gone falls back. True while the wave goes on with its order.
+-- the record, under 1 slot the wave dissolves. A chain whose front is gone
+-- counts as one wave (5.6): with more than half the slots it left with the
+-- support group takes over the current step, else the wave falls back. A
+-- front whose support group is gone waits no longer for it. True while the
+-- wave goes on with its order.
 local function settle(wave,tick)
-  local fell=wave.support and chain.settle(waves.state(),wave)
+  local whole=wave.support and chain.settle(waves.state(),wave)
   if not wave.group.valid then
     if next(wave.members)==nil then waves.dead(wave,tick) else vanish(wave,tick) end
     return false
@@ -830,10 +834,13 @@ local function settle(wave,tick)
     waves.dissolve(wave,'small')
     return false
   end
-  if fell then
+  if whole and wave.slots<=whole/2 then
     if wave.staging then regroup(wave,tick) else walk_home(wave,tick) end
     return false
   end
+  local skipped=not wave.support and chain.skip_head(wave)
+  if whole then orders.take_over(wave) end
+  if whole or skipped then waves.advance(wave,tick) end
   return true
 end
 

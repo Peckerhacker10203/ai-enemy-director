@@ -38,11 +38,13 @@
 --   it (at least 15). A failed order is given again after the stop.
 -- * The end. When the wave regroups or goes home the support group's units
 --   join the front again, and the wave walks as one group. When the front
---   dies the support group becomes the wave's group and regroups (waves).
---   A wave dissolved in place unlinks both. set_autonomous() is never used.
+--   dies the support group becomes the wave's group: it goes on with the
+--   wave's step or regroups (waves). A wave dissolved in place unlinks both.
+--   set_autonomous() is never used.
 --
--- Shapes: wave.support={id=unique_id, group=, from=where the front last
--- left for an attack, step=the last order given (a wave_orders step with aim=the point it was worked out for; nil
+-- Shapes: wave.support={id=unique_id, group=, slots=the wave's slots when it
+-- split, from=where the front last left for an attack, step=the last order
+-- given (a wave_orders step with aim=the point it was worked out for; nil
 -- once it failed), issued=its command's type, order_tick=, followed=the last
 -- follow step's tick, failed=the tick an order last failed, or nil}. A step
 -- of the wave with head=true is a stop of the head start.
@@ -241,7 +243,7 @@ function chain.split(s,wave,tick)
   end
   if chains>=chain.limit then return end
   local group=game.surfaces.nauvis.create_unit_group{position=wave.group.position,force=wave.group.force}
-  wave.support={id=group.unique_id,group=group,from=place(wave.group)}
+  wave.support={id=group.unique_id,group=group,slots=wave.slots,from=place(wave.group)}
   s.groups[wave.support.id]=wave.id
   transfer(wave,ranged,group)
   chain.follow(s,wave,tick)
@@ -281,6 +283,14 @@ function chain.depart(s,wave,tick)
   end
   head_start(wave)
   return formed~=nil
+end
+
+-- The front no longer waits for a support group: the stops of its head start
+-- that are left are skipped. True when one was.
+function chain.skip_head(wave)
+  local first=wave.step
+  while wave.steps[wave.step] and wave.steps[wave.step].head do wave.step=wave.step+1 end
+  return wave.step>first
 end
 
 -- A follow step: the support group gets the order that follows the front
@@ -337,20 +347,19 @@ end
 
 -- Each check of the wave: a support group without members ends the chain.
 -- When the front is gone, the support group becomes the wave's group under
--- the same record, and true is returned: the caller makes the wave fall
--- back.
+-- the same record, and the slots the wave had when it split are returned:
+-- the caller gives the wave its order.
 function chain.settle(s,wave)
   local support,front=wave.support,wave.group
   if #units_in(wave,support.group)==0 then
-    chain.finish(s,wave,'dissolved')
-    return false
+    return chain.finish(s,wave,'dissolved')
   end
-  if #units_in(wave,front)>0 then return false end
+  if #units_in(wave,front)>0 then return end
   wave.group,wave.support=support.group,nil
   wave.registration=script.register_on_object_destroyed(support.group)
   s.registrations[wave.registration]=wave.id
   if front.valid then front.destroy() end
-  return true
+  return support.slots
 end
 
 return chain

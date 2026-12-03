@@ -849,9 +849,89 @@ do
 end
 print('PASS the support group\'s damage counts in the estimate, and in the repair rate once it fires')
 
--- The front dies: the support group is the wave now. It goes back to the
--- staging point without fighting and holds there as a reserve; the record
--- keeps its id, and nothing of the old front reaches it any more.
+-- The front dies while more than half the slots the wave left with live: the
+-- support group is the wave now and goes on with its current step.
+do
+  local wave,g,support=marching(false,1,11,0)
+  move(g,188)
+  move(support,177)
+  g.state=G.attacking_target
+  field(420)
+  local registered_as,outcomes=wave.registration,waves.status().cycle.outcomes.regrouped
+  die(g.members[1],430)
+  waves.poll(435,{})
+  assert(wave.group==support and not wave.support and wave.slots==11 and wave.phase=='dispatched','one dead biter turned eleven spitters back')
+  assert(waves.state().records[wave.id]==wave and wave.registration~=registered_as and not g.valid)
+  assert(support.command.type==C.attack_area and at(support.command,wave.steps[wave.step].destination.x)
+    and waves.status().cycle.outcomes.regrouped==outcomes,'the support group did not take the wave\'s step')
+  -- Its completions are the wave's now, and its further losses regroup it.
+  local step=wave.step
+  complete(support,500)
+  assert(wave.step==step+1 or wave.phase=='home','the taken step did not go on')
+end
+-- The turret the front attacked is the support group's focus.
+do
+  local wave,g,support=marching(true,1,11,0)
+  die(g.members[1],430)
+  waves.poll(435,{})
+  assert(wave.phase=='dispatched' and wave.focus and wave.focus.id==10 and support.command.target==live[10],'the focused turret was dropped')
+end
+-- The compound dispatch goes on without the walk back to a staging point that
+-- lies behind, and the other half of a split wave keeps its own.
+for _,behind in ipairs{true,false} do
+  reset()
+  book({{id=50,name='assembling-machine-1',kind='assembling-machine',position={x=200,y=0},seen=0,purpose_rank=3}})
+  local g=mixed(5,0,1,11,0)
+  local wave=gathered(g,0)
+  arrive(g,300)
+  local support,compound=wave.support.group,wave.steps[wave.step]
+  assert(compound.type=='compound' and #compound.commands==2)
+  -- The staging point at 200,60 lies behind the support group, or ahead.
+  local corner,goal={x=200,y=60},{x=300,y=60}
+  wave.corridor={staging=corner,path={wave.staging,corner,goal}}
+  if behind then move(support,220,60) else move(support,200,5) end
+  die(g.members[1],430)
+  waves.poll(435,{})
+  local c=support.command
+  assert(c.type==C.compound and #c.commands==(behind and 1 or 2) and c.commands[#c.commands].type==C.attack_area,'the dispatch taken over walks back to the staging point')
+  assert(#compound.commands==2 and wave.steps[wave.step].plan,'the shared step was changed')
+end
+-- Half the slots or less: it falls back. Either way nobody waits for a group
+-- that is gone: the head start ends with the front or the support group.
+do
+  local wave,g,support=marching(false,6,6,0)
+  for _,u in ipairs{table.unpack(g.members)} do die(u,400) end
+  waves.poll(405,{})
+  assert(wave.phase=='regrouping' and wave.group==support,'half the slots did not fall back')
+  wave,g,support=marching(false,5,7,0)
+  for _,u in ipairs{table.unpack(g.members)} do die(u,400) end
+  waves.poll(405,{})
+  assert(wave.phase=='dispatched' and wave.group==support)
+  -- Without a staging point it goes home.
+  wave=departed(30,'hole',{{'biter',1,4},{'spitter',1,4}})
+  for _,u in ipairs{table.unpack(wave.group.members)} do die(u,20) end
+  waves.poll(30,{})
+  assert(wave.phase=='home','half the slots went on in the breach')
+  wave,g=departed(120,'area',{{'biter',4,8},{'artillery',4,4}})
+  waves.poll(30,{})
+  assert(g.command.type==C.stop and wave.step==1,'the head start ended with both groups there')
+  for _,front in ipairs{true,false} do
+    wave,g=departed(120,'area',{{'biter',4,front and 1 or 8},{'artillery',4,4}})
+    support=wave.support.group
+    assert(g.command.type==C.stop)
+    local steps=#wave.steps
+    for _,u in ipairs{table.unpack(front and g.members or support.members)} do die(u,20) end
+    local orders=#wave.group.log
+    waves.poll(30,{})
+    assert(not wave.support and wave.group==(front and support or g) and wave.group.command.type==C.attack_area,'the head start went on alone')
+    assert(wave.step==steps and (front or #g.log==orders+1))
+  end
+end
+print('PASS when the front dies the support group goes on with the wave\'s step while more than half its slots live')
+
+-- The front dies and at most half the slots live: the support group goes
+-- back to the staging point without fighting and holds there as a reserve;
+-- the record keeps its id, and nothing of the old front reaches it any more.
 do
   local wave,g,support=marching()
   move(g,185)
