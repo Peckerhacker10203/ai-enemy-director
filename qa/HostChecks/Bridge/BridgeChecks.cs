@@ -197,6 +197,9 @@ internal static class BridgeChecks
         rig.Models.Hold = release.Task;
         long tick = 100;
         for (int i = 1; i <= 16; i++) rig.Game.Question("operation", $"g{i}", $"r{i}", tick++);
+        // A question the bridge replaces before its task has started never reaches a model, so the replacement
+        // below counts as the 17th only once all 16 are with the models.
+        await rig.AskedAsync(16);
         rig.Game.Question("operation", "g17", "r17", tick++);
         await rig.LogLinesAsync(" decision metric .* role=operation result=capacity ", 1);
         rig.Game.Question("operation", "g1", "r1b", tick++, generation: 2);
