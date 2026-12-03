@@ -169,7 +169,8 @@ local function reset(o)
   asked=0
   -- The cases take the default composition with the operation model off,
   -- unless they ask it (wave_questions_spec covers the questions).
-  storage.fed_link.roles.operation=o.model and 'ready' or 'off'
+  -- No plan question either (plan_questions_spec).
+  storage.fed_link.roles.operation,storage.fed_link.roles.tactic=o.model and 'ready' or 'off','off'
   storage.fed_link.pending,storage.fed_questions=nil,nil
   storage.fed_link.pending={}
 end

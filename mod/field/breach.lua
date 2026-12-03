@@ -37,10 +37,15 @@
 --   from where the wave came from (a called wave: where the call found it;
 --   the witness: its staging point, else where it gathered) through the
 --   breach. A wave attacks each turret once, so its widening ends.
--- * The witness takes its move (Task 34 asks the model for it), one of
---   breach:widen-left, breach:widen-right, breach:push or breach:hold (a
---   hold renews its finite stops while the breach is younger than 3,600
---   ticks); an unknown move takes the default. Default: push with at least
+-- * The witness takes its move, one of breach:widen-left,
+--   breach:widen-right, breach:push or breach:hold (a hold renews its finite
+--   stops while the breach is younger than 3,600 ticks). The field model is
+--   asked for it as the breach opens (wave_decisions); the called waves do
+--   not wait for the reply, and the witness takes its move once it is
+--   decided. A witness not dispatched yet is not offered to hold: it holds
+--   at its staging point by its own hold deadline, and a breach order would
+--   dispatch it. An unknown move, and a side with no standing turret left
+--   that no other wave took, take the default. Default: push with at least
 --   half its dispatch slots, else widen toward the side with fewer seen
 --   turrets, among the sides that have any (ties to the left); with no seen
 --   turret on either side it pushes.
@@ -56,7 +61,8 @@
 --
 -- Shapes: entry = {id, position, tick, type, wave=witness id, base,
 -- turrets={sighting}, near={[turret id]=true}, waves=n sent,
--- assigned={[turret id]=true}, called=tick}; a filed breach is {position,
+-- assigned={[turret id]=true}, called=tick, question="open"|"decided" when
+-- the witness was asked}; a filed breach is {position,
 -- tick, type, near}; wave.breach = {entry=id, point, from, tick,
 -- done={[turret id]=true}, pushed, holding}; an order is
 -- {kind="widen"|"wait"|"push"|"hold", position}.
@@ -174,9 +180,10 @@ local function seen_near(wave,p)
   return by_distance(list,p)
 end
 
+-- An entry leaves the queue once old, with its question decided.
 local function prune(st,tick)
   for i=#st.queue,1,-1 do
-    if tick-st.queue[i].tick>=OPEN then table.remove(st.queue,i) end
+    if tick-st.queue[i].tick>=OPEN and st.queue[i].question~='open' then table.remove(st.queue,i) end
   end
 end
 
@@ -305,15 +312,28 @@ function breach.default(wave,entry)
 end
 
 -- The witness's moves for the breach question: widening only toward a
--- side with a seen turret.
+-- side with a seen turret, holding only once dispatched.
 function breach.moves(wave,entry)
   local left,right=sides(wave,entry)
   local ids={}
   if left>0 then ids[#ids+1]='breach:widen-left' end
   if right>0 then ids[#ids+1]='breach:widen-right' end
   ids[#ids+1]='breach:push'
-  ids[#ids+1]='breach:hold'
+  if wave.sent then ids[#ids+1]='breach:hold' end
   return ids
+end
+
+-- The label of a move: the seen turrets on its side, or the slots the
+-- witness has left of its dispatch.
+function breach.label(wave,entry,id)
+  local move=MOVES[id]
+  if move=='left' or move=='right' then
+    local left,right=sides(wave,entry)
+    local n=move=='left' and left or right
+    return string.format('Widen the breach to the %s, where %d seen turret%s',move,n,n==1 and ' stands' or 's stand')
+  end
+  local slots=math.floor(wave.slots)..(wave.dispatch_slots and ' of '..math.floor(wave.dispatch_slots) or '')..' slots'
+  return (move=='push' and 'Push through the breach with ' or 'Hold outside the breach with ')..slots
 end
 
 -- The wave learns the told turrets: the newer sighting per turret, and a
@@ -410,28 +430,38 @@ end
 
 local HOLD={kind='hold'}
 
--- The wave's first breach order: the first standing turret in its widen
--- order not yet taken by another wave of the entry (on the side, when one
--- is named); with none left while a seen turret stands, it waits at the
+-- The first standing turret in the wave's widen order not yet taken by
+-- another wave of the entry (on the side, when one is named); nil when none.
+local function free(wave,entry,which)
+  local b=wave.breach
+  for _,t in ipairs(widen_order(wave,b)) do
+    if not entry.assigned[t.id] and (not which or side(b.from,b.point,t.position)==which) then return t end
+  end
+end
+
+-- The wave's first breach order: the first free turret (on the side, when
+-- one is named); with none left while a seen turret stands, it waits at the
 -- breach; else the push.
 local function aim(wave,entry,which)
   local b=wave.breach
-  for _,t in ipairs(widen_order(wave,b)) do
-    if not entry.assigned[t.id] and (not which or side(b.from,b.point,t.position)==which) then
-      b.done[t.id]=true
-      entry.assigned[t.id]=true
-      return {kind='widen',position=point(t.position)}
-    end
+  local t=free(wave,entry,which)
+  if t then
+    b.done[t.id]=true
+    entry.assigned[t.id]=true
+    return {kind='widen',position=point(t.position)}
   end
   if standing(wave,b)[1] then return {kind='wait',position=point(b.point)} end
   return push(wave)
 end
 
--- The witness's order for its move (a breach menu id); an unknown move
--- takes the default.
+-- The witness's order for its move (a breach menu id); an unknown move,
+-- and a side with no free turret left, take the default.
 function breach.order(wave,entry,move,tick)
-  local kind=MOVES[move] or MOVES['breach:'..breach.default(wave,entry)]
+  local kind=MOVES[move]
   begin(wave,entry,wave.staging or wave.origin,tick)
+  if not kind or ((kind=='left' or kind=='right') and not free(wave,entry,kind)) then
+    kind=MOVES['breach:'..breach.default(wave,entry)]
+  end
   if kind=='push' then return push(wave) end
   if kind=='hold' then
     wave.breach.holding=true
@@ -473,37 +503,56 @@ function breach.next(s,wave,tick)
   return push(wave)
 end
 
-local function callable(wave,tick)
+-- The wave can take a breach order now: on its way to or at its staging
+-- point or out at a target, and not redirected within 1,800 ticks.
+function breach.callable(wave,tick)
   return wave.group.valid and CALLED[wave.phase] and not wave.release_due and not wave.clutch and not wave.reserve
     and next(wave.members)~=nil and not (wave.redirected and tick-wave.redirected<WAVE_COOLDOWN)
 end
 
--- Processes the next queue entry not yet called, at most one per 60 ticks:
--- the witness takes its move, and the called waves their orders. Returns
--- the orders as {wave=, order=} in that sequence. An entry the witness's
--- base book shows closed calls nobody.
-function breach.update(s,tick,rules)
+-- The witnesses that were asked take their move once it is decided. Then
+-- the next queue entry not yet called is processed, at most one per 60
+-- ticks: its witness takes its move unless it was asked, and the called
+-- waves their orders. Returns the orders as {wave=, order=} in that
+-- sequence. decide(wave, entry, tick) (wave_decisions) gives a witness's
+-- move, nil for the default, and true as its second value while the reply
+-- may come. An entry the witness's base book shows closed calls nobody, and
+-- one that is old or rebuilt takes no witness either.
+function breach.update(s,tick,rules,decide)
   local st=breach.state()
+  local records=storage.fed_waves and storage.fed_waves.records or {}
+  local result={}
+  local function witness_order(entry,move)
+    local wave=records[entry.wave]
+    if wave and breach.callable(wave,tick) then result[#result+1]={wave=wave,order=breach.order(wave,entry,move,tick)} end
+  end
+  for _,entry in ipairs(st.queue) do
+    if entry.question=='open' then
+      local move,waiting=decide(records[entry.wave],entry,tick)
+      if not waiting then
+        entry.question='decided'
+        if tick-entry.tick<OPEN and not rebuilt(book_of(s,entry.base),entry) then witness_order(entry,move) end
+      end
+    end
+  end
   prune(st,tick)
-  if st.processed and tick-st.processed<PROCESS then return {} end
+  if st.processed and tick-st.processed<PROCESS then return result end
   local entry
   for _,e in ipairs(st.queue) do
     if not e.called then entry=e break end
   end
-  if not entry then return {} end
+  if not entry then return result end
   st.processed,entry.called=tick,tick
-  local result={}
   if not open(s,entry.base,entry,tick) then return result end
-  local records=storage.fed_waves and storage.fed_waves.records or {}
   local witness_wave=records[entry.wave]
-  if witness_wave and callable(witness_wave,tick) then
-    result[1]={wave=witness_wave,order=breach.order(witness_wave,entry,'breach:'..breach.default(witness_wave,entry),tick)}
+  if not entry.question and witness_wave and breach.callable(witness_wave,tick) then
+    witness_order(entry,(decide(witness_wave,entry,tick)))
   end
   local radius=notes.call_radius[rules.difficulty]
   local near={}
   for _,id in ipairs(ordered.keys(records)) do
     local wave=records[id]
-    if wave~=witness_wave and callable(wave,tick) and dist2(wave.group.position,entry.position)<=radius^2 then
+    if wave~=witness_wave and breach.callable(wave,tick) and dist2(wave.group.position,entry.position)<=radius^2 then
       near[#near+1]={wave=wave,id=id,position=wave.group.position}
     end
   end

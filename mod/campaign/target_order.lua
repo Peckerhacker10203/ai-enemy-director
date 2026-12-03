@@ -148,6 +148,10 @@ local function wave_services()
   return assert(services,'campaign.waves binds the target order services when it loads; require it first')
 end
 
+-- True while another wave of the base walks to a staging point the wave
+-- would merge at.
+function order.coming(wave) return wave_services().coming(wave) end
+
 -- The wave's largest tracked member by collision box (ties to the lower unit
 -- number): the unit a staging point must have room for.
 function order.largest(wave)
@@ -667,6 +671,12 @@ function order.corridors(s,wave,tick)
   return list
 end
 
+-- Drops the wave's corridors when it counts other turrets now than they
+-- do, so the next menu shows what it knows at this tick: the plan question
+-- and its answer (wave_decisions) do not wait for the 120 ticks.
+function order.renew(s,wave)
+  if wave.planned and wave.planned.seen~=sightings(s,wave) then wave.planned=nil end
+end
 
 -- Point 6: the corridor worked out again for the turrets the wave counts
 -- as standing now: protection values against that corridor alone, its
@@ -804,7 +814,7 @@ function order.options(s,wave,tick,leaving)
   options[#options+1]=option(wave,'direct',nil,'Strike the objective directly',approach,unfocused)
   if weak then options[#options+1]=option(wave,'breach','breach:'..weak.section,'Breach at section '..weak.section,weak,weak.estimate) end
   local helpers=wave_services()
-  if not leaving and wave.hold_deadline and tick<wave.hold_deadline and helpers.coming(wave) then
+  if not leaving and wave.hold_deadline and tick<wave.hold_deadline and order.coming(wave) then
     options[#options+1]={id='plan:'..wave.id..':merge',kind='merge',time_under_fire=0,destroyed_value=0,
       label=string.format('Wait and merge · %d s left',seconds(wave.hold_deadline-tick))}
   end
