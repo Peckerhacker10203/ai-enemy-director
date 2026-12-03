@@ -252,8 +252,8 @@ function breach.open_near(s,base,position,tick,rules)
   return best
 end
 
--- The squared distance from p to the segment a-b.
-local function segment_dist2(p,a,b)
+-- The squared distance from p to the straight walk a-b.
+function breach.walk_dist2(p,a,b)
   local dx,dy=b.x-a.x,b.y-a.y
   local length=dx*dx+dy*dy
   local t=length>0 and math.max(0,math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/length)) or 0
@@ -262,7 +262,7 @@ end
 
 -- True when p lies within 24 tiles of the straight walk from one point to
 -- the other.
-function breach.near_walk(p,from,to) return segment_dist2(p,from,to)<=NEAR^2 end
+function breach.near_walk(p,from,to) return breach.walk_dist2(p,from,to)<=NEAR^2 end
 
 -- The breaches the book holds that still count as weak points and lie
 -- within 24 tiles of the straight walk from one point to the other, in

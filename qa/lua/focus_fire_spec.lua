@@ -311,29 +311,42 @@ do
 end
 print('PASS a turret repaired faster than it falls aborts the suppression and files the repair rate')
 
+-- The scans of this spec: each wave reports the sightings given for it once,
+-- as new to its notes.
+local sightings={}
+notes.observe=function(_,wave,tick)
+  local new=sightings[wave.id] or {}
+  sightings[wave.id]=nil
+  local own=notes.of(wave)
+  own.scanned=tick
+  for _,d in ipairs(new) do own.defenses[#own.defenses+1]=d end
+  return new
+end
+-- The wave's steps from the current one on, as "attack 40" or
+-- "attack_area 200,0".
+local function ahead(wave)
+  local out={}
+  for i=wave.step,#wave.steps do
+    local step=wave.steps[i]
+    local p=step.destination
+    out[#out+1]=step.type..(step.target_id and ' '..step.target_id or p and string.format(' %.0f,%.0f',p.x,p.y) or '')
+  end
+  return table.concat(out,'; ')
+end
+
 -- Point 6: a turret a member newly sees re-plans a wave on a focus plan at
 -- once, then at most once per 120 ticks; the wave keeps its corridor and
 -- only its focus steps change.
 do
   reset()
   outpost()
-  local seen_now={}
-  local observe=notes.observe
-  notes.observe=function(_,wave,tick)
-    local new=seen_now[wave.id]
-    seen_now[wave.id]=nil
-    local own=notes.of(wave)
-    own.scanned=tick
-    for _,d in ipairs(new or {}) do own.defenses[#own.defenses+1]=d end
-    return new or {}
-  end
   local g=vanilla(5,0,10)
   local wave=gathered(g,0)
   arrive(g,300)
   complete(g,3600)
   arrive(g,3700)
   local corridor,staging_x=wave.corridor,wave.corridor.staging.x
-  seen_now[wave.id]={turret(40,'light-turret',196,-14,240)}
+  sightings[wave.id]={turret(40,'light-turret',196,-14,240)}
   local before=#g.log
   waves.poll(3715,{})
   local focus={}
@@ -343,7 +356,7 @@ do
   assert(table.concat(focus,',')=='30,40,20,10','the re-plan focus is '..table.concat(focus,','))
   assert(wave.corridor==corridor and corridor.staging.x==staging_x,'the suppressing wave changed its corridor')
   assert(#g.log==before+1 and g.command.target==live[30],'the running focus step was not given again')
-  seen_now[wave.id]={turret(41,'light-turret',196,14,240)}
+  sightings[wave.id]={turret(41,'light-turret',196,14,240)}
   waves.poll(3730,{})
   for i=wave.step,#wave.steps do assert(wave.steps[i].target_id~=41,'a second re-plan came within 120 ticks') end
   waves.poll(3834,{})
@@ -353,9 +366,108 @@ do
   for i=wave.step,#wave.steps do found=found or wave.steps[i].target_id==41 end
   assert(found,'the second new turret did not re-plan after 120 ticks')
   finite(wave.corridor,'corridor')
-  notes.observe=observe
 end
 print('PASS a newly seen turret re-plans the focus at most once per 120 ticks on the same corridor')
+
+-- Point 6 on the direct plan: an outpost no seen turret covers. The one
+-- known gun (175,13) covers the straight way from the staging point (147,0)
+-- but not the left flank (173.5,-45.9), so the wave strikes directly along
+-- the flank, one compound order. A turret its members then see covering the
+-- objective turns the order into focus fire: on the way to the flank the
+-- wave walks on to it first, past it the wave attacks the turret at once.
+local function open_outpost(count)
+  reset()
+  book({card(50,200,0,3)},{turret(10,'gun-turret',175,13)})
+  local g=vanilla(5,0,count)
+  local wave=gathered(g,0)
+  arrive(g,300)
+  assert(wave.plan=='direct' and wave.corridor.kind=='left' and #wave.corridor.set==0,'the outpost is not struck along the open flank')
+  return g,wave
+end
+do
+  local g,wave=open_outpost(12)
+  assert(wave.phase=='dispatched' and g.command.type==defines.command.compound)
+  move(g,{x=160,y=-23})
+  -- A new turret that does not cover the corridor changes nothing.
+  local before=#g.log
+  sightings[wave.id]={turret(39,'light-turret',100,-60,240)}
+  waves.poll(400,{})
+  assert(#g.log==before and ahead(wave)=='compound','a turret off the corridor changed the strike: '..ahead(wave))
+  sightings[wave.id]={turret(40,'light-turret',205,10,240)}
+  waves.poll(600,{})
+  assert(#g.log==before+1 and g.command.type==defines.command.go_to_location
+    and g.command.distraction==defines.distraction.by_damage,'a new turret on the corridor did not re-plan the direct strike')
+  assert(ahead(wave)=='go_to 174,-46; attack 40; attack_area 200,0','the re-plan is '..ahead(wave))
+  -- A second new turret on the way to the flank keeps that walk.
+  sightings[wave.id]={turret(41,'gun-turret',200,-12)}
+  waves.poll(720,{})
+  assert(#g.log==before+1 and ahead(wave)=='go_to 174,-46; attack 40; attack 41; attack_area 200,0','the second re-plan is '..ahead(wave))
+  arrive(g,800)
+  assert(g.command.type==defines.command.attack and g.command.target==live[40] and wave.focus.id==40)
+  -- Past the flank the wave does not walk back to it.
+  g,wave=open_outpost(12)
+  move(g,{x=187,y=-23})
+  sightings[wave.id]={turret(40,'light-turret',205,10,240)}
+  waves.poll(400,{})
+  assert(g.command.type==defines.command.attack and g.command.target==live[40] and ahead(wave)=='attack 40; attack_area 200,0',
+    'past its staging point the wave does not attack the turret at once: '..ahead(wave))
+  -- A wave still holding keeps its hold and goes with the new steps.
+  g,wave=open_outpost(10)
+  before=#g.log
+  sightings[wave.id]={turret(40,'light-turret',205,10,240)}
+  waves.poll(400,{})
+  assert(wave.phase=='holding' and #g.log==before and ahead(wave)=='stop; go_to 174,-46; attack 40; attack_area 200,0',
+    'the holding wave did not re-plan its strike: '..ahead(wave))
+end
+print('PASS a newly seen turret turns a direct strike into focus fire')
+
+-- Only a standing turret new to the corridor's set re-plans. A turret the
+-- plan already counts, first seen by the wave's own eyes, leaves the focus
+-- as it runs, also when it is now the weakest; a turret gone by the time of
+-- the re-plan leaves the strike as it is.
+do
+  reset()
+  outpost()
+  local g=vanilla(5,0,10)
+  local wave=gathered(g,0)
+  arrive(g,300)
+  complete(g,3600)
+  arrive(g,3700)
+  move(g,{x=195,y=0})
+  live[20].health=100
+  local before,steps=#g.log,ahead(wave)
+  sightings[wave.id]={base.book.defenses[2]}
+  waves.poll(3715,{})
+  assert(#g.log==before and ahead(wave)==steps,'a turret the plan counts changed the focus: '..ahead(wave))
+  g,wave=open_outpost(12)
+  before=#g.log
+  sightings[wave.id]={turret(40,'light-turret',205,10,240)}
+  live[40]=nil
+  waves.poll(400,{})
+  assert(#g.log==before and ahead(wave)=='compound','a turret already gone re-planned the strike: '..ahead(wave))
+end
+print('PASS only a standing turret new to the corridor re-plans the wave')
+
+-- Point 6 on a breach option without a set: the re-plan replaces its one
+-- compound order, so the new turret dies before the gap and the objective.
+do
+  reset()
+  book({card(91,200,0,3)},{})
+  base.book.cards[1].weak_point={id='180,60',position={x=180,y=60},seen=0}
+  base.book.weak_points={{id='180,60',position={x=180,y=60},span=30,seen=0}}
+  local g=vanilla(5,0,10)
+  local wave=gathered(g,0)
+  arrive(g,300)
+  local orders=require('campaign.wave_orders')
+  orders.hold(wave,orders.take(wave,by_id((order.options(s,wave,300)))['plan:'..wave.id..':breach:180,60']))
+  complete(g,3600)
+  assert(wave.plan=='breach' and g.command.type==defines.command.compound)
+  sightings[wave.id]={turret(40,'light-turret',205,10,240)}
+  waves.poll(3615,{})
+  assert(g.command.type==defines.command.attack and ahead(wave)=='attack 40; attack_area 180,60; attack_area 200,0',
+    'the re-planned breach is '..ahead(wave))
+end
+print('PASS a newly seen turret re-plans a breach whose corridor had no set')
 
 -- The default without a medium or high win chance: wait and merge while
 -- another wave of the base walks to the same staging point and the hold

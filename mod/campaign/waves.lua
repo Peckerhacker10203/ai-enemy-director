@@ -18,9 +18,10 @@
 --   health has not fallen over 300 ticks in which the group attacked its
 --   target aborts the suppression: the wave files the repair rate it saw
 --   in its notes, regroups to its staging point and holds there as a
---   reserve for a merge. A turret a member newly sees re-plans a wave on a
---   focus plan, at most once per 120 ticks: its focus steps on the same
---   corridor are worked out again.
+--   reserve for a merge. A turret a member newly sees re-plans a wave on an
+--   attack plan of any kind, at most once per 120 ticks: once it covers the
+--   wave's corridor, focus steps on that corridor replace the rest of the
+--   plan, a direct strike's compound order included.
 -- * Release = dissolve: a released wave walks home to its base's nearest
 --   living member nest and is destroyed there; with home out of reach, or when
 --   the map is switched off, it is destroyed in place. destroy() only unlinks
@@ -66,8 +67,6 @@ local STAGING_TARGETS=3
 local REPAIR_TICKS=300
 -- Re-plan (5.2.14 point 6) at most once per 120 ticks.
 local REPLAN_TICKS=order.replan_ticks
--- Plans whose steps kill a suppression set one by one.
-local FOCUS_PLANS={suppress=true,breach=true,peripheral=true}
 
 function waves.state()
   local s=storage.fed_waves
@@ -760,10 +759,10 @@ local function settle(wave,tick)
   return true
 end
 
--- Re-plan (5.2.14 point 6): a wave on a focus plan whose members saw a new
--- turret works out its focus steps on its corridor again, at most once per
--- 120 ticks; the replaced steps start at the first plan step not yet done,
--- and a running one is given again.
+-- Re-plan (5.2.14 point 6): a wave on an attack plan whose members saw a new
+-- turret works out its corridor again, at most once per 120 ticks; the
+-- focus steps replace its plan from the first plan step not yet done, and a
+-- running one is given again.
 local function replan(wave,tick)
   if not wave.replan or (wave.replanned and tick-wave.replanned<REPLAN_TICKS) then return end
   wave.replan,wave.replanned=nil,tick
@@ -774,20 +773,21 @@ local function replan(wave,tick)
       break
     end
   end
-  if not first then return end
+  local steps=first and orders.replan(storage.fed_combat,wave,wave.steps[first],tick)
+  if not steps then return end
   for i=#wave.steps,first,-1 do wave.steps[i]=nil end
-  for _,step in ipairs(orders.replan(storage.fed_combat,wave,tick)) do wave.steps[#wave.steps+1]=step end
+  for _,step in ipairs(steps) do wave.steps[#wave.steps+1]=step end
   if first==wave.step then waves.advance(wave,tick) end
 end
 
 -- A budgeted visit: the members are settled, the wave observes and delivers
--- (a new turret seen asks a wave on a focus plan to re-plan), and a stale
+-- (a new turret seen asks a wave on an attack plan to re-plan), and a stale
 -- wave gets its next step or is released.
 local function check(wave,tick)
   if not settle(wave,tick) then return end
   local g=wave.group
   local s=storage.fed_combat
-  if #notes.observe(s,wave,tick)>0 and FOCUS_PLANS[wave.plan] then wave.replan=true end
+  if #notes.observe(s,wave,tick)>0 and wave.plan then wave.replan=true end
   notes.deliver(s,wave,tick)
   if wave.replan then replan(wave,tick) end
   -- Stale: finished without a command, or 3,600 ticks with neither a

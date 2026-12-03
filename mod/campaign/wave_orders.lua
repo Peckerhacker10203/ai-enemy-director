@@ -7,7 +7,8 @@
 -- step kills (the entity is looked up when the step is given), ticks is a
 -- stop's ticks_to_wait, a compound step lists its steps in commands and runs
 -- them as one return_last command, and plan marks the steps of an attack
--- plan from its focus fire on, which a re-plan replaces.
+-- plan from its compound dispatch or its focus fire on, which a re-plan
+-- replaces.
 --
 -- Every walk the Director gives is cut into legs the wave walks in at most
 -- 3,000 ticks at its group pace, so each order completes well inside the
@@ -16,6 +17,7 @@
 -- longer.
 local deadlines=require('field.deadlines')
 local bases=require('field.bases')
+local breach=require('field.breach')
 local staging=require('campaign.wave_staging')
 local targets=require('campaign.wave_targets')
 local order=require('campaign.target_order')
@@ -76,15 +78,20 @@ function orders.strike(wave,to,radius,distraction)
   return steps
 end
 
+-- The walk to the corridor's staging point (by_damage, radius 8).
+local function to_staging(corridor)
+  return {type='go_to',destination={x=corridor.staging.x,y=corridor.staging.y},radius=WALK_RADIUS,distraction='by_damage'}
+end
+
 -- The dispatch: one compound return_last order, a go_to the corridor's
--- staging point (by_damage, radius 8), through the corridor's weak point if
--- it has one, then attack_area at the goal (radius 16, by_enemy) as in R81.
+-- staging point, through the corridor's weak point if it has one, then
+-- attack_area at the goal (radius 16, by_enemy) as in R81.
 function orders.dispatch_steps(wave,corridor,target)
-  local commands={{type='go_to',destination=corridor.staging,radius=WALK_RADIUS,distraction='by_damage'}}
+  local commands={to_staging(corridor)}
   local w=corridor.weak_point
   if w then commands[2]={type='attack_area',destination=w.position,radius=w.radius,distraction='by_enemy'} end
   commands[#commands+1]={type='attack_area',destination=target.goal,radius=ATTACK_RADIUS,distraction='by_enemy'}
-  return {{type='compound',commands=commands}}
+  return {{type='compound',commands=commands,plan=true}}
 end
 
 -- The wave's default corridor to its target: the direct one, or with none
@@ -182,7 +189,7 @@ function orders.plan_steps(s,wave,option,tick)
   if option.kind=='peripheral' then
     steps=orders.walk(wave,goal,'by_damage')
     steps[#steps]=nil
-  else steps={{type='go_to',destination={x=c.staging.x,y=c.staging.y},radius=WALK_RADIUS,distraction='by_damage'}} end
+  else steps={to_staging(c)} end
   for _,step in ipairs(orders.focus_steps(s,wave,c,tick)) do steps[#steps+1]=step end
   return steps
 end
@@ -205,10 +212,38 @@ function orders.plan_default(s,wave,tick)
   end
 end
 
--- A re-plan (5.2.14 point 6) of a wave on a focus plan: the focus steps
--- for its own corridor as it counts the turrets now.
-function orders.replan(s,wave,tick)
-  return orders.focus_steps(s,wave,order.refresh(s,wave,wave.corridor,tick),tick)
+-- True once a wave on the compound dispatch has its corridor's staging point
+-- behind it: it stands nearer the corridor from there to the goal than the
+-- way there from the staging point it held at.
+local function past_staging(wave,corridor)
+  local p,path=wave.group.position,corridor.path
+  local way=breach.walk_dist2(p,wave.staging,corridor.staging)
+  for i=2,#path-1 do
+    if breach.walk_dist2(p,path[i],path[i+1])<=way then return true end
+  end
+  return false
+end
+
+-- A re-plan (5.2.14 point 6) of a wave on an attack plan, whatever its
+-- kind: its own corridor worked out again as it counts the turrets now.
+-- Returns the focus steps that replace its plan from the given step on, or
+-- nil when no standing turret joined the corridor's set: then the plan
+-- stands. In place of the compound dispatch (a direct strike, or a breach
+-- without a set) the wave first walks to the corridor's staging point
+-- unless that lies behind it.
+function orders.replan(s,wave,step,tick)
+  local known={}
+  for _,t in ipairs(wave.corridor.set) do known[t.id]=true end
+  local corridor=order.refresh(s,wave,wave.corridor,tick)
+  local steps,joined={},false
+  if step.type=='compound' and not past_staging(wave,corridor) then steps[1]=to_staging(corridor) end
+  for _,focus in ipairs(orders.focus_steps(s,wave,corridor,tick)) do
+    if not orders.gone(focus) then
+      steps[#steps+1]=focus
+      if focus.type=='attack' and not known[focus.target_id] then joined=true end
+    end
+  end
+  return joined and steps or nil
 end
 
 -- The wave holds: a stop of 600 ticks (by_enemy), renewed in each
