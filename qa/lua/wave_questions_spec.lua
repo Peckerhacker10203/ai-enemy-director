@@ -17,8 +17,8 @@ local allowed={}
 for _,role in ipairs{'tank','runner','swarm','artillery','mirror','ceramic'} do allowed[role..'-1']=true end
 package.loaded['campaign.brood_technology']={allowed=function() return allowed end}
 f.enemy.get_evolution_factor=function() return 0 end
--- Lane D's outpost flag (wave_targets, Task 18): stubbed until the wave-2
--- merge; a card the case names is an outpost.
+-- The outpost flag (wave_targets) is stubbed: a card the case names is an
+-- outpost. wave_cycle_spec asks with the real one.
 local targets=require('campaign.wave_targets')
 local outposts={}
 targets.outpost=function(_,card) return outposts[card.id]==true end
@@ -470,6 +470,43 @@ do
     'a wave that left its staging point kept its answer')
 end
 print('PASS an answer decides only the staging decision it was asked for')
+
+-- A turned wave that stands at the sector it chose goes, also when its plan
+-- strikes a peripheral target from there. Its answer is spent with that, or
+-- when it is called away: later it holds by the default.
+do
+  local orders=require('campaign.wave_orders')
+  local plan=orders.plan_default
+  local function turned(id)
+    world()
+    local w=wave(id,10)
+    decisions.at_staging(s,w,tick)
+    reply(asked('wave',id),'wave:'..id..':go:'..NORTH,tick+20)
+    assert(decisions.hold(s,w,tick+60)==false)
+    w.target=decisions.turn(w)
+    return w
+  end
+  local w=turned(943)
+  orders.plan_default=function(_,x)
+    local c=base.book.cards[1]
+    x.target={kind='sector',card=c,sector=EAST,goal={x=200,y=0}}
+    return corridor()
+  end
+  assert(decisions.at_staging(s,w,tick+900).hold==false,'a wave at its chosen sector held for its peripheral plan')
+  orders.plan_default=plan
+  w.phase,w.reserve,w.target_slots='holding',true,nil
+  assert(decisions.hold(s,w,tick+1200)==true,'a regrouped reserve was sent home by the answer that turned it')
+  -- Called away on its way, and where the pause held it.
+  for _,paused in ipairs{false,true} do
+    w=turned(paused and 945 or 944)
+    if paused then assert(decisions.at_staging(s,w,tick+900,true).hold==true,'the paused wave did not hold') end
+    w.phase='breach'
+    decisions.hold(s,wave(946,10),tick+960)
+    w.phase='holding'
+    assert(decisions.at_staging(s,w,tick+1020).hold==true,'a wave called away kept the answer that turned it')
+  end
+end
+print('PASS the answer that turned a wave sends it from the sector it chose, once')
 
 -- Every adopted wave has one wave question (5.2.13): a pollution-trail wave
 -- whose trail found a card stages for it and is asked too, ranked with a

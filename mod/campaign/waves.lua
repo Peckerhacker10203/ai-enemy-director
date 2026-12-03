@@ -311,9 +311,10 @@ local function leave(wave,tick)
   waves.advance(wave,tick)
 end
 
--- A lone Director clutch does not go while the budget holds to defense.
-local function paused(wave,rules)
-  return wave.clutch~=nil and rules.defense_only
+-- A lone Director clutch does not go while the budget holds to defense
+-- (under the rules, or those at the tick).
+local function paused(wave,tick,rules)
+  return wave.clutch~=nil and (rules or rules_now(tick)).defense_only
 end
 
 -- The wave leaves with what it has on its current steps and counts as
@@ -339,17 +340,16 @@ local function launch(wave,tick,rules)
   leave(wave,tick)
 end
 
--- A holding wave goes with its next step: a reserve walks home, a lone
--- clutch in the budget's pause renews its hold, a wave whose card left its
--- base's book turns first (R90; checked is true when the caller just did
--- that), a wave that waited to merge takes the default plan now (with no
+-- A holding wave goes with its next step: a reserve walks home, a wave the
+-- operation model turned or whose card left its base's book turns first
+-- (cycle.retarget; checked is true when the caller just did that), a wave
+-- that waited to merge takes the default plan of a wave that goes (with no
 -- corridor left it is released), then it leaves.
 local function go(wave,tick,rules,checked)
   if wave.reserve then return walk_home(wave,tick) end
-  if paused(wave,rules) then return waves.advance(wave,tick) end
   if not checked and not on_target(wave,tick) then return end
   if wave.merging then
-    local steps=orders.plan_default(storage.fed_combat,wave,tick)
+    local steps=orders.plan_default(storage.fed_combat,wave,tick,true)
     if not steps then return waves.release(wave,'no_staging') end
     orders.hold(wave,steps)
   end
@@ -535,19 +535,20 @@ local function start(wave,tick,rules)
   march(wave,wave_trail.begin(wave,tick),tick)
 end
 
--- At the staging point (5.2.9 default): a wave whose card left the book
--- turns first (R90); hold while below target size before the deadline, or
--- while its plan waits to merge, then go with the default plan; with no
--- corridor left the wave is released. A lone clutch in the budget's pause
--- holds and checks its card when it goes.
+-- At the staging point (5.2.9): a wave whose card left the book turns first
+-- (R90); it holds while wave_decisions says so (its wave question, else the
+-- default: below target size before the deadline, or while its plan waits to
+-- merge), then goes with the default plan; with no corridor left the wave is
+-- released. A lone clutch in the budget's pause holds and checks its card
+-- when it goes.
 local function at_staging(wave,tick)
   local rules=rules_now(tick)
-  local hold=paused(wave,rules)
-  if not hold and not on_target(wave,tick) then return end
-  local d=decisions.at_staging(storage.fed_combat,wave,tick)
+  local rest=paused(wave,tick,rules)
+  if not rest and not on_target(wave,tick) then return end
+  local d=decisions.at_staging(storage.fed_combat,wave,tick,rest)
   if not d.steps then return waves.release(wave,'no_staging') end
   orders.hold(wave,d.steps)
-  if d.hold or hold or wave.merging then return waves.advance(wave,tick) end
+  if d.hold then return waves.advance(wave,tick) end
   go(wave,tick,rules,true)
 end
 
@@ -602,10 +603,11 @@ local function finish(wave,tick)
   wave.group.destroy()
 end
 
--- A holding wave waits before its deadline while it is below its target
--- size or its plan waits to merge.
-local function waits(wave,tick)
-  return tick<wave.hold_deadline and (wave.merging or not (wave.target_slots and wave.slots>=wave.target_slots))
+-- A holding wave waits while the budget's pause keeps a lone clutch back,
+-- which leaves its answer for the end of the pause, or while wave_decisions
+-- holds it (its answer, or the default).
+local function waits(wave,tick,rules)
+  return paused(wave,tick,rules) or decisions.hold(storage.fed_combat,wave,tick)
 end
 
 -- The wave's current order completed: a release falls due, the march takes
@@ -615,9 +617,7 @@ local function proceed(wave,tick)
   if wave.release_due then return waves.release(wave,wave.release_due) end
   if wave.march then return march(wave,wave_trail.step(storage.fed_combat,wave,tick),tick) end
   if wave.phase=='holding' and wave.hold_deadline then
-    if waits(wave,tick) then
-      return waves.advance(wave,tick)
-    end
+    if waits(wave,tick) then return waves.advance(wave,tick) end
     return go(wave,tick,rules_now(tick))
   end
   if wave.steps[wave.step+1] then return next_step(wave,tick) end
@@ -985,7 +985,7 @@ end
 
 -- Decisions due every 60 ticks: each holding wave's target size and hold
 -- deadline follow the current difficulty and evolution, and a holding wave
--- at its target size or past its deadline goes.
+-- that no longer waits goes.
 function waves.decide(tick,rules)
   local s=waves.state()
   local evo
@@ -996,9 +996,7 @@ function waves.decide(tick,rules)
         evo=evo or evolution()
         refresh(wave,rules,evo)
       end
-      if wave.hold_deadline and not paused(wave,rules) and not waits(wave,tick) then
-        go(wave,tick,rules)
-      end
+      if wave.hold_deadline and not waits(wave,tick,rules) then go(wave,tick,rules) end
     end
   end
 end

@@ -87,6 +87,7 @@ local engagements=require('field.engagements')
 local bases=require('field.bases')
 local contacts=require('field.contact_map')
 local born=require('campaign.brood_units')
+local session=require('inference.map_session')
 local s=engagements.state()
 
 local home=f.entity('unit-spawner','biter-spawner',0,0,f.enemy)
@@ -172,6 +173,14 @@ local function reset(o)
   storage.fed_link.pending,storage.fed_questions=nil,nil
   storage.fed_link.pending={}
 end
+-- The host's reply to the group's open question, else to the question closed
+-- last, as the game reads it from a synchronized input.
+local function answer(group,option,at)
+  local p=storage.fed_link.pending['operation:'..group]
+  session.receive{payload=helpers.table_to_json{v=1,kind='choice',world='w',session='s',role='operation',
+    group=group,request=p and p.request or storage.fed_link.closed[#storage.fed_link.closed].request,
+    generation=1,option=option,tick=p and p.tick,expires=p and p.expires},source_port=10,player_index=1,tick=at}
+end
 local function eggs() return brood.assault_eggs(base.id) end
 local function clutch_waves()
   local list={}
@@ -243,13 +252,7 @@ print('PASS the bank, the brood room and the slot gap bound a clutch')
 -- as bought in the tick the cycle asked. A reply after the purchase buys
 -- nothing.
 do
-  local session=require('inference.map_session')
-  local function reply(option,at)
-    local p=storage.fed_link.pending['operation:mix:'..base.id]
-    session.receive{payload=helpers.table_to_json{v=1,kind='choice',world='w',session='s',role='operation',
-      group='mix:'..base.id,request=p and p.request or storage.fed_link.closed[#storage.fed_link.closed].request,
-      generation=1,option=option,tick=p and p.tick,expires=p and p.expires},source_port=10,player_index=1,tick=at}
-  end
+  local function reply(option,at) answer('mix:'..base.id,option,at) end
   reset{model=true}
   local wave=gathered(vanilla(5,0,5),0)
   local row=storage.fed_cycle.bases[base.id]
@@ -290,6 +293,155 @@ do
     'the question of a base that left stayed open')
 end
 print('PASS the base asks its composition once per cycle and buys the answer, or the default after the window')
+
+-- The wave question through the wave layer (5.2.9), at a base that knows two
+-- sectors: a wave at its staging point holds while its reply may come, even
+-- at its target size, and goes on a go answer below it; without a reply the
+-- default sends a wave at its target size after the 300-tick window. The
+-- answer is spent as the wave goes: regrouped, it holds as a reserve. A hold
+-- answer holds the wave only while another wave of the base walks to its
+-- staging point, never past its hold deadline.
+do
+  -- A timing of 1,000 ms leaves room for the composition and the waves.
+  local function ask_model(o)
+    o=o or {}
+    reset{model=true,credits=o.credits or 0,cards={card(60,200,0),card(61,0,-200)}}
+    storage.fed_link.median_ms={operation=1000}
+  end
+  local g,wave
+  -- A wave of the size adopted at the tick stands at its staging point 100
+  -- ticks later and is asked.
+  local function staged(size,tick)
+    g=vanilla(5,0,size)
+    wave=gathered(g,tick)
+    arrive(g,tick+100)
+    assert(wave.phase=='holding' and storage.fed_link.pending['operation:wave:'..wave.id],
+      'the wave at its staging point was not asked')
+  end
+  ask_model()
+  staged(5,0)
+  answer('wave:'..wave.id,'wave:'..wave.id..':go:'..wave.target.sector,120)
+  minute(180)
+  assert(wave.phase=='dispatched','the go answer did not send the wave below its target size')
+  for _=1,3 do
+    local u=table.remove(g.members)
+    u.valid=false
+    waves.entity_died{entity=u,damage_type={name='bullet'},tick=200}
+    u.commandable.parent_group=nil
+  end
+  waves.poll(210,{})
+  assert(wave.phase=='regrouping','the wave did not regroup')
+  arrive(g,300)
+  assert(wave.phase=='holding' and wave.reserve,'the reserve did not hold')
+  for tick=360,wave.hold_deadline-60,60 do minute(tick) end
+  assert(wave.phase=='holding','the regrouped reserve was sent home by its old answer')
+  minute(wave.hold_deadline)
+  assert(wave.phase=='home','the reserve did not walk home at its deadline')
+  -- The completion of a hold decides as the minute does.
+  ask_model()
+  staged(5,500)
+  complete(g,610)
+  assert(wave.phase=='holding','a completed hold sent the wave before its reply')
+  answer('wave:'..wave.id,'wave:'..wave.id..':go:'..wave.target.sector,620)
+  complete(g,630)
+  assert(wave.phase=='dispatched','the completed hold did not send the wave on its go answer')
+  -- At its target size (12 slots on Medium at evolution 0) the wave waits
+  -- for its reply, then goes by default.
+  ask_model()
+  staged(12,1000)
+  minute(1380)
+  assert(wave.phase=='holding','the wave at its target size did not wait for its reply')
+  minute(1440)
+  assert(wave.phase=='dispatched','the default did not send the wave after the window')
+  -- A hold answer while another wave of the base walks to the staging point.
+  ask_model()
+  g=vanilla(5,0,12)
+  wave=gathered(g,2000)
+  local walker=gathered(vanilla(5,0,3),2010)
+  arrive(g,2100)
+  assert(walker.phase=='staging','the second wave does not walk to the staging point')
+  answer('wave:'..wave.id,'wave:'..wave.id..':hold',2120)
+  minute(2160)
+  assert(wave.phase=='holding','the hold answer did not hold the wave')
+  for tick=2220,wave.hold_deadline-60,60 do minute(tick) end
+  assert(wave.phase=='holding','the hold ended before the deadline while the other wave walks here')
+  minute(wave.hold_deadline)
+  assert(wave.phase=='dispatched','a hold answer kept the wave past its hold deadline')
+  print('PASS through the wave layer an asked wave waits for its reply, goes on its answer and holds no longer than its deadline')
+
+  -- An answer for the other sector, as a sector and as the outpost the base
+  -- knows there (the flag of wave_targets): the wave walks to that staging
+  -- point and goes as it arrives, below its target size. The default target
+  -- is the outpost in the north, which no turret covers; with heavy losses
+  -- there it is the sector in the east.
+  for _,kind in ipairs{'go','outpost'} do
+    ask_model()
+    if kind=='outpost' then base.book.deaths[contacts.sector({x=0,y=-200})]={count=20,tick=0,by_type={}} end
+    staged(5,3000)
+    local from=wave.target.card.id
+    assert(from==(kind=='go' and 61 or 60),'the default target is card '..from)
+    local other=kind=='go' and 60 or 61
+    answer('wave:'..wave.id,'wave:'..wave.id..':'..(kind=='go' and 'go:'..contacts.sector({x=200,y=0}) or 'outpost:61'),3120)
+    local orders=#g.log
+    minute(3180)
+    assert(wave.phase=='staging' and wave.target.card.id==other and #g.log==orders+1,'the answer did not turn the wave to card '..other)
+    arrive(g,3400)
+    assert(wave.phase=='dispatched' and wave.target.card.id==other,'the turned wave did not go at its new staging point')
+  end
+  -- The chosen sector has no staging point, so the wave stages elsewhere
+  -- again: its answer is spent, and it goes by its hold deadline.
+  ask_model()
+  staged(5,4000)
+  local here=wave.target.card.id
+  assert(here==61)
+  answer('wave:'..wave.id,'wave:'..wave.id..':go:'..contacts.sector({x=200,y=0}),4120)
+  local find=f.map.find_non_colliding_position
+  f.map.find_non_colliding_position=function(name,p,...) if p.x<20 then return find(name,p,...) end end
+  minute(4180)
+  assert(wave.phase=='staging' and wave.target.card.id==here,'the wave did not fall back to the target it can stage at')
+  for tick=4200,wave.hold_deadline-60,60 do
+    if wave.phase=='staging' then arrive(g,tick) else minute(tick) end
+  end
+  assert(wave.phase=='holding','the wave did not hold by default after its turn failed')
+  minute(wave.hold_deadline)
+  f.map.find_non_colliding_position=find
+  assert(wave.phase=='dispatched','an answer without a staging point kept the wave past its hold deadline')
+  print('PASS an answer turns a wave to another sector or an outpost once, and without a staging point there the default decides')
+
+  -- A lone clutch in the budget's pause renews its hold and keeps its answer
+  -- for the end of the pause: the one it got where it holds, and the one it
+  -- follows to another sector.
+  for _,turned in ipairs{false,true} do
+    ask_model{credits=20}
+    local a=gathered(vanilla(5,0,5),0)
+    waves.dissolve(a,'disabled')
+    local tick=0
+    while not clutch_waves()[1] do
+      tick=tick+60
+      minute(tick)
+    end
+    local clutch=clutch_waves()[1]
+    local cg=clutch.group
+    tick=tick+60
+    arrive(cg,tick)
+    assert(storage.fed_link.pending['operation:wave:'..clutch.id],'the clutch at its staging point was not asked')
+    local own=clutch.target.card.id
+    local sector=contacts.sector(card(0,turned==(own==61) and 200 or 0,turned==(own==61) and 0 or -200).position)
+    answer('wave:'..clutch.id,'wave:'..clutch.id..':go:'..sector,tick+10)
+    if turned then
+      minute(tick+60)
+      assert(clutch.phase=='staging' and clutch.target.card.id~=own,'the answer did not turn the clutch')
+    end
+    storage.fed_director.grace_until=tick+200
+    if turned then arrive(cg,tick+80) else complete(cg,tick+80) end
+    assert(clutch.phase=='holding' and cg.command.type==defines.command.stop,'the paused clutch did not hold')
+    minute(tick+120)
+    assert(clutch.phase=='holding','the clutch went alone in the pause')
+    minute(tick+240)
+    assert(clutch.phase=='dispatched','the pause spent the go answer of the clutch'..(turned and ' that turned' or ''))
+  end
+  print('PASS a clutch held by the pause keeps its go answer until the pause ends')
+end
 
 -- The cycle: the first wave goes without its clutch, and its dispatch buys
 -- nothing while that clutch waits. The clutch hatches, walks to the staging

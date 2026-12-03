@@ -776,7 +776,7 @@ end
 --   point, its set killed one by one first;
 -- * plan:<wave>:merge: hold for another wave of the base on its way to a
 --   staging point it would merge at (coming), while the hold deadline is
---   ahead; no estimate;
+--   ahead and the wave does not go now (leaving); no estimate;
 -- * plan:<wave>:peripheral: only as the default, when no option has a
 --   medium or high win chance and merging is not offered: a strike at the
 --   peripheral target (order.peripheral);
@@ -787,7 +787,7 @@ end
 -- unkillable estimate has no time under fire. The steps come from the
 -- bound steps(s, wave, option, tick). No corridor leads to the target: no
 -- options and no default.
-function order.options(s,wave,tick)
+function order.options(s,wave,tick,leaving)
   local list=order.corridors(s,wave,tick)
   local approach,weak
   for _,c in ipairs(list) do
@@ -803,7 +803,7 @@ function order.options(s,wave,tick)
   options[#options+1]=option(wave,'direct',nil,'Strike the objective directly',approach,unfocused)
   if weak then options[#options+1]=option(wave,'breach','breach:'..weak.section,'Breach at section '..weak.section,weak,weak.estimate) end
   local helpers=wave_services()
-  if wave.hold_deadline and tick<wave.hold_deadline and helpers.coming(wave) then
+  if not leaving and wave.hold_deadline and tick<wave.hold_deadline and helpers.coming(wave) then
     options[#options+1]={id='plan:'..wave.id..':merge',kind='merge',time_under_fire=0,destroyed_value=0,
       label=string.format('Wait and merge · %d s left',seconds(wave.hold_deadline-tick))}
   end

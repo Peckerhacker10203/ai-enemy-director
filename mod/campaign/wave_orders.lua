@@ -205,8 +205,9 @@ end
 
 -- The default plan (5.2.14 point 7): the steps of the menu's default
 -- option, which the wave takes; nil when no corridor leads to its target.
-function orders.plan_default(s,wave,tick)
-  local options,default=order.options(s,wave,tick)
+-- A wave that goes now (leaving) is offered no wait to merge.
+function orders.plan_default(s,wave,tick,leaving)
+  local options,default=order.options(s,wave,tick,leaving)
   for _,o in ipairs(options) do
     if o.id==default then return orders.take(wave,o) end
   end

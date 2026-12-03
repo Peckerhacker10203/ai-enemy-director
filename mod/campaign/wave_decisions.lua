@@ -26,9 +26,12 @@
 --   staging point at or after its hold deadline, takes the default at
 --   once. An asked wave holds while its reply may come, until the window
 --   or its hold deadline ends. The default: hold only below the target
---   size before the hold deadline. A go answer sends the wave now; at
+--   size or while the plan waits to merge, before the hold deadline. A go
+--   answer sends the wave now, also one whose plan waits to merge; at
 --   another sector it turns there first (cycle.retarget takes the turn)
---   and goes once it stands at that sector's staging point. A hold answer
+--   and goes once it stands at that sector's staging point; a turn that
+--   ends at another target (no staging point there, its card gone) leaves
+--   the wave to the default. A hold answer
 --   holds only while the other wave still walks here and never past the
 --   hold deadline. An answer no longer valid (the wave it held for
 --   arrived, the sector or outpost left the base's knowledge) gives way to
@@ -152,10 +155,10 @@ function decisions.status()
   return status
 end
 
--- The wave holds by default while below its target size before its hold
--- deadline.
+-- The wave holds by default before its hold deadline while it is below its
+-- target size or its plan waits to merge.
 local function by_default(wave,tick)
-  return tick<wave.hold_deadline and not (wave.target_slots and wave.slots>=wave.target_slots)
+  return tick<wave.hold_deadline and (wave.merging or not (wave.target_slots and wave.slots>=wave.target_slots))
 end
 
 -- Another wave of the base walks to the wave's staging point.
@@ -234,7 +237,7 @@ local function ask_waiting(s,tick)
     local q,wave=root.waves[id],records[id]
     if not (wave and STAGED[wave.phase]) then
       if q.asked then decisions.close('wave',id) end
-      q.asked,q.queued,q.choice,q.turn=nil,nil,nil,nil
+      q.asked,q.queued,q.choice,q.turn,q.turned,q.go=nil,nil,nil,nil,nil,nil
       if not wave then root.waves[id]=nil end
     elseif q.queued and tick<wave.hold_deadline then queue[#queue+1]=wave end
   end
@@ -257,6 +260,15 @@ local function ask_waiting(s,tick)
   end
 end
 
+-- The sector or the outpost's card that a choice names.
+local function chosen(choice) return choice:match(':go:(.+)$'),choice:match(':outpost:(.+)$') end
+
+-- True when the target is the one the choice names.
+local function names(choice,target)
+  local sector,card=chosen(choice)
+  return sector==target.sector or (card~=nil and target.card~=nil and tostring(target.card.id)==card)
+end
+
 -- The answered choice of the wave: true holds, false goes (after the turn
 -- it set, when it chose another target), nil when it is no longer valid.
 local function follow(s,wave,q,tick)
@@ -265,10 +277,8 @@ local function follow(s,wave,q,tick)
     if tick<wave.hold_deadline and incoming(wave) then return true end
     return
   end
-  local sector=choice:match(':go:(.+)$')
-  local card=choice:match(':outpost:(.+)$')
-  local own=wave.target
-  if sector==own.sector or (card and own.card and tostring(own.card.id)==card) then return false end
+  if names(choice,wave.target) then return false end
+  local sector,card=chosen(choice)
   local base=bases.get(s,wave.base)
   if not base then return end
   for _,c in ipairs(targets.candidates(s,wave.base,tick,wave.slots)) do
@@ -292,6 +302,7 @@ local function decide(s,wave,q,tick)
     elseif how=='answered' then q.choice=choice end
     q.asked=nil
   end
+  if q.go then return false end
   if q.choice then return follow(s,wave,q,tick) end
 end
 
@@ -309,7 +320,7 @@ function decisions.hold(s,wave,tick)
     end
   end
   -- A wave that goes spends its answer, unless it goes to take its turn.
-  if q and not hold and not q.turn then q.choice=nil end
+  if q and not hold and not q.turn then q.choice,q.go=nil,nil end
   return hold
 end
 
@@ -317,7 +328,7 @@ end
 function decisions.turn(wave)
   local q=state().waves[wave.id]
   local turn=q and q.turn
-  if turn then q.turn=nil end
+  if turn then q.turn,q.turned=nil,true end
   return turn
 end
 
@@ -325,17 +336,23 @@ end
 -- its wave question (one at or after its hold deadline is never asked and
 -- takes the default at once); then the hold decision, a hold while a turn
 -- waits for the wave's next decision, and the default plan (steps nil when
--- no corridor leads to the target).
-function decisions.at_staging(s,wave,tick)
-  local steps=orders.plan_default(s,wave,tick)
+-- no corridor leads to the target). A wave that took its turn goes when this
+-- is the target it chose, read before the plan may choose a peripheral one.
+-- A paused wave holds and keeps its question and its answer.
+function decisions.at_staging(s,wave,tick,paused)
   local root=state()
+  local turned=root.waves[wave.id]
+  if turned and turned.turned then
+    turned.go,turned.turned,turned.choice=names(turned.choice,wave.target) or nil,nil,nil
+  end
+  local steps=orders.plan_default(s,wave,tick)
   local target=wave.target
   local witnessed=target.kind=='sector' or (target.kind=='trail' and target.card~=nil)
   if steps and wave.base and witnessed and not root.waves[wave.id] then
     root.waves[wave.id]={queued=true}
     root.passed=nil
   end
-  local hold=decisions.hold(s,wave,tick)
+  local hold=paused or decisions.hold(s,wave,tick)
   local q=root.waves[wave.id]
   return {target=wave.target,hold=hold or (q~=nil and q.turn~=nil),steps=steps}
 end

@@ -679,6 +679,37 @@ do
 end
 print('PASS without a winnable option the wave waits to merge while allowed, then strikes the peripheral target')
 
+-- The operation model launches a wave (5.2.4 go, 5.2.9) whose plan waits to
+-- merge: it holds while its reply may come, and the go answer sends it now
+-- with the default plan of a wave that goes, here the peripheral strike. An
+-- answer for the outpost brings it there, and it goes as it arrives.
+for _,turned in ipairs{false,true} do
+  reset()
+  storage.fed_link.roles.operation='ready'
+  local far=card(70,0,300,1,'radar')
+  book({card(60,200,0,3),far},{turret(61,'heavy-turret',190,0)})
+  base.book.deaths[contacts.sector(far.position)]={count=20,tick=0,by_type={}}
+  local g=vanilla(5,0,12)
+  local wave=gathered(g,0)
+  gathered(vanilla(5,0,3),10)
+  arrive(g,300)
+  local p=assert(storage.fed_link.pending['operation:wave:'..wave.id],'the wave that waits to merge was not asked')
+  complete(g,330)
+  assert(wave.phase=='holding' and wave.merging,'the wave did not wait for its reply')
+  require('inference.map_session').receive{payload=helpers.table_to_json{v=1,kind='choice',world='w',session='s',role='operation',
+    group='wave:'..wave.id,request=p.request,generation=1,tick=p.tick,expires=p.expires,
+    option='wave:'..wave.id..':'..(turned and 'outpost:70' or 'go:'..contacts.sector{x=200,y=0})},source_port=10,player_index=1,tick=340}
+  complete(g,360)
+  if turned then
+    assert(wave.phase=='staging' and wave.target.card.id==70,'the wave that waits to merge did not turn: '..wave.phase)
+    arrive(g,600)
+  end
+  assert(wave.phase=='dispatched' and not wave.merging and wave.target.card.id==70 and wave.plan==(turned and 'direct' or 'peripheral'),
+    'the go answer did not send the wave that waits to merge: '..wave.phase..' '..tostring(wave.plan))
+  storage.fed_link.roles.operation='off'
+end
+print('PASS a go answer sends a wave whose plan waits to merge')
+
 -- The peripheral strike as the menu's default when no wave comes: offered
 -- as its own option, labelled with its target and estimate.
 do
