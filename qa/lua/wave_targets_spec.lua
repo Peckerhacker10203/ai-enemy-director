@@ -149,6 +149,9 @@ do
   -- Destroyed turrets no longer count.
   base.book.defenses[4].destroyed=20
   assert(targets.sector_score(s,base.id,contacts.sector(south.position),36001)==3)
+  -- Nor does a turret whose spot a scout saw empty.
+  base.book.defenses[1].unconfirmed=20
+  assert(targets.sector_score(s,base.id,contacts.sector(east.position),36001)==0,'an unconfirmed turret counted as standing')
 end
 print('PASS the weakest witnessed sector wins: turrets, recent deaths, weak points, 36,000-tick cards')
 

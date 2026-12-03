@@ -24,6 +24,10 @@ local function entry_of(s,nest)
   if e and e.nest==nest then return e end
 end
 
+-- A defense sighting of a book counts as a standing turret: no unit saw it
+-- destroyed, and no scout found its spot empty (unconfirmed) since.
+function bases.standing(d) return not d.destroyed and not d.unconfirmed end
+
 function bases.get(s,id)
   return id and s and s.bases and s.bases[id]
 end

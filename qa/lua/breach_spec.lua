@@ -633,6 +633,8 @@ do
     'a breach entry stayed open past 3,600 ticks')
   base.book.defenses={{id=78,name='gun-turret',type='ammo-turret',position={x=-141,y=1},reach=18,seen=150}}
   assert(targets.choose(s,probe,300,rules()).kind=='sector','a breach the base saw rebuilt was in reach')
+  base.book.defenses[1].unconfirmed=200
+  assert(targets.choose(s,probe,300,rules()).kind=='breach','a turret a scout found gone kept the breach closed')
   base.book.defenses={}
   entry.waves=4
   assert(targets.choose(s,probe,300,rules()).kind=='sector','an entry took a fifth wave')

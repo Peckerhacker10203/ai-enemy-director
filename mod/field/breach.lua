@@ -227,7 +227,7 @@ end
 -- stand there when it opened, in the book.
 local function rebuilt(book,b)
   for _,d in ipairs(book and book.defenses or {}) do
-    if not d.destroyed and d.seen>b.tick and not (b.near and b.near[d.id]) and dist2(d.position,b.position)<=SPOT^2 then
+    if bases.standing(d) and d.seen>b.tick and not (b.near and b.near[d.id]) and dist2(d.position,b.position)<=SPOT^2 then
       return true
     end
   end

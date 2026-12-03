@@ -209,7 +209,7 @@ end
 local function known(defenses,tick,unit,margin,standing)
   local list,sight={},units.sight(unit)
   for _,d in ipairs(defenses or {}) do
-    if not d.destroyed and not d.unconfirmed and d.seen<=tick and tick-d.seen<=bases.memory_ticks
+    if bases.standing(d) and d.seen<=tick and tick-d.seen<=bases.memory_ticks
         and (standing[d.id] or d.reach+margin<sight) then
       list[#list+1]={id=d.id,position=point(d.position),reach=d.reach,seeded=true}
     end
@@ -793,7 +793,7 @@ function trail.close_gaps(book)
   for i=#list,1,-1 do
     local w=list[i]
     for _,d in ipairs(book.defenses) do
-      if d.seen>w.seen and not d.destroyed and not d.unconfirmed and trail.covered({d},w.position) then
+      if d.seen>w.seen and bases.standing(d) and trail.covered({d},w.position) then
         table.remove(list,i)
         break
       end

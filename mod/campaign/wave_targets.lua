@@ -50,11 +50,11 @@ local function point(p) return {x=p.x,y=p.y} end
 
 local function current(card,tick) return card.seen<=tick and tick-card.seen<=CARD_TICKS end
 
--- The base's seen turrets: its defense sightings that no survivor saw destroyed.
+-- The base's seen turrets: its defense sightings that count as standing.
 local function standing(book)
   local list={}
   for _,d in ipairs(book.defenses or {}) do
-    if not d.destroyed then list[#list+1]=d end
+    if bases.standing(d) then list[#list+1]=d end
   end
   return list
 end

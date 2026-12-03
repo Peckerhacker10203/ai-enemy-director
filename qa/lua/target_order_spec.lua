@@ -552,5 +552,15 @@ do
     {id=1002,name='gun-turret',type='ammo-turret',position={x=10,y=0},reach=18,seen=20},
     gun(1004,30,0)}}
   assert(ids(order.seen(s,wave))=='1001,1004','the wave counts '..ids(order.seen(s,wave)))
+  -- A turret whose spot a scout saw empty does not stand, unless the wave saw
+  -- it standing after that.
+  a.unconfirmed=30
+  table.insert(wave.notes.defenses,gun(1001,0,0))
+  wave.notes.defenses[4].seen=30
+  assert(ids(order.seen(s,wave))=='1004','a turret a scout found gone stands: '..ids(order.seen(s,wave)))
+  wave.notes.defenses[4].seen=31
+  assert(ids(order.seen(s,wave))=='1004,1001','a turret the wave saw after a scout missed it does not stand')
+  a.destroyed=32
+  assert(ids(order.seen(s,wave))=='1004','a turret the base knows destroyed came back from the notes')
 end
 print('PASS a wave counts the book\'s turrets with what its own notes saw')

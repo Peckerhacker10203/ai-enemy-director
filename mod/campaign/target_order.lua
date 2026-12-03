@@ -1,9 +1,9 @@
 -- Target order estimates and the plan menu (spec 5.2.14): before it
 -- attacks, a wave estimates from witnessed data and prototypes which seen
 -- turrets it must kill and whether killing them first pays, and builds its
--- plan options. Seen turrets are the base book's defense sightings that no
--- survivor saw destroyed (targets.seen), less those the wave's own notes
--- saw destroyed, plus those only its notes hold (order.seen); a sighting
+-- plan options. Seen turrets are the base book's defense sightings that
+-- count as standing (targets.seen), less those the wave's own notes saw
+-- destroyed, plus those its notes alone hold standing (order.seen); a sighting
 -- covers a point inside its reach, which holds the quality's range. Every
 -- estimate is plain arithmetic over ordered lists, so every peer computes
 -- the same numbers. The module gives no command: the plan steps come from
@@ -460,9 +460,10 @@ end
 
 -- The turrets the wave counts as standing: its base book's seen turrets,
 -- less those its own notes (5.7.1, not delivered yet) saw destroyed, and
--- the turrets only its notes hold, standing. A turret the book knows in any
--- state is never added again from the notes: a unit number does not come
--- back.
+-- the turrets only its notes hold, standing. A turret the book knows is
+-- added from the notes only when the wave saw it standing after a scout
+-- found its spot empty; a destroyed one never is: a unit number does not
+-- come back.
 function order.seen(s,wave)
   local base=bases.get(s,wave.base)
   local own=wave.notes and wave.notes.defenses or {}
@@ -470,13 +471,16 @@ function order.seen(s,wave)
   for _,d in ipairs(own) do
     if d.destroyed then gone[d.id]=true end
   end
-  for _,d in ipairs(base and base.book.defenses or {}) do known[d.id]=true end
+  for _,d in ipairs(base and base.book.defenses or {}) do known[d.id]=d end
   local list={}
   for _,d in ipairs(targets.seen(s,wave.base)) do
     if not gone[d.id] then list[#list+1]=d end
   end
   for _,d in ipairs(own) do
-    if not d.destroyed and not known[d.id] then list[#list+1]=d end
+    local held=known[d.id]
+    if not d.destroyed and (not held or not held.destroyed and held.unconfirmed and d.seen>held.unconfirmed) then
+      list[#list+1]=d
+    end
   end
   return list
 end
