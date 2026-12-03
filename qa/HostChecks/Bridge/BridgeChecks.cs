@@ -102,7 +102,9 @@ internal static class BridgeChecks
         await Timing();
         Console.WriteLine("Bridge timing passed: every reply carries its role's median, one stage line per question, a duplicate replays its reply.");
         await Lanes();
-        Console.WriteLine("Bridge lanes passed: 16 unanswered questions fill the operation lane, a 17th is refused, a replacement is not.");
+        Console.WriteLine("Bridge lanes passed: 16 unanswered questions fill the operation lane, a 17th is refused, a replacement is not, an answered one frees its slot.");
+        await Bound();
+        Console.WriteLine("Bridge bound passed: a lane keeps at most twice its limit of answered questions for replay.");
         return 0;
     }
 
@@ -199,5 +201,53 @@ internal static class BridgeChecks
             "the 16 open questions that were answered");
         Expect.Equal(Refusals(rig, "operation"), 1, "refusals of the 17th question and the replacing one");
         Expect.Equal(await rig.Game.SilentAsync(TimeSpan.FromMilliseconds(200)), true, "reply to the refused question");
+
+        // The mod frees a question's slot once it is answered, so the host counts only unanswered questions:
+        // with the 16 above answered, a 17th within the same window is taken and answered.
+        rig.Models.Hold = null;
+        rig.Game.Question("operation", "g17", "r17b", tick++);
+        Expect.Equal(Request(await rig.Game.ReceiveAsync()), "r17b", "reply to the 17th question after 16 answered ones");
+        Expect.Equal(Refusals(rig, "operation"), 1, "refusals after the 17th question was answered");
+    }
+
+    private static async Task Bound()
+    {
+        // An answered question stays only to replay a duplicate, so a lane keeps at most twice its limit of
+        // questions: beyond 32, the oldest answered one is dropped, never one still waiting for its model.
+        await using var rig = new Rig();
+        await rig.Game.OpenAsync();
+        var release = new TaskCompletionSource();
+        rig.Models.Hold = release.Task;
+        rig.Game.Question("operation", "g0", "r0", 99);
+        await rig.AskedAsync(1);
+        rig.Models.Hold = null;
+        // Each role keeps its own: answered tactic questions do not count against the operation lane.
+        for (int i = 1; i <= 10; i++)
+        {
+            rig.Game.Question("tactic", $"t{i}", $"rt{i}", 100 + i);
+            Expect.Equal(Request(await rig.Game.ReceiveAsync()), $"rt{i}", $"reply to tactic question {i}");
+        }
+        var packets = new List<byte[]>();
+        for (int i = 1; i <= 40; i++)
+        {
+            packets.Add(rig.Game.Question("operation", $"g{i}", $"r{i}", 100 + i));
+            Expect.Equal(Request(await rig.Game.ReceiveAsync()), $"r{i}", $"reply to question {i}");
+        }
+        Expect.Equal(Refusals(rig, "operation"), 0, "refusals of 40 questions answered one by one");
+        // A new question of a group that is already kept takes its place and drops nothing.
+        rig.Game.Question("operation", "g40", "r40b", 141, generation: 2);
+        Expect.Equal(Request(await rig.Game.ReceiveAsync()), "r40b", "reply to the new question of group g40");
+        int asked = rig.Models.Calls;
+        foreach (int kept in new[] { 10, 39 })
+        {
+            rig.Game.Resend(packets[kept - 1]);
+            Expect.Equal(Request(await rig.Game.ReceiveAsync()), $"r{kept}", $"replay of question {kept}");
+            Expect.Equal(rig.Models.Calls, asked, $"model questions after the duplicate of question {kept}");
+        }
+        rig.Game.Resend(packets[8]);
+        Expect.Equal(Request(await rig.Game.ReceiveAsync()), "r9", "reply to the dropped question 9");
+        Expect.Equal(rig.Models.Calls, asked + 1, "model questions after the duplicate of the dropped question 9");
+        release.SetResult();
+        Expect.Equal(Request(await rig.Game.ReceiveAsync()), "r0", "reply to the question that waited through all of it");
     }
 }

@@ -313,7 +313,10 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log, Fun
             s.Latest.Remove(item.Key);
         }
         int laneLimit = role switch { "tactic" => 32, "operation" => 16, _ => 2 };
-        if (s.Jobs[role] >= 2 * laneLimit || (!s.Latest.ContainsKey(key) && s.Latest.Keys.Count(k => k.Role == role) >= laneLimit))
+        // The mod frees a question's slot once the host answers it, so only questions still waiting for their model
+        // fill the lane. A new question of an open group takes that group's place.
+        int open = s.Latest.Count(e => e.Key.Role == role && e.Key != key && e.Value.Reply == null);
+        if (s.Jobs[role] >= 2 * laneLimit || open >= laneLimit)
         {
             Metric(s, role, "capacity", 0);
             return;
@@ -322,6 +325,14 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log, Fun
         {
             Metric(s, role, "not-ready", 0);
             return;
+        }
+        // An answered question stays only to replay a duplicate, so a lane keeps at most twice its limit of
+        // questions. Fewer than laneLimit are open here, so a full lane holds an answered one to drop.
+        if (!s.Latest.ContainsKey(key) && s.Latest.Count(e => e.Key.Role == role) >= 2 * laneLimit)
+        {
+            var oldest = s.Latest.Where(e => e.Key.Role == role && e.Value.Reply != null).MinBy(e => e.Value.Expires);
+            Cancel(oldest.Value);
+            s.Latest.Remove(oldest.Key);
         }
         if (s.Latest.Remove(key, out old)) Cancel(old);
         var cts = CancellationTokenSource.CreateLinkedTokenSource(s.End.Token);
