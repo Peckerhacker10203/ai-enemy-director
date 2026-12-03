@@ -66,10 +66,13 @@ local function place(group) return {x=group.position.x,y=group.position.y} end
 local function units_in(wave,group) return roster.among(wave,{group}) end
 
 -- The way the front came, as its points: from where the breach call found
--- the wave through the breach, or from its staging point along its corridor,
--- or just its staging point or the place it gathered at.
+-- the wave through the breach, to its push point when it pushes, or from its
+-- staging point along its corridor, or just its staging point or the place
+-- it gathered at.
 local function approach(wave)
-  if wave.breach then return {wave.breach.from,wave.breach.point} end
+  if wave.breach then
+    return {wave.breach.from,wave.breach.point,wave.breach.pushed and wave.steps[#wave.steps].destination or nil}
+  end
   local points={wave.staging or wave.origin}
   if wave.corridor then
     for i=2,#wave.corridor.path do points[i]=wave.corridor.path[i] end

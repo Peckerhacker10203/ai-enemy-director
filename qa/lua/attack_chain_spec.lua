@@ -1020,6 +1020,15 @@ do
   g.state=G.attacking_distraction
   field(660)
   assert(support.command.type==C.attack_area and at(support.command,186,-31),'the support group does not fight on the way to the breach')
+  -- Behind the hole the way goes on to the push point, also at an angle.
+  assert(wave.breach.pushed)
+  wave.steps[#wave.steps].destination={x=226,y=30}
+  move(g,226,30)
+  field(780)
+  assert(at(support.command,217.2,23.4),'the follow point leaves the way through the hole')
+  move(g,190,3)
+  field(900)
+  assert(at(support.command,186,-6),'the follow point does not go back through the hole')
   for _,u in ipairs{table.unpack(g.members)} do die(u,550) end
   waves.poll(555,{})
   assert(wave.phase=='regrouping' and not wave.breach and wave.group==support,'the chain did not leave the breach to regroup')
