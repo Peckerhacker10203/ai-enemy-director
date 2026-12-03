@@ -362,6 +362,40 @@ do
 end
 print('PASS the repair rate a wave filed counts in its next plan before its base has it')
 
+-- T20-F c1: a wave plans with the units it has. Six members are too weak for
+-- the outpost under 250 observed fire per second; with the six of the wave
+-- that merges into them, the suppression wins, although the host planned for
+-- the same turrets before. The halves of a split plan with their own size.
+do
+  reset()
+  outpost()
+  base.book.fire={[weapons.profile(prototypes.entity['gun-turret'],'gun-turret','ammo-turret').class]={rate=250,tick=0}}
+  local g,h=vanilla(5,0,6),vanilla(5,0,6)
+  local wave=gathered(g,0)
+  gathered(h,10)
+  arrive(g,300)
+  assert(wave.phase=='holding' and wave.merging and order.corridors(s,wave,300)[1].estimate.band=='low',
+    'six members do not wait to merge: '..tostring(wave.plan))
+  -- The host goes with the merge, the donor's group is unlinked.
+  move(h,h.command.destination)
+  h.command,game.tick=nil,400
+  waves.on_command_completed{unit_number=h.unique_id,result=defines.behavior_result.success,tick=400}
+  assert(not h.valid and wave.slots==12 and wave.phase=='dispatched' and wave.plan=='suppress',
+    'the merged wave planned with its size before the merge: '..tostring(wave.plan))
+  assert(wave.corridor.estimate.ttk[30]==10 and wave.corridor.estimate.band~='low')
+  reset()
+  turret_prototype('bunker-turret',240000,6)
+  book({card(50,200,0,3)},{turret(31,'bunker-turret',190,0,240000)})
+  local big=vanilla(5,0,160)
+  local whole=gathered(big,0)
+  arrive(big,300)
+  assert(whole.slots==80 and whole.phase=='dispatched','the wave did not split')
+  -- 160 members deal 19,200 per second, 80 half of it.
+  assert(whole.corridor.estimate.ttk[31]==750 and order.corridors(s,whole,310)[1].estimate.ttk[31]==1500,
+    'half a split plans with the size of the whole')
+end
+print('PASS a merge and a split make the wave plan again with the units it has')
+
 -- The scans of this spec: each wave reports the sightings given for it once,
 -- as new to its notes.
 local sightings={}
@@ -528,24 +562,31 @@ do
 end
 print('PASS the first wave at an unscouted outpost kills the turrets it meets one by one')
 
--- The two halves of a split and the plan cache start from one corridor; a
--- re-plan changes only the corridor of the wave that saw the turret.
+-- The two halves of a split start from one corridor, as a wave and its plan
+-- cache do; a re-plan changes only the corridor of the wave that saw the
+-- turret.
 do
   local _,wave=open_outpost(160)
   local second
   for _,id in ipairs(require('field.ordered').keys(waves.state().records)) do
     if id~=wave.id then second=waves.state().records[id] end
   end
-  local cached=wave.planned.corridors[1]
-  assert(second and second.corridor==wave.corridor and cached==wave.corridor,'the halves do not start from the planned corridor')
-  local estimate=cached.estimate
+  local shared=wave.corridor
+  assert(second and second.corridor==shared,'the halves do not start from one corridor')
+  local estimate=shared.estimate
   sightings[wave.id]={turret(40,'light-turret',205,10,240)}
   waves.poll(400,{})
-  assert(#wave.corridor.set==1 and wave.corridor.staging.x==cached.staging.x
+  assert(#wave.corridor.set==1 and wave.corridor.staging.x==shared.staging.x
     and wave.corridor.cost==wave.corridor.estimate.time_under_fire,'the wave did not re-plan on its corridor')
-  assert(#cached.set==0 and cached.estimate==estimate,'the re-plan rewrote the planned corridor')
   assert(#second.corridor.set==0 and second.corridor.estimate==estimate and ahead(second)=='stop; compound',
     'the re-plan rewrote the other half\'s corridor')
+  local _,single=open_outpost(12)
+  local cached=single.planned.corridors[1]
+  assert(cached==single.corridor,'the wave does not start from the planned corridor')
+  estimate=cached.estimate
+  sightings[single.id]={turret(40,'light-turret',205,10,240)}
+  waves.poll(400,{})
+  assert(#single.corridor.set==1 and #cached.set==0 and cached.estimate==estimate,'the re-plan rewrote the planned corridor')
 end
 print('PASS a re-plan leaves the plan cache and the other half of a split as they are')
 

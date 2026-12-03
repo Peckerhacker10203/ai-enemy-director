@@ -257,7 +257,8 @@ end
 
 -- Moves the donor's tracked units into the host, by unit number, while both
 -- groups stay valid; an emptied donor group is destroyed (it only unlinks).
--- The host keeps the earlier hold start. Returns the units moved.
+-- The host keeps the earlier hold start and plans again with the units it
+-- has now. Returns the units moved.
 function orders.merge(host,donor,tick)
   local units={}
   for _,unit in ipairs(donor.group.members) do
@@ -272,6 +273,7 @@ function orders.merge(host,donor,tick)
     host.group.add_member(unit)
     moved=moved+1
   end
+  host.planned=nil
   if donor.hold_from and (not host.hold_from or donor.hold_from<host.hold_from) then host.hold_from=donor.hold_from end
   if donor.group.valid and host.group.valid and next(donor.members)==nil then donor.group.destroy() end
   return moved
@@ -281,8 +283,9 @@ end
 -- highest-numbered tracked units until it holds half the slots. The new wave
 -- (registered through register(group, base, tick), the wave layer's
 -- service) shares the target, staging point and dispatch, and waits 60 ticks
--- before its first step. slots(unit) counts a unit's slots. Returns the new
--- wave, or nil when the wave is not above 150 slots.
+-- before its first step. Each half plans again with the units it has.
+-- slots(unit) counts a unit's slots. Returns the new wave, or nil when the
+-- wave is not above 150 slots.
 function orders.split(wave,tick,register,slots)
   if wave.slots<=orders.split_slots then return end
   local units={}
@@ -300,7 +303,7 @@ function orders.split(wave,tick,register,slots)
   end
   local second=register(group,wave.base,tick)
   second.target,second.staging,second.corridor,second.hold_from=wave.target,wave.staging,wave.corridor,wave.hold_from
-  second.plan=wave.plan
+  second.plan,wave.planned=wave.plan,nil
   second.phase='dispatched'
   second.steps,second.step={{type='stop',ticks=orders.split_delay,distraction='by_enemy'}},1
   for i=wave.step,#wave.steps do second.steps[#second.steps+1]=wave.steps[i] end

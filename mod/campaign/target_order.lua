@@ -91,9 +91,10 @@
 -- * A wave's corridors are worked out again at once for another target,
 --   or changed repair rates in its notes, and for a changed set of seen
 --   turrets at most once per 120 ticks (wave.planned); otherwise the plan
---   stands. A wave already attacking keeps the corridor it chose: its
---   re-plan (point 6, order.refresh) works out only that corridor's
---   protection, set and estimate again.
+--   stands. A merge or a split drops it, since it counts the wave's units.
+--   A wave already attacking keeps the corridor it chose: its re-plan
+--   (point 6, order.refresh) works out only that corridor's protection, set
+--   and estimate again.
 -- * The plan menu (point 7, order.options) and its default: see there. Two
 --   readings shape the default. The destroyed value counts the targets at
 --   the objective, the same for every way to it, so among a target's
