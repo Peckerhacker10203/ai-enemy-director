@@ -64,9 +64,10 @@
 --   ammunition, or of the first magazine of an ammo turret: the runtime
 --   does not expose a beam, stream or chain reliably, and the first
 --   ammunition of a fluid or electric turret's category is a handheld
---   weapon's. A turret firing on the wave with an unknown prior and no
---   observed rate makes the estimate prior_known=false with a win chance of
---   0: an unknown never raises it.
+--   weapon's; nor is one known whose damage lies deeper than the walk
+--   reads. A turret firing on the wave with an unknown prior and no observed
+--   rate makes the estimate prior_known=false with a win chance of 0: an
+--   unknown never raises it.
 -- * A sighting whose prototype a removed mod took away stands for nothing:
 --   it dies at once and deals no damage.
 -- * Win chance: the share of the wave's slots alive when the set is dead.
@@ -255,9 +256,14 @@ end
 -- projectiles, beams and streams they deliver as far as the runtime exposes
 -- them (a final attack result only on projectiles), at most 4 levels deep,
 -- each carrier once, into walk.hits. A delivery whose damage the runtime
--- does not expose reliably marks the walk uncertain.
+-- does not expose reliably, or an action deeper than that, marks the walk
+-- uncertain.
 local function damages(actions,walk,depth)
-  if not actions or depth>4 then return end
+  if not actions then return end
+  if depth>4 then
+    walk.uncertain=true
+    return
+  end
   for _,action in ipairs(actions) do
     for _,delivery in ipairs(action.action_delivery or {}) do
       if not EXPOSED[delivery.type] then walk.uncertain=true end

@@ -52,6 +52,21 @@ prototypes.entity['beam-turret']={name='beam-turret',type='electric-turret',
   attack_parameters={cooldown=40,damage_modifier=1,range=18,
     ammo_type={action={{type='direct',action_delivery={{type='beam',beam='test-beam'}}}}}},
   get_max_health=function() return 480 end}
+-- A modded turret whose damage lies as deep as the number of nested results.
+local function nested(depth)
+  local actions=damage(30,'laser')
+  for _=1,depth do
+    actions={{type='direct',action_delivery={{type='instant',target_effects={{type='nested-result',action=actions}}}}}}
+  end
+  -- A first hit the walk always reads, so the prior is never empty.
+  table.insert(actions[1].action_delivery[1].target_effects,1,{type='damage',damage={amount=20,type='laser'}})
+  return actions
+end
+for name,depth in pairs{['nested-turret']=4,['deep-turret']=5} do
+  prototypes.entity[name]={name=name,type='electric-turret',
+    attack_parameters={cooldown=60,damage_modifier=1,range=18,ammo_type={action=nested(depth)}},
+    get_max_health=function() return 480 end}
+end
 -- The vanilla laser turret: its beam's damage is in the data-stage prior.
 prototypes.entity['laser-turret']={name='laser-turret',type='electric-turret',
   attack_parameters={cooldown=40,damage_modifier=2,range=24,
@@ -422,6 +437,22 @@ do
   end
 end
 print('PASS an unknown damage prior never raises the win chance')
+
+-- T20-F c3: the runtime walk reads 4 nested levels. Damage below them is
+-- missed, so that prior is unknown and never raises the win chance.
+do
+  local corridor={path={{x=-100,y=0},{x=-50,y=0},{x=0,y=0}}}
+  local function estimate(name)
+    local t={id=995,name=name,type='electric-turret',position={x=0,y=0},reach=7.5,seen=0}
+    reset(nil,{t})
+    return order.estimate(s,wave_of(units(10)),corridor,{t},0)
+  end
+  local e=estimate('nested-turret')
+  assert(e.prior_known==true and e.win>0,'a prior 4 levels deep is unknown')
+  e=estimate('deep-turret')
+  assert(e.prior_known==false and e.win==0 and e.band=='low','a prior the walk cut counts as known')
+end
+print('PASS a turret whose damage lies deeper than the walk reads has an unknown prior')
 
 -- Fix round 1, M2: coverage has trail's boundary: a target just inside the
 -- reach by less than its slack is not covered.
