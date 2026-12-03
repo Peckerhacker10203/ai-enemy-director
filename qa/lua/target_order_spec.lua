@@ -176,6 +176,10 @@ do
   assert(near(exposure.length({gun(1,0,0,10)},path),20),'the walk through one reach is not 20 tiles')
   assert(near(exposure.length({gun(1,0,0,10),gun(2,10,0,10)},path),30),'overlapping reaches counted twice')
   assert(exposure.length({gun(1,0,40,10)},path)==0,'a reach the walk never enters counted')
+  local bent={{x=0,y=0},{x=0,y=0},{x=20,y=0},{x=20,y=40}}
+  assert(near(exposure.entry(gun(1,20,30,10),bent),40),'the reach does not begin 40 tiles along the bent walk')
+  assert(exposure.entry(gun(1,0,0,10),bent)==0,'a walk that starts in a reach enters it later')
+  assert(exposure.entry(gun(1,60,0,10),bent)==nil,'a walk enters a reach it never comes to')
 end
 print('PASS the walk inside seen reach is measured once per tile')
 

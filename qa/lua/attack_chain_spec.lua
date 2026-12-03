@@ -21,7 +21,11 @@ local registered=0
 script.register_on_object_destroyed=function() registered=registered+1 return registered end
 prototypes.mod_data={['fed-roles']={data={units={
   ['fed-artillery-spitter-1']={role='artillery',tier=1,chassis='spitter',slots=1},
-  ['fed-tank-biter-3']={role='tank',tier=3,chassis='biter',slots=10}}}}}
+  ['fed-artillery-spitter-3']={role='artillery',tier=3,chassis='spitter',slots=1},
+  ['fed-artillery-spitter-4']={role='artillery',tier=4,chassis='spitter',slots=1},
+  ['fed-tank-biter-1']={role='tank',tier=1,chassis='biter',slots=1},
+  ['fed-tank-biter-3']={role='tank',tier=3,chassis='biter',slots=10},
+  ['fed-tank-biter-4']={role='tank',tier=4,chassis='biter',slots=1}}}}}
 
 local function damage(amount,kind)
   return {{type='direct',action_delivery={{type='instant',target_effects={{type='damage',damage={amount=amount,type=kind}}}}}}}
@@ -194,6 +198,288 @@ local function marching(standing,...)
   return wave,g,support
 end
 
+-- A chain arrives together (5.6). A world in which both groups walk their own
+-- orders at the pace of their real units: the front has made contact when it
+-- stands at what it attacks first.
+local roles=require('campaign.roles')
+local deadlines=require('field.deadlines')
+local function squad(x,y,rows)
+  local list={}
+  for _,row in ipairs(rows) do
+    local stats=roles.row(row[1],row[2])
+    for _=1,row[3] do
+      local u=unit(roles.name(row[1],row[2]),x,y)
+      u.prototype.speed,u.prototype.attack_parameters.range=stats.speed,stats.range
+      list[#list+1]=u
+    end
+  end
+  return group_of(list,x,y)
+end
+local function walk(g,p,radius)
+  local dx,dy=p.x-g.position.x,p.y-g.position.y
+  local d=math.sqrt(dx*dx+dy*dy)
+  local m=math.max(0,math.min(deadlines.pace(g.members),d-radius))
+  if m>0 then move(g,g.position.x+dx/d*m,g.position.y+dy/d*m) end
+  return d-m<=radius+1e-9
+end
+-- One tick of the group's command. True when it stands at what it attacks.
+local function obey(g,tick)
+  local c=g.command
+  if c.type==C.stop then
+    g.waited=(g.waited or 0)+1
+    if g.waited>=c.ticks_to_wait then
+      g.waited=nil
+      complete(g,tick)
+    end
+    return false
+  end
+  local compound=c.type==C.compound
+  if compound then
+    c.at=c.at or 1
+    c=c.commands[c.at]
+  end
+  if c.type~=C.go_to_location then return walk(g,c.target and c.target.position or c.destination,1) end
+  if walk(g,c.destination,c.radius) then
+    if compound then g.command.at=g.command.at+1 else complete(g,tick) end
+  end
+  return false
+end
+-- Runs the chain from the tick to at most 1,200 ticks after the contact.
+-- Returns the ticks from the contact until the support group has the goal in
+-- range (nil: never), and the tick each group first stood in the turret's
+-- reach, or behind the hole.
+local function approach(g,support,start,goal,gun,hole)
+  local range=math.huge
+  for _,u in ipairs(support.members) do range=math.min(range,u.prototype.attack_parameters.range) end
+  local contact,in_range,entered=nil,nil,{}
+  local function far(group,p) return math.sqrt((group.position.x-p.x)^2+(group.position.y-p.y)^2) end
+  for tick=start+1,start+12000 do
+    game.tick=tick
+    if not contact then
+      if obey(g,tick) or math.abs(g.position.x-goal.x)<=1+1e-6 then contact,g.state=tick,G.attacking_target end
+    end
+    obey(support,tick)
+    if gun then
+      for name,group in pairs{front=g,support=support} do
+        if not entered[name] and far(group,gun.position)<gun.reach then entered[name]=tick end
+      end
+    end
+    if hole then
+      for name,group in pairs{front=g,support=support} do
+        if not entered[name] and group.position.x>hole then entered[name]=tick end
+      end
+    end
+    if tick%60==0 then field(tick) end
+    if not in_range and far(support,goal)<=range+1e-6 then in_range=tick end
+    if contact and (in_range or tick>=contact+1200) then break end
+  end
+  assert(contact,'the front never made contact')
+  return in_range and in_range-contact,entered
+end
+local SQUADS={
+  {'small',{{'biter',1,8},{'spitter',1,4}}},
+  {'medium',{{'biter',2,8},{'spitter',2,4}}},
+  {'tank-1',{{'tank',1,8},{'spitter',1,4}}},
+  {'tank-3',{{'tank',3,8},{'spitter',3,4}}},
+  {'big',{{'biter',3,8},{'spitter',3,4}}},
+  {'big, artillery-3',{{'biter',3,8},{'spitter',3,2},{'artillery',3,2}}},
+  {'behemoth',{{'biter',4,8},{'spitter',4,4}}},
+  {'tank-4, artillery-4',{{'tank',4,8},{'spitter',4,2},{'artillery',4,2}}},
+  {'behemoth, artillery-4',{{'biter',4,8},{'spitter',4,2},{'artillery',4,2}}}}
+-- A way of 30, 60 and 120 tiles: to an area without a seen turret, through a
+-- hole the front meets its first enemy at, or the one 32 tiles behind it, and
+-- to a turret with the reach of a gun or a laser turret.
+-- Or from the staging point at 160,0 to a standing gun turret at 190,0.
+local function departed(way,kind,rows)
+  reset()
+  local x=60+way
+  if kind=='staged' then
+    book({{id=50,name='assembling-machine-1',kind='assembling-machine',position={x=200,y=0},seen=0,purpose_rank=3}},{turret(10,190,0,true)})
+    local g=squad(5,0,rows)
+    local wave=gathered(g,0)
+    arrive(g,10)
+    assert(wave.phase=='dispatched' and near(wave.staging.x,160))
+    return wave,g,{x=190,y=0},base.book.defenses[1]
+  end
+  if kind=='area' then
+    book({})
+    local g=squad(500,0,rows)
+    local wave=gathered(g,0)
+    local trail=require('campaign.wave_trail')
+    local step=trail.step
+    trail.step=function() return {target={kind='sector',card={id=9},goal={x=500+way,y=0}}} end
+    complete(g,10)
+    trail.step=step
+    return wave,g,{x=500+way,y=0}
+  end
+  local gun=type(kind)=='number' and {id=10,name='gun-turret',type='ammo-turret',position={x=x,y=0},reach=kind,seen=0}
+  book({},{gun or nil})
+  breach.state().queue[1]={id=1,position={x=x,y=0},tick=0,type='wall',base=base.id,turrets={gun or nil},near={},waves=0,
+    assigned={},called=0}
+  local g=squad(60,0,rows)
+  local wave=gathered(g,10)
+  assert(wave.phase=='breach' and (wave.breach.pushed==true)==not gun)
+  return wave,g,kind=='push' and {x=x+32,y=0} or {x=x,y=0},gun
+end
+for _,row in ipairs(SQUADS) do
+  for _,run in ipairs{{30,'staged',60},{30,'area',60},{30,'hole',60},{30,18,60},{30,24,60},{60,'area',60},{60,'hole',60},{60,18,60},
+      {60,24,60},{120,'area',120},{120,'hole',120},{120,18,120},{120,24,120},{30,'push',150},{120,'push',150}} do
+    local way,kind,most=run[1],run[2],run[3]
+    local wave,g,goal,gun=departed(way,kind,row[2])
+    assert(wave.support,'no chain')
+    local late,entered=approach(g,wave.support.group,10,goal,gun,kind=='push' and 60+way)
+    local name=row[1]..', '..way..' tiles, '..kind
+    assert(late,name..': the support group never came in range')
+    assert(late<=most,name..': the support group came in range '..late..' ticks after the contact')
+    if gun or kind=='push' then
+      assert(entered.front and (not entered.support or entered.support>=entered.front),name..': the support group went in first')
+    end
+  end
+end
+print('PASS a chain arrives together: in range at most 60 ticks after the contact over 30 tiles, 120 over 120')
+
+-- The head start is finite: stops of at most 600 ticks, 2,400 in all, less
+-- what the wave waits anyway, before its own steps; a chain no slower than
+-- its front has none.
+do
+  local function heads(wave)
+    local list={}
+    for _,step in ipairs(wave.steps) do
+      if not step.head then break end
+      assert(step.type=='stop' and step.distraction=='by_enemy')
+      list[#list+1]=step.ticks
+    end
+    return list
+  end
+  local slow={{'biter',4,8},{'artillery',4,4}}
+  -- (120 - (22 - 2)) / 0.055 - 120 / 0.15 = 1,018.2 ticks.
+  local wave,g=departed(120,'area',slow)
+  local list=heads(wave)
+  assert(#list==2 and list[1]==419 and list[2]==600 and g.command.type==C.stop and g.command.ticks_to_wait==419,'the head start is '..table.concat(list,', '))
+  complete(g,429)
+  assert(g.command.type==C.stop and g.command.ticks_to_wait==600)
+  complete(g,1029)
+  assert(g.command.type==C.attack_area,'the front did not leave after its head start')
+  list=heads((departed(400,'area',slow)))
+  assert(#list==4 and list[4]==600,'the head start is not bounded')
+  assert(#heads((departed(120,'area',{{'tank',1,8},{'spitter',1,4}})))==0,'a front that is slower waits')
+  -- A chain called again starts again from where both groups stand: the
+  -- support group is 20 tiles behind, and 60 ticks of waiting stand ahead.
+  wave,g=departed(120,'area',slow)
+  move(g,520)
+  wave.steps,wave.step={{type='stop',ticks=60},{type='attack_area',destination={x=620,y=0},radius=16,distraction='by_enemy'}},1
+  assert(not chain.depart(waves.state(),wave,2000),'the chain split again')
+  -- (100 - 20 + 20) / 0.055 - 100 / 0.15 - 60 = 1,091.5 ticks.
+  list=heads(wave)
+  assert(#list==2 and list[1]+list[2]==1092 and wave.support.from.x==520,'the second head start is '..table.concat(list,', '))
+end
+-- What the wave waited before it left is none of it; a seen reach lies 2
+-- tiles behind where the support group waits; the way goes around corners.
+do
+  local slow={{'biter',4,8},{'artillery',4,4}}
+  local wave=departed(30,'staged',slow)
+  assert(wave.steps[1].type=='stop' and wave.step==2 and wave.steps[2].head,'the hold before the dispatch is gone')
+  -- To the turret at 190,0: 10 / 0.055 - 30 / 0.15 < 0; to its reach at 172,0:
+  -- 10 / 0.055 - 12 / 0.15 = 101.8.
+  assert(wave.steps[2].ticks==102 and not wave.steps[3].head,'the head start to a reach is '..wave.steps[2].ticks)
+  -- A support group ahead of the front on the way needs less.
+  wave=departed(120,'area',slow)
+  move(wave.group,520)
+  move(wave.support.group,550)
+  wave.steps,wave.step={{type='attack_area',destination={x=620,y=0},radius=16,distraction='by_enemy'}},1
+  chain.depart(waves.state(),wave,2000)
+  -- (100 - 20 - 30) / 0.055 - 100 / 0.15 = 242.4.
+  assert(wave.steps[1].head and wave.steps[1].ticks==243,'the head start ignores where the support group stands')
+  assert(at(wave.support.group.command,600),'the support group did not turn to the new way at once')
+  -- Around a corner: 60 down, then 60 across, through a leg that is walked.
+  wave=departed(120,'area',slow)
+  move(wave.group,500)
+  move(wave.support.group,500)
+  wave.steps,wave.step={{type='go_to',destination={x=500,y=60},radius=8,distraction='by_damage'},
+    {type='attack_area',destination={x=560,y=60},radius=16,distraction='by_enemy'}},1
+  chain.depart(waves.state(),wave,2000)
+  assert(wave.steps[1].ticks==419 and at(wave.support.group.command,540,60),'the way cuts the corner')
+  -- A support group beside the way walks to it first: past the corner, and
+  -- behind where the front leaves.
+  for _,row in ipairs{{500,80,291},{485,-20,1473}} do
+    move(wave.support.group,row[1],row[2])
+    wave.steps,wave.step={wave.steps[#wave.steps-1],wave.steps[#wave.steps]},1
+    chain.depart(waves.state(),wave,2000)
+    local ticks=0
+    for _,head in ipairs(wave.steps) do ticks=ticks+(head.head and head.ticks or 0) end
+    assert(ticks==row[3],'the head start from beside the way is '..ticks)
+  end
+  -- A push goes through the hole, whatever legs its straight walk has.
+  wave=departed(60,'push',slow)
+  wave.steps,wave.step={{type='go_to',destination={x=90,y=40},radius=8,distraction='by_damage'},
+    {type='attack_area',destination={x=120,y=80},radius=16,distraction='by_enemy'}},1
+  move(wave.group,121)
+  chain.follow(waves.state(),wave,2000)
+  assert(at(wave.support.group.command,120,60),'the support group does not go through the hole')
+  -- Nobody waits for a support group that is gone.
+  wave=departed(120,'area',slow)
+  wave.support.group.valid,wave.support.group.position=false,nil
+  wave.steps,wave.step={wave.steps[#wave.steps]},1
+  chain.depart(waves.state(),wave,2000)
+  assert(#wave.steps==1,'the front waits for a support group that is gone')
+  -- A wave with nothing to attack has no head start.
+  wave=departed(120,'area',slow)
+  wave.steps,wave.step={{type='stop',ticks=60}},1
+  chain.depart(waves.state(),wave,2000)
+  assert(#wave.steps==1)
+end
+print('PASS the head start is worked out from both paces and the way, and finite')
+
+-- The support group on the way to the first target.
+do
+  -- It waits 2 tiles before the first reach the front has not entered, in
+  -- stops that end when the front enters it, at least 15 and at most 60
+  -- ticks.
+  local seen={{id=10,name='gun-turret',type='ammo-turret',position={x=150,y=0},reach=18,seen=0},
+    {id=11,name='gun-turret',type='ammo-turret',position={x=180,y=0},reach=18,seen=0}}
+  reset()
+  book({},seen)
+  breach.state().queue[1]={id=1,position={x=180,y=0},tick=0,type='wall',base=base.id,turrets={seen[2]},near={},waves=0,assigned={},called=0}
+  local g=squad(60,0,{{'biter',1,8},{'spitter',1,4}})
+  local wave=gathered(g,10)
+  local support=wave.support.group
+  assert(support.command.type==C.go_to_location and support.command.radius==1 and at(support.command,130)
+    and support.command.distraction==D.by_damage,'the support group does not go to the first reach')
+  for _,row in ipairs{{60,60},{128,40},{131.95,15}} do
+    move(g,row[1])
+    if support.command.type==C.go_to_location then arrive(support,100) else complete(support,200) end
+    assert(support.command.type==C.stop and support.command.ticks_to_wait==row[2],'at '..row[1]..' the support group waits '..support.command.ticks_to_wait)
+  end
+  move(g,133)
+  complete(support,300)
+  assert(at(support.command,160),'the way did not open with the front in the reach')
+  move(g,163)
+  arrive(support,500)
+  assert(at(support.command,169),'the support group does not go to its stand-off before the target')
+  -- The running walk stays the same when only the ground it found differs.
+  local orders=#support.log
+  f.map.find_non_colliding_position=function(_,p) return {x=p.x+3,y=p.y} end
+  chain.follow(waves.state(),wave,600)
+  assert(#support.log==orders,'the ground it found gave the same walk again')
+  -- Past the target the way is used up: it follows the front.
+  f.map.find_non_colliding_position=function(_,p) return {x=p.x,y=p.y} end
+  wave=departed(60,'area',{{'biter',1,8},{'spitter',1,4}})
+  move(wave.group,600)
+  chain.follow(waves.state(),wave,600)
+  assert(at(wave.support.group.command,589) and wave.support.group.command.radius==8,'past its target the front is not followed')
+  -- A reach or a target near where it left: it stays there.
+  wave=departed(8,'area',{{'biter',1,8},{'spitter',1,4}})
+  assert(at(wave.support.group.command,500),'the support group goes back behind where it left')
+  -- A turret of the plan that fell is none of its targets.
+  wave=departed(30,'staged',{{'biter',1,8},{'spitter',1,4}})
+  live[10]=nil
+  chain.follow(waves.state(),wave,600)
+  move(wave.group,180)
+  chain.follow(waves.state(),wave,700)
+  assert(at(wave.support.group.command,189),'a fallen turret ends the way')
+end
+print('PASS the support group waits before a seen reach until the front enters it, and walks on to its stand-off')
+
 -- The split: the spitters and the artillery go into one script group made
 -- where the wave stands at dispatch; everything else stays in the wave's own
 -- group, which gets the dispatch order. The wave still counts and tracks all
@@ -343,10 +629,16 @@ print('PASS while the front fights the support group attacks the area at that po
 do
   local wave,g,support=marching(true)
   assert(wave.focus and wave.focus.id==10 and g.command.target==live[10])
+  -- A front on its attack that has not come to the reach yet, at 172,0.
+  move(g,170)
+  g.state=G.attacking_target
+  waves.poll(300,{})
+  assert(support.command.type~=C.attack,'the support group attacks before the front is in the reach')
+  g.state=G.moving
   move(g,180)
   waves.poll(405,{})
   field(420)
-  assert(support.command.type==C.go_to_location and at(support.command,169),'the support group overtakes the front on its way')
+  assert(support.command.type==C.go_to_location and at(support.command,179),'the support group overtakes the front on its way')
   g.state=G.attacking_target
   waves.poll(435,{})
   local c=support.command
@@ -374,6 +666,7 @@ do
   live[11]={unit_number=11,name='gun-turret',type='ammo-turret',valid=true,position={x=195,y=0},health=480,
     prototype=prototypes.entity['gun-turret']}
   table.insert(wave.steps,wave.step+1,{type='attack',target_id=11,distraction='none',plan=true})
+  move(g,180)
   g.state=G.attacking_target
   waves.poll(315,{})
   assert(support.command.target==live[10])
@@ -720,10 +1013,13 @@ do
   field(420)
   assert(wave.phase=='breach' and wave.support and wave.support.group==support and #made==1,'the breach took the chain apart')
   -- The call found it elsewhere: it follows on the way from there.
-  wave.breach.from={x=186,y=-60}
+  wave.breach.from,wave.support.from={x=186,y=-60},{x=186,y=-60}
   move(g,186,-20)
   field(540)
-  assert(support.command.type==C.go_to_location and at(support.command,186,-31),'the support group does not follow on the way to the breach')
+  assert(support.command.type==C.go_to_location and at(support.command,186,-20),'the support group does not follow on the way to the breach')
+  g.state=G.attacking_distraction
+  field(660)
+  assert(support.command.type==C.attack_area and at(support.command,186,-31),'the support group does not fight on the way to the breach')
   for _,u in ipairs{table.unpack(g.members)} do die(u,550) end
   waves.poll(555,{})
   assert(wave.phase=='regrouping' and not wave.breach and wave.group==support,'the chain did not leave the breach to regroup')
@@ -769,7 +1065,7 @@ do
   assert(g.command.type==C.attack_area and wave.support and #made[1].members==4,'a wave without a base did not attack as a chain')
   move(g,550)
   field(240)
-  assert(at(made[1].command,539),'its support group does not follow')
+  assert(at(made[1].command,549),'its support group does not follow')
 end
 print('PASS a wave without a base attacks as a chain')
 

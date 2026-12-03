@@ -303,10 +303,10 @@ local function dispatched(wave)
 end
 
 -- The wave leaves on its current step, as a chain when it has melee and
--- ranged members.
+-- ranged members, with a head start of its support group.
 local function leave(wave,tick)
   dispatched(wave)
-  if chain.split(waves.state(),wave,tick) then recount(wave) end
+  if chain.depart(waves.state(),wave,tick) then recount(wave) end
   waves.advance(wave,tick)
 end
 
