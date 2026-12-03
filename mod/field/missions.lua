@@ -353,6 +353,7 @@ function missions.update(s,tick,rules)
       -- walk home; only a second deadline away ends it (R83).
       if op.field_notes and not homeward(op) and not op.overtime then
         op.overtime=true
+        if op.field_notes.trail then trail.finish(op,'timeout') end
         op.field_notes.stage='home'
         walk_home(s,op,unit)
         schedule(op,unit.position,nil,tick)

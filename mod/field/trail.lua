@@ -1214,6 +1214,17 @@ local function home_clear(t,unit,goal,home)
   return clear(t,unit.position,goal,inside(t,unit.position),home)
 end
 
+-- A trail ends once: turned home for a reason of its own, out of time or with
+-- its carrier lost on the way out. The funnel counts the ends (spec 5.9.5). A
+-- line it probed to the end is a perimeter done, whether or not it found a weak
+-- point, and a scan too full to judge a way from blocks it.
+local ends={budget='budget',no_gain='no_gain',blocked='blocked',blind='blocked',perimeter='perimeter_done',weak_point='perimeter_done',
+  objective='unguarded_target',hit='hit',water='water',lost='lost',timeout='timeout'}
+function trail.finish(op,reason)
+  op.field_notes.trail.ended=reason
+  funnel.count('trail_end_'..ends[reason],1,op.spec.kind)
+end
+
 -- The scout turns back along its own trail and remembers why. Where it turns
 -- is the trail's last endpoint.
 function trail.return_home(op,unit,reason)
@@ -1221,7 +1232,8 @@ function trail.return_home(op,unit,reason)
   local t=notes.trail
   local last=t.legs[#t.legs]
   if not last or dist2(unit.position,last)>passed^2 and not inside(t,unit.position) then t.legs[#t.legs+1]=point(unit.position) end
-  notes.stage,t.ended,t.back='back',reason,#t.legs+1
+  trail.finish(op,reason)
+  notes.stage,t.back='back',#t.legs+1
   measure(op,unit)
   return homeward(op,unit)
 end

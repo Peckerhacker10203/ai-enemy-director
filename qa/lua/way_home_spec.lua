@@ -1,10 +1,12 @@
--- The way home (spec 5.8): a homeward trip keeps its best distance to its nest
--- and changes its way when it makes no progress, and a nest inside the margin of
--- a seen turret can still be reached.
+-- The way home (spec 5.8) and the ends of trails (5.9.5): a homeward trip keeps
+-- its best distance to its nest and changes its way when it makes no progress,
+-- a nest inside the margin of a seen turret can still be reached, and the
+-- funnel counts why each trail ended.
 local intel=require("field.intelligence")
 local trail=require("field.trail")
 local deadlines=require("field.deadlines")
 local bases=require("field.bases")
+local funnel=require("field.funnel")
 local function point(x,y) return {x=x,y=y or 0} end
 local function dist(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 local function near(a,b) return dist(a,b)<1e-6 end
@@ -224,3 +226,47 @@ do
   equal(t.homing.walks,1,"walks without a gain after one cut short")
 end
 print("PASS the way home is measured anew for another nest and in a saved trip")
+
+-- Each trail ends once, for one reason, and the funnel counts it by its kind.
+do
+  local ends={budget='budget',no_gain='no_gain',blocked='blocked',blind='blocked',perimeter='perimeter_done',
+    weak_point='perimeter_done',objective='unguarded_target',hit='hit',water='water'}
+  local all={'budget','no_gain','blocked','perimeter_done','unguarded_target','hit','water','lure_continue','lost','timeout'}
+  local function counted(label,name,kind)
+    local status=funnel.status()
+    for _,key in ipairs(all) do
+      equal(status['trail_end_'..key],key==name and 1 or 0,label..": trail_end_"..key)
+      equal((status.by_kind['trail_end_'..key] or {})[kind or 'trail'],key==name and 1 or nil,label..": trail_end_"..key.." by kind")
+    end
+  end
+  for reason,name in pairs(ends) do
+    local op,u,t=scene(76,{{45,0,3}})
+    trail.return_home(op,u,reason)
+    equal(t.ended,reason,"reason the report gives")
+    for _=1,12 do walked(op,u) end
+    counted(reason,name)
+    -- A carrier lost on its way home: its trail had ended before.
+    u.valid=false
+    intel.record_loss(s,op,600)
+    counted(reason.." and lost",name)
+  end
+  local op,u,t=scene(76,{},{kind='escort'})
+  trail.return_home(op,u,'budget')
+  counted('escort','budget','escort')
+  op,u,t=scene(76,{})
+  u.valid=false
+  intel.record_loss(s,op,600)
+  equal(t.ended,'lost',"end of a lost trail")
+  counted('lost on the way out','lost')
+  -- A 0.20 trip out of time is on its way home without an end.
+  op,u,t=scene(76,{})
+  intel.record_loss(s,op,600)
+  equal(t.ended,'timeout',"end of a saved trail out of time")
+  counted('out of time','timeout')
+  op,u,t=scene(76,{})
+  op.field_notes.trail=nil
+  u.valid=false
+  intel.record_loss(s,op,600)
+  counted('a lost party without a trail',nil)
+end
+print("PASS the funnel counts why each trail ended")

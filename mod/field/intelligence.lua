@@ -517,10 +517,12 @@ function intel.record_loss(s,op,tick)
   local unit,v=op.scout,op.spec
   local alive=unit.valid and op.group.valid and unit.commandable and unit.commandable.parent_group==op.group
   funnel.count(alive and "recon_timeout" or "recon_lost",1,v.kind)
+  local t=op.field_notes and op.field_notes.trail
+  if t and not t.ended then trail.finish(op,alive and 'timeout' or 'lost') end
   local base=bases.get(s,op.base)
   local book=base and base.book
   if not book then return end
-  local sent=op.field_notes and op.field_notes.trail and op.field_notes.trail.sent
+  local sent=t and t.sent
   local goal=sent and sent.position or v.position
   local heading=sent and sent.heading or math.deg(math.atan2(goal.y-op.origin.y,goal.x-op.origin.x))%360
   book.lost_routes=book.lost_routes or {}

@@ -325,9 +325,12 @@ do
   scout.position=point(20)
   -- R83: out of time it walks home first; the deadline of that walk ends it away.
   assert(missions.update(w.s,op.deadline,offer)[id] and op.overtime,'a trail out of time did not walk home')
+  equal(op.field_notes.trail.ended,'timeout','end of a trail out of time')
   assert(not missions.update(w.s,op.deadline,offer)[id] and not w.s.missions[id],'the trip outlived its deadline')
   equal(counted('recon_timeout','trail'),1,'recon_timeout')
   equal(counted('recon_lost','trail'),0,'recon_lost')
+  equal(counted('trail_end_timeout','trail'),1,'trail_end_timeout')
+  equal(counted('trail_end_lost','trail'),0,'trail_end_lost')
   local book=w.book()
   assert(#book.lost_routes==1 and book.lost_routes[1].heading==0,'the timed-out route was not recorded')
   assert(not book.overdue_scouts,'a living scout marked its cell overdue')

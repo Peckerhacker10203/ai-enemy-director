@@ -5,12 +5,16 @@ local funnel={}
 -- returned, lost, timed out or failed; a defense ended. A chosen
 -- reconnaissance option that never launches is unlaunched. Every attack is a
 -- commanded wave: waves adopted, dispatched, merged and released, and the
--- Director clutches bought and formed into waves.
+-- Director clutches bought and formed into waves. Every trail ends once, for
+-- one reason (trail.finish); lure_continue counts trails that a possible decoy
+-- would have ended.
 local KEYS={"recon_launched","recon_returned","recon_lost","recon_timeout","recon_failed","recon_unlaunched","cards_delivered",
   "waves_adopted","waves_dispatched","waves_merged","waves_released","clutches_bought","clutch_waves",
   "raids_launched","raids_ended","paid_objective_hits",
   "command_failures","command_reissues","lost_routes","escorts_offered","escorts_launched",
-  "scouts_hatched_auto","scouts_hatched_model","bookings_refused","look_extensions","trail_end_lure_continue"}
+  "scouts_hatched_auto","scouts_hatched_model","bookings_refused","look_extensions",
+  "trail_end_budget","trail_end_no_gain","trail_end_blocked","trail_end_perimeter_done","trail_end_unguarded_target","trail_end_hit",
+  "trail_end_water","trail_end_lure_continue","trail_end_lost","trail_end_timeout"}
 -- Defenses and their paid hits count by their kind. A front the ledger
 -- refuses to book after its launch counts by its class. A commanded wave's
 -- failed and re-issued orders count as wave.
