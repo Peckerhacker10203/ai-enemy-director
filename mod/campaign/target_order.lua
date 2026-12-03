@@ -58,8 +58,9 @@
 --   (turret_priors), times the strongest damage bonus a force hostile to
 --   the enemy holds for that turret and its ammo category (LuaForce turret
 --   attack and ammo damage modifiers). Quality is ignored: the prior is the
---   normal quality's. Any other prior is known only when it comes from
---   instant, projectile or artillery damage of the turret's own
+--   normal quality's. It is known unless the table marks it uncertain (its
+--   walk missed part of the damage). Any other prior is known only when it
+--   comes from instant, projectile or artillery damage of the turret's own
 --   ammunition, or of the first magazine of an ammo turret: the runtime
 --   does not expose a beam, stream or chain reliably, and the first
 --   ammunition of a fluid or electric turret's category is a handheld
@@ -331,7 +332,7 @@ local function turret_attack(name,proto)
   local factor=bonus(name,row.category)
   local hits={}
   for i,hit in ipairs(row.hits) do hits[i]={amount=hit.amount*factor,type=hit.type} end
-  return {hits=hits,cooldown=row.cooldown,prior_known=true}
+  return {hits=hits,cooldown=row.cooldown,prior_known=not row.uncertain}
 end
 
 -- A member's attack: a spitter's damage modifier as acid, else its

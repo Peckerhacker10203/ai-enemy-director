@@ -20,13 +20,16 @@
 --   left on the ground are not counted. A beam whose action the engine
 --   triggers automatically hits once per damage interval of its duration;
 --   otherwise once per shot.
+-- * Uncertain: a walk that misses a part (a delivery type it does not
+--   follow, a carrier data.raw does not hold, results nested deeper than 6
+--   levels) marks the row, and the runtime takes its prior as unknown.
 -- * Modifiers: the attack's damage_modifier, and a fluid turret's first
 --   fluid's damage_modifier. Quality is ignored: the prior is the normal
 --   quality's.
 --
--- Shape: {turrets={[name]={hits={{amount, type}}, cooldown, category}}};
--- category is the attack's ammo category (nil without one), which the
--- runtime uses for the hostile force's ammo damage modifier.
+-- Shape: {turrets={[name]={hits={{amount, type}}, cooldown, category,
+-- uncertain=true|nil}}}; category is the attack's ammo category (nil without
+-- one), which the runtime uses for the hostile force's ammo damage modifier.
 local priors={depth=6}
 
 local TYPES={'turret','electric-turret','fluid-turret'}
@@ -50,28 +53,37 @@ local function shots(beam,delivery)
 end
 
 local walk
-local function effects(raw,items,hits,visited,depth,times)
+local function effects(raw,items,shot,depth,times)
   for _,effect in ipairs(list(items)) do
     if effect.type=='damage' and effect.damage then
-      hits[#hits+1]={amount=effect.damage.amount*times,type=effect.damage.type}
-    elseif effect.type=='nested-result' then walk(raw,effect.action,hits,visited,depth+1,times) end
+      shot.hits[#shot.hits+1]={amount=effect.damage.amount*times,type=effect.damage.type}
+    elseif effect.type=='nested-result' then walk(raw,effect.action,shot,depth+1,times) end
   end
 end
 
--- The damage hits the trigger reaches, times the shot count, into hits.
-walk=function(raw,trigger,hits,visited,depth,times)
-  if trigger==nil or depth>priors.depth then return end
+-- The damage hits the trigger reaches, times the shot count, into the
+-- shot's hits; a part it cannot follow makes the shot uncertain. Carriers
+-- are visited by type and name.
+walk=function(raw,trigger,shot,depth,times)
+  if trigger==nil then return end
+  if depth>priors.depth then
+    shot.uncertain=true
+    return
+  end
   for _,item in ipairs(list(trigger)) do
     for _,delivery in ipairs(list(item.action_delivery)) do
-      effects(raw,delivery.target_effects,hits,visited,depth,times)
+      effects(raw,delivery.target_effects,shot,depth,times)
       local carrier=CARRIERS[delivery.type]
       local name=carrier and delivery[NAMES[delivery.type]]
-      local proto=name and not visited[name] and raw[carrier[1]] and raw[carrier[1]][name]
+      local proto=name and raw[carrier[1]] and raw[carrier[1]][name]
       if proto then
-        visited[name]=true
-        local n=delivery.type=='beam' and times*shots(proto,delivery) or times
-        for _,field in ipairs(carrier[2]) do walk(raw,proto[field],hits,visited,depth+1,n) end
-      end
+        local key=carrier[1]..'/'..name
+        if not shot.visited[key] then
+          shot.visited[key]=true
+          local n=delivery.type=='beam' and times*shots(proto,delivery) or times
+          for _,field in ipairs(carrier[2]) do walk(raw,proto[field],shot,depth+1,n) end
+        end
+      elseif delivery.type~='instant' then shot.uncertain=true end
     end
   end
 end
@@ -81,13 +93,15 @@ end
 local function prior(raw,turret)
   local a=turret.attack_parameters
   if not (a and a.ammo_type and a.cooldown and a.cooldown>0) then return end
-  local hits={}
-  walk(raw,a.ammo_type.action,hits,{},0,1)
+  local shot={hits={},visited={}}
+  walk(raw,a.ammo_type.action,shot,0,1)
+  local hits=shot.hits
   if #hits==0 then return end
   local fluid=turret.type=='fluid-turret' and a.fluids and a.fluids[1]
   local factor=(a.damage_modifier or 1)*(fluid and fluid.damage_modifier or 1)
   for _,hit in ipairs(hits) do hit.amount=hit.amount*factor end
-  return {hits=hits,cooldown=a.cooldown,category=a.ammo_category or (a.ammo_categories and a.ammo_categories[1])}
+  return {hits=hits,cooldown=a.cooldown,category=a.ammo_category or (a.ammo_categories and a.ammo_categories[1]),
+    uncertain=shot.uncertain}
 end
 
 -- The fed-turret-priors data from the final data.raw.

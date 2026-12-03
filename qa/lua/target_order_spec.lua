@@ -19,7 +19,7 @@ script.register_on_object_destroyed=function(object) return object.unique_id end
 -- The data stage's prior of the laser turret (turret_priors): 10 laser
 -- per beam shot times its damage modifier 2, every 40 ticks.
 prototypes.mod_data={['fed-turret-priors']={data={turrets={['laser-turret']={hits={{amount=20,type='laser'}},cooldown=40,
-  category='laser'}}}}}
+  category='laser'},['partial-turret']={hits={{amount=20,type='laser'}},cooldown=40,uncertain=true}}}}}
 -- The player force's research bonuses for turrets and ammunition.
 local bonuses={turret={},ammo={}}
 f.player.get_turret_attack_modifier=function(name) return bonuses.turret[name] or 0 end
@@ -60,6 +60,10 @@ prototypes.entity['laser-turret']={name='laser-turret',type='electric-turret',
 prototypes.entity['flame-turret']={name='flame-turret',type='fluid-turret',
   attack_parameters={cooldown=4,damage_modifier=1,ammo_categories={'flamethrower'},range=18},
   get_max_health=function() return 480 end}
+
+-- A modded turret whose data-stage prior misses part of its damage.
+prototypes.entity['partial-turret']={name='partial-turret',type='electric-turret',
+  attack_parameters={cooldown=40,damage_modifier=1,range=18},get_max_health=function() return 480 end}
 
 local visible={}
 game.get_entity_by_unit_number=function(id) return visible[id] end
@@ -399,12 +403,14 @@ do
 end
 print('PASS every uncovered filed weak point near the walk is a corridor, one per section, at most four')
 
--- Fix round 1, M1: a turret whose damage prior is unknown (a beam, or a
--- fluid turret's handheld first ammunition) never raises the win chance:
+-- Fix round 1, M1: a turret whose damage prior is unknown (a beam, a fluid
+-- turret's handheld first ammunition, or a data-stage prior that misses part
+-- of the damage) never raises the win chance:
 -- while it fires on the wave without an observed rate, the win is 0.
 do
   local corridor={path={{x=-100,y=0},{x=-50,y=0},{x=0,y=0}}}
-  for _,row in ipairs{{'beam-turret','electric-emplacement'},{'flame-turret','fluid-emplacement'}} do
+  for _,row in ipairs{{'beam-turret','electric-emplacement'},{'flame-turret','fluid-emplacement'},
+      {'partial-turret','electric-emplacement'}} do
     local t={id=995,name=row[1],type=prototypes.entity[row[1]].type,position={x=0,y=0},reach=7.5,seen=0}
     reset(nil,{t})
     local wave=wave_of(units(10))

@@ -99,6 +99,40 @@ do
 end
 print('PASS the data stage reads the damage of turrets that carry their own ammunition')
 
+-- A walk that misses part of the damage marks its row uncertain: a delivery
+-- it does not follow, a carrier the data stage does not hold, or results
+-- nested deeper than it goes. A carrier it follows to the end never does,
+-- and carriers of different types may share a name.
+do
+  local function own(...) return {type='turret',attack_parameters={cooldown=30,ammo_type={action={type='direct',action_delivery={...}}}}} end
+  local function nested(depth)
+    local delivery=damage(7,'fire')
+    for _=1,depth do
+      delivery={type='instant',target_effects={{type='nested-result',action={type='direct',action_delivery=delivery}}}}
+    end
+    return delivery
+  end
+  local built=priors.build{
+    turret={
+      odd=own(damage(5,'physical'),{type='flame-thrower'}),
+      missing=own(damage(5,'physical'),{type='projectile',projectile='gone'}),
+      deep=own(damage(5,'physical'),nested(7)),
+      shallow=own(damage(5,'physical'),nested(6)),
+      twins=own({type='stream',stream='twin'},{type='beam',beam='twin'}),
+      again=own({type='beam',beam='twin'},{type='beam',beam='twin'})},
+    stream={twin={action={type='direct',action_delivery=damage(3,'fire')}}},
+    beam={twin={action={type='direct',action_delivery=damage(4,'electric')}}}}
+  for _,name in ipairs{'odd','missing','deep'} do
+    assert(hits(row(built,name))=='physical=5' and row(built,name).uncertain==true,name..' is not uncertain')
+  end
+  assert(hits(row(built,'shallow'))=='physical=5,fire=7' and row(built,'shallow').uncertain==nil,'shallow is uncertain')
+  assert(hits(row(built,'twins'))=='fire=3,electric=4' and row(built,'twins').uncertain==nil,
+    'a beam was taken for the stream of its name: '..hits(row(built,'twins')))
+  assert(hits(row(built,'again'))=='electric=4' and row(built,'again').uncertain==nil,'a carrier counted twice')
+  for name,r in pairs(priors.build(raw()).turrets) do assert(r.uncertain==nil,name..' is uncertain') end
+end
+print('PASS a prior that misses part of the damage is marked uncertain')
+
 -- The runtime reads the table only from mod-data: no runtime module loads
 -- the data-stage builder.
 do
