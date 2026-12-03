@@ -439,6 +439,7 @@ end
 local function summon(wave,tick)
   local clutch=clutch_for(wave)
   if not clutch or shares_staging(clutch,wave) then return end
+  decisions.leave(clutch)
   clutch.target,clutch.staging=wave.target,wave.staging
   clutch.phase,clutch.arrival='staging','staging'
   clutch.steps,clutch.step=orders.walk(clutch,wave.staging,'by_damage'),1
@@ -447,6 +448,7 @@ end
 
 -- The wave leaves its own order for a breach order.
 local function take_breach(wave,order)
+  decisions.leave(wave)
   wave.march,wave.arrival,wave.phase=nil,nil,'breach'
   wave.steps,wave.step=breach_steps(wave,order),1
 end
@@ -555,8 +557,6 @@ local function at_staging(wave,tick)
   go(wave,tick,rules,true)
 end
 
--- Arrived at the staging point, or back at it to regroup as a reserve. A
--- wave of the base holding there for the same sector merges with it: the
 -- A wave with the front its mix was chosen for (mix_front) records that
 -- purchase's outcome, so a donor's front goes with its mix to a host without
 -- one. When both carry a front the host keeps its own, and the donor's
@@ -567,6 +567,8 @@ local function take_mix(host,donor)
   host.clutch,host.buyer=nil,nil
 end
 
+-- Arrived at the staging point, or back at it to regroup as a reserve. A
+-- wave of the base holding there for the same sector merges with it: the
 -- smaller into the larger (ties into the older), and the donor's notes go to
 -- the host. If a group turns invalid mid-merge, the other wave keeps what it
 -- holds, its own notes included. The wave that stays takes the staging
@@ -614,9 +616,9 @@ local function finish(wave,tick)
   wave.group.destroy()
 end
 
--- A holding wave waits while the budget's pause keeps a lone clutch back,
--- which leaves its answer for the end of the pause, or while wave_decisions
--- holds it (its answer, or the default).
+-- A holding wave waits while the budget's pause keeps a lone clutch back, in
+-- which its reply is not read (wave_decisions.at_staging), or while
+-- wave_decisions holds it (its answer, or the default).
 local function waits(wave,tick,rules)
   return paused(wave,tick,rules) or decisions.hold(storage.fed_combat,wave,tick)
 end

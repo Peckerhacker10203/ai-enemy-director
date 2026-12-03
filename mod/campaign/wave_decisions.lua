@@ -36,8 +36,9 @@
 --   hold deadline. An answer no longer valid (the wave it held for
 --   arrived, the sector or outpost left the base's knowledge) gives way to
 --   the default. An answer decides only the staging decision it was asked
---   for: once the wave goes (except to walk to its turn) or leaves its
---   staging point, the answer and its turn are spent, so a wave that
+--   for: once the wave goes (except to walk to its turn), is called away (to
+--   a breach, or a clutch to a wave) or its sector left the book, the
+--   question closes and the answer and its turn are spent, so a wave that
 --   regroups later holds by the default rules (a reserve to its deadline).
 -- * Compositions: the base's composition question is asked at most once per
 --   cycle (wave_cycle); its menu and default come from composition.options.
@@ -222,6 +223,22 @@ local function value(wave)
   return wave.slots*(wave.target.card.purpose_rank or 0)
 end
 
+-- The wave's question closes, and its answer and turn are spent.
+local function spend(id,q)
+  if q.asked then decisions.close('wave',id) end
+  q.asked,q.queued,q.choice,q.turn,q.turned,q.go=nil,nil,nil,nil,nil,nil
+end
+
+-- What the wave's question was asked about ends before the wave went: it is
+-- called away, or turns because its sector left the book. A wave not asked
+-- yet may still be asked where it stages next.
+function decisions.leave(wave)
+  local waiting=state().waves
+  local q=waiting[wave.id]
+  if not q then return end
+  if q.queued then waiting[wave.id]=nil else spend(wave.id,q) end
+end
+
 -- Closes the questions of waves that left their staging point (merged,
 -- released, dead, called away) and asks waiting waves before their hold
 -- deadline by rank while the operation role has room, once per tick unless
@@ -236,8 +253,7 @@ local function ask_waiting(s,tick)
   for _,id in ipairs(ordered.keys(root.waves)) do
     local q,wave=root.waves[id],records[id]
     if not (wave and STAGED[wave.phase]) then
-      if q.asked then decisions.close('wave',id) end
-      q.asked,q.queued,q.choice,q.turn,q.turned,q.go=nil,nil,nil,nil,nil,nil
+      spend(id,q)
       if not wave then root.waves[id]=nil end
     elseif q.queued and tick<wave.hold_deadline then queue[#queue+1]=wave end
   end
@@ -338,7 +354,9 @@ end
 -- waits for the wave's next decision, and the default plan (steps nil when
 -- no corridor leads to the target). A wave that took its turn goes when this
 -- is the target it chose, read before the plan may choose a peripheral one.
--- A paused wave holds and keeps its question and its answer.
+-- A paused wave holds whatever it was answered, and no reply is read. An
+-- answer read before the pause decides after it; a reply whose 300-tick
+-- window ends in the pause is dropped, and the default decides.
 function decisions.at_staging(s,wave,tick,paused)
   local root=state()
   local turned=root.waves[wave.id]

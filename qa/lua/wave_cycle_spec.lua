@@ -408,9 +408,66 @@ do
   assert(wave.phase=='dispatched','an answer without a staging point kept the wave past its hold deadline')
   print('PASS an answer turns a wave to another sector or an outpost once, and without a staging point there the default decides')
 
-  -- A lone clutch in the budget's pause renews its hold and keeps its answer
-  -- for the end of the pause: the one it got where it holds, and the one it
-  -- follows to another sector.
+  -- What the wave was asked about ends before it went, and no other wave
+  -- asks: its answer is spent. Called to a breach on the way to its turn, it
+  -- comes back as a reserve, which holds to its deadline.
+  local east=contacts.sector({x=200,y=0})
+  ask_model()
+  staged(5,5000)
+  answer('wave:'..wave.id,'wave:'..wave.id..':go:'..east,5120)
+  minute(5180)
+  assert(wave.phase=='staging' and wave.target.card.id==60)
+  waves.entity_died{entity=f.entity('ammo-turret','gun-turret',10,0,f.player),cause=g.members[1],tick=5190}
+  waves.field(5220,rules())
+  assert(wave.phase=='breach','the wave was not called to the breach')
+  -- It falls back from there, as a chain does whose front died.
+  wave.breach=nil
+  require('campaign.wave_orders').regroup(wave)
+  waves.advance(wave,5240)
+  arrive(g,5400)
+  assert(wave.phase=='holding' and wave.reserve,'the reserve did not hold')
+  for tick=5460,wave.hold_deadline-60,60 do minute(tick) end
+  assert(wave.phase=='holding','the wave called to a breach came back with its old answer')
+  storage.fed_breaches=nil
+  -- Its card left the book, so it turned to another sector: the answer for the
+  -- first one closes unread, and the wave holds by default where it arrives.
+  ask_model()
+  g=vanilla(5,0,5)
+  wave=gathered(g,4000)
+  local second=vanilla(5,0,3)
+  gathered(second,4010)
+  arrive(g,4100)
+  assert(storage.fed_link.pending['operation:wave:'..wave.id] and wave.target.card.id==61)
+  base.book.cards={card(60,200,0)}
+  arrive(second,4150)
+  assert(wave.phase=='staging' and wave.target.card.id==60 and wave.slots==8,'the merged wave did not turn to the other card')
+  assert(not storage.fed_link.pending['operation:wave:'..wave.id],'the question about the card that went stayed open')
+  answer('wave:'..wave.id,'wave:'..wave.id..':go:'..east,4200)
+  arrive(g,4300)
+  minute(4380)
+  assert(wave.phase=='holding','an answer asked for another card sent the wave')
+  -- A clutch called to the staging point of its base's next wave waits there.
+  ask_model{credits=20}
+  waves.dissolve(gathered(vanilla(5,0,5),0),'disabled')
+  local now=0
+  while not clutch_waves()[1] do
+    now=now+60
+    minute(now)
+  end
+  local called=clutch_waves()[1]
+  arrive(called.group,now+10)
+  assert(storage.fed_link.pending['operation:wave:'..called.id] and called.target.card.id==61)
+  answer('wave:'..called.id,'wave:'..called.id..':go:'..east,now+20)
+  base.book.cards={card(60,200,0)}
+  gathered(vanilla(5,0,2),now+30)
+  assert(called.phase=='staging' and called.target.card.id==60,'the clutch was not called to the wave')
+  arrive(called.group,now+50)
+  assert(called.phase=='holding','the clutch went alone on the answer from its old staging point')
+  print('PASS an answer ends with what it was asked about: a breach call, a card that went, a clutch called to a wave')
+
+  -- A lone clutch in the budget's pause renews its hold and goes on its answer
+  -- when the pause ends within the reply's window: the one it got where it
+  -- holds, and the one it follows to another sector.
   for _,turned in ipairs{false,true} do
     ask_model{credits=20}
     local a=gathered(vanilla(5,0,5),0)
@@ -440,7 +497,7 @@ do
     minute(tick+240)
     assert(clutch.phase=='dispatched','the pause spent the go answer of the clutch'..(turned and ' that turned' or ''))
   end
-  print('PASS a clutch held by the pause keeps its go answer until the pause ends')
+  print('PASS a clutch goes on its answer when the pause ends within the reply window')
 end
 
 -- The cycle: the first wave goes without its clutch, and its dispatch buys
