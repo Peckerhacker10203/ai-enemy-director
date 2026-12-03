@@ -98,7 +98,7 @@ end
 local function recon_caption(director, snapshot, stock)
   local funnel = director.funnel or {}
   return {'fed-campaign.recon', director.active_recon or 0, funnel.recon_returned or 0, funnel.recon_lost or 0,
-    stock.stock, budget.rules(snapshot).scout_minimum,
+    stock.scouts, budget.rules(snapshot).scout_minimum,
     funnel.trail_end_budget or 0, funnel.trail_end_blocked or 0, funnel.trail_end_water or 0}
 end
 

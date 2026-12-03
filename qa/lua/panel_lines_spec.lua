@@ -64,7 +64,12 @@ local function same(a,b)
   return true
 end
 
-storage.fed_brood={stock={},stock_size=3,scout_jobs={a={remaining=1}},assault_jobs={}}
+-- Two living scouts and one queued scout egg: the scouts the minimum is
+-- compared with. The other stocked unit and the scout of a dead nest are none.
+prototypes={entity={},mod_data={['fed-roles']={data={units={['fed-scout-biter-1']={role='scout'},['fed-tank-biter-1']={role='tank'}}}}}}
+local function stocked(name,home) return {unit={valid=true,name=name},home={valid=home}} end
+storage.fed_brood={stock={stocked('fed-scout-biter-1',true),stocked('fed-scout-biter-1',true),stocked('fed-tank-biter-1',true),
+  stocked('fed-scout-biter-1',false)},stock_size=4,scout_jobs={a={remaining=1}},assault_jobs={}}
 director_status={status='ready',active_recon=2,
   funnel={recon_returned=5,recon_lost=1,trail_end_budget=4,trail_end_blocked=2,trail_end_water=3,trail_end_hit=9},
   waves={commanded=7,holding=2,engaged=3,breaches=1,released={small=2,migrated=3,['stale-twice']=1},cycle={}}}
@@ -93,6 +98,18 @@ for _,key in ipairs{'none','runner','armored','siege'} do
   assert(locale['fed-campaign.'..key]==nil,'the panel locale still names '..key)
 end
 assert(not locale['fed-campaign.status']:find('Research',1,true) and not locale['fed-campaign.status']:find('Manoeuvre',1,true))
+
+-- The line reads the status the wave layer gives.
+do
+  local records={}
+  for i,phase in ipairs{'holding','holding','dispatched','breach','staging'} do records[i]={id=i,phase=phase} end
+  storage.fed_waves={records=records,released={small=2,stale=1}}
+  director_status.waves=require('campaign.waves').status()
+  panel_ui.sync(player,'ready')
+  assert(render(panel.fed_waves_status.caption)=='Waves: 5 commanded, 2 holding, 0 engaged, breaches 1 · released 3',
+    'wave line of the wave layer: '..render(panel.fed_waves_status.caption))
+  storage.fed_waves=nil
+end
 
 -- The release reasons are open-ended keys: whatever they are, they sum.
 director_status.waves.released={a=1,b=2,['0.20-migrated']=4,[ 'brand new reason' ]=8}
@@ -150,6 +167,22 @@ for _,field in ipairs{'asked','answered','late','defaulted','latency'} do
 end
 assert(questions.model_decided_share==10/(10+6),'the model-decided share is not answered over answered and defaulted: '
   ..tostring(questions.model_decided_share))
+-- The same from the status the question layer gives.
+do
+  local session=require('inference.map_session')
+  for field,n in pairs{asked=4,answered=3,late=2,defaulted=1} do
+    for _=1,n do session.tally('wave',field) end
+  end
+  storage.fed_decision_counts.operation={round_trip_ticks={60,120}}
+  director_status.questions=require('campaign.wave_decisions').status()
+  report.export(viewer)
+  local q=exported.questions
+  assert(q.asked.wave==4 and q.answered.wave==3 and q.late.wave==2 and q.defaulted.wave==1 and q.asked.mix==0,
+    'the report does not read the counts of the question layer')
+  assert(q.latency.operation.p50==1000 and q.latency.operation.p95==2000 and q.model_decided_share==.75,
+    'the report does not read the latency and the share of the question layer')
+  storage.fed_decision_counts=nil
+end
 director_status.questions={asked={},answered={},late={},defaulted={},latency={}}
 report.export(viewer)
 assert(exported.questions.model_decided_share==nil,'a share was reported with no decision made')
