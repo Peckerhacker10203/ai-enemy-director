@@ -235,7 +235,8 @@ def run_phases(root, work, retained, package, player_save, case, config, previou
     check_module = mod/'enemy-director-qa-phase.lua'
     check_module.write_text('return false\n')
     (mods/'mod-settings.dat').write_bytes(runtime_settings(VERSION, config.get('runtimeGlobalSettings', {})))
-    mod_list(mods, qa=qa_name, active=not config.get('createWithoutMod'))
+    space_age = bool(config.get('spaceAge'))
+    mod_list(mods, qa=qa_name, active=not config.get('createWithoutMod'), dlc=space_age)
     initial = world/'saves'/'initial.zip'
     player_case = case in PLAYER_CASES
     if player_case:
@@ -244,7 +245,7 @@ def run_phases(root, work, retained, package, player_save, case, config, previou
         control.write_text(PRELUDE.replace('PHASE', json.dumps(variant))+source)
         logged([*command,'--create',initial,'--map-gen-seed','104729'], retained/'create.log')
     if config.get('createWithoutMod'):
-        mod_list(mods, qa=qa_name)
+        mod_list(mods, qa=qa_name, dlc=space_age)
     phases = config.get('phases',[variant])
     result = []
     for index, phase in enumerate(phases):
@@ -259,9 +260,9 @@ def run_phases(root, work, retained, package, player_save, case, config, previou
         if index+1<len(phases):
             next_save = world/'saves'/('qa-'+phase+'.zip')
             initial = world/'saves'/'initial-checkpoint.zip'
-            mod_list(mods, qa=qa_name, active=not config.get('createWithoutMod'))
+            mod_list(mods, qa=qa_name, active=not config.get('createWithoutMod'), dlc=space_age)
             logged([*command,'--create',initial,'--map-gen-seed','104729'], retained/'create-checkpoint.log')
-            mod_list(mods, qa=qa_name)
+            mod_list(mods, qa=qa_name, dlc=space_age)
             check_module.write_text('return '+json.dumps(phase)+'\n')
             native_server(command, initial, server, retained/('checkpoint-'+phase+'.log'), 'Saving finished', next_save)
             # This checkpoint has no player, so use the scenario's own headless
