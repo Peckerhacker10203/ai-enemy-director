@@ -595,19 +595,23 @@ end
 
 -- The book's gaps (spec 5.7.3): each stays for 36,000 ticks after it was
 -- seen, or until a unit saw it covered, by a turret seen after it that no
--- unit saw gone since.
-function trail.close_gaps(book,tick)
+-- unit saw gone since. Only a report can show one covered.
+function trail.expire_gaps(book,tick)
+  local list=book.weak_points or {}
+  for i=#list,1,-1 do
+    if tick-list[i].seen>bases.memory_ticks then table.remove(list,i) end
+  end
+end
+function trail.close_gaps(book)
   local list=book.weak_points or {}
   for i=#list,1,-1 do
     local w=list[i]
-    local closed=tick-w.seen>bases.memory_ticks
-    for _,d in ipairs(closed and {} or book.defenses) do
+    for _,d in ipairs(book.defenses) do
       if d.seen>w.seen and not d.destroyed and not d.unconfirmed and trail.covered({d},w.position) then
-        closed=true
+        table.remove(list,i)
         break
       end
     end
-    if closed then table.remove(list,i) end
   end
 end
 

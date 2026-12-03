@@ -769,7 +769,7 @@ local function deliver_sightings(s,member,book,cards,defenses,from,tick,learn,ki
     if get(book.cards,card.id)==card then delivered(s,member,kind,tick) end
   end
   for i=#defenses,1,-1 do file_defense(book,defenses[i]) end
-  trail.close_gaps(book,tick)
+  trail.close_gaps(book)
 end
 
 -- A trip's field report: its sightings, then the turrets it found gone and
@@ -1074,7 +1074,7 @@ function intel.observe(s,n,tick,rules)
   local own=readings(s,n)
   if not book or (own.observed and tick-own.observed<60) then return end
   own.observed=tick
-  trail.close_gaps(book,tick)
+  trail.expire_gaps(book,tick)
   if learning(rules) then experience.observe(book,own,n,tick) end
   local pollution=n.surface.get_pollution and n.surface.get_pollution(n.position)
   if pollution then

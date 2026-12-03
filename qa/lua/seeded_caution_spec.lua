@@ -723,6 +723,11 @@ do
   equal(#book.weak_points,1,"gaps at 36,000 ticks")
   intel.observe(s,n,NOW+60,rules)
   equal(#book.weak_points,0,"gaps past 36,000 ticks")
+  -- A visit to the nest only looks at their age: cover changes with a report.
+  book.weak_points={gap(200,60,NOW-100)}
+  book.defenses={sighting('gun',200,80,NOW-50)}
+  intel.observe(s,n,NOW+120,rules)
+  equal(#book.weak_points,1,"gaps after a visit without a report")
 end
 print("PASS a filed gap stays 36,000 ticks or until a unit saw it covered")
 
