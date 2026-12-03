@@ -230,6 +230,16 @@ do
   end
   missions.defense_died=defense_died
 end
+-- Every hit on a unit reaches the waves' notes.
+do
+  local wave_notes=require('campaign.wave_notes')
+  local hit,seen=wave_notes.hit,nil
+  wave_notes.hit=function(event) seen=event end
+  local event={tick=game.tick,entity=units[1],final_damage_amount=1,original_damage_amount=2,final_health=9}
+  handlers.on_entity_damaged(event)
+  assert(seen==event,'a hit on a unit did not reach the waves')
+  wave_notes.hit=hit
+end
 handlers.on_entity_damaged{tick=game.tick,cause=units[1],entity=attacker,final_damage_amount=7,final_health=243}
 assert(iface.status().combat.paid_objective_hits==1,'confirmed paid hit missing from campaign ledger')
 assert(iface.status().funnel.paid_objective_hits==1,'confirmed paid hit missing from the funnel')

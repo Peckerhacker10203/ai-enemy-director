@@ -340,3 +340,104 @@ do
   base.book.cards={}
 end
 print('PASS a wave drops the cards whose spot it sees without their building, the base on delivery')
+
+-- The observed fire rate (T19 c1): the damage per second, before the victims'
+-- resistances, that a seen turret of a class deals the wave while it fires.
+-- target_order (lane D) reads it as book.fire[class].rate.
+do
+  local wave,g,list=wave_at(9,800)
+  local unit,mate=list[1],list[2]
+  local function turret(kind,name,x,cooldown,force)
+    return entity(kind,x,force or player,{name=name,prototype={is_building=true,attack_parameters={range=18,cooldown=cooldown}}})
+  end
+  local function hit(cause,tick,damage,victim)
+    notes.hit{entity=victim or unit,cause=cause,tick=tick,original_damage_amount=damage,final_damage_amount=damage/2}
+  end
+  local left,right=turret('ammo-turret','gun-turret',810,6),turret('ammo-turret','gun-turret',812,6)
+  -- Two guns fire 5 raw damage every 6 ticks: 50 per second each, whoever of
+  -- the wave is hit. The first hit only starts the clock.
+  for tick=1000,1144,6 do
+    hit(left,tick,5)
+    hit(right,tick,5,mate)
+  end
+  assert(next(base.book.fire or {})==nil,'the base learned the rate before delivery')
+  observer=unit
+  move(g,100)
+  assert(not notes.deliver(s,wave,1150),'288 turret ticks of fire were filed as a rate')
+  -- A pause longer than the cooldown and a second is no fire; a shorter one is.
+  move(g,800)
+  hit(left,1144+67,5)
+  hit(left,1211+6,5)
+  move(g,100)
+  assert(not notes.deliver(s,wave,1218),'a pause counted as fire')
+  move(g,800)
+  hit(left,1217+6,5)
+  move(g,100)
+  assert(notes.deliver(s,wave,1230),'a rate alone is no news')
+  local row=base.book.fire.gun
+  assert(math.abs(row.rate-50)<1e-9 and row.tick==1223,'the gun rate is '..tostring(row.rate)..' of tick '..tostring(row.tick))
+  assert(not notes.deliver(s,wave,1231),'the rate was filed twice')
+  -- Splash on many units in one tick counts in full, the first volley not at all.
+  local flame=turret('fluid-turret','flamethrower-turret',110,4)
+  for tick=2000,2300,60 do
+    hit(flame,tick,30)
+    hit(flame,tick,30,mate)
+  end
+  -- A slow weapon fires on through its own cooldown.
+  local slow=turret('electric-turret','laser-turret',112,120)
+  for tick=2000,2480,120 do hit(slow,tick,40) end
+  -- Nothing else is a turret's fire: no cause, a player, a friend, a turret
+  -- beyond the victim's sight, a unit of no wave, a member lost since.
+  local other=turret('ammo-turret','other-turret',114,6)
+  local man=entity('character',105,player)
+  local worm=turret('turret','worm',105,6,enemy)
+  local far=turret('ammo-turret','far-turret',129,6)
+  local stray=member(100)
+  local dead=turret('ammo-turret','dead-turret',105,6)
+  dead.valid=false
+  for tick=2000,2600,6 do
+    hit(nil,tick,9)
+    hit(man,tick,9)
+    hit(worm,tick,9)
+    hit(far,tick,9)
+    hit(dead,tick,9)
+    hit(other,tick,9,stray)
+    hit(other,tick,9,nest)
+  end
+  wave.members[mate.unit_number]=nil
+  for tick=2000,2600,6 do hit(other,tick,9,mate) end
+  wave.members[mate.unit_number]=true
+  assert(notes.deliver(s,wave,2700))
+  local classes={}
+  for class in pairs(base.book.fire) do classes[#classes+1]=class end
+  table.sort(classes)
+  assert(table.concat(classes,' ')=='flame gun laser','the base holds rates of '..table.concat(classes,' '))
+  assert(math.abs(base.book.fire.flame.rate-60)<1e-9,'the flame rate is '..base.book.fire.flame.rate)
+  assert(math.abs(base.book.fire.laser.rate-20)<1e-9,'the laser rate is '..base.book.fire.laser.rate)
+  -- The newer rate replaces the older, never the other way round.
+  notes.of(wave).fire={gun={damage=100,ticks=300,tick=900},laser={damage=100,ticks=300,tick=2800}}
+  assert(notes.deliver(s,wave,2900))
+  assert(math.abs(base.book.fire.gun.rate-50)<1e-9 and base.book.fire.laser.rate==20 and base.book.fire.laser.tick==2800)
+  -- At a merge the fire of both counts.
+  local host=wave_at(10,100)
+  notes.of(host).fire={gun={damage=100,ticks=200,tick=3000}}
+  notes.of(wave).fire={gun={damage=300,ticks=200,tick=2950},flame={damage=10,ticks=20,tick=2960}}
+  notes.absorb(s,host,wave)
+  local fire=notes.of(host).fire
+  assert(fire.gun.damage==400 and fire.gun.ticks==400 and fire.gun.tick==3000 and fire.flame.ticks==20,'the merge lost fire')
+  assert(notes.deliver(s,host,3100) and base.book.fire.gun.rate==60,'the merged rate')
+  assert(fire==notes.of(host).fire and not fire.gun and fire.flame.ticks==20,'too little fire was not kept for later')
+  -- The notes follow at most 64 turrets at once and forget those that rest.
+  local crowd={}
+  for i=1,70 do crowd[i]=turret('ammo-turret','gun-turret',110,6) end
+  for i=1,70 do hit(crowd[i],4000,5) end
+  assert(table_size(wave.notes.firing)==64,'the notes follow '..table_size(wave.notes.firing)..' turrets')
+  hit(crowd[70],4067,5)
+  assert(table_size(wave.notes.firing)==1 and wave.notes.firing[crowd[70].unit_number],'resting turrets stay in the notes')
+  base.book.fire=nil
+  storage.fed_waves,crowd=nil,storage.fed_waves
+  hit(left,5000,5)
+  storage.fed_waves=crowd
+  observer=nil
+end
+print('PASS a wave files the observed fire rate of each turret class')

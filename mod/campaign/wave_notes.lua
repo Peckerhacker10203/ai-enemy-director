@@ -14,6 +14,9 @@
 --     breaches={{position, tick, type}},
 --     deaths={[sector]={[damage_type]=slots}},  -- sector from contacts.sector
 --     repair={[class]={rate, tick}},            -- Task 20 writes it
+--     fire={[class]={damage, ticks, tick}}|nil, -- what seen turrets dealt the
+--                                 -- wave, over the ticks they fired (notes.hit)
+--     firing={[turret id]={from, last, till}}|nil, -- the turrets firing on it now
 --     scanned=tick}               -- the last scan (one scan per tick)
 --   book.defenses[i].destroyed = tick  -- a survivor saw the turret gone;
 --                                      -- a later sighting replaces the record
@@ -26,6 +29,10 @@
 --   book.repair = {[class]={rate, tick}}  -- health per second regained by
 --                                         -- attacked defenses; Task 19 reads
 --                                         -- it, 0 when absent
+--   book.fire = {[class]={rate, tick}}    -- damage per second, before the
+--                                         -- victims' resistances, that one
+--                                         -- turret of the class deals while it
+--                                         -- fires; target_order reads it
 --   book.water = {[sector]={seen=tick}}   -- water seen across an approach;
 --                                         -- Task 28 fills it
 --   book.deaths                           -- death_memory.lua
@@ -37,10 +44,15 @@ local units=require('campaign.brood_units')
 local bases=require('field.bases')
 local registry=require('field.nest_registry')
 local ordered=require('field.ordered')
+local weapons=require('compat.weapons')
 local notes={call_radius={easy=96,medium=128,hard=160,nightmare=192}}
 local CARDS,DEFENSES=intel.trip_cards,intel.trip_defenses
 -- The tiles around a card's position in which its building is looked for.
 local SPOT=1
+-- A turret fires on while it hits again within its cooldown and a second. Its
+-- class has a rate from 300 ticks of fire on, all its turrets together. The
+-- notes follow at most 64 turrets at once.
+local FIRE_PAUSE,FIRE_TICKS,FIRING=60,300,64
 
 local function distance(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 
@@ -58,6 +70,37 @@ function notes.death(wave,unit,damage_type,slots)
   own.deaths[sector]=row
   local kind=damage_type and damage_type.name or 'unknown'
   row[kind]=(row[kind] or 0)+slots
+end
+
+local function follow(own,id,tick,till)
+  local count=0
+  for known,bout in pairs(own.firing) do
+    if bout.till<tick then own.firing[known]=nil else count=count+1 end
+  end
+  if count<FIRING then own.firing[id]={from=tick,last=tick,till=till} end
+end
+
+-- A turret of a player hit a tracked member that sees it (on_entity_damaged):
+-- the observed fire rate of its class (spec 5.2.14, point 4) is the damage over
+-- the ticks between its hits. The first volley only starts the clock.
+function notes.hit(event)
+  local unit,turret,s=event.entity,event.cause,storage.fed_waves
+  if not (s and turret and turret.valid and unit.type=='unit') then return end
+  local group=unit.commandable and unit.commandable.parent_group
+  local wave=group and group.valid and s.records[group.unique_id]
+  if not (wave and wave.members[unit.unit_number] and contacts.player_defense(turret)
+      and distance(unit.position,turret.position)<=units.sight(unit)^2) then return end
+  local own,profile,tick=notes.of(wave),weapons.of(turret),event.tick
+  local id,till=turret.unit_number,tick+FIRE_PAUSE+(profile.cooldown or 0)
+  own.firing=own.firing or {}
+  local bout=own.firing[id]
+  if not bout or bout.till<tick then return follow(own,id,tick,till) end
+  if tick==bout.from then return end
+  own.fire=own.fire or {}
+  local row=own.fire[profile.class] or {damage=0,ticks=0}
+  own.fire[profile.class]=row
+  row.damage,row.ticks,row.tick=row.damage+event.original_damage_amount,row.ticks+tick-bout.last,tick
+  bout.last,bout.till=tick,till
 end
 
 -- The tracked member nearest the group position (ties to the lower unit
@@ -157,10 +200,25 @@ local function copy(t)
   return c
 end
 
+-- The classes the wave saw fire long enough for a rate, in order.
+local function fired(own)
+  local classes={}
+  for _,class in ipairs(ordered.keys(own.fire)) do
+    if own.fire[class].ticks>=FIRE_TICKS then classes[#classes+1]=class end
+  end
+  return classes
+end
+
+-- The newer rate of a class replaces the older.
+local function file_rate(rates,class,rate,tick)
+  local old=rates[class]
+  if not old or old.tick<=tick then rates[class]={rate=rate,tick=tick} end
+end
+
 -- Something the base has not been told yet.
 local function pending(own)
   return own.sightings_changed or own.missing or #own.cards>0 or next(own.deaths)~=nil or #own.breaches>0
-    or next(own.repair)~=nil
+    or next(own.repair)~=nil or #fired(own)>0
 end
 
 -- Delivers the notes at the receiving nest and keeps the wave's own defense
@@ -188,8 +246,13 @@ function notes.deliver(s,wave,tick)
   end
   book.repair=book.repair or {}
   for _,class in ipairs(ordered.keys(own.repair)) do
-    local rep,old=own.repair[class],book.repair[class]
-    if not old or old.tick<=rep.tick then book.repair[class]={rate=rep.rate,tick=rep.tick} end
+    file_rate(book.repair,class,own.repair[class].rate,own.repair[class].tick)
+  end
+  book.fire=book.fire or {}
+  for _,class in ipairs(fired(own)) do
+    local row=own.fire[class]
+    file_rate(book.fire,class,row.damage*60/row.ticks,row.tick)
+    own.fire[class]=nil
   end
   registry.witness(s,nest.unit_number,tick)
   own.cards,own.breaches,own.deaths,own.repair={},{},{},{}
@@ -213,7 +276,7 @@ end
 -- best-ranked from the base anchor within the trip bound, as a trip keeps
 -- them. Defense sightings: the newer copy per id within the trip bound, and a
 -- destroyed mark from either wave stands unless the kept sighting saw the
--- turret standing after it. Deaths are summed, breaches joined within the
+-- turret standing after it. Deaths and fire are summed, breaches joined within the
 -- book's bounds, the newer repair rate per class kept.
 function notes.absorb(s,into,from)
   local a,b=notes.of(into),notes.of(from)
@@ -243,6 +306,11 @@ function notes.absorb(s,into,from)
   for _,class in ipairs(ordered.keys(b.repair)) do
     local rep,old=b.repair[class],a.repair[class]
     if not old or old.tick<rep.tick then a.repair[class]=rep end
+  end
+  for _,class in ipairs(ordered.keys(b.fire)) do
+    a.fire=a.fire or {}
+    local row,more=a.fire[class],b.fire[class]
+    a.fire[class]=row and {damage=row.damage+more.damage,ticks=row.ticks+more.ticks,tick=math.max(row.tick,more.tick)} or more
   end
 end
 
