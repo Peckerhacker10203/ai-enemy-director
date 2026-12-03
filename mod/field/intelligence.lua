@@ -1078,7 +1078,7 @@ function intel.step(s,op,unit,tick,arrived,rules)
   if notes.bearer and notes.bearer~=unit.unit_number then return {outcome="failure",reason="Field report carrier lost"} end
   if kinds.follows_trail(v.kind) then
     if notes.stage~='home' then return follow_trail(s,op,unit,tick,arrived,rules) end
-    local back=not arrived and trail.guard_home(op,unit)
+    local back=not arrived and trail.guard_home(s,op,unit)
     if back then return back end
   end
   -- A scout can see useful ground before the engine finishes its group walk.

@@ -31,6 +31,9 @@ local turns={0,-30,30,-60,60,-90,90}
 local shore_turns,max_shores,shore_width={60,90,120},4,16
 -- Legs that end within 8 tiles of each other lead to the same place.
 local same_end=8
+-- Three walks home in a row that bring the scout less than 4 tiles nearer than
+-- it has been change how it goes on (spec 5.8).
+local home_walks,home_gain=3,4
 local scout_speed=0.30 -- movement speed of every fed-scout-biter tier (roles.lua)
 local reserve,return_slack,return_margin=600,1.25,300
 -- A clear look walk through a filed gap that the budget would end gets more
@@ -128,14 +131,27 @@ local function segment_gap2(a,b,q)
   return (a.x+f*dx-q.x)^2+(a.y+f*dy-q.y)^2
 end
 
--- A walk is acceptable while its straight path and endpoint stay at least
--- reach + the trip's margin from every turret the trip knows. On the
--- perimeter, and for a scout inside the margin on its way home, a walk that
--- starts closer may only lead away: it never comes closer than where it
--- starts.
-local function clear(t,from,to,retreat)
+-- How often the way home has changed for want of progress (progress).
+local function changes(t) return t.homing and t.homing.changes or 0 end
+
+-- How far the trip keeps from a turret it knows: reach + the trip's margin.
+-- After the third change of the way home it keeps half the margin from the
+-- turret's actual reach, also where the trip cut that reach. On the last walk,
+-- to a nest nearer to the turret than that, it keeps as far off as the nest
+-- itself stands, but never inside the reach: else that walk would never be clear.
+local function kept(t,turret,home)
+  local off=turret.reach+t.margin
+  if changes(t)>=3 then off=math.min(off,(turret.actual or turret.reach)+t.margin/2) end
+  return home and math.min(off,math.max(turret.reach,math.sqrt(dist2(home,turret.position)))) or off
+end
+
+-- A walk is acceptable while its straight path and endpoint stay that far from
+-- every turret the trip knows. On the perimeter, and for a scout inside the
+-- margin on its way home, a walk that starts closer may only lead away: it
+-- never comes closer than where it starts.
+local function clear(t,from,to,retreat,home)
   for _,turret in ipairs(t.turrets) do
-    local limit=(turret.reach+t.margin)^2
+    local limit=kept(t,turret,home)^2
     if retreat then limit=math.min(limit,dist2(from,turret.position)) end
     if segment_gap2(from,to,turret.position)<limit-slack then return false end
   end
@@ -155,9 +171,12 @@ local function covers(turrets,p,extra)
   return false
 end
 
--- Inside a known turret's reach + the trip's margin.
+-- Nearer to a known turret than the trip keeps off the last walk.
 local function inside(t,p)
-  return covers(t.turrets,p,t.margin)
+  for _,turret in ipairs(t.turrets) do
+    if dist2(turret.position,p)<kept(t,turret)^2-slack then return true end
+  end
+  return false
 end
 
 -- The first walk of the length, straight along the heading or turned by 30,
@@ -308,7 +327,7 @@ local function back_out(t,unit)
   for _,turret in ipairs(t.turrets) do
     local d={x=here.x-turret.position.x,y=here.y-turret.position.y}
     local r=math.sqrt(dot(d,d))
-    local over=turret.reach+t.margin-r
+    local over=kept(t,turret)-r
     if over>0 and r>0 then away.x,away.y=away.x+d.x/r*over,away.y+d.y/r*over end
   end
   if away.x==0 and away.y==0 then return end
@@ -390,7 +409,7 @@ function trail.begin(op,routes,tick,length,book,standing)
   end
   for _,turret in ipairs(t.turrets) do
     local off=math.sqrt(math.min(dist2(turret.position,home),dist2(turret.position,here)))
-    turret.reach=math.min(turret.reach,off-t.margin)
+    if turret.reach>off-t.margin then turret.reach,turret.actual=off-t.margin,turret.reach end
   end
   t.turrets=along(t.turrets,here,toward(here,heading,max_legs*leg))
   -- The trip remembers where it was sent: the heading and the first leg's end.
@@ -1117,25 +1136,26 @@ local function settle(t,arrived,position,reached)
 end
 
 -- The next point on the way home: the newest trail point, then the nest,
--- that the scout does not already stand at, that lies outside every seen
--- turret's reach + 8 tiles and that it reaches by a straight walk keeping
--- reach + 8 from every seen turret; a scout inside that margin takes a walk
--- that never comes closer than where it stands. Without such a point (R95)
--- a scout inside the margin backs out, and one outside goes around: a walk
--- toward its next point home (the newest trail point ahead that it does not
--- stand at, else the nest), turned as a trail leg turns, a leg long or,
--- closer in, a perimeter step long, that keeps reach + 8; from its end it
--- chooses again. A straight walk to a point outside the margins could cross
--- a turret's reach. With no way at all the scout stands where it is and
--- judges again on the next update.
+-- that the scout does not already stand at, that lies outside what the trip
+-- keeps from every seen turret (kept) and that a straight walk reaches without
+-- coming nearer; a scout nearer already takes a walk that never comes closer
+-- than where it stands. Without such a point (R95) a scout too near backs out,
+-- and any other goes around: a walk toward its next point home (the newest
+-- trail point ahead that it does not stand at, else the nest), turned as a
+-- trail leg turns, a leg long or, closer in, a perimeter step long; from its
+-- end it chooses again. A straight walk to a point too near could cross a
+-- turret's reach. With no way at all the scout stands where it is and judges
+-- again on the next update. After the first change of its way home
+-- (progress) the go-around tries its other side first, and after the second it
+-- heads for the nest and no longer for a trail point.
 local function homeward(op,unit)
   local notes=op.field_notes
   local t=notes.trail
-  local here=unit.position
+  local here,home=unit.position,op.nest.position
   local retreat=inside(t,here)
   for i=t.back-1,0,-1 do
-    local p=i>0 and t.legs[i] or op.nest.position
-    if (i==0 or dist2(here,p)>passed^2 and not inside(t,p)) and clear(t,here,p,retreat) then
+    local p=i>0 and t.legs[i] or home
+    if (i==0 or dist2(here,p)>passed^2 and not inside(t,p)) and clear(t,here,p,retreat,i<1 and home) then
       t.back,t.home=i,point(p)
       if i<1 then notes.stage='home' end
       return {position=point(p)}
@@ -1144,15 +1164,16 @@ local function homeward(op,unit)
   local way
   if retreat then way=back_out(t,unit)
   else
-    local next_point=op.nest.position
-    for i=t.back-1,1,-1 do
+    local next_point=home
+    for i=changes(t)>=2 and 0 or t.back-1,1,-1 do
       if dist2(here,t.legs[i])>passed^2 then next_point=t.legs[i] break end
     end
+    local side=changes(t)>=1 and -1 or 1
     local heading=math.deg(math.atan2(next_point.y-here.y,next_point.x-here.x))
     for _,length in ipairs{leg,step} do
       for _,turn in ipairs(turns) do
-        local p=toward(here,heading+turn,length)
-        if ground(unit,p) and not inside(t,p) and clear(t,here,p) then way=p break end
+        local p=toward(here,heading+side*turn,length)
+        if ground(unit,p) and clear(t,here,p) then way=p break end
       end
       if way then break end
     end
@@ -1161,9 +1182,36 @@ local function homeward(op,unit)
   return {position=point(t.home)}
 end
 
+-- The way home is measured from where the scout stands, to the nest it goes to.
+local function measure(op,unit)
+  local t=op.field_notes.trail
+  local h=t.homing or {changes=0}
+  t.homing=h
+  h.nest,h.best,h.walks=op.nest.unit_number,math.sqrt(dist2(unit.position,op.nest.position)),0
+end
+
+-- A walk of the way home has ended. The trip keeps the nearest the scout has
+-- been to its nest, and three walks in a row that bring it less than 4 tiles
+-- nearer change the way home (spec 5.8). First the go-around turns to the other
+-- side, once. Then the scout makes straight for the nearest living member of its
+-- base. If that fails too, it keeps half its margin from the turrets. A trail
+-- point with a clear way still comes first: the scout knows that ground, each
+-- point is offered once, and the ground on the straight way may hold turrets it
+-- has not seen.
+local function progress(s,op,unit)
+  local h=op.field_notes.trail.homing
+  if not h or h.nest~=op.nest.unit_number or math.sqrt(dist2(unit.position,op.nest.position))<=h.best-home_gain then
+    return measure(op,unit)
+  end
+  h.walks=h.walks+1
+  if h.walks<home_walks then return end
+  h.changes,h.walks=h.changes+1,0
+  if h.changes==2 then op.nest=bases.home(s,bases.get(s,op.base),unit) or op.nest end
+end
+
 -- The walk home in flight is still acceptable from where the scout stands.
-local function home_clear(t,unit,goal)
-  return clear(t,unit.position,goal,inside(t,unit.position))
+local function home_clear(t,unit,goal,home)
+  return clear(t,unit.position,goal,inside(t,unit.position),home)
 end
 
 -- The scout turns back along its own trail and remembers why. Where it turns
@@ -1174,17 +1222,19 @@ function trail.return_home(op,unit,reason)
   local last=t.legs[#t.legs]
   if not last or dist2(unit.position,last)>passed^2 and not inside(t,unit.position) then t.legs[#t.legs+1]=point(unit.position) end
   notes.stage,t.ended,t.back='back',reason,#t.legs+1
+  measure(op,unit)
   return homeward(op,unit)
 end
 
 -- On the walk to the nest the scout keeps judging its way from where it
 -- stands (R95). A way no longer clear turns it back to choosing among its
 -- trail points, where only the nest is left.
-function trail.guard_home(op,unit)
+function trail.guard_home(s,op,unit)
   local notes=op.field_notes
   local t=notes.trail
-  if home_clear(t,unit,op.nest.position) then return end
+  if home_clear(t,unit,op.nest.position,op.nest.position) then return end
   notes.stage,t.back='back',1
+  progress(s,op,unit)
   return homeward(op,unit)
 end
 
@@ -1210,7 +1260,10 @@ function trail.step(s,op,unit,tick,arrived,rules)
   local notes=op.field_notes
   local t=notes.trail
   if notes.stage=='back' then
-    if arrived or not home_clear(t,unit,t.home or t.legs[t.back]) then return homeward(op,unit) end
+    if arrived or not home_clear(t,unit,t.home or t.legs[t.back]) then
+      progress(s,op,unit)
+      return homeward(op,unit)
+    end
     return
   end
   if notes.hit then return trail.return_home(op,unit,'hit') end
