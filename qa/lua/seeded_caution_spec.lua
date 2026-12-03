@@ -729,6 +729,24 @@ do
   intel.observe(s,n,NOW+120,rules)
   equal(#book.weak_points,1,"gaps after a visit without a report")
 end
+-- A turret the trip saw at the gap and then saw die does not close it.
+for _,dies in ipairs{true,false} do
+  local book,w=gap_scene()
+  local op,u=leave('trail')
+  local built=turret('gun',204,64)
+  local tick=NOW
+  while not filed(op.field_notes,built.unit_number) do tick=tick+1 reach(op,u,tick) end
+  if dies then
+    observer=u
+    intel.defense_died(op,u,built,tick+1)
+    observer=nil
+    built.valid=false
+  end
+  op.field_notes.hit=true
+  equal(home(op,u,tick+1).outcome,'success',"the trip to the gap")
+  equal(filed(book,built.unit_number).destroyed,dies and tick+1 or nil,"the mark of the gun at the gap")
+  equal(trail.find_weak_point(book.weak_points,w)~=nil,dies,"the gap in the book")
+end
 print("PASS a filed gap stays 36,000 ticks or until a unit saw it covered")
 
 -- A report that is older than the turret's loss does not raise it again.

@@ -757,8 +757,7 @@ end
 
 -- The best card goes in last and leads the notebook. Count the cards that
 -- were stored and are still kept after the notebook dropped its worst.
--- The newest defense sighting goes in last and leads its list. Turrets seen
--- at a filed gap close it.
+-- The newest defense sighting goes in last and leads its list.
 local function deliver_sightings(s,member,book,cards,defenses,from,tick,learn,kind)
   local filed={}
   for i=#cards,1,-1 do
@@ -769,15 +768,15 @@ local function deliver_sightings(s,member,book,cards,defenses,from,tick,learn,ki
     if get(book.cards,card.id)==card then delivered(s,member,kind,tick) end
   end
   for i=#defenses,1,-1 do file_defense(book,defenses[i]) end
-  trail.close_gaps(book)
 end
 
 -- A trip's field report: its sightings, then the turrets it found gone and
--- the breaches it saw.
+-- the breaches it saw. Turrets seen at a filed gap and still standing close it.
 local function deliver_field(s,op,book,cards,from,tick,learn)
   local notes=op.field_notes
   deliver_sightings(s,op.nest,book,cards,notes.defenses,from,tick,learn,op.spec.kind)
   for _,row in ipairs(notes.gone or {}) do intel.mark_gone(book,row.id,row.mark,row.tick) end
+  trail.close_gaps(book)
   if notes.breaches then intel.file_breaches(book,notes.breaches) end
 end
 
@@ -796,6 +795,7 @@ end
 function intel.file_sightings(s,nest,cards,defenses,tick)
   local book,base=bases.book(s,nest)
   deliver_sightings(s,nest,book,cards,defenses,base.anchor,tick,learning(),'wave')
+  trail.close_gaps(book)
 end
 
 local function deliver_home(s,book,anchor,notes,op,tick,learn)
