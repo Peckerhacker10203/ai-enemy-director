@@ -16,10 +16,10 @@
 --   turret runs, the wave's focus is that turret. Every 15-tick slot the
 --   poll checks each focused wave: a turret that no longer stands gives the
 --   next step (the completion usually gives it first), and a turret whose
---   health has not fallen over 300 ticks in which the group attacked its
---   target aborts the suppression: the wave files the repair rate it saw
---   in its notes, regroups to its staging point and holds there as a
---   reserve for a merge. A turret a member newly sees re-plans a wave on an
+--   health has not fallen over 300 ticks in which members hit it (waves.hit)
+--   aborts the suppression: the wave files the repair rate it saw in its
+--   notes, regroups to its staging point and holds there as a reserve for a
+--   merge. A turret a member newly sees re-plans a wave on an
 --   attack plan of any kind, at most once per 120 ticks: once it covers the
 --   wave's corridor, focus steps on that corridor replace the rest of the
 --   plan, a direct strike's compound order included.
@@ -77,8 +77,9 @@ local STALE_CEILING=18000
 -- again at most twice for one target.
 local STAGING_TARGETS,RESTAGES=3,2
 -- Repair abort (5.2.14): a focused turret's health has not fallen over
--- 300 ticks of attack.
-local REPAIR_TICKS=300
+-- 300 ticks of attack. More than 200 ticks without a hit interrupt it: the
+-- slowest attack, an artillery spitter's, comes every 150.
+local REPAIR_TICKS,LULL_TICKS=300,200
 -- Re-plan (5.2.14 point 6) at most once per 120 ticks.
 local REPLAN_TICKS=order.replan_ticks
 
@@ -984,26 +985,32 @@ local function regroup_due(wave,tick)
 end
 
 -- The repair abort (5.2.14): the wave files the repair rate it saw for the
--- turret's class (the damage per second on the turret of its front, and of a
--- support group that fired at it, plus the health the turret gained per
--- second), regroups to its staging point and holds there as a reserve for a
--- merge.
+-- turret's class (the damage its members did to the turret plus the health
+-- the turret gained, per second), regroups to its staging point and holds
+-- there as a reserve for a merge.
 local function abort(wave,e,focus,tick)
-  local members=roster.among(wave,{wave.group,focus.support and wave.support and wave.support.group or nil})
-  local class,rate=order.repair(members,e,focus.health,tick-focus.tick)
+  local class,rate=order.repair(e,focus.dealt+e.health-focus.health,tick-focus.tick)
   notes.of(wave).repair[class]={rate=rate,tick=tick}
   wave.focus=nil
   regroup(wave,tick)
 end
 
+-- A member of a wave hit an entity: what it does to the wave's focused turret
+-- is the watch's clock. A group that attacks a turret behind a wall reads the
+-- same while it still tears the wall down.
+function waves.hit(event)
+  local wave=roster.of(event.cause)
+  local focus=wave and wave.focus
+  if focus and focus.id==event.entity.unit_number then
+    focus.hit,focus.dealt=event.tick,(focus.dealt or 0)+event.final_damage_amount
+  end
+end
+
 -- The focus watch, every 15-tick slot: the focused turret gone gives the
 -- next step; while the group attacks its target, a chain's support group
--- joins the attack, and a turret whose health has not fallen over 300 ticks
--- aborts the suppression. Two slots in a row in which the group does not
--- attack its target start the 300 ticks again (in one alone the engine only
--- renews the attack: the group reads finished, then moving, for 2 ticks of
--- every 30), and so does the support group's first fire at the turret, once,
--- so the rate filed is that of what fired. Returns the follow steps given.
+-- joins the attack; and a turret that members hit and whose health has not
+-- fallen over 300 ticks aborts the suppression. The 300 ticks start with the
+-- first hit, and again after a lull of 200. Returns the follow steps given.
 local function watch(wave,tick)
   local focus=wave.focus
   local e=seen_turret.find(focus.id,focus)
@@ -1011,20 +1018,14 @@ local function watch(wave,tick)
     next_step(wave,tick)
     return 0
   end
-  if wave.group.state~=defines.group_state.attacking_target then
-    if focus.idle then focus.health=nil end
-    focus.idle=true
-    return 0
-  end
-  focus.idle=nil
   local followed=0
-  if wave.support then
+  if wave.support and wave.group.state==defines.group_state.attacking_target then
     chain.follow(waves.state(),wave,tick)
     followed=1
-    if not focus.support and chain.fires(wave,e) then focus.support,focus.health=true,nil end
   end
-  if not focus.health or e.health<focus.health then
-    focus.health,focus.tick=e.health,tick
+  if not focus.hit or tick-focus.hit>LULL_TICKS then focus.health=nil
+  elseif not focus.health or e.health<focus.health then
+    focus.health,focus.tick,focus.dealt=e.health,tick,0
   elseif tick-focus.tick>=REPAIR_TICKS then abort(wave,e,focus,tick) end
   return followed
 end

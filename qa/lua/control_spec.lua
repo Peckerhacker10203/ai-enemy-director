@@ -26,7 +26,7 @@ local surface = {name='nauvis',index=1,count_tiles_filtered=function() return 0 
 prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
 local player = {index=1,valid=true,admin=true,force={index=1},gui={screen=gui(nil,{})}}
 local mp = false
-game={tick=0,forces={enemy=enemy,neutral={}},surfaces={nauvis=surface},is_multiplayer=function() return mp end,
+game={tick=0,forces={enemy=enemy,neutral={}},surfaces={nauvis=surface},map_settings={unit_group={max_unit_group_size=200}},is_multiplayer=function() return mp end,
   connected_players={player},get_player=function(i) return i==1 and player end}
 local wire, packets, received = {}, {}, {}
 helpers={table_to_json=function(m) packets[#packets+1]=m return tostring(#packets) end,
@@ -241,7 +241,16 @@ do
   assert(seen==event,'a hit on a unit did not reach the waves')
   wave_notes.hit=hit
 end
-handlers.on_entity_damaged{tick=game.tick,cause=units[1],entity=attacker,final_damage_amount=7,final_health=243}
+-- Every hit on anything else reaches the waves' focus watch.
+do
+  local waves=require('campaign.waves')
+  local hit,seen=waves.hit,nil
+  waves.hit=function(event) seen=event end
+  local event={tick=game.tick,cause=units[1],entity=attacker,final_damage_amount=7,final_health=243}
+  handlers.on_entity_damaged(event)
+  assert(seen==event,'a hit on a player entity did not reach the focus watch')
+  waves.hit=hit
+end
 assert(iface.status().combat.paid_objective_hits==1,'confirmed paid hit missing from campaign ledger')
 assert(iface.status().funnel.paid_objective_hits==1,'confirmed paid hit missing from the funnel')
 assert(iface.status().funnel.by_kind.paid_objective_hits.defend==1,'a defense hit did not count as defend')

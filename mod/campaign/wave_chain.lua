@@ -346,15 +346,6 @@ function chain.follow(s,wave,tick)
   give(support,step)
 end
 
--- True when the support group, which has the front's attack on the turret,
--- fires at it: it attacks its target and stands within its shortest range of
--- the turret, 2 tiles for the turret's size on top.
-function chain.fires(wave,turret)
-  local group=wave.support.group
-  return group.valid and group.state==defines.group_state.attacking_target
-    and dist(group.position,turret.position)<=stand_off(units_in(wave,group))+2*SLACK
-end
-
 -- The support group's order completed. As for a wave, a group that already
 -- holds a command of the type last given reports an order the Director
 -- replaced, and a command of another type was given by the engine: the

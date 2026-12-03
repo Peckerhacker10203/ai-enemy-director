@@ -888,53 +888,29 @@ do
   local e=order.refresh(s,wave,wave.corridor,320).estimate
   assert(e.ttk[10]==math.ceil(480/1104*60),'the support group\'s damage is not in the estimate: '..e.ttk[10])
 end
--- The filed rate counts it only once it fires: it attacks the turret too and
--- stands in its range. The 300 ticks start again then, once.
-for _,row in ipairs{{'moving',177,false},{'attacking_target',174,false},{'attacking_target',177,true}} do
+-- The filed rate is what the members of both groups did to the turret, from
+-- the watch's start on.
+do
   local wave,g,support=marching(true)
   move(g,189)
   g.state=G.attacking_target
   waves.poll(330,{})
   assert(support.command.type==C.attack)
-  move(support,160)
-  support.state=G.attacking_target
-  waves.poll(465,{})
-  move(support,row[2])
-  support.state=G[row[1]]
-  waves.poll(480,{})
-  support.state=G.moving
-  waves.poll(615,{})
-  support.state=G[row[1]]
-  waves.poll(630,{})
-  if row[3] then
-    assert(wave.phase=='dispatched','the 300 ticks did not start again with the support group\'s fire')
-    waves.poll(765,{})
-    assert(wave.phase=='dispatched')
-    waves.poll(780,{})
+  local function bite(u,amount,tick) waves.hit{cause=u,entity=live[10],final_damage_amount=amount,tick=tick} end
+  bite(g.members[1],1000,340)
+  waves.poll(345,{})
+  for tick=495,645,150 do
+    bite(g.members[1],400,tick-5)
+    bite(support.members[1],80,tick-5)
+    if tick<645 then waves.poll(tick,{}) end
   end
+  assert(wave.phase=='dispatched')
+  waves.poll(645,{})
   assert(wave.phase=='regrouping' and not wave.support and not support.valid and #g.members==12,'the abort left the support group behind')
   local _,rate=next(notes.of(wave).repair)
-  assert(near(rate.rate,row[3] and 1104 or 960),'the filed repair rate is '..rate.rate)
+  assert(near(rate.rate,2*480/5),'the filed repair rate is '..rate.rate)
 end
-do
-  -- A support group that fell after it fired, and one that is gone.
-  local wave,g,support=marching(true)
-  move(g,189)
-  move(support,177)
-  g.state,support.state=G.attacking_target,G.attacking_target
-  waves.poll(330,{})
-  assert(chain.fires(wave,live[10]))
-  for _,u in ipairs{table.unpack(support.members)} do die(u,340) end
-  waves.poll(345,{})
-  waves.poll(630,{})
-  local _,rate=next(notes.of(wave).repair)
-  assert(wave.phase=='regrouping' and near(rate.rate,960))
-  wave,g,support=marching(true)
-  move(support,177)
-  support.state,support.valid=G.attacking_target,false
-  assert(not chain.fires(wave,live[10]),'a group that is gone fires')
-end
-print('PASS the support group\'s damage counts in the estimate, and in the repair rate once it fires')
+print('PASS the support group\'s damage counts in the estimate and in the repair rate')
 
 -- The front dies while more than half the slots the wave left with live: the
 -- support group is the wave now and goes on with its current step.

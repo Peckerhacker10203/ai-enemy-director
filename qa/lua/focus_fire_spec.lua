@@ -114,6 +114,10 @@ local function complete(g,tick,result)
   -- Binding rule: one next order in the same event.
   assert(#g.log==before+1 and g.command,'a completion did not give exactly one order')
 end
+-- A member's hit on the turret, which loses no health to it here.
+local function bite(g,id,amount,tick)
+  waves.hit{cause=g.members[1],entity=live[id],final_damage_amount=amount,tick=tick}
+end
 local function arrive(g,tick)
   local c=g.command
   if c.type==defines.command.compound then c=c.commands[#c.commands] end
@@ -273,14 +277,15 @@ do
 end
 print('PASS each covering turret dies in turn, from the completion or the poll')
 
--- Repair abort: while the group attacks its target, a focused turret whose
--- health has not fallen over 300 ticks makes the wave abort: it files the
--- repair rate it saw (its damage per second plus the health regained),
--- regroups to its staging point without fighting and holds there as a
--- reserve for a merge. A fall, or two slots in a row without the attack,
--- starts the 300 ticks again. One does not: in the engine a group that
--- attacks its target reads finished and moving for 2 ticks of every 30, so
--- every second slot of an unlucky wave.
+-- Repair abort: a focused turret whose health has not fallen over 300 ticks
+-- in which members hit it makes the wave abort: it files the repair rate it
+-- saw (the damage done plus the health regained, per second), regroups to its
+-- staging point without fighting and holds there as a reserve for a merge. The
+-- 300 ticks start with the first hit on the turret: in the engine a group that
+-- attacks a turret behind a wall attacks its target from the moment it sees it
+-- and while it tears the wall down. A fall, or more than 200 ticks without a
+-- hit, starts them again. The group's state does not: one that attacks its
+-- target reads finished and moving for 2 ticks of every 30.
 do
   reset()
   outpost()
@@ -291,34 +296,43 @@ do
   complete(g,3600)
   arrive(g,3700)
   g.state=defines.group_state.attacking_target
-  waves.poll(4000,{})
+  -- A wall stands before the turret: what the members hit is another entity.
+  for tick=3715,4075,30 do
+    waves.hit{cause=g.members[1],entity={unit_number=999},final_damage_amount=9,tick=tick}
+    waves.poll(tick,{})
+  end
+  assert(wave.phase=='dispatched' and wave.focus,'the wave gave up on a turret it had not hit')
+  bite(g,30,50,4080)
+  waves.poll(4090,{})
   live[30].health=190
-  waves.poll(4150,{})
-  waves.poll(4300,{})
+  bite(g,30,50,4200)
+  waves.poll(4210,{})
+  bite(g,30,50,4380)
+  waves.poll(4390,{})
   assert(wave.phase=='dispatched' and wave.focus,'the wave aborted while the turret lost health')
-  g.state=defines.group_state.moving
-  waves.poll(4315,{})
-  waves.poll(4330,{})
-  g.state=defines.group_state.attacking_target
-  waves.poll(4450,{})
-  waves.poll(4600,{})
-  assert(wave.phase=='dispatched','two slots without the attack did not start the 300 ticks again')
+  waves.poll(4581,{})
+  bite(g,30,50,4582)
+  waves.poll(4590,{})
+  assert(wave.phase=='dispatched','more than 200 ticks without a hit did not start the 300 ticks again')
   live[30].health=220
   local outcomes=waves.status().cycle.outcomes.regrouped or 0
-  for tick=4605,4725,30 do
+  for tick=4605,4875,30 do
     g.state=defines.group_state.finished
+    if tick%180==105 then bite(g,30,35,tick) end
     waves.poll(tick,{})
     g.state=defines.group_state.attacking_target
-    waves.poll(tick+15,{})
+    waves.poll(tick+15-(tick==4875 and 1 or 0),{})
   end
-  waves.poll(4750,{})
+  assert(wave.phase=='dispatched','the wave aborted before its 300 ticks')
+  waves.poll(4890,{})
   assert(wave.phase=='regrouping' and wave.arrival=='reserve' and wave.focus==nil,'a repaired turret did not abort the suppression')
   assert(g.command.type==defines.command.go_to_location and g.command.distraction==defines.distraction.none
     and g.command.destination.x==wave.staging.x,'the wave did not regroup to its staging point')
   local class=weapons.profile(prototypes.entity['light-turret'],'light-turret','ammo-turret').class
   local filed=notes.of(wave).repair[class]
-  -- 10 members x 120 per second, plus 30 health regained over 300 ticks.
-  assert(filed and math.abs(filed.rate-1206)<1e-9 and filed.tick==4750,'the repair rate was not filed: '..tostring(filed and filed.rate))
+  -- 70 damage done and 30 health regained over 300 ticks; what was done
+  -- before they started again does not count.
+  assert(filed and math.abs(filed.rate-20)<1e-9 and filed.tick==4890,'the repair rate was not filed: '..tostring(filed and filed.rate))
   assert(waves.status().cycle.outcomes.regrouped==outcomes+1,'the abort reported no outcome')
   arrive(g,5000)
   assert(wave.reserve and wave.phase=='holding','the wave does not hold as a reserve')
@@ -330,8 +344,8 @@ print('PASS a turret repaired faster than it falls aborts the suppression and fi
 -- or its notes go to the host, which plans again at once although it
 -- planned for the same turrets 60 ticks before.
 do
-  -- A wave of the given size that aborts at 4015 against a turret that
-  -- keeps its health: it files its own damage per second, 120 a member.
+  -- A wave of the given size that aborts at 4015 against a turret that keeps
+  -- its health although every member bites it: 120 per second and member.
   local function aborted(count)
     reset()
     outpost()
@@ -341,7 +355,9 @@ do
     complete(g,3600)
     arrive(g,3700)
     g.state=defines.group_state.attacking_target
+    bite(g,30,0,3710)
     waves.poll(3715,{})
+    bite(g,30,600*count,4010)
     waves.poll(4015,{})
     assert(wave.phase=='regrouping','the wave did not abort')
     return g,wave
@@ -481,9 +497,11 @@ do
   complete(g,3600)
   arrive(g,3700)
   g.state=defines.group_state.attacking_target
+  bite(g,30,50,3710)
   waves.poll(3715,{})
   local before,focus=#g.log,wave.focus
   for i,tick in ipairs{3835,3955} do
+    bite(g,30,50,tick)
     sightings[wave.id]={turret(40+i,'gun-turret',196,-14*i+21)}
     waves.poll(tick,{})
     assert(ahead(wave):find('attack '..40+i,1,true),'the re-plan did not add turret '..40+i)

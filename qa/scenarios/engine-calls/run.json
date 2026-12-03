@@ -4,5 +4,6 @@
   {"name":"groups","inMod":true,"runtimeGlobalSettings":{"fed-map-enabled":false}},
   {"name":"fight","inMod":true},
   {"name":"repair","inMod":true},
+  {"name":"walled","inMod":true},
   {"name":"ends","inMod":true}
 ]

@@ -7,6 +7,7 @@
 --   groups  a vanilla attack group and its units: orders, members, spawner
 --   fight   a commanded wave with its support group against walls and turrets
 --   repair  waves that give up on a turret repaired as fast as they hit it
+--   walled  a wave whose turret stands behind walls that take it long to tear down
 --   ends    waves whose group something else destroys, and one that dies
 --
 -- Every variant logs its measured values as ENGINE-CALLS <variant> <json> and
@@ -659,6 +660,11 @@ end
 -- Gate 2, 5: the damage before resistances and the hit unit's group.
 function fight.damaged(q,event)
   local e,cause=event.entity,event.cause
+  local support=q.wave.support
+  if e==(q.first.valid and q.first or q.second) and cause and cause.valid and cause.type=='unit' and support
+      and cause.commandable.parent_group==support.group then
+    q.m.support_fired=q.m.support_fired or event.tick-q.start
+  end
   if e.type~='unit' or not (cause and cause.valid and cause.type=='ammo-turret') then return end
   local row=q.m.hits
   row.n,row.original,row.final=row.n+1,event.original_damage_amount,event.final_damage_amount
@@ -673,10 +679,6 @@ local function follow(q,tick)
     q.states[state]=(q.states[state] or 0)+1
     if wave.support and wave.support.step and wave.support.step.type=='attack' then
       q.m.support_joined=q.m.support_joined or tick-q.start
-      local target=q.first.valid and q.first or q.second.valid and q.second
-      if target and wave.support.group.valid and chain.fires(wave,target) then
-        q.m.support_fired=q.m.support_fired or tick-q.start
-      end
     end
   end
   local own=notes.of(wave)
@@ -758,7 +760,7 @@ end
 local function taken(row)
   local sum=0
   for _,hit in ipairs(row.hits) do
-    if hit[1]>row.gave_up-300 then sum=sum+hit[2] end
+    if hit[1]>=row.gave_up-300 and hit[1]<row.gave_up then sum=sum+hit[2] end
   end
   return sum/5
 end
@@ -791,8 +793,50 @@ function repair.update(q,tick)
     expect(q,row.gave_up,'front '..k..' never gave up on a repaired turret')
     if row.rate then filed,got=filed+row.rate,got+rate end
   end
-  -- The members of one front do not all reach the turret at once.
-  expect(q,math.abs(filed-got)<=0.25*got,'the fronts file a repair of '..filed/FRONTS..' a second, the turrets got '..got/FRONTS)
+  expect(q,math.abs(filed-got)<=0.05*got,'the fronts file a repair of '..filed/FRONTS..' a second, the turrets got '..got/FRONTS)
+  finish(q)
+end
+
+-- walled --------------------------------------------------------------------
+
+-- The group attacks its target from the moment it sees the turret, and while
+-- it tears down the walls around it. That is no repair: the wave goes on until
+-- the turret is dead.
+local walled={limit=12000}
+variants.walled=walled
+
+function walled.setup(q)
+  local o={x=4000,y=4000}
+  local s=prepare(o,-96,-64,64,64)
+  q.turret=build(s,'gun-turret',o)
+  for x=-7,6 do
+    for y=-7,6 do
+      if math.max(math.abs(x+0.5),math.abs(y+0.5))>3 then build(s,'stone-wall',at(o,x+0.5,y+0.5)) end
+    end
+  end
+  local list={}
+  for i=1,6 do list[i]='medium-biter' end
+  local group=group_at(s,at(o,-40,0),list)
+  local wave=waves.register(group,nil,game.tick)
+  wave.phase,wave.dispatch_slots,wave.sent='dispatched',wave.slots,true
+  wave.staging=at(o,-40,0)
+  wave.steps={focus_step(q.turret)}
+  q.wave=wave
+  waves.advance(wave,game.tick)
+end
+
+function walled.damaged(q,event)
+  if event.entity==q.turret then q.m.hit=q.m.hit or event.tick-q.start end
+end
+
+function walled.update(q,tick)
+  local wave=q.wave
+  if wave.group.valid and wave.group.state==defines.group_state.attacking_target then q.m.attacks=q.m.attacks or tick-q.start end
+  if q.turret.valid and wave.phase~='regrouping' and wave.group.valid then return end
+  q.m.ended,q.m.phase,q.m.filed=tick-q.start,wave.phase,next(notes.of(wave).repair)
+  expect(q,not q.turret.valid,'the wave gave up on a turret behind walls')
+  expect(q,q.m.hit and q.m.hit-q.m.attacks>300,'the walls held the wave up too short a time to test it')
+  expect(q,not q.m.filed,'the wave filed a repair of '..tostring(q.m.filed))
   finish(q)
 end
 
