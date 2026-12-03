@@ -9,6 +9,9 @@ PROJECT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT / "out" / "lua-python"))
 from lupa.lua52 import LuaRuntime, lua_type
 
+# The setup of a machine that walks its tables the other way round.
+DESCENDING = "dofile(qa_dir..'/descending_pairs.lua')"
+
 
 def plain(value):
     if lua_type(value) != "table":
@@ -382,13 +385,14 @@ class ReplicaTest(unittest.TestCase):
         self.assertEqual(states[0], states[1])
 
     def test_wave_state_matches_in_two_vms_and_after_every_load(self):
-        # The second machine runs the same game. The third loads the save again
-        # and again, twice each time, as a client that joins or a game that goes
-        # on from its save: nothing may live outside storage. Every checkpoint is
-        # the whole storage: waves, breaches, bank, brood, cycle, questions and
-        # the book of each base.
-        machines = [self.machine("wave_scene.lua", padding, f"function loads(tick) return {loads} end")
-                    for padding, loads in ((0, "0"), (5000, "0"), (5000, "tick%225==0 and 2 or 0"))]
+        # The second machine runs the same game and walks its tables the other
+        # way round. The third loads the save again and again, twice each time,
+        # as a client that joins or a game that goes on from its save: nothing
+        # may live outside storage. Every checkpoint is the whole storage: waves,
+        # breaches, bank, brood, cycle, questions and the book of each base.
+        machines = [self.machine("wave_scene.lua", padding, f"function loads(tick) return {loads} end {setup}")
+                    for padding, loads, setup in ((0, "0", ""), (5000, "0", DESCENDING),
+                                                  (5000, "tick%225==0 and 2 or 0", ""))]
         reached = {key for key, value in machines[0].globals().reached.items() if value}
         self.assertLessEqual({"staging", "holding", "merged", "dispatched", "chain", "split", "called", "regrouping", "home",
                               "breach answered", "breach late", "plan answered", "plan late", "wave answered",
@@ -403,10 +407,10 @@ class ReplicaTest(unittest.TestCase):
                 self.assertTrue(mine == theirs, "the machines differ at tick " + mine.split(" ", 1)[0])
 
     def test_old_saves_migrate_alike_in_two_vms(self):
-        for spec in ("migration_011_spec.lua", "migration_020_spec.lua"):
+        for spec in ("migration_011_spec.lua", "migration_020_spec.lua", "migration_fighters_spec.lua"):
             with self.subTest(spec=spec):
-                states = [self.machine(spec, padding).execute(
-                    "return dofile(qa_dir..'/canonical.lua')(storage)") for padding in (0, 5000)]
+                states = [self.machine(spec, padding, setup).execute(
+                    "return dofile(qa_dir..'/canonical.lua')(storage)") for padding, setup in ((0, ""), (5000, DESCENDING))]
                 self.assertTrue(states[0] == states[1], "the migrated saves differ")
 
 
