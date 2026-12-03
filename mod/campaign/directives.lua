@@ -94,6 +94,14 @@ function directives.sent(link,candidates,area,tick,generation)
   link.last_plan=tick
 end
 
+-- Half the bank stays held; at most six credits are left to spare.
+local function reserve_floor(funds)
+  return funds-math.min(6,math.floor(funds/2))
+end
+
+-- The longest a probe's follow-up holds main-bank credits.
+local HOLD_TICKS=3600
+
 function directives.accept(link,id,generation,tick,area,source,author,reference)
   local recent=link.assessments or {}
   local request=recent[#recent]
@@ -103,18 +111,23 @@ function directives.accept(link,id,generation,tick,area,source,author,reference)
   link.plan={id=id,expires=tick+5400,sector=area,author=author or 'mother-brain',reference=reference or ('plan:'..generation..':'..tick)}
   local plan=link.plan
   if plan.author=='mother-brain' and id=='reserve' and storage and storage.fed_director then
-    local funds=storage.fed_director.credits or 0
-    plan.reserve_floor=funds-math.min(6,math.floor(funds/2))
+    plan.reserve_floor=reserve_floor(storage.fed_director.credits or 0)
     plan.enforced_until=tick+600
     plan.expires=plan.enforced_until-1
   end
-  -- Reconnaissance pays from recon credits, so a route test or supply check
-  -- holds no main-bank reserve, whoever chose it.
+  -- Reconnaissance pays from recon credits and holds no main-bank reserve. Only
+  -- the Mother Brain's plan holds credits, for the follow-up of the probe it
+  -- linked: until the probe's outcome or the plan's expiry releases them
+  -- (outcome, refresh), at most HOLD_TICKS.
   if (id=='test-route' or id=='verify-supply') and source and source.goal then
     link.plan.stage,link.plan.goal='recon',source.goal
     link.plan.origin=source.origin
     plan.generation,plan.session=generation,link.session
     plan.expires=math.min(plan.expires,source.deadline or (tick+1800))
+    if plan.author=='mother-brain' and storage and storage.fed_director then
+      plan.reserve_floor=reserve_floor(storage.fed_director.credits or 0)
+      plan.enforced_until=math.min(plan.expires+1,tick+HOLD_TICKS)
+    end
   end
 end
 
