@@ -369,6 +369,15 @@ do
     local q=point(u.position.x+(p.x-u.position.x)*i/10,u.position.y+(p.y-u.position.y)*i/10)
     assert(dist(q,e.position)>=d-1e-6,"The next walk comes closer to the turret")
   end
+  -- A trip that turns home while it is still inside ends the allowance to leave.
+  scene()
+  turret('gun',17,0)
+  op,u=leave('trail')
+  equal(op.field_notes.trail.leaving,true,"the allowance of a trail that starts inside")
+  op.field_notes.hit=true
+  step(op,u,NOW+15,false)
+  equal(op.field_notes.stage,'home',"stage after a hit inside the reach")
+  equal(op.field_notes.trail.leaving,nil,"the allowance to leave on the way home")
   -- A trail of a save without the allowance still comes home.
   scene()
   turret('gun',0,15)

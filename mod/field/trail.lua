@@ -1315,7 +1315,7 @@ function trail.return_home(s,op,unit,reason)
   local last=t.legs[#t.legs]
   if not last or dist2(unit.position,last)>passed^2 and not inside(t,unit.position) then t.legs[#t.legs+1]=point(unit.position) end
   trail.finish(op,reason)
-  notes.stage,t.back='back',#t.legs+1
+  notes.stage,t.back,t.leaving='back',#t.legs+1,nil
   return homeward(s,op,unit)
 end
 
