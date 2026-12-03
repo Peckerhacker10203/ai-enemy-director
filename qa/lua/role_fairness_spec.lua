@@ -411,7 +411,7 @@ equal(s11.failed,3,"the queued 0.11 eggs count as failed")
 assert(s11.scout_jobs and s11.assault_jobs and not s11.stock[88].quarantined,"the 0.11 brood gains both clutch kinds")
 equal(armored.commandable.command.type,defines.command.stop,"the held 0.11 unit waits at its nest")
 brood.update(12000,rules,hatchery)
-equal(s11.spots,7,"hatch spots count on from the 0.11 births")
+equal(type(s11.spots),"table","the 0.11 brood keeps hatch spot cursors per nest")
 assert(armored.valid and s11.stock[88],"the fair 0.11 unit stays in the stock")
 print("PASS a 0.11 brood migrates the same way")
 

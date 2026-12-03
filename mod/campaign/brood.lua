@@ -29,11 +29,19 @@ end
 local function state(tick)
   local s=storage.fed_brood
   if not s then
-    s={research=4,research_tick=tick,unlocked={},scout_jobs={},assault_jobs={},stock={},stock_size=0,local_count={},born=0,spots=0,
+    s={research=4,research_tick=tick,unlocked={},scout_jobs={},assault_jobs={},stock={},stock_size=0,local_count={},born=0,spots={},
       spent=0,research_spent=0,failed=0,lost=0}
     storage.fed_brood=s
   end
   return s
+end
+
+-- The hatch-spot cursors of the nests, by unit number. A 0.20 brood counted
+-- spots in one number for every nest; a nest starts its own cursor at its
+-- area's first spot, and an older save has none.
+local function cursors(s)
+  if type(s.spots)~="table" then s.spots={} end
+  return s.spots
 end
 
 -- The branches of the 0.20 brood, retired with their research and clutches.
@@ -49,6 +57,7 @@ function brood.migrate()
   local s=storage.fed_brood
   if not s then return end
   s.scout_jobs,s.assault_jobs,s.lost=s.scout_jobs or {},s.assault_jobs or {},s.lost or 0
+  cursors(s)
   for _,job in pairs(s.assault_jobs) do
     if not job.prices then
       job.prices={}
@@ -528,18 +537,32 @@ local function joined(surface,c,area,pos)
   return not surface.get_tile(math.floor(pos.x),math.floor(pos.y)).collides_with('water_tile')
 end
 
--- Each hatchling takes the next spot whose search finds joined ground; the
--- spot count runs on across hatchlings, clutches and nests, so the
--- hatchlings of one clutch start from distinct spots. One counter serves
--- every nest, so a later clutch can come round to a spot an earlier
--- hatchling still stands on, and units do not block the search. A hatchery
--- with no such spot in a whole cycle is blocked, and a blocked hatchery
--- keeps its clutch until the clutch expires.
+-- Each hatchling takes the next spot whose search finds joined ground. A nest
+-- keeps one cursor, shared by every clutch it hatches, scouts and role units
+-- alike, so the hatchlings of one nest start from distinct spots. The cursor
+-- runs through the area's spots in turn, so a spot comes round again only
+-- after a full cycle, and by then an earlier hatchling may still stand on it,
+-- as units do not block the search. A hatchery with no such spot in a whole
+-- cycle is blocked, and a blocked hatchery keeps its clutch until the clutch
+-- expires.
 local function hatch_position(s,surface,name,nest,area)
+  local cursor=cursors(s)[nest.unit_number]
+  if not cursor then
+    cursor={nest=nest,at=0}
+    s.spots[nest.unit_number]=cursor
+  end
   for _=1,area.count do
-    local pos=surface.find_non_colliding_position(name,spot(nest.position,area,s.spots),area.radius,area.spacing)
-    s.spots=s.spots+1
+    local pos=surface.find_non_colliding_position(name,spot(nest.position,area,cursor.at),area.radius,area.spacing)
+    cursor.at=(cursor.at+1)%area.count
     if pos and joined(surface,nest.position,area,pos) then return pos end
+  end
+end
+
+-- A nest that stands no more takes its cursor with it, so the store holds
+-- the living nests' cursors only.
+local function drop_dead_cursors(s)
+  for id,cursor in pairs(cursors(s)) do
+    if not cursor.nest.valid then s.spots[id]=nil end
   end
 end
 
@@ -630,8 +653,7 @@ function brood.update(tick,rules,nursery)
   end
   s=state(tick)
   s.assault_jobs=s.assault_jobs or {}
-  -- Saves from before R88 count hatch spots on from their births.
-  s.spots=s.spots or s.born
+  drop_dead_cursors(s)
   hatch_all(s,s.scout_jobs,tick,rules,fair)
   hatch_all(s,s.assault_jobs,tick,rules,fair)
   brood.ensure_scouts(tick,rules,nursery)
@@ -662,6 +684,7 @@ function brood.status(base,sector,tick,compact)
     if s.unlocked and s.unlocked[branch] then unlocked[#unlocked+1]=branch end
   end
   return {research=s.research or 0,active=s.active or "none",maneuver=s.maneuver or "none",unlocked=unlocked,queued=queued,
+    scouts=scout_stock(storage.fed_brood or unborn),
     born=s.born or 0,stock=s.stock_size or 0,spent=s.spent or 0,research_spent=s.research_spent or 0,
     failed=s.failed or 0,lost=s.lost or 0,retired=s.retired or 0,samples=e.samples,fronts=e.fronts,successes=e.successes,
     failures=e.failures,project=s.project and (s.project.action.."-"..s.project.branch),
