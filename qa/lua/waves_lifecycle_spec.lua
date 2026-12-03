@@ -149,7 +149,7 @@ print('PASS success advances, fail and deleted re-issue twice after 60 ticks, th
 -- in the same call: the next step, a renewed hold, a re-issue wait, the way
 -- home or destroy().
 do
-  local phases={'adopted','staging','holding','dispatched','engaged','breach','regrouping','home'}
+  local phases={'adopted','staging','holding','dispatched','breach','regrouping','home'}
   local id=100
   for _,phase in ipairs(phases) do
     for _,result in ipairs{'success','fail','deleted'} do
@@ -457,7 +457,7 @@ do
     local s=fresh()
     options.enabled,options.reference=true,false
     local groups,units={},{}
-    for i,phase in ipairs{'holding','dispatched','engaged','home','staging'} do
+    for i,phase in ipairs{'holding','dispatched','breach','home','staging'} do
       local u=unit()
       units[i]=u
       groups[i]=group(70+i,{u})

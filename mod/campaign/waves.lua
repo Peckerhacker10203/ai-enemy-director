@@ -63,7 +63,7 @@ local SPACING=limits.spacing
 -- A released wave that failed its walk home twice is dissolved where it stands.
 local HOME_REISSUES=1
 -- Waves the Director has sent at a target; the oldest goes first above the bound.
-local SENT={dispatched=true,engaged=true,breach=true}
+local SENT={dispatched=true,breach=true}
 -- Target size base B and hold window by difficulty (5.2.4).
 local BASE_SLOTS={easy=8,medium=12,hard=16,nightmare=20}
 local HOLD_TICKS={easy=1800,medium=3600,hard=5400,nightmare=7200}

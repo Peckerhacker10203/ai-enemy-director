@@ -86,7 +86,7 @@ local SIGHT=36
 local TURRETS={'turret','ammo-turret','electric-turret','fluid-turret'}
 local WALLS={wall=true,gate=true}
 local MOVES={['breach:widen-left']='left',['breach:widen-right']='right',['breach:push']='push',['breach:hold']='hold'}
-local CALLED={staging=true,holding=true,dispatched=true,engaged=true,breach=true}
+local CALLED={staging=true,holding=true,dispatched=true,breach=true}
 
 local function dist2(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 local function point(p) return {x=p.x,y=p.y} end
