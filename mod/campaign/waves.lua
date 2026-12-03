@@ -761,8 +761,10 @@ end
 
 -- Re-plan (5.2.14 point 6): a wave on an attack plan whose members saw a new
 -- turret works out its corridor again, at most once per 120 ticks; the
--- focus steps replace its plan from the first plan step not yet done, and a
--- running one is given again.
+-- focus steps replace its plan from the first plan step not yet done. A
+-- running step is replaced by a new order only when the first focus step is
+-- another one: an attack on the same turret runs on, its repair watch
+-- included.
 local function replan(wave,tick)
   if not wave.replan or (wave.replanned and tick-wave.replanned<REPLAN_TICKS) then return end
   wave.replan,wave.replanned=nil,tick
@@ -775,9 +777,10 @@ local function replan(wave,tick)
   end
   local steps=first and orders.replan(storage.fed_combat,wave,wave.steps[first],tick)
   if not steps then return end
+  local old=wave.steps[first]
   for i=#wave.steps,first,-1 do wave.steps[i]=nil end
   for _,step in ipairs(steps) do wave.steps[#wave.steps+1]=step end
-  if first==wave.step then waves.advance(wave,tick) end
+  if first==wave.step and (old.type~=steps[1].type or old.target_id~=steps[1].target_id) then waves.advance(wave,tick) end
 end
 
 -- A budgeted visit: the members are settled, the wave observes and delivers

@@ -36,6 +36,7 @@ local function turret_prototype(name,health,cooldown,own)
 end
 turret_prototype('gun-turret',480,6)
 turret_prototype('light-turret',240,6)
+turret_prototype('frail-turret',120,6)
 -- A turret no wave of this spec survives: 400 per shot every 6 ticks.
 turret_prototype('heavy-turret',480,6,400)
 
@@ -355,7 +356,7 @@ do
   end
   assert(table.concat(focus,',')=='30,40,20,10','the re-plan focus is '..table.concat(focus,','))
   assert(wave.corridor==corridor and corridor.staging.x==staging_x,'the suppressing wave changed its corridor')
-  assert(#g.log==before+1 and g.command.target==live[30],'the running focus step was not given again')
+  assert(#g.log==before and g.command.target==live[30],'the re-plan gave the running attack again')
   sightings[wave.id]={turret(41,'light-turret',196,14,240)}
   waves.poll(3730,{})
   for i=wave.step,#wave.steps do assert(wave.steps[i].target_id~=41,'a second re-plan came within 120 ticks') end
@@ -368,6 +369,43 @@ do
   finite(wave.corridor,'corridor')
 end
 print('PASS a newly seen turret re-plans the focus at most once per 120 ticks on the same corridor')
+
+-- A re-plan whose first target is the running one leaves the attack and its
+-- 300-tick repair window alone, so turrets coming into sight one after
+-- another never defer the repair abort; a new turret that comes first in
+-- the focus order is attacked at once.
+do
+  reset()
+  outpost()
+  local g=vanilla(5,0,10)
+  local wave=gathered(g,0)
+  arrive(g,300)
+  complete(g,3600)
+  arrive(g,3700)
+  g.state=defines.group_state.attacking_target
+  waves.poll(3715,{})
+  local before,focus=#g.log,wave.focus
+  for i,tick in ipairs{3835,3955} do
+    sightings[wave.id]={turret(40+i,'gun-turret',196,-14*i+21)}
+    waves.poll(tick,{})
+    assert(ahead(wave):find('attack '..40+i,1,true),'the re-plan did not add turret '..40+i)
+  end
+  assert(#g.log==before and wave.focus==focus,'a re-plan started the running attack again')
+  waves.poll(4015,{})
+  assert(wave.phase=='regrouping','turrets coming into sight deferred the repair abort')
+  reset()
+  outpost()
+  g=vanilla(5,0,10)
+  wave=gathered(g,0)
+  arrive(g,300)
+  complete(g,3600)
+  arrive(g,3700)
+  before=#g.log
+  sightings[wave.id]={turret(40,'frail-turret',196,-14,120)}
+  waves.poll(3715,{})
+  assert(#g.log==before+1 and g.command.target==live[40] and wave.focus.id==40,'a new first target was not attacked at once')
+end
+print('PASS a re-plan keeps the running attack while its first target is unchanged')
 
 -- Point 6 on the direct plan: an outpost no seen turret covers. The one
 -- known gun (175,13) covers the straight way from the staging point (147,0)
