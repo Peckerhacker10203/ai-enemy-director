@@ -22,7 +22,7 @@ sealed record Episode(string Id, string Node, string Parent, string Sector, stri
 
 sealed record Evidence(long Tick, string Outcome, string Summary, string Mission = "", OrderEvidence? Order = null);
 sealed record SectorCard(int Samples, int Successes, int Setbacks, Evidence[] Recent, Evidence? LastSuccess, Evidence? LastSetback,
-    Lesson? Lesson = null,Evidence? LastWorking = null,Evidence? LastInterrupted = null)
+    Lesson? Lesson = null)
 {
     public static SectorCard Empty => new(0, 0, 0, [], null, null);
     public SectorCard Observe(Episode e)
@@ -31,23 +31,18 @@ sealed record SectorCard(int Samples, int Successes, int Setbacks, Evidence[] Re
         var now = new Evidence(e.Tick, e.Outcome, e.Summary, e.Mission, e.Order);
         bool success = e.Outcome == "success";
         bool setback = e.Outcome is "failure" or "aborted";
-        string? supply=AfterAction.SupplyResult(e.Mission,e.Outcome,e.Summary);
         return new(previous.Samples + 1, previous.Successes + (success ? 1 : 0), previous.Setbacks + (setback ? 1 : 0),
             previous.Recent.Prepend(now).Take(2).ToArray(), success ? now : previous.LastSuccess, setback ? now : previous.LastSetback,
-            previous.Lesson,supply=="working"?now:previous.LastWorking,supply=="interrupted"?now:previous.LastInterrupted);
+            previous.Lesson);
     }
     public string Describe(string sector)
     {
         var result = new List<string> { $"Observed sector {sector}. Reports {Samples}, successes {Successes}, setbacks {Setbacks}." };
         if (Lesson != null && (!string.IsNullOrEmpty(Lesson.Mission) || Lesson.Id!="repeat-pressure")) result.Add(Lesson.Describe());
         var contrary = Recent[0].Outcome == "success" ? LastSetback : LastSuccess;
-        foreach (var evidence in Recent.Append(contrary).Append(LastWorking).Append(LastInterrupted).OfType<Evidence>().Distinct())
-        {
-            string? supply=AfterAction.SupplyResult(evidence.Mission,evidence.Outcome,evidence.Summary);
+        foreach (var evidence in Recent.Append(contrary).OfType<Evidence>().Distinct())
             result.Add($"Tick {evidence.Tick} [{(string.IsNullOrEmpty(evidence.Mission) ? "" : evidence.Mission+" ")}{evidence.Outcome}] " +
-                (supply==null?"":$"machine {supply}. ") +
                 (evidence.Order == null ? "" : evidence.Order.Describe()+". ") + evidence.Summary);
-        }
         return string.Join("\n", result);
     }
 }
