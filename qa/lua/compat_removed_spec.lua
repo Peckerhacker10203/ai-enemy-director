@@ -63,6 +63,7 @@ for _,stored in ipairs{'0.20','0.7.3'} do
   local card={id=12,name='radar',kind='radar',seen=23,delivered=40,position={x=55,y=2},front='G1L0F0W0',risk=2,guns=1}
   local book={cards={card},defenses={{id=5,reach=18,seen=20}},weak_points={{id='1,1',seen=20}},
     returning_hits={{id=7,seen=21,profile=old.signature}},routes={{shape='old'}},approved={shape='old'},
+    industry={checks={{pole=5,struck=20}},effects={{seen=20}},sites={}},
     lost_routes={{heading=30,seen=20}},danger={seen=20,turret_seen=true,source_class='gun'}}
   local op={trial={},battle={field_effects={line={direct=true}},source_class='gun'}}
   prototypes={entity={radar={}}}
@@ -75,7 +76,7 @@ for _,stored in ipairs{'0.20','0.7.3'} do
   assert(storage.fed_generation==5 and not storage.fed_brood_trials and not storage.fed_brood_observations
     and not storage.fed_turret_fire,'revision '..stored..': trials or turret memory survived')
   assert(not op.battle.source_class,'revision '..stored..': a running defense kept its weapon evidence')
-  assert(not book.weak_points and #book.defenses==0 and not book.returning_hits and not book.routes and not book.approved
+  assert(not book.weak_points and #book.defenses==0 and not book.returning_hits and not book.routes and not book.approved and not book.industry
     and not book.danger.turret_seen and #book.lost_routes==1,'revision '..stored..': weapon knowledge survived')
   assert(#book.cards==1 and book.cards[1]==card and card.seen==23 and card.delivered==40 and card.position.x==55
     and not card.front and not card.risk and not card.guns,'revision '..stored..': a card or its date was lost')
@@ -100,6 +101,6 @@ local queried={}
 surface.find_entities_filtered=function(f) queried[#queried+1]=f.type return {tank} end
 local nest={position={x=0,y=0},surface=surface,force=own}
 local readings={}
-require('field.local_experience').observe({routes={},alarms={},connections={}},readings,nest,30)
+require('field.local_experience').observe({alarms={},connections={}},readings,nest,30)
 assert(next(readings.cars)==nil and queried[#queried]=='car','a nest watched an empty vehicle')
 print('PASS combat mods no longer change a gate, report or vehicle watch')

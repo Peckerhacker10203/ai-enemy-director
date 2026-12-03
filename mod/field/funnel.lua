@@ -18,7 +18,7 @@ local KEYS={"recon_launched","recon_returned","recon_lost","recon_timeout","reco
 -- Defenses and their paid hits count by their kind. A front the ledger
 -- refuses to book after its launch counts by its class. A commanded wave's
 -- failed and re-issued orders count as wave.
-local KINDS={"scout","trail","escort","relay","search","probe","survey","defend","front","wave"}
+local KINDS={"scout","trail","escort","relay","search","probe","defend","front","wave"}
 local allowed,known={},{}
 for _,key in ipairs(KEYS) do allowed[key]=true end
 for _,kind in ipairs(KINDS) do known[kind]=true end

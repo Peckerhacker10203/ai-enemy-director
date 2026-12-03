@@ -4,7 +4,7 @@ storage={}
 local budget=require('campaign.wave_budget')
 local kinds=require('campaign.mission_kinds')
 
-for _,kind in ipairs{'scout','trail','escort','relay','search','probe','survey'} do
+for _,kind in ipairs{'scout','trail','escort','relay','search','probe'} do
   assert(kinds.is_recon(kind),kind..' is not reconnaissance')
 end
 for _,kind in ipairs{'defend','colony'} do

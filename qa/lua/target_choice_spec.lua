@@ -18,44 +18,6 @@ do
   local _,risk,guns,approach_guns=contacts.front_key(n,goal)
   assert(guns==0 and approach_guns==1 and risk>0,'uncovered goal behind covered approach')
 end
-do
-  local f=fixture()
-  local i=require('field.intelligence')
-  local n=f.entity('unit-spawner','biter-spawner',0,0,f.enemy)
-  local scout=f.guard(n,'small-biter')
-  local pole=f.entity('electric-pole','small-electric-pole',18,0,f.player)
-  local drill=f.entity('mining-drill','electric-mining-drill',22,0,f.player)
-  drill.status=defines.entity_status.working
-  defines.entity_status.no_power=2
-  local s={nests={{id=n.unit_number,nest=n}},index={[n.unit_number]=1}}
-  require("field.bases").migrate(s)
-  local function offer(kind,t)
-    for _,v in ipairs(i.propose(s,n,t,{experience=true,alternate_route=true})) do if v.kind==kind then return v end end
-  end
-  -- A 0.20 save holds the machine that ran beside a pole its raid destroyed.
-  require("field.bases").book(s,n).industry={effects={},sites={},checks={{pole=pole.unit_number,id=drill.unit_number,
-    name=drill.name,position={x=22,y=0},force_index=drill.force.index,seen=20,struck=50}}}
-  pole.valid=false
-  local v=assert(offer('survey',60))
-  assert(v.contact_id==drill.unit_number)
-  local trip={nest=n,spec=v,origin=n.position,scout=scout,destination=n.position}
-  i.begin(s,trip,65)
-  scout.position=v.position;drill.status=defines.entity_status.no_power
-  assert(i.step(s,trip,scout,75,true).position)
-  assert(not trip.confirmed_supply_goal,'unreturned observer leaked a conclusion')
-  scout.position=n.position
-  local result=i.step(s,trip,scout,105,true)
-  assert(result.outcome=='success' and trip.confirmed_supply_goal==drill.unit_number)
-  assert(not offer('survey',110))
-  local book=require("field.bases").book(s,s.nests[1].nest)
-  local confirmed
-  for _,card in ipairs(book.cards) do if card.id==drill.unit_number then confirmed=card end end
-  assert(confirmed and confirmed.delivered==105,'confirmed machine did not become a target')
-  -- A delivered card is a wave target, not a mission (spec 5.2.12).
-  assert(not offer('lead',110) and not offer('search',110),'a delivered card became a mission')
-  assert(require('field.industry_survey').brief(book,110):find('no power'))
-end
-
 
 -- Two separately witnessed build sequences are required before paying to revisit a third site.
 do
@@ -79,18 +41,6 @@ do
   survey.deliver_landmark(book,note(3,120,true),1600)
   assert(not book.industry.sites[2].confirmed,'an older report overrode newer field evidence')
   assert(not survey.prediction(book,20000),'expired construction evidence still bought a visit')
-  local f=fixture()
-  local plant=f.entity('assembling-machine','assembling-machine-2',13,0,f.player)
-  plant.status=defines.entity_status.working
-  local observed={id=plant.unit_number,name=plant.name,position={x=13,y=0},force_index=plant.force.index}
-  assert(survey.verdict(observed,plant)=='working')
-  defines.entity_status.not_plugged_in_electric_network=9
-  plant.status=9
-  assert(survey.verdict(observed,plant)=='interrupted','disconnected machine reported inconclusive')
-  plant.status=13
-  assert(survey.verdict(observed,plant)=='unknown','unrelated status inferred a service interruption')
-  plant.unit_number=plant.unit_number+1000
-  assert(survey.verdict(observed,plant)=='unknown','replacement counted as original machine')
 end
 
 -- A returning animal's plume transect may steer a later scout into a neighboring sector.

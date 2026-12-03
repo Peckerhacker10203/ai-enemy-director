@@ -280,6 +280,10 @@ do
   assert(counts.leads_offered==nil and counts.assaults_started==nil and counts.recon_launched==2,'the funnel kept retired counts')
   assert(counts.by_kind.leads_offered==nil and counts.by_kind.recon_launched.scout==2
     and counts.by_kind.raids_launched.objective==nil and counts.by_kind.raids_launched.defend==1,'the funnel kept retired kinds')
+  -- The supply check of a raid's effect retired as well.
+  link.plan={id='verify-supply',stage='recon',goal=7,expires=9000}
+  require('campaign.directives').migrate(link)
+  assert(link.plan==nil,'the link kept the plan of a supply check')
   -- A reserve or a test-route plan is no retired plan.
   link.plan={id='reserve',expires=9000}
   require('campaign.directives').migrate(link)

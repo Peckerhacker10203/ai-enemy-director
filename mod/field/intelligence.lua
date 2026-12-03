@@ -12,6 +12,7 @@ local registry=require('field.nest_registry')
 local trail=require('field.trail')
 local brood=require('campaign.brood')
 local budget=require('campaign.wave_budget')
+local deaths=require('campaign.death_memory')
 local kinds=require('campaign.mission_kinds')
 local ordered=require('field.ordered')
 local intel = {}
@@ -153,7 +154,7 @@ local function inspect(unit,tick,origin,wanted,observe_shift,outside_home)
   local defenses,turrets=turret_scan(unit,tick)
   -- Every card of the scan is judged against one cover list: the walls and
   -- gates in view and the turrets of the turret scan.
-  local found,entities,productive={},{},false
+  local found,productive={},false
   local cover={saturated=seen.saturated or #seen>=48}
   for _,e in ipairs(seen) do
     if contacts.is_objective(e) and in_view(unit,e) then
@@ -178,10 +179,9 @@ local function inspect(unit,tick,origin,wanted,observe_shift,outside_home)
     -- A full scan has room for the complete eight-tile patch around this radar.
     card.isolated=e.type=="radar" and not seen.saturated and #seen<48 and not productive and dist(unit.position,e.position)<=(sight-8)^2
     cards[#cards+1]=card
-    entities[card.id]=e
   end
   defenses.crowded=cover.saturated
-  return ranked(cards,unit.position),entities,defenses,observe_shift and survey.shift_note(unit,seen,tick,wanted) or nil
+  return ranked(cards,unit.position),defenses,observe_shift and survey.shift_note(unit,seen,tick,wanted) or nil
 end
 
 -- Every turret the scout sees is a dated defense sighting of its trip.
@@ -508,6 +508,12 @@ local function frontier(n,book,own,tick,diagonal)
   return chosen
 end
 
+-- A probe that came home or was lost ends the offer for the loss it left for,
+-- whatever it saw.
+local function probed(book,op)
+  if op.spec.kind=='probe' then deaths.look(book,contacts.sector(op.spec.position),op.started) end
+end
+
 -- A reconnaissance trip whose carrier died, or whose deadline passed with the
 -- carrier away from home, leaves its base a lost route: the heading and
 -- sector the trip was sent toward and the tick. A trail was sent along its
@@ -528,6 +534,7 @@ function intel.record_loss(s,op,tick)
   local sent=t and t.sent
   local goal=sent and sent.position or v.position
   local heading=sent and sent.heading or math.deg(math.atan2(goal.y-op.origin.y,goal.x-op.origin.x))%360
+  probed(book,op)
   book.lost_routes=book.lost_routes or {}
   local escorted=v.kind=='escort' or trail.escorted_near(book.lost_routes,heading,tick)
   table.insert(book.lost_routes,1,{heading=heading,sector=contacts.sector(goal),seen=tick,escorted=escorted or nil})
@@ -545,6 +552,15 @@ local function spec(n,kind,position,suffix,label,limit)
     pursuit=kind..":"..suffix,label=label,limit=limit or 1}
 end
 
+-- A trip to the position of a known card.
+local function card_mission(n,kind,card,suffix,label)
+  local v=spec(n,kind,card.position,suffix,label)
+  v.contact_id,v.seen=card.id,card.seen
+  v.front=card.front or "unknown"
+  v.purpose_rank,v.purpose=card.purpose_rank,card.purpose
+  return v
+end
+
 -- A delivered card is a wave target (spec 5.2.12, wave_targets): it is no
 -- separate mission. Once its delivery is older than search_ticks, a scout
 -- may search its position again. Cards from older saves carry no delivery:
@@ -554,11 +570,8 @@ local function searchable(card,tick)
 end
 
 local function search_mission(n,card)
-  local v=spec(n,"search",card.position,card.id..":"..card.seen,"Search old position of "..card.name)
-  v.contact_id,v.seen=card.id,card.seen
+  local v=card_mission(n,"search",card,card.id..":"..card.seen,"Search old position of "..card.name)
   v.pursuit="card:"..card.id
-  v.front=card.front or "unknown"
-  v.purpose_rank,v.purpose=card.purpose_rank,card.purpose
   if card.purpose then v.label=v.label.." ("..card.purpose..")" end
   if card.front then v.label=v.label.." [last observed "..contacts.brief(card.front).."]" end
   return v
@@ -645,6 +658,25 @@ local function origin_for(s,base,position,rules,spare)
   return order[1] and order[1].nest
 end
 
+-- The probe after a lost wave (spec 5.2.7): one scout looks at the sector of the
+-- freshest loss that no scout has looked at since (death_memory), at its best
+-- card. One probe of a base is out at a time.
+local function loss_probe(s,base,ranked,tick,rules,spare)
+  if pursued(s,base,"probe") then return end
+  local among={}
+  for _,card in ipairs(ranked) do
+    local sector=contacts.sector(card.position)
+    if tick-card.seen<=memory_ticks and not among[sector] then among[sector]=card end
+  end
+  local sector,lost=deaths.open(base.book,among,tick)
+  local card=among[sector]
+  local origin=card and origin_for(s,base,card.position,rules,spare)
+  if not origin then return end
+  local v=card_mission(origin,"probe",card,sector..":"..lost,"Look from outside the known reach at what stands where the last wave was lost")
+  v.pursuit="probe"
+  return v
+end
+
 -- A trail leaves on Medium and above from a nest in the scent list that has
 -- a stocked scout. The trail is the nest's own, whatever its base knows. An
 -- origin whose chosen trail did not launch offers none for one credit period.
@@ -692,23 +724,11 @@ function intel.propose(s,n,tick,rules,memo)
       result[#result+1]=v
     end
   end
-  local subject=learn and rules.alternate_route and survey.pending(book,tick)
-  local check=subject and shared('survey',subject.position,subject.id..':'..subject.struck,
-    'Verify whether '..subject.name..' still works after the observed pole loss')
-  if check then
-    check.subject,check.contact_id,check.seen=subject,subject.id,subject.struck
-    result[#result+1]=check
-  end
-  local route=learn and rules.alternate_route and experience.probe(book,tick)
-  local probe=route and shared("probe",route.position,route.target..":"..route.side..":"..route.seen,
-    "Test the observed "..route.side.." approach to "..route.name.." with one scout")
-  if probe then
-    probe.contact_id,probe.seen,probe.route_side=route.target,route.seen,route.side
-    result[#result+1]=probe
-  end
   local offered=0
   if rules.alternate_route then
-    for _,card in ipairs(intel.rank_cards(book.cards,base.anchor,bases.lures(book,tick))) do
+    local known=intel.rank_cards(book.cards,base.anchor,bases.lures(book,tick))
+    result[#result+1]=loss_probe(s,base,known,tick,rules,spare)
+    for _,card in ipairs(known) do
       local age=tick-card.seen
       local bias=learn and get(book.radars,key(card.position))
       if age>=0 and age<=report_ticks and searchable(card,tick)
@@ -880,6 +900,7 @@ end
 local function deliver_field(s,op,book,cards,from,tick,learn)
   local notes=op.field_notes
   deliver_sightings(s,op.nest,book,cards,notes.defenses,from,tick,learn,op.spec.kind)
+  for _,card in ipairs(cards) do deaths.look(book,contacts.sector(card.position),card.seen) end
   for _,row in ipairs(notes.gone or {}) do intel.mark_gone(book,row.id,row.mark,row.tick) end
   trail.close_gaps(book)
   if notes.breaches then intel.file_breaches(book,notes.breaches) end
@@ -893,7 +914,7 @@ end
 -- scan's defense sightings, with blind set when its turret scan was full and
 -- crowded when it cannot show every building, and its cards.
 function intel.wave_scan(notes,unit,tick,home,goal,lures)
-  local cards,_,defenses=inspect(unit,tick,nil,nil,false,nil)
+  local cards,defenses=inspect(unit,tick,nil,nil,false,nil)
   carry(notes,cards,defenses,home,nil,lures)
   note_water(notes,unit,tick,cards,goal)
   return defenses,cards
@@ -910,23 +931,8 @@ end
 local function deliver_home(s,book,anchor,notes,op,tick,learn)
   for _,visit in ipairs(notes.visits) do record(book.visits,visit,kept.visits) end
   if learn then
-    experience.accept_changes(book,notes.changes)
     if not op.legacy_profile then survey.deliver_shift(book,notes.shift) end
     if not op.legacy_profile then survey.deliver_landmark(book,notes.landmark,notes.landmark_tick or tick,op.spec.prediction) end
-  end
-  if op.spec.kind=='survey' then
-    local verdict=notes.verdict or 'unknown'
-    local card=get(notes.cards,op.spec.contact_id)
-    -- Everything else seen on the trip is delivered. The goal follows its own rule.
-    local others={}
-    for _,seen in ipairs(notes.cards) do if seen~=card then others[#others+1]=seen end end
-    deliver_field(s,op,book,others,anchor,tick,learn)
-    if learn and not op.legacy_profile and survey.returned(book,op.spec.subject,verdict,tick) and verdict=='interrupted'
-       and card and tick-card.seen<=fresh_ticks then
-      op.confirmed_supply_goal=card.id
-      if accept(book,card,true,anchor,tick) then delivered(s,op.nest,op.spec.kind,tick) end
-    end
-    return {outcome='success',reason='Returned industry survey: '..verdict}
   end
   -- A trip of a 0.20 save knows no tick of it: there the card it was sent with.
   if notes.missing then intel.forget_cards(book,{[notes.missing]=notes.missing_seen or op.spec.seen}) end
@@ -942,10 +948,7 @@ local function deliver_home(s,book,anchor,notes,op,tick,learn)
     end
   end
   deliver_field(s,op,book,notes.cards,anchor,tick,learn)
-  if learn and notes.approach and tick-notes.approach.seen<=1800
-      and (not book.approved or notes.approach.seen>=book.approved.seen) then
-    book.approved=notes.approach
-  end
+  probed(book,op)
   local reason=#notes.cards>0 and "Observed contacts delivered by returning scout" or "Searched ground and delivered field survey"
   local route=notes.trail
   -- The water that ended a trail lies across the approach to the sector ahead
@@ -972,7 +975,6 @@ local function merge_book(book,old,anchor)
     local name,limit=list[1],list[2]
     if book[name] or old[name] then book[name]=bases.merge(book[name],old[name],limit,'seen',by_id) end
   end
-  if old.approved and (not book.approved or old.approved.seen>book.approved.seen) then book.approved=old.approved end
   experience.merge(book,old)
   survey.merge(book,old)
 end
@@ -1055,7 +1057,7 @@ local function follow_trail(s,op,unit,tick,arrived,rules)
   local notes=op.field_notes
   if notes.stage=='out' and (arrived or work.phase(tick)==2) then
     local book,t=bases.book(s,op.nest),notes.trail
-    local cards,_,defenses=inspect(unit,tick,op.nest.unit_number,nil,false,op.nest.position)
+    local cards,defenses=inspect(unit,tick,op.nest.unit_number,nil,false,op.nest.position)
     local seen
     if #cards>0 or #defenses>0 then
       seen=carry(notes,cards,defenses,op.nest.position,nil,bases.lures(book,tick))
@@ -1103,7 +1105,7 @@ function intel.step(s,op,unit,tick,arrived,rules)
   -- Keep a real witness and require the same return trip as a waypoint sighting.
   if not arrived and work.phase(tick)==2 and rules and rules.alternate_route and
       v.kind=="scout" and notes.stage=="out" and not v.shift_goal and not v.prediction then
-    local cards,_,defenses=inspect(unit,tick,op.nest.unit_number,nil,false,op.nest.position)
+    local cards,defenses=inspect(unit,tick,op.nest.unit_number,nil,false,op.nest.position)
     if #cards>0 or #defenses>0 then
       carry(notes,cards,defenses,op.nest.position,nil,lures)
       note_water(notes,unit,tick,cards)
@@ -1161,27 +1163,14 @@ function intel.step(s,op,unit,tick,arrived,rules)
     return {outcome="failure",reason="Receiver or dated report expired"}
   end
   local goal=v.contact_id or v.shift_goal
-  local cards,entities,defenses,shift=inspect(unit,tick,op.nest.unit_number,goal,
+  local cards,defenses,shift=inspect(unit,tick,op.nest.unit_number,goal,
     learn and v.kind=='scout' and not op.legacy_profile)
   local card=v.contact_id and get(cards,v.contact_id)
   if shift then notes.shift=shift end
   notes.bearer=unit.unit_number
-  if learn and v.kind=="probe" and card then
-    notes.approach=experience.witness_approach(unit,card,v.route_side)
-  end
-  if learn then
-    notes.changes=experience.resight(book,unit,tick)
-    if v.kind=='scout' then notes.landmark,notes.landmark_tick=survey.landmark(unit),tick end
-  end
-  if v.kind=='survey' then
-    notes.verdict=survey.verdict(v.subject,entities[v.contact_id])
-    carry(notes,cards,defenses,op.nest.position,goal,lures)
-    note_water(notes,unit,tick,cards)
-    notes.stage='home'
-    return {position=point(op.nest.position)}
-  end
+  if learn and v.kind=='scout' then notes.landmark,notes.landmark_tick=survey.landmark(unit),tick end
   -- Only a goal in the observer's view can be found missing.
-  if v.kind~="probe" and v.contact_id and not card and contacts.vanished(unit,{id=v.contact_id,position=v.position}) then
+  if v.contact_id and not card and contacts.vanished(unit,{id=v.contact_id,position=v.position}) then
     notes.missing,notes.missing_seen=v.contact_id,tick
   end
   carry(notes,cards,defenses,op.nest.position,goal,lures)

@@ -16,9 +16,9 @@ local origin_reports=require('field.origin_reports')
 local funnel=require('field.funnel')
 local work=require('campaign.work_phases')
 
--- The intents a plan question offers: the reserve, and the route test and
--- supply check of a drafted probe or survey.
-local INTENTS={reserve=true,['test-route']=true,['verify-supply']=true}
+-- The intents a plan question offers: the reserve, and the follow-up of a
+-- drafted probe.
+local INTENTS={reserve=true,['test-route']=true}
 
 -- Every attack is a commanded wave (spec 5.2.12). The planner offers
 -- defense, reconnaissance, colony jobs and scout breeding; it never
@@ -220,13 +220,12 @@ local function submit_wave(s,draft,link,tick,rules,memo)
   local plan=link.plan
   if not draft.alarm and plan and plan.expires>=tick and (available or present[plan.sector]) then
     local intent
-    if plan.id=='test-route' or plan.id=='verify-supply' then
-      local supply_check=plan.id=='verify-supply'
+    if plan.id=='test-route' then
       for _,v in ipairs(candidates) do
         if plan.stage=='recon' and v.nest and contacts.sector(v.nest.position)==plan.sector
             and (not plan.origin or v.nest.unit_number==plan.origin) and v.contact_id==plan.goal
-            and v.kind==(supply_check and 'survey' or 'probe') then
-          intent=(supply_check and 'Verify the reported interruption using ' or 'Test the alternative approach using ')..v.id
+            and v.kind=='probe' then
+          intent='Look where the last wave was lost using '..v.id
           recommended[v.id]=true
         end
       end
@@ -327,8 +326,7 @@ function planner.model_operation(offer,tick,options,gate)
     local subject=link.plan_purchases and link.plan_purchases[plan]
     -- Only an intent this planner offers becomes a plan: a 0.20 request
     -- still open after migration offered retired ones.
-    local route=plan=='test-route' or plan=='verify-supply'
-    if INTENTS[plan] and (not route or (subject and subject.condition and
+    if INTENTS[plan] and (plan~='test-route' or (subject and subject.condition and
         offer and tick<subject.deadline and not engagements.has_alarm(tick) and eligible(s,subject.condition,offer,tick))) then
       directives.accept(link,plan,storage.fed_generation,tick,subject and subject.area or link.plan_sector,subject,'mother-brain',plan_request)
       session.applied("plan")
@@ -398,11 +396,10 @@ function planner.model_operation(offer,tick,options,gate)
             if id and order then
               order.selected=chosen
               local can_plan=not alarm and (not link.plan or link.plan.expires<tick or (link.plan.author~='mother-brain' and not link.plan.stage))
-              if can_plan and (v.kind=='probe' or v.kind=='survey') and v.contact_id then
-                local intent=v.kind=='survey' and 'verify-supply' or 'test-route'
-                directives.accept(link,intent,storage.fed_generation,tick,contacts.sector(v.nest.position),
+              if can_plan and v.kind=='probe' and v.contact_id then
+                directives.accept(link,'test-route',storage.fed_generation,tick,contacts.sector(v.nest.position),
                   {goal=v.contact_id,origin=v.nest.unit_number},operations_model(link),order.order)
-                order.plan,order.intent,order.stage,order.followed=order.order,intent,'recon',true
+                order.plan,order.intent,order.stage,order.followed=order.order,'test-route','recon',true
               end
               session.assign(id,order,tick,v.front)
             end
@@ -451,7 +448,7 @@ function planner.model_operation(offer,tick,options,gate)
       return
     end
   end
-  local recon,trails,building={},{},{}
+  local recon,trails,probes,building={},{},{},{}
   local memo=intelligence.draft_memo()
   local review=review_window(s,tick)
   review.scans=review.scans+1
@@ -495,7 +492,10 @@ function planner.model_operation(offer,tick,options,gate)
             -- required; other reconnaissance a stocked scout or a spare unit
             -- of the member it leaves from.
             if kinds.follows_trail(spec.kind) then trails[#trails+1]=spec
-            elseif spare(spec.nest) or brood.take_scout(spec.nest) then recon[#recon+1]=spec end
+            elseif spare(spec.nest) or brood.take_scout(spec.nest) then
+              local pool=spec.kind=='probe' and probes or recon
+              pool[#pool+1]=spec
+            end
           end
         end
         if fronts then colony_offers(e.nest) end
@@ -512,9 +512,10 @@ function planner.model_operation(offer,tick,options,gate)
   local scouts=brood.scout_option(hatchery,tick,offer)
   -- One place for reconnaissance, then building while room remains. A trail
   -- or an escort takes the reconnaissance place while one is available:
-  -- short scouts never reach a distant factory. Rotate competing missions
-  -- inside each pool on subsequent drafts so a permanent easy target cannot
-  -- hide every other opportunity.
+  -- short scouts never reach a distant factory. A probe takes turns with
+  -- whichever of them has the place. Rotate competing missions inside each
+  -- pool on subsequent drafts so a permanent easy target cannot hide every
+  -- other opportunity.
   local round=1
   if window then
     round=(window.draft_round or 0)+1
@@ -532,7 +533,9 @@ function planner.model_operation(offer,tick,options,gate)
       end
     end
   end
-  draw({#trails>0 and trails or recon},#list+1)
+  local scouting=#trails>0 and trails or recon
+  for _,spec in ipairs(probes) do scouting[#scouting+1]=spec end
+  draw({scouting},#list+1)
   draw({building},3)
   -- Scout breeding follows the drafted missions, right before wait, while
   -- the menu stays within the host's eight options.
@@ -552,17 +555,14 @@ function planner.model_operation(offer,tick,options,gate)
     local description=string.format("Budget %d. Ready %d.",bank,offer.recruit_limit)
     local evidence,grid,panels=strategy.compare(reps,s,tick,options.experience,options.images)
     local intents={{id="reserve",label="Hold at least half the bank for 600 ticks; keep six discretionary credits at most. Emergency defense is exempt."}}
-    local offered={}
     local purchases={}
+    -- A menu holds at most one probe: it has one place for reconnaissance.
     for _,v in ipairs(list) do
-      if (v.kind=='probe' or v.kind=='survey') and not offered[v.kind] and #intents<8 then
-        local survey=v.kind=='survey'
-        local id=survey and 'verify-supply' or 'test-route'
-        intents[#intents+1]={id=id,label=survey and 'Hold reserve; release on witnessed factory outage or cancel on timeout.' or
-          'Hold reserve while one scout tests the route; advance only after a confirmed opening.'}
-        purchases[id]={area=contacts.sector(v.nest.position),origin=v.nest.unit_number,goal=v.contact_id,
+      if v.kind=='probe' then
+        intents[#intents+1]={id='test-route',
+          label='Hold reserve while one scout looks where the last wave was lost; release it when the scout is back or lost.'}
+        purchases['test-route']={area=contacts.sector(v.nest.position),origin=v.nest.unit_number,goal=v.contact_id,
           condition=v,deadline=tick+1800}
-        offered[v.kind]=true
       end
     end
     if session.request("plan","front",storage.fed_generation,tick,1800,description,intents,area,grid,evidence,first.front,front_list,panels,descriptions) then

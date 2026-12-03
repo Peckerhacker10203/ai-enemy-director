@@ -48,6 +48,7 @@ local plasma='G0L0F0W0|plasma=3'
 local radar={name='radar',kind='radar',id=12,seen=23,position={x=55,y=2},front=plasma}
 local gone={name='removed-gun',kind='electric-turret',front=plasma}
 local book={cards={radar,gone},routes={{shape='old'}},approved={shape='old'},
+  industry={checks={{pole=5,struck=20}},effects={{seen=20}},sites={}},
   weak_points={{id='1,1',position={x=1,y=1},span=30,seen=20}},defenses={{id=5,reach=18,seen=20}},
   lost_routes={{heading=30,seen=20}},danger={position={x=2,y=2},seen=20,turret_seen=true,source_class='gun'}}
 book.opening={seen=23,facility='old-machine'}
@@ -63,7 +64,7 @@ op.battle={last_effect={kind='line'},field_effects={line={direct=true}},source_c
 assert(rules.install(a))
 assert(#book.cards==1 and radar.id==12 and radar.seen==23 and radar.position.x==55 and not radar.front,
   'dated radar stays but its removed plasma cover must be scouted again')
-assert(not book.routes and not book.approved and not trip.field_notes.approach)
+assert(not book.routes and not book.approved and not book.industry and not trip.field_notes.approach)
 assert(not book.weak_points and #book.defenses==0 and #book.lost_routes==1,
   'a weapons change kept reach-based weak points or defense sightings, or dropped lost routes')
 assert(book.danger and not book.danger.turret_seen and not book.danger.source_class,'a weapons change kept a shooter identity')

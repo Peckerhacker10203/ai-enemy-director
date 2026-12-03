@@ -468,8 +468,8 @@ print("PASS a chosen trail that does not launch is counted as unlaunched and hol
 do
   local eligible=intel.eligible
   intel.eligible=function() return true end
-  local played={scout={'easy','medium'},relay={'hard'},search={'medium'},probe={'medium'},survey={'medium'}}
-  for _,kind in ipairs{'scout','relay','search','probe','survey'} do
+  local played={scout={'easy','medium'},relay={'hard'},search={'medium'},probe={'medium'}}
+  for _,kind in ipairs{'scout','relay','search','probe'} do
     for _,difficulty in ipairs(played[kind]) do
       for _,stocked in ipairs{true,false} do
         local w=world(difficulty)

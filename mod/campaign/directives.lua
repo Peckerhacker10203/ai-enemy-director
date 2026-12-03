@@ -4,8 +4,9 @@ local directives={}
 -- commanded wave (spec 5.2.12), so no plan saves for a raid or focuses one.
 
 -- 0.20 links: savings for a raid, the mobilization roster and a plan that
--- favored, focused or massed an attack retire with the raids.
-local RETIRED={'^pressure$','^focus:','^mass:','^save:','^save%-fronts:'}
+-- favored, focused or massed an attack or checked a raid's effect retire with
+-- the raids.
+local RETIRED={'^pressure$','^verify%-supply$','^focus:','^mass:','^save:','^save%-fronts:'}
 function directives.migrate(link)
   if not link then return end
   link.savings,link.mobilization=nil,nil
@@ -21,8 +22,7 @@ function directives.outcome(link,area,mission,outcome,tick,reference,goal)
   if not link or not area or not mission then return end
   local plan=link.plan
   if plan and plan.reference==reference and plan.stage=='recon' and plan.sector==area then
-    local confirming=plan.id=='verify-supply' and 'survey' or 'probe'
-    if mission==confirming then
+    if mission=='probe' then
       if outcome=='success' and goal==plan.goal and tick<=plan.expires then
         plan.stage='exploit'
         plan.reserve_floor,plan.enforced_until=nil,nil
@@ -31,7 +31,7 @@ function directives.outcome(link,area,mission,outcome,tick,reference,goal)
     end
   end
   local defense=mission=='defend'
-  local recon=mission=='probe' or mission=='search' or mission=='survey'
+  local recon=mission=='probe' or mission=='search'
   if not ((defense and (outcome=='failure' or outcome=='partial')) or (recon and outcome=='success')) then return end
   local changes=link.front_changes or {}
   link.front_changes=changes
@@ -127,7 +127,7 @@ function directives.accept(link,id,generation,tick,area,source,author,reference)
   -- the Mother Brain's plan holds credits, for the follow-up of the probe it
   -- linked: until the probe's outcome or the plan's expiry releases them
   -- (outcome, refresh), at most HOLD_TICKS.
-  if (id=='test-route' or id=='verify-supply') and source and source.goal then
+  if id=='test-route' and source and source.goal then
     link.plan.stage,link.plan.goal='recon',source.goal
     link.plan.origin=source.origin
     plan.generation,plan.session=generation,link.session

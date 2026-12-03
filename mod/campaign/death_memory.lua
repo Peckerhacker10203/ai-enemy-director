@@ -5,8 +5,10 @@
 -- the lower sector key). The base learns deaths only from delivered wave
 -- notes and from loss records, never from the deaths themselves.
 --
--- book.deaths = {[sector]={count=number, by_type={[damage_type]=number}, tick=integer}}
+-- book.deaths = {[sector]={count=number, by_type={[damage_type]=number}, tick=integer, looked=tick|nil}}
 -- holds each sector's values as of its tick; reads decay them to the asked tick.
+-- looked is when a scout last looked there (or a probe left for it and was
+-- lost): a loss recorded later is open, and calls for a probe (intelligence).
 local bases=require('field.bases')
 local ordered=require('field.ordered')
 -- A decayed rest below least counts as no recent loss.
@@ -66,6 +68,24 @@ function deaths.by_type(s,base_id,sector,tick)
     for kind,n in pairs(row.by_type) do result[kind]=n*f end
   end
   return result
+end
+
+-- A scout looked at the sector at the tick.
+function deaths.look(book,sector,tick)
+  local row=book.deaths and book.deaths[sector]
+  if row then row.looked=math.max(row.looked or 0,tick) end
+end
+
+-- The sector of the latest loss no scout has looked at since, among the given
+-- sectors (a set), and the loss's tick; ties go to the lower sector key.
+function deaths.open(book,among,tick)
+  local best
+  for _,sector in ipairs(ordered.keys(book.deaths or {})) do
+    local row=book.deaths[sector]
+    if among[sector] and (not row.looked or row.looked<row.tick) and row.count*factor(row,tick)>=deaths.least
+        and (not best or row.tick>book.deaths[best].tick) then best=sector end
+  end
+  return best,best and book.deaths[best].tick
 end
 
 return deaths

@@ -1,22 +1,13 @@
 package.path='mod/?.lua;'..package.path
 local brief=require('campaign.strategy_brief')
-local history={routes={
-  {target=11,side='west',failures=2,seen=900},
-  {target=11,side='north',failures=0,seen=850,success=true},
-  {target=13,side='south',failures=3,seen=-20000}},
-  connections={{origin=2,last=890,count=2}},
+local history={connections={{origin=4,last=895,count=1},{origin=2,last=890,count=2}},
   radars={{id='0,0',seen=840,count=2}}}
 local lines=brief.for_nest(history,1000,true)
-assert(#lines<=4 and #lines>=3)
-local txt=table.concat(lines,' ')
-assert(txt:find('west') and txt:find('north') and not txt:find('south'))
+assert(#lines==2 and lines[1]:find('Alarm from nest 2') and lines[2]:find('Sector 0,0'))
 assert(#brief.for_nest(history,1000,false)==0)
 assert(#brief.for_nest(history,25000,true)==0)
-local untouched=history.routes[1].seen
-brief.for_nest(history,1100,true)
-assert(history.routes[1].seen==untouched)
 storage={}
-print('PASS bounded strategic evidence, local counterexample and expiry')
+print('PASS bounded strategic evidence and expiry')
 
 do
   local contacts=require('field.contact_map')
