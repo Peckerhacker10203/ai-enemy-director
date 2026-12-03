@@ -69,6 +69,34 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Release tests failed.' }
           powershell.exe -NoProfile -File ./qa/mod_archive_selection.ps1
           if ($LASTEXITCODE -ne 0) { throw 'Mod archive selection tests failed.' }
+      - name: Build and run the C# checks
+        shell: pwsh
+        run: |
+          # Every executable project under qa is a check, so a new one joins without a change here.
+          # The named ones must stay: a renamed or removed project fails the build instead of dropping out.
+          $checks = @(Get-ChildItem qa -Recurse -Filter *.csproj |
+            Where-Object { Select-String -Path $_.FullName -Pattern '<OutputType>Exe</OutputType>' -Quiet } |
+            Sort-Object FullName)
+          foreach ($name in @('BrainChecks','ReflectionChecks','ProfileChecks','SetupChecks','InstallRecoveryChecks','Watchdog')) {
+            if ($checks.BaseName -notcontains $name) { throw "Check project $name is missing." }
+          }
+          foreach ($check in $checks) {
+            Write-Host "Running $($check.BaseName)"
+            dotnet run --project $check.FullName
+            if ($LASTEXITCODE -ne 0) { throw "$($check.BaseName) failed." }
+          }
+      - name: Run the Lua specs and the Python tests
+        shell: pwsh
+        run: |
+          python -B -m pip install --target out/lua-python lupa==2.8
+          if ($LASTEXITCODE -ne 0) { throw 'Installing lupa failed.' }
+          $env:PYTHONPATH = (Resolve-Path out/lua-python).Path
+          python -B qa/lua/check_swarm.py
+          if ($LASTEXITCODE -ne 0) { throw 'Lua specs failed.' }
+          python -B qa/lua/test_replicas.py
+          if ($LASTEXITCODE -ne 0) { throw 'Replica tests failed.' }
+          python -B -m unittest discover -s qa -p "test_*.py"
+          if ($LASTEXITCODE -ne 0) { throw 'Python tests failed.' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'push' && steps.version.outputs.tracks != ''
         with:
