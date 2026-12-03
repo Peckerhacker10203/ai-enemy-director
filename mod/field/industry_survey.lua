@@ -3,7 +3,6 @@
 -- disclose destruction or a status change before the next actual visit.
 local contacts=require('field.contact_map')
 local units=require('campaign.brood_units')
-local bases=require('field.bases')
 -- book.industry = {sites={}, shifts=list|nil}: ore sites seen from their poles,
 -- and the power outages of machines by the time of day.
 local survey={}
@@ -159,18 +158,6 @@ end
 function survey.depart_shift(book,id,tick)
   for _,site in ipairs(book.industry and book.industry.shifts or {}) do
     if site.id==id then site.attempt=tick;return end
-  end
-end
--- A base's notebook takes over a member's survey notes, newest first.
-local merged={{'sites','seen','pole'},{'shifts','seen','id'}}
-function survey.merge(book,old)
-  if not old.industry then return end
-  local industry=store(book)
-  for _,list in ipairs(merged) do
-    local name,date,key=list[1],list[2],list[3]
-    if industry[name] or old.industry[name] then
-      industry[name]=bases.merge(industry[name],old.industry[name],kept[name],date,function(row) return row[key] end)
-    end
   end
 end
 

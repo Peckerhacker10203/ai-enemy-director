@@ -35,6 +35,20 @@ return function()
     world[#world+1]=u
     return u
   end
+  -- An entity dies: it leaves the world and, as a LuaEntity does, fails every
+  -- read but its validity. Returns its unit number.
+  function services.bury(e)
+    local id=e.unit_number
+    for i,other in ipairs(world) do
+      if other==e then table.remove(world,i) break end
+    end
+    for key in pairs(e) do e[key]=nil end
+    setmetatable(e,{__index=function(_,key)
+      if key=='valid' then return false end
+      error('read '..tostring(key)..' of a dead entity',2)
+    end})
+    return id
+  end
   -- A placed turret without a prototype has the gun turret's collision box
   -- (data/base/prototypes/entity/turrets.lua).
   local GUN_BOX={left_top={x=-0.7,y=-0.7},right_bottom={x=0.7,y=0.7}}

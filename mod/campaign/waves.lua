@@ -91,6 +91,7 @@ end
 
 function waves.migrate()
   waves.state()
+  breach.state()
 end
 
 -- Unit slots come from the fed-roles mod-data table; a unit it does not list
@@ -379,11 +380,13 @@ local MERGE_NEAR=16
 
 -- A Director clutch serves its base's next cycle: it meets only a wave
 -- adopted in or after the tick the clutch was bought, never the wave that
--- bought it or the half that wave split off.
+-- bought it or the half that wave split off. The clutch of a migrated brood has
+-- no buyer (cycle.migrate).
 local function joins(a,b)
   local clutch,other=a,b
   if not clutch.clutch then clutch,other=b,a end
-  return not clutch.clutch or (other.adopted>=clutch.clutch and other.id~=clutch.buyer and other.half_of~=clutch.buyer)
+  return not clutch.clutch or (other.adopted>=clutch.clutch
+    and not (clutch.buyer and (other.id==clutch.buyer or other.half_of==clutch.buyer)))
 end
 
 -- Another wave of the base in one of the phases with a staging point for

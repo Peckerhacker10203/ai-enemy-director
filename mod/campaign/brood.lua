@@ -8,6 +8,7 @@ local funnel=require("field.funnel")
 local arrival=require("field.arrival")
 local limits=require("field.command_limits")
 local bases=require("field.bases")
+local ordered=require("field.ordered")
 local brood={role=units.role,is_siege=units.is_siege,siege_limit=units.siege_limit,origin=units.origin}
 
 -- Whether the fairness rule (tech.allowed to hatch, tech.kept to stay) fields
@@ -31,6 +32,17 @@ local function state(tick)
   return s
 end
 
+-- The hatch-spot cursors, by nest unit number. A 0.20 brood counted spots in
+-- one number for every nest, and an older save has none: a nest starts its
+-- own cursor at its area's first spot. A nest that stands no more takes its
+-- cursor with it, so the store holds the living nests' cursors only.
+local function tidy_cursors(s)
+  if type(s.spots)~="table" then s.spots={} end
+  for id,cursor in pairs(s.spots) do
+    if not cursor.nest.valid then s.spots[id]=nil end
+  end
+end
+
 -- Saves from before the scout stock start without scout clutches, saves
 -- from before assaults without assault clutches. A 0.20 brood drops its
 -- research, its unlocked and active branches, its manoeuvre, its project, its
@@ -41,6 +53,7 @@ function brood.migrate()
   local s=storage.fed_brood
   if not s then return end
   s.scout_jobs,s.assault_jobs,s.lost=s.scout_jobs or {},s.assault_jobs or {},s.lost or 0
+  tidy_cursors(s)
   for _,job in pairs(s.assault_jobs) do
     if not job.prices then
       job.prices={}
@@ -172,6 +185,40 @@ function brood.release(u,tick)
   end
   record.homing={tile=arrival.home_point(home,u),since=tick,reissues=0}
   walk_home(u,record.homing)
+end
+
+-- What the stock of a save from before the wave Director holds for its next
+-- waves, by home nest: the names of the living fighters in no group and of the
+-- queued assault eggs, and the tick by which the fighters are home. Each waits
+-- at its nest, or walks there from where its ended raid left it.
+function brood.take_over(tick)
+  local s=storage.fed_brood
+  local parts={}
+  if not s then return parts end
+  local function part(nest)
+    local p=parts[nest.unit_number] or {nest=nest,units={},due=tick}
+    parts[nest.unit_number]=p
+    return p
+  end
+  for _,id in ipairs(ordered.keys(s.stock)) do
+    local record=s.stock[id]
+    local u,home=record.unit,record.home
+    if u.valid and u.force==game.forces.enemy and not units.is_scout(u.name) and not u.commandable.parent_group
+        and home and home.valid then
+      local p=part(home)
+      p.units[#p.units+1]=u.name
+      brood.release(u,tick)
+      if record.homing then p.due=tick+homeward_ticks end
+    end
+  end
+  for _,id in ipairs(ordered.keys(s.assault_jobs)) do
+    local job=s.assault_jobs[id]
+    if job.nest.valid then
+      local p=part(job.nest)
+      for i=1,job.remaining do p.units[#p.units+1]=job.units[i] end
+    end
+  end
+  return parts
 end
 
 -- The home walk of a released scout reports its own command result. The
@@ -516,17 +563,6 @@ local function hatch_position(s,surface,name,nest,area)
     local pos=surface.find_non_colliding_position(name,spot(nest.position,area,cursor.at),area.radius,area.spacing)
     cursor.at=(cursor.at+1)%area.count
     if pos and joined(surface,nest.position,area,pos) then return pos end
-  end
-end
-
--- The hatch-spot cursors, by nest unit number. A 0.20 brood counted spots in
--- one number for every nest, and an older save has none: a nest starts its
--- own cursor at its area's first spot. A nest that stands no more takes its
--- cursor with it, so the store holds the living nests' cursors only.
-local function tidy_cursors(s)
-  if type(s.spots)~="table" then s.spots={} end
-  for id,cursor in pairs(s.spots) do
-    if not cursor.nest.valid then s.spots[id]=nil end
   end
 end
 

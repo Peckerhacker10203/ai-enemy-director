@@ -967,7 +967,8 @@ end
 -- Readings a 0.11 notebook took at its own nest.
 local sensed={'observed','pollution','rising','cars','departures','last_departure','last_match','last_alarm'}
 -- One nest's notebook joins its base's: the best cards and the newest
--- records within each list's limit.
+-- records within each list's limit. Its ore sites and route lessons stay behind:
+-- the rules revision (compat/rules.lua) ends those of a save that old.
 local function merge_book(book,old,anchor)
   for i=#old.cards,1,-1 do record(book.cards,old.cards[i],math.huge) end
   keep_best(book.cards,anchor,book_cards)
@@ -976,7 +977,6 @@ local function merge_book(book,old,anchor)
     if book[name] or old[name] then book[name]=bases.merge(book[name],old[name],limit,'seen',by_id) end
   end
   experience.merge(book,old)
-  survey.merge(book,old)
 end
 
 -- Field notes from 0.11 carried a single card and no defense sightings,

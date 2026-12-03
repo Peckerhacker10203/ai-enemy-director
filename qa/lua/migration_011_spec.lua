@@ -1,14 +1,18 @@
 -- A save from 0.11.21 loads through the configuration-changed path and keeps
 -- playing: an outbound scout with one card, a raid's recall walking home, a
 -- booked front and a booked scout, per-nest notebooks and registry entries
--- without use flags. Raids retired (spec 5.2.12): the recall dissolves in
--- place and leaves the front ledger. Only engine services are simulated.
+-- without use flags. It goes through every migration since, to the wave
+-- Director (spec 5.9.7): the recall dissolves in place and leaves the front
+-- ledger, the research goes without a refund, the rules revision keeps the
+-- cards with their dates, and the stocked brood waits for its base's next wave.
+-- Only engine services are simulated.
 package.path='mod/?.lua;'..package.path
+local canonical=dofile('qa/lua/canonical.lua')
 local nth,configure={},nil
 script={active_mods={base='2.1.25'},on_event=function() end,on_init=function() end,
   on_configuration_changed=function(f) configure=f end,on_nth_tick=function(n,f) nth[n]=f end}
 defines={events=setmetatable({},{__index=function(_,name) return name end}),
-  command={attack=1,go_to_location=2,wander=3},distraction={none=0,by_enemy=1},
+  command={attack=1,go_to_location=2,wander=3,stop=4},distraction={none=0,by_enemy=1},
   group_state={moving=1,finished=4},entity_status={working=1},
   behavior_result={success=1,fail=2,deleted=3}}
 remote={add_interface=function() end}
@@ -20,6 +24,11 @@ dofile('mod/settings.lua')
 table_size=function(t) local n=0 for _ in pairs(t) do n=n+1 end return n end
 prototypes={entity={['small-biter']={collision_mask={layers={player=true}}},['biter-spawner']={},
   ['assembling-machine-1']={}}}
+dofile('qa/lua/roles_fixture.lua').install(prototypes)
+prototypes.entity['fed-runner-biter-3']={speed=.3,collision_mask={layers={player=true}}}
+-- role_fairness_spec runs the fairness rule on a built supply graph.
+local fielded={['runner-3']=true}
+package.loaded['campaign.brood_technology']={allowed=function() return fielded end,kept=function() return fielded end}
 
 local function point(x,y) return {x=x,y=y or 0} end
 local function dist(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
@@ -132,15 +141,27 @@ local east_book={cards={card(96,70,0,1050)},visits={},radars={},alarms={},
   routes={{target=91,side='west',seen=1000,failures=0},{target=91,side='east',seen=950,failures=0}},
   connections={{origin=40,last=1000},{origin=41,last=900}},
   industry={checks={{pole=5,struck=1000}},effects={{seen=900}},sites={{pole=7,seen=950}}}}
+-- The stocked brood, renamed by the engine: a runner at its nest, one a raid
+-- left in the field and one from before 0.7.3, whose record names no home.
+local function runner(id,x)
+  local u=biter(id,x)
+  u.name,u.ai_settings='fed-runner-biter-3',{join_attacks=true,allow_try_return_to_spawner=true}
+  u.commandable.command={type=defines.command.stop,distraction=defines.distraction.by_enemy,ticks_to_wait=2147480000+id%8191}
+  u.commandable.set_command=function(c) u.commandable.command=c end
+  return u
+end
+local waiting,away,homeless=runner(80,2),runner(81,-90),runner(82,3)
+away.commandable.command={type=defines.command.wander}
 storage={
   fed_director={credits=5,income_tick=0,grace_until=600,next_wave=1000,booked={[9]=1,[20]=3},pressure_count=0,
     operations=2,spent=4},
   fed_combat={nests={{id=40,nest=west,targets={},notebook=old_book},{id=41,nest=east,targets={},notebook=east_book}},
     index={[40]=1,[41]=2},scan=1,replace=1,offer=1,operations={[20]=raid},missions={[9]=trip},alarms=0},
-  fed_brood={research=4,research_tick=0,unlocked={},jobs={},stock={},stock_size=0,local_count={},born=0,spent=0,
-    research_spent=0,failed=0},
-  -- The same mods and settings as before the update: the compatibility profile stands.
-  fed_compatibility=require('compat.rules').describe(script.active_mods,settings.startup)
+  fed_brood={research=4,research_tick=0,unlocked={runner=true},active='runner',jobs={},born=3,spent=3,research_spent=12,
+    failed=0,stock={[80]={unit=waiting,origin=40,home=west},[81]={unit=away,origin=40,home=west},
+      [82]={unit=homeless,origin=41}},stock_size=3,local_count={[40]=2,[41]=1}},
+  fed_brood_trials={fronts={},order={}},
+  fed_compatibility={signature='p1-00001121'}
 }
 game.tick=TICK
 dofile('mod/control.lua')
@@ -154,9 +175,8 @@ for _,e in ipairs(s.nests) do assert(e.used==nil and e.queue=='fresh' and e.note
 local ids={}
 for _,c in ipairs(base.book.cards) do ids[c.id]=true end
 assert(ids[90] and ids[96] and not ids[95],'per-nest notebooks did not merge into the base without defense cards')
--- Connections merge by origin and ore sites by their poles; the newest row of
--- each identity is kept. The route lessons and supply checks of its raids do
--- not come along.
+-- Connections merge by origin, the newest of each kept. The route lessons,
+-- supply checks and ore sites of its raids do not come along.
 local book=base.book
 local function rows(list,field)
   local out={}
@@ -165,8 +185,10 @@ local function rows(list,field)
   return table.concat(out,',')
 end
 assert(rows(book.connections,'last')=='1000,900','connections did not merge by origin')
-assert(rows(book.industry.sites,'pole')=='6,7','ore sites did not merge')
-assert(not book.routes and not book.industry.checks and not book.industry.effects,'a lesson of the raids was kept')
+assert(not book.routes and not book.industry,'a lesson of the raids was kept')
+for _,c in ipairs(book.cards) do
+  assert(c.front==nil and c.seen==(c.id==90 and 1000 or 1050),'a card lost its date or kept its old front')
+end
 assert(trip.deadline==4200 and trip.base==base.id,'the scout trip did not gain its deadline and base')
 assert(trip.field_notes.card==nil and trip.field_notes.cards[1]==carried and #trip.field_notes.defenses==0,
   'the scout lost its card')
@@ -175,6 +197,24 @@ assert(not s.operations[20] and not raid_group.valid and state.booked[20]==nil,
 assert(state.recon_credits==0 and next(state.recon_booked)==nil and storage.fed_brood.scout_jobs,
   'the save did not gain the recon ledger and scout clutches')
 assert(state.credits==5 and state.booked[9]==1,'the migration changed credits or the scout booking')
+
+-- The wave Director takes over: its stores stand, the research is gone, the
+-- runner in the field walks home, and the base's first clutch is the runners
+-- whose records name a home.
+assert(next(storage.fed_waves.records)==nil and #storage.fed_breaches.queue==0,'the save did not gain the wave stores')
+local brood_state=storage.fed_brood
+assert(not (brood_state.research or brood_state.research_spent or brood_state.unlocked or brood_state.active or brood_state.jobs)
+  and not storage.fed_brood_trials and type(brood_state.spots)=='table','the 0.11 research or trials stayed')
+local clutch=storage.fed_cycle.bases[base.id].clutch
+assert(table.concat(clutch.nests[40].units,',')=='fed-runner-biter-3,fed-runner-biter-3' and not clutch.nests[41],
+  'the stocked runners are not the clutch of their base')
+assert(away.commandable.command.type==defines.command.go_to_location and clutch.due==TICK+3600,
+  'the runner in the field does not walk home')
+assert(next(storage.fed_cycle.ended)==nil,'a save without assaults ended one')
+-- A second configuration change finds nothing left to do.
+local before=canonical(storage)
+configure()
+assert(canonical(storage)==before,'a second configuration change changed the storage')
 
 local function step(tick)
   game.tick=tick

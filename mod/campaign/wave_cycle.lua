@@ -407,19 +407,33 @@ function cycle.on_outcome(s,wave,outcome,tick)
   end
 end
 
--- 0.20 saves: every in-flight assault ends with reason migrated. Their
--- hatched and gathered units stay at their nests, their queued eggs still
--- hatch there, and the card windows they held open close. An assault booked
--- no credit of its own, so nothing is refunded or left booked.
+-- Saves from before the wave Director have no cycle yet: every in-flight 0.20
+-- assault ends with reason migrated and the card windows they held open close.
+-- An assault booked no credit of its own, so nothing is refunded or left
+-- booked. The fighters stocked at a base's nests and its queued eggs are its
+-- first clutch, the nests' mix nobody chose and no wave bought: it joins the
+-- base's next wave.
 function cycle.migrate()
-  local old=storage.fed_assaults
-  if not old then return end
-  local ended=state().ended
-  for _ in pairs(old.bases or {}) do ended.migrated=(ended.migrated or 0)+1 end
-  for _,book in ipairs(bases.books(storage.fed_combat)) do
-    for _,card in ipairs(book.cards or {}) do card.assault_until=nil end
+  if storage.fed_cycle then return end
+  local root,s=state(),storage.fed_combat
+  for _ in pairs(storage.fed_assaults and storage.fed_assaults.bases or {}) do
+    root.ended.migrated=(root.ended.migrated or 0)+1
   end
   storage.fed_assaults=nil
+  for _,book in ipairs(bases.books(s)) do
+    for _,card in ipairs(book.cards or {}) do card.assault_until=nil end
+  end
+  local parts=brood.take_over(game.tick)
+  for _,number in ipairs(ordered.keys(parts)) do
+    local part=parts[number]
+    local base=bases.of(s,part.nest)
+    if base then
+      local row=root.bases[base.id] or {clutch={preset=NESTS,bought=game.tick,due=game.tick,nests={}}}
+      root.bases[base.id]=row
+      row.clutch.due=math.max(row.clutch.due,part.due)
+      row.clutch.nests[number]={nest=part.nest,units=part.units,older={}}
+    end
+  end
 end
 
 function cycle.status()

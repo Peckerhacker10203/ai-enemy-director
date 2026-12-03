@@ -69,6 +69,7 @@ function engagements.retire(s,director)
       dissolve(op) dissolve(b.reserve) dissolve(b.rescue)
       drop(id)
       s.operations[id]=nil
+      funnel.count("raids_ended")
     end
   end
   for _,id in ipairs(ordered.keys(s.missions or {})) do
