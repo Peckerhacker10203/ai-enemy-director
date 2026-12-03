@@ -524,6 +524,24 @@ do
 end
 print('PASS a laser turret takes its data-stage prior times the hostile damage bonus')
 
+-- The engine scales an ammo turret's magazine the same way. A gun turret
+-- deals 5 every 6 ticks: 250 damage in those 5 s, 2 of 10 dead; with +50 %
+-- bullet damage and +25 % turret attack 468.75, 4 dead.
+do
+  local corridor={path={{x=-100,y=0},{x=-50,y=0},{x=0,y=0}}}
+  local t=gun(996,0,0,7.5)
+  reset(nil,{t})
+  local wave=wave_of(units(10))
+  local e=order.estimate(s,wave,corridor,{t},0)
+  assert(e.damage_taken==250 and near(e.win,.8),'the gun turret deals '..e.damage_taken..' without research')
+  bonuses.ammo.bullet,bonuses.turret['gun-turret']=0.5,0.25
+  e=order.estimate(s,wave,corridor,{t},0)
+  assert(e.prior_known and near(e.damage_taken,468.75) and near(e.win,.6),
+    'the hostile bonus did not scale the magazine: '..e.damage_taken..' '..e.win)
+  bonuses.ammo.bullet,bonuses.turret['gun-turret']=nil,nil
+end
+print('PASS a gun turret takes its magazine times the hostile damage bonus')
+
 -- T19 re-review N1: a turret with an unknown prior that never fires on the
 -- corridor (its reach is far from the walk and the samples) leaves the
 -- estimate known.

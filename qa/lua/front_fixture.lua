@@ -1,7 +1,8 @@
 -- Native map and unit-group services shared by the Lua front scenarios.
 return function()
   local enemy={get_friend=function() return false end,get_cease_fire=function() return false end}
-  local player={index=1}
+  -- A force without research.
+  local player={index=1,get_ammo_damage_modifier=function() return 0 end,get_turret_attack_modifier=function() return 0 end}
   local map={name='nauvis',index=1,count_tiles_filtered=function() return 0 end,entity_prototype_collides=function() return false end,get_random_chunk=function() end,
     is_chunk_generated=function() return true end,
     get_tile=function() return {name='grass-1',collides_with=function() return false end} end,

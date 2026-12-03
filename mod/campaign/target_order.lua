@@ -56,15 +56,15 @@
 -- * Priors. A turret that carries its own ammunition (the laser's beam,
 --   the flamethrower's stream, the Tesla's chain) takes its prior from the
 --   fed-turret-priors mod-data, which the data stage builds from data.raw
---   (turret_priors), times the strongest damage bonus a force hostile to
---   the enemy holds for that turret and its ammo category (LuaForce turret
---   attack and ammo damage modifiers). Quality is ignored: the prior is the
---   normal quality's. It is known unless the table marks it uncertain (its
---   walk missed part of the damage). Any other prior is known only when it
---   comes from instant, projectile or artillery damage of the turret's own
---   ammunition, or of the first magazine of an ammo turret: the runtime
---   does not expose a beam, stream or chain reliably, and the first
---   ammunition of a fluid or electric turret's category is a handheld
+--   (turret_priors). It is known unless the table marks it uncertain (its
+--   walk missed part of the damage). Every prior counts the strongest damage
+--   bonus a force hostile to the enemy holds for that turret and its ammo
+--   category (LuaForce turret attack and ammo damage modifiers). Quality is
+--   ignored: the prior is the normal quality's. Any other prior is known
+--   only when it comes from instant, projectile or artillery damage of the
+--   turret's own ammunition, or of the first magazine of an ammo turret:
+--   the runtime does not expose a beam, stream or chain reliably, and the
+--   first ammunition of a fluid or electric turret's category is a handheld
 --   weapon's; nor is one known whose damage lies deeper than the walk
 --   reads. A turret firing on the wave with an unknown prior and no observed
 --   rate makes the estimate prior_known=false with a win chance of 0: an
@@ -289,10 +289,10 @@ local function damages(actions,walk,depth)
   end
 end
 
--- A prototype's attack: {hits={{amount, type}}, cooldown, prior_known}
--- with its own ammunition, else the first of its category by name, times
--- its damage modifier; nil without attack parameters. Prototypes never
--- change while a map runs, so each is read once.
+-- A prototype's attack: {hits={{amount, type}}, cooldown, category,
+-- uncertain} with its own ammunition, else the first of its category by
+-- name, times its damage modifier; nil without attack parameters. Prototypes
+-- never change while a map runs, so each is read once.
 local attacks={}
 local function attack_of(name,proto)
   local known=attacks[name]
@@ -303,15 +303,15 @@ local function attack_of(name,proto)
     local walk={hits={},visited={},uncertain=false}
     damages(a.ammo_type and a.ammo_type.action,walk,0)
     local own=#walk.hits>0
-    local category=not own and a.ammo_categories and a.ammo_categories[1]
-    local first=category and weapons.ammo(category)[1]
+    local category=a.ammo_categories and a.ammo_categories[1]
+    local first=not own and category and weapons.ammo(category)[1]
     if first then
       local typ=prototypes.item[first.name].get_ammo_type('turret')
       damages(typ and typ.action,walk,0)
     end
     for _,hit in ipairs(walk.hits) do hit.amount=hit.amount*(a.damage_modifier or 1) end
-    result={hits=walk.hits,cooldown=a.cooldown,
-      prior_known=#walk.hits>0 and not walk.uncertain and (own or proto.type=='ammo-turret')}
+    result={hits=walk.hits,cooldown=a.cooldown,category=category,
+      uncertain=#walk.hits==0 or walk.uncertain or not (own or proto.type=='ammo-turret')}
   end
   attacks[name]=result
   return result or nil
@@ -343,11 +343,11 @@ local function bonus(name,category)
   return best or 1
 end
 
--- A seen turret's attack: its data-stage prior times the hostile bonus,
--- else its prototype's.
+-- A seen turret's attack, its data-stage prior or else its prototype's,
+-- times the hostile bonus; nil without attack parameters.
 local function turret_attack(name,proto)
-  local row=prior_row(name)
-  if not row then return attack_of(name,proto) end
+  local row=prior_row(name) or attack_of(name,proto)
+  if not row then return end
   local factor=bonus(name,row.category)
   local hits={}
   for i,hit in ipairs(row.hits) do hits[i]={amount=hit.amount*factor,type=hit.type} end
