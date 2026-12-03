@@ -326,6 +326,38 @@ do
 end
 print("PASS the first leg keeps clear of known turrets, and only the reach of a standing one keeps the scout at home")
 
+-- A standing turret inside the margin of the nest has its reach cut below
+-- zero for the trip: it covers nothing then, not a phantom circle of its own,
+-- and the nest stays outside its margin, so the scout gets home.
+for _,row in ipairs{{6,8},{5,16}} do
+  local off,margin=row[1],row[2]
+  local book=scene()
+  book.defenses={(standing('gun',-off,0,NOW-100))}
+  if margin==16 then
+    book.lost_routes={}
+    for i=0,11 do book.lost_routes[i+1]={heading=i*30,sector='nauvis/9,9',seen=NOW-10} end
+  end
+  local op,u=leave('trail')
+  local t=op.field_notes.trail
+  equal(t.margin,margin,"the trip's margin")
+  equal(t.turrets[1].reach,off-margin,"the cut reach")
+  assert(not trail.in_reach(t.turrets,point(-off)) and not trail.in_reach(t.turrets,point(-off+1)),
+    "A reach below zero covers the ground around its turret")
+  equal(trail.covered(t.turrets,point(-off)),off-margin+8>0,"the cover of a weak point beside a turret "..off.." tiles from the nest")
+  -- A card beside the turret, seen beyond a filed gap, keeps its open way.
+  local gap={id='g',position=point(-off+40),span=30,seen=NOW}
+  t.filed={g={ground=true,far=point(-1)}}
+  op.field_notes.weak_points={gap}
+  op.field_notes.cards={{id=1,position=point(-off-1)}}
+  trail.tie(op.field_notes)
+  equal(op.field_notes.cards[1].weak_point~=nil,off-margin+8<=0,"a card tied past a turret "..off.." tiles from the nest")
+  op.field_notes.cards,op.field_notes.weak_points,t.filed={},nil,nil
+  for i=1,3 do reach(op,u,NOW+i) end
+  op.field_notes.hit=true
+  equal(home(op,u,NOW+10).outcome,'success',"the way home past a turret "..off.." tiles from the nest")
+end
+print("PASS a turret beside the nest covers nothing for the trip and leaves the way home open")
+
 -- A known turret counts only where the party can come to see it: while its
 -- reach + margin lies below the carrier's sight, or it stands in view.
 do

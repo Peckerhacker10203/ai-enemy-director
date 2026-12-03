@@ -112,10 +112,15 @@ local function clear(t,from,to,retreat)
   return true
 end
 
+-- A turret's reach plus the given margin. The trip cuts the reach of one that
+-- stands inside the margin of the nest below zero (trail.begin): it then
+-- covers nothing.
+local function cover_radius(turret,extra) return math.max(0,turret.reach+extra) end
+
 -- A seen turret covers a point within its reach plus the given margin.
 local function covers(turrets,p,extra)
   for _,turret in ipairs(turrets) do
-    if dist2(turret.position,p)<(turret.reach+extra)^2-slack then return true end
+    if dist2(turret.position,p)<cover_radius(turret,extra)^2-slack then return true end
   end
   return false
 end
@@ -714,7 +719,7 @@ local function sweep(notes,probe,anchor,unit,tick)
   for _,turret in ipairs(t.turrets) do
     local d={x=turret.position.x-a.x,y=turret.position.y-a.y}
     local u,w=dot(d,e),d.x*e.y-d.y*e.x
-    local r=turret.reach+weak_margin
+    local r=cover_radius(turret,weak_margin)
     if w*w<r*r then
       local h=math.sqrt(r*r-w*w)
       cover[#cover+1]={lo=u-h,hi=u+h}
@@ -723,7 +728,7 @@ local function sweep(notes,probe,anchor,unit,tick)
   table.sort(cover,function(p,q) return p.lo<q.lo or p.lo==q.lo and p.hi<q.hi end)
   -- The stretch starts where the earlier anchor's cover ends; it may have
   -- left the trip's caution list since.
-  local from=last.reach+weak_margin
+  local from=cover_radius(last,weak_margin)
   for _,c in ipairs(cover) do
     if c.lo>=length then break end
     if c.hi>from then
@@ -960,7 +965,7 @@ end
 -- The straight way from a to b keeps reach + 8 tiles from every seen turret.
 local function open_way(turrets,a,b)
   for _,turret in ipairs(turrets) do
-    if segment_gap2(a,b,turret.position)<(turret.reach+weak_margin)^2-slack then return false end
+    if segment_gap2(a,b,turret.position)<cover_radius(turret,weak_margin)^2-slack then return false end
   end
   return true
 end
