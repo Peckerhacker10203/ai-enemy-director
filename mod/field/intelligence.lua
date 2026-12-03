@@ -18,9 +18,10 @@ local fresh_ticks, report_ticks, search_ticks, memory_ticks = 1800, bases.report
 -- Trip guards are technical bounds, never a reason to turn home. book_cards
 -- bounds the book's current cards and its older ones alike.
 local trip_cards, trip_defenses, book_cards, book_defenses, searches_per_base = 24, 64, 12, 128, 2
--- A book and a trip hold their 16 newest breaches. A wall breach stands for
--- its line 24 tiles around; a turret within 3 tiles stands at its spot.
-local book_breaches,breach_gap,breach_spot=16,24,3
+-- A book and a trip hold their 16 newest breaches of walls and gates and their
+-- 16 newest of turrets. A wall breach stands for its line 24 tiles around; a
+-- turret within 3 tiles stands at its spot.
+local kept_breaches,breach_gap,breach_spot=16,24,3
 -- A wave's notes keep the trip bounds when two waves merge.
 intel.trip_cards,intel.trip_defenses=trip_cards,trip_defenses
 -- Dated notebook lists keep their newest records within these limits.
@@ -199,6 +200,30 @@ function intel.mark_gone(book,id,mark,tick)
   if entry and entry.seen<=tick then entry[mark]=tick end
 end
 
+local function line(b) return b.type=='wall' or b.type=='gate' end
+
+-- A list of breaches, newest first, within its two bounds: walls and gates
+-- never push out a turret, nor turrets a wall.
+local function bound_breaches(list)
+  local result,walls,turrets={},0,0
+  for _,b in ipairs(list) do
+    if line(b) then walls=walls+1 else turrets=turrets+1 end
+    if (line(b) and walls or turrets)<=kept_breaches then result[#result+1]=b end
+  end
+  return result
+end
+
+-- Two lists of breaches as one: the newest first, each loss once, however
+-- many units saw it.
+function intel.merge_breaches(into,from)
+  return bound_breaches(bases.merge(into,from,math.huge,'tick',function(b)
+    return string.format('%.17g,%.17g:%d',b.position.x,b.position.y,b.tick)
+  end))
+end
+
+-- Breaches reported at the base, by a wave or a scout.
+function intel.file_breaches(book,list) book.breaches=intel.merge_breaches(book.breaches,list) end
+
 -- A player defense died in the sight of a party's member (spec 5.2.6). A
 -- turret leaves the trip; the loss is a breach in the trip's notes, except of
 -- a wall or gate within 24 tiles of one they hold. The breach names the
@@ -207,7 +232,7 @@ end
 function intel.defense_died(op,unit,e,tick)
   local notes,p=op.field_notes,point(e.position)
   notes.breaches=notes.breaches or {}
-  if e.type=='wall' or e.type=='gate' then
+  if line(e) then
     for _,b in ipairs(notes.breaches) do
       if dist(b.position,p)<=breach_gap^2 then return end
     end
@@ -221,16 +246,8 @@ function intel.defense_died(op,unit,e,tick)
     if x~=e and x.valid and dist(x.position,unit.position)<=units.sight(unit)^2 then near[x.unit_number]=true end
   end
   table.insert(notes.breaches,1,{position=p,tick=tick,type=e.type,near=near})
-  if #notes.breaches>book_breaches then table.remove(notes.breaches) end
+  notes.breaches=bound_breaches(notes.breaches)
   notes.bearer=op.scout.unit_number
-end
-
--- Breaches reported at the base, by a wave or a scout: the newest first, each
--- loss once, however many units saw it.
-function intel.file_breaches(book,list)
-  book.breaches=bases.merge(book.breaches,list,book_breaches,'tick',function(b)
-    return string.format('%.17g,%.17g:%d',b.position.x,b.position.y,b.tick)
-  end)
 end
 
 -- The newer sighting of a turret replaces the older, but a mark set after it

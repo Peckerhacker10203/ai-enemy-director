@@ -17,9 +17,10 @@
 --                                      -- a later sighting replaces the record
 --   book.defenses[i].unconfirmed = tick -- a scout saw its spot empty; a later
 --                                      -- sighting replaces the record
---   book.breaches = {{position, tick, type, near}}, newest first, at most
---     16, from waves and reconnaissance parties (intelligence.file_breaches);
---     near={[turret id]=true} stood at the spot when it opened
+--   book.breaches = {{position, tick, type, near}}, newest first, at most 16
+--     of walls and gates and 16 of turrets, from waves and reconnaissance
+--     parties (intelligence.file_breaches); near={[turret id]=true} stood at
+--     the spot when it opened
 --   book.repair = {[class]={rate, tick}}  -- health per second regained by
 --                                         -- attacked defenses; Task 19 reads
 --                                         -- it, 0 when absent
@@ -177,7 +178,8 @@ end
 -- bound, as a trip keeps them. Defense sightings: the newer copy per id
 -- within the trip bound, and a destroyed mark from either wave stands unless
 -- the kept sighting saw the turret standing after it. Deaths are summed,
--- breaches added, the newer repair rate per class kept.
+-- breaches joined within the book's bounds, the newer repair rate per class
+-- kept.
 function notes.absorb(s,into,from)
   local a,b=notes.of(into),notes.of(from)
   local function id(row) return row.id end
@@ -197,7 +199,7 @@ function notes.absorb(s,into,from)
     a.deaths[sector]=row
     for _,kind in ipairs(ordered.keys(b.deaths[sector])) do row[kind]=(row[kind] or 0)+b.deaths[sector][kind] end
   end
-  for _,breach in ipairs(b.breaches) do a.breaches[#a.breaches+1]=breach end
+  a.breaches=intel.merge_breaches(a.breaches,b.breaches)
   for _,class in ipairs(ordered.keys(b.repair)) do
     local rep,old=b.repair[class],a.repair[class]
     if not old or old.tick<rep.tick then a.repair[class]=rep end

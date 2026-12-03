@@ -130,12 +130,18 @@ do
   guard.valid=false
   w.die(wall(155,30),660)
   equal(#op.field_notes.breaches,3,'breaches with the escort dead')
-  -- The notes and the book hold 16, the newest.
+  -- The notes and the book hold the 16 newest turret losses; they leave the
+  -- three of walls in place.
   for i=1,20 do w.die(w.gun(90,i),700+i) end
-  equal(#op.field_notes.breaches,16,'breaches in the notes')
-  equal(op.field_notes.breaches[16].tick,705,'the oldest breach in the notes')
+  local function held(list)
+    equal(#list,19,'breaches')
+    equal(list[1].tick,720,'the newest breach')
+    equal(list[16].tick,705,'the oldest turret breach')
+    for i=17,19 do equal(list[i].type,'wall','breach '..i) end
+  end
+  held(op.field_notes.breaches)
   w.deliver(900)
-  assert(#w.book.breaches==16 and w.book.breaches[1].tick==720 and w.book.breaches[16].tick==705,'the book lost the newest breaches')
+  held(w.book.breaches)
   missions.defense_died(nil,{entity=w.gun(0,10),tick=910})
 end
 -- The notes of turrets lost hold 64, and a dead carrier takes none.
@@ -207,7 +213,48 @@ do
   local wave={base=bases.of(w.s,w.nest).id,group={position=point(10)}}
   notes.of(wave).breaches=list
   assert(notes.deliver(w.s,wave,200),'the wave did not deliver')
-  equal(#w.book.breaches,16,'breaches after the wave repeated them')
+  equal(#w.book.breaches,17,'breaches after the wave repeated them')
   equal(w.book.breaches[1].tick,118,'the newest breach after the wave')
 end
 print('PASS the base files each loss once, the newest first')
+
+-- Walls and gates never push a turret breach out of the trip's notes, of a
+-- wave's at a merge or of the book, nor turrets one of a wall (T17 M5).
+do
+  local w=world('trail')
+  local notes=require('campaign.wave_notes')
+  local function list(kind,from,n)
+    local rows={}
+    for i=1,n do rows[i]={position=point(30*i),tick=from+i,type=kind} end
+    return rows
+  end
+  local function count(rows)
+    local walls,turrets=0,0
+    for i,b in ipairs(rows) do
+      assert(i==1 or rows[i-1].tick>=b.tick,'the breaches are not newest first')
+      if b.type=='wall' or b.type=='gate' then walls=walls+1 else turrets=turrets+1 end
+    end
+    return walls..' walls, '..turrets..' turrets'
+  end
+  intel.file_breaches(w.book,list('ammo-turret',100,1))
+  intel.file_breaches(w.book,list('wall',200,9))
+  intel.file_breaches(w.book,list('gate',300,9))
+  equal(count(w.book.breaches),'16 walls, 1 turrets','a turret breach under newer walls and gates')
+  equal(w.book.breaches[16].tick,203,'the oldest wall breach kept')
+  intel.file_breaches(w.book,list('electric-turret',400,20))
+  equal(count(w.book.breaches),'16 walls, 16 turrets','walls under newer turrets')
+  local op=w.leave(600)
+  w.move(80,0)
+  w.die(w.gun(90,0),610)
+  for i=1,20 do
+    w.move(80,30*i)
+    w.die(w.f.entity('wall','stone-wall',90,30*i,w.f.player),620+i)
+  end
+  equal(count(op.field_notes.breaches),'16 walls, 1 turrets','a turret breach under newer walls in the trip')
+  local id=bases.of(w.s,w.nest).id
+  local a,b={base=id,group={position=point(10)}},{base=id,group={position=point(10)}}
+  notes.of(a).breaches,notes.of(b).breaches=list('fluid-turret',100,1),list('wall',200,20)
+  notes.absorb(w.s,a,b)
+  equal(count(notes.of(a).breaches),'16 walls, 1 turrets','a turret breach under the walls of a merged wave')
+end
+print('PASS breaches of walls and of turrets are kept under separate caps')
