@@ -554,7 +554,7 @@ local function at_staging(wave,tick)
   local rules=rules_now(tick)
   local rest=paused(wave,tick,rules)
   if not rest and not on_target(wave,tick) then return end
-  local d=decisions.at_staging(storage.fed_combat,wave,tick,base_slots(rules),rest)
+  local d=decisions.at_staging(storage.fed_combat,wave,tick,base_slots(rules),rules.defense_only)
   if not d.staged then return waves.release(wave,'no_staging') end
   if d.hold then return waves.advance(wave,tick) end
   go(wave,tick,rules,true)
@@ -623,7 +623,7 @@ end
 -- which no reply is read (wave_decisions.at_staging), or while wave_decisions
 -- holds it (a reply that may come, its answer, or the default).
 local function waits(wave,tick,rules)
-  return paused(wave,tick,rules) or decisions.hold(storage.fed_combat,wave,tick,base_slots(rules))
+  return paused(wave,tick,rules) or decisions.hold(storage.fed_combat,wave,tick,base_slots(rules),rules.defense_only)
 end
 
 -- The wave's current order completed: a release falls due, the march takes

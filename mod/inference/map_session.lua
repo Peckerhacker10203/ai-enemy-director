@@ -174,6 +174,13 @@ function bridge.probe(options)
   if boot and s.host_port~=s.game_port then heartbeat(s,game.tick,options,boot,opening,true) end
 end
 
+-- A reply that arrived within its window counts until its asker reads it:
+-- the asker may look only after the window ended, up to 600 ticks later (the
+-- longest order of a holding wave). Then it is dropped unread, as a question
+-- without a reply is once its window ended.
+local KEPT=600
+local function lapsed(p,tick) return tick>p.expires+(p.choice and KEPT or 0) end
+
 function bridge.tick(tick, options)
   local s = storage.fed_link
   if s.game_port==s.host_port then s.status="port-conflict" return end
@@ -198,7 +205,7 @@ function bridge.tick(tick, options)
   end
   if tick%60==0 then
     for key,p in pairs(s.pending) do
-      if p.expires<tick then
+      if lapsed(p,tick) then
         count(key:match('^[^:]+'),'expired')
         s.pending[key]=nil
       end
@@ -470,8 +477,9 @@ function bridge.take(role,group,tick)
   local key=role..":"..group
   local p=s.pending[key]
   if not p then return end
-  if p.expires<tick or p.rules~=storage.fed_generation then
-    count(role,p.expires<tick and 'expired' or 'cancelled')
+  local late=lapsed(p,tick)
+  if late or p.rules~=storage.fed_generation then
+    count(role,late and 'expired' or 'cancelled')
     s.pending[key]=nil
     return
   end

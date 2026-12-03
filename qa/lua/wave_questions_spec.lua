@@ -519,6 +519,7 @@ do
   -- Called away on its way, and where the pause held it.
   for _,paused in ipairs{false,true} do
     w=turned(paused and 945 or 944)
+    w.clutch=paused and 0 or nil
     if paused then assert(decisions.at_staging(s,w,tick+900,12,true).hold==true,'the paused wave did not hold') end
     w.phase='breach'
     decisions.hold(s,wave(946,10),tick+960)

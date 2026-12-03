@@ -11,6 +11,7 @@ settings={global={}}
 data={extend=function(_,rows) for _,row in ipairs(rows) do settings.global[row.name]={value=row.default_value} end end}
 dofile('mod/settings.lua')
 storage.enemy_director={enabled=true,recruitment='free-units',surface_scope='nauvis',admin_profiles=false,initialized_tick=0}
+helpers.recv_udp,helpers.send_udp=function() end,function() end
 storage.fed_host_options={['fed-brain-profile']='off',['fed-brain-images']=false}
 defines.behavior_result={fail=1,success=2,deleted=3}
 defines.group_state={gathering=0,moving=1,attacking_distraction=2,attacking_target=3,finished=4}
@@ -78,7 +79,7 @@ end
 local next_group=900
 local function vanilla(x,y,count)
   next_group=next_group+1
-  local g={unique_id=next_group,valid=true,is_unit_group=true,is_script_driven=false,force=f.enemy,surface=f.map,
+  local g=f.group{unique_id=next_group,valid=true,is_unit_group=true,is_script_driven=false,force=f.enemy,surface=f.map,
     position={x=x,y=y},command={type=defines.command.attack_area},state=defines.group_state.moving,members={},log={}}
   g.set_command=function(c) assert(g.valid,'a command for an invalid group') g.command=c g.log[#g.log+1]=c end
   g.destroy=function()
@@ -128,13 +129,28 @@ local function arrive(g,tick)
   complete(g,tick)
 end
 local RULES={difficulty='medium'}
+-- The host link's tick, which comes before the wave layer's in control.lua.
+-- The link of this spec was never opened, which a single player game would
+-- take for a loaded save and reset.
+local function host(tick)
+  local single=game.is_multiplayer
+  game.tick,game.is_multiplayer=tick,function() return true end
+  session.tick(tick,{})
+  game.is_multiplayer=single
+end
 local function decide(tick)
-  game.tick=tick
+  host(tick)
   waves.decide(tick,RULES)
 end
 local function field(tick)
-  game.tick=tick
+  host(tick)
   waves.field(tick,RULES)
+end
+-- The engine takes the wave's group apart: its units live on without it, and
+-- the record stays until the next check.
+local function apart(wave)
+  for _,u in ipairs(wave.group.members) do u.commandable.parent_group=nil end
+  wave.group.valid=false
 end
 local function die(wave,count)
   for _=1,count do
@@ -544,8 +560,47 @@ do
   waves.dissolve(other,'small')
   decide(360)
   assert(wave.phase=='dispatched' and wave.plan=='suppress','the wave waited for one that is gone')
+  -- The other wave goes, or turns elsewhere, after the answer was taken. A
+  -- wave below its target size holds on for its size alone.
+  for _,gone in ipairs{'dissolved','turned'} do
+    for _,size in ipairs{12,20} do
+      reset()
+      evolution=size==12 and 0 or .5
+      outpost()
+      g=vanilla(5,0,12)
+      wave=gathered(g,0)
+      other=gathered(vanilla(5,0,3),10)
+      arrive(g,300)
+      reply('plan',wave,plan(wave,'merge'),310)
+      decide(360)
+      decide(420)
+      assert(wave.phase=='holding' and wave.plan=='merge','the answer to merge did not hold the wave')
+      if gone=='dissolved' then waves.dissolve(other,'small')
+      else other.target,other.staging={kind='sector',card=card(60,0,-200,1),sector=contacts.sector{x=0,y=-200},goal={x=0,y=-200}},{x=0,y=-140} end
+      decide(480)
+      if size==12 then
+        assert(wave.phase=='dispatched' and wave.plan=='suppress',gone..': the wave waited on for one no longer on its way')
+      else
+        assert(wave.phase=='holding',gone..': the small wave left')
+        decide(3600)
+        assert(wave.phase=='dispatched' and wave.plan=='suppress',gone..': the small wave did not leave at its deadline')
+      end
+    end
+  end
+  -- The wait by default, with the model off.
+  reset{tactic='off'}
+  book({card(60,200,0,3)},{turret(61,'heavy-turret',190,0)})
+  g=vanilla(5,0,12)
+  wave=gathered(g,0)
+  other=gathered(vanilla(5,0,3),10)
+  arrive(g,300)
+  decide(360)
+  assert(wave.phase=='holding' and wave.plan=='merge','the default is not to wait and merge')
+  waves.dissolve(other,'small')
+  decide(420)
+  assert(wave.phase=='dispatched' and wave.plan~='merge','by default the wave waited on for one no longer on its way')
 end
-print('PASS the answer to merge holds only for a wave on its way, and the merged wave is asked again')
+print('PASS a wait to merge, answered or by default, ends with the wave on its way, and the merged wave is asked again')
 
 -- A merge while the question is open closes it: its menu counted the units
 -- before. A reply to it is late, whichever of the two waves it was about.
@@ -691,7 +746,8 @@ do
   waves.entity_died{entity=wall,cause=v.group.members[1],tick=310}
   wall.valid=false
   field(360)
-  assert(wave.phase=='breach' and not open('plan',wave),'a wave called to a breach kept its plan question')
+  assert(wave.phase=='breach' and not open('plan',wave) and not storage.fed_questions.open['plan:'..wave.id],
+    'a wave called to a breach kept its plan question')
   local before=steps(wave)
   reply('plan',wave,plan(wave,'direct'),370,p)
   decide(420)
@@ -812,6 +868,7 @@ do
     decide(360)
     local wave=gathered(vanilla(5,0,3),360)
     assert(clutch.phase=='staging' and clutch.staging.y<0 and wave.phase=='staging','the clutch was not called to the wave')
+    assert(not open('plan',clutch) and not storage.fed_questions.open['plan:'..clutch.id],'the plan question did not close as the clutch was called')
     if asked then
       arrive(x,361)
       assert(open('plan',third) and not open('plan',clutch),'the clutch kept the only place on its way')
@@ -820,9 +877,134 @@ do
       complete(x,360)
       assert(open('plan',third) and not open('plan',clutch),'the clutch was asked on its way')
     end
+    -- Not asked its target yet, it still is where it stages next.
+    link.roles.operation,link.median_ms='ready',{tactic=500,operation=500}
+    move(g,g.command.destination)
+    complete(g,900)
+    assert(open('wave',clutch),'the clutch lost its wave question with its plan question')
   end
 end
 print('PASS a clutch called to another staging point has no plan question on its way')
+
+-- A clutch that waited for a place before the pause began is not asked in it
+-- either, about its plan or its target: the place goes to another wave.
+do
+  local budget=require('campaign.wave_budget')
+  local rules=budget.wave_rules
+  local pause
+  budget.wave_rules=function(...)
+    local r={}
+    for k,v in pairs(rules(...)) do r[k]=v end
+    r.defense_only=pause
+    return r
+  end
+  for _,kind in ipairs{'plan','wave'} do
+    local role=kind=='plan' and 'tactic' or 'operation'
+    for _,stands in ipairs{false,true} do
+      reset{tactic=role=='tactic' and 'ready' or 'off',operation=role=='operation' and 'ready' or 'off'}
+      evolution,pause=.5,false
+      outpost()
+      north()
+      local g,w={},{}
+      for i,size in ipairs{12,14,12} do
+        g[i]=vanilla(5,0,size)
+        w[i]=gathered(g[i],0)
+        w[i].staging={x=100+30*i,y=0}
+        g[i].command.destination=w[i].staging
+      end
+      w[2].clutch=0
+      arrive(g[1],300)
+      arrive(g[2],310)
+      assert(open(kind,w[1]) and not open(kind,w[2]),kind..': the clutch does not wait for a place')
+      if stands then arrive(g[3],315) end
+      pause,RULES.defense_only=true,true
+      reply(kind,w[1],kind=='plan' and plan(w[1],'direct') or 'wave:'..w[1].id..':go:'..contacts.sector{x=200,y=0},330)
+      complete(g[1],340)
+      if stands then decide(360) else arrive(g[3],345) end
+      assert(not open(kind,w[2]),kind..': a resting clutch was asked in the pause')
+      assert(open(kind,w[3]),kind..': the resting clutch kept the place from another wave')
+      pause,RULES.defense_only=false,nil
+    end
+  end
+  budget.wave_rules=rules
+end
+print('PASS a clutch that waited for a place is not asked once its pause began')
+
+-- A wave whose group the engine took apart keeps its record until the next
+-- check (the groups of this spec raise on every read of an invalid one). No
+-- other wave's decision reads it, asks it or waits for it.
+do
+  for _,how in ipairs{'arrives','completes','decides'} do
+    -- An attack on the outpost, and a strike at a peripheral target.
+    for _,peripheral in ipairs{false,true} do
+      reset()
+      evolution=.5
+      outpost()
+      if peripheral then
+        book({card(60,200,0,3),card(70,0,300,1,'radar')},{turret(61,'heavy-turret',190,0)})
+        base.book.deaths[contacts.sector{x=0,y=300}]={count=20,tick=0,by_type={}}
+      end
+      local g,w={},{}
+      for i,size in ipairs{12,14,12} do
+        g[i]=vanilla(5,0,size)
+        w[i]=gathered(g[i],0)
+        w[i].staging={x=100+30*i,y=0}
+        g[i].command.destination=w[i].staging
+      end
+      arrive(g[1],300)
+      arrive(g[2],310)
+      if how~='arrives' then arrive(g[3],320) end
+      assert(open('plan',w[1]) and not open('plan',w[2]),'the second wave does not wait for a place')
+      equal(w[2].plan=='peripheral',peripheral,'the waiting wave strikes a peripheral target')
+      reply('plan',w[1],plan(w[1],'direct'),330)
+      if how~='decides' then complete(g[1],340) end
+      apart(w[2])
+      if how=='arrives' then arrive(g[3],345) elseif how=='completes' then complete(g[3],345) else decide(360) end
+      assert(not open('plan',w[2]) and open('plan',w[3]),how..': the place did not go to the wave that still has its group')
+    end
+  end
+  -- The wave question: a wave without its group is not asked, and is no wave
+  -- on its way to hold for.
+  reset{operation='ready',tactic='off'}
+  evolution=.5
+  outpost()
+  north()
+  local g,w={},{}
+  for i,size in ipairs{12,14,12} do
+    g[i]=vanilla(5,0,size)
+    w[i]=gathered(g[i],0)
+    w[i].staging={x=100+30*i,y=0}
+    g[i].command.destination=w[i].staging
+  end
+  local mate=gathered(vanilla(5,0,3),10)
+  mate.staging=w[3].staging
+  arrive(g[1],300)
+  arrive(g[2],310)
+  reply('wave',w[1],'wave:'..w[1].id..':go:'..contacts.sector{x=200,y=0},330)
+  complete(g[1],340)
+  apart(w[2])
+  apart(mate)
+  arrive(g[3],345)
+  local p=assert(open('wave',w[3]),'the place did not go to the wave that still has its group')
+  assert(not open('wave',w[2]) and not p.options['wave:'..w[3].id..':hold'],'a wave without its group was asked or waited for')
+  -- Waiting to merge, as answered and by default.
+  for _,tactic in ipairs{'ready','off'} do
+    reset{tactic=tactic}
+    outpost()
+    if tactic=='off' then book({card(60,200,0,3)},{turret(61,'heavy-turret',190,0)}) end
+    local h=vanilla(5,0,12)
+    local wave=gathered(h,0)
+    local other=gathered(vanilla(5,0,3),10)
+    arrive(h,300)
+    if tactic=='ready' then reply('plan',wave,plan(wave,'merge'),310) end
+    decide(360)
+    assert(wave.phase=='holding' and wave.merging,tactic..': the wave does not wait to merge')
+    apart(other)
+    decide(420)
+    assert(wave.phase=='dispatched' and wave.plan~='merge',tactic..': the wave waited for one without its group')
+  end
+end
+print('PASS no question reads, asks or waits for a wave whose group is gone')
 
 -- The budget (5.2.13): the plan and breach questions share the tactic
 -- role's capacity. Waiting waves are asked by slots x witnessed value, ties
@@ -1000,7 +1182,7 @@ print('PASS each breach move is followed; the default decides on timeout, below 
 -- question closes. An answer naming a side whose turrets the called waves
 -- took gives way to the default, and a rebuilt breach to nothing.
 do
-  for _,how in ipairs{'regroups','is called','dies'} do
+  for _,how in ipairs{'regroups','is called','dies','loses its group'} do
     reset()
     local g,wave=out(0,500,12)
     sees(wave,{turret(20,'gun-turret',10,508)})
@@ -1009,6 +1191,7 @@ do
     if how=='regroups' then
       wave.phase='regrouping'
     elseif how=='is called' then wave.redirected=110
+    elseif how=='loses its group' then apart(wave)
     else waves.dead(wave,110) end
     reply('breach',wave,'breach:hold',112)
     local orders=#g.log
@@ -1140,6 +1323,238 @@ do
   assert(wave.phase=='breach' and wave.breach.pushed)
 end
 print('PASS a witness not yet dispatched is not offered to hold')
+
+-- A reply that arrives within its window counts, also when the window ended
+-- before the wave layer read it: it reads every 60 ticks, and a question may
+-- be asked at any tick.
+do
+  for _,row in ipairs{{359,430},{330,445},{330,450}} do
+    reset()
+    outpost()
+    local g=vanilla(5,0,12)
+    local wave=gathered(g,0)
+    arrive(g,row[1])
+    reply('plan',wave,plan(wave,'direct'),row[2])
+    decide(480)
+    assert(wave.phase=='dispatched' and wave.plan=='direct' and count('answered','plan')==1 and count('defaulted','plan')==0,
+      'the plan reply of '..row[2]..' was thrown away')
+  end
+  reset()
+  local g,wave=out(0,500,12)
+  sees(wave,{turret(20,'gun-turret',10,508)})
+  kill(wave,10,500,119)
+  reply('breach',wave,'breach:hold',190)
+  field(240)
+  assert(wave.breach and wave.breach.holding and count('answered','breach')==1 and count('defaulted','breach')==0,'the breach reply was thrown away')
+  -- One tick after the window it is refused, whoever reads when.
+  reset()
+  outpost()
+  g=vanilla(5,0,12)
+  wave=gathered(g,0)
+  arrive(g,330)
+  reply('plan',wave,plan(wave,'direct'),451)
+  decide(480)
+  assert(wave.phase=='dispatched' and wave.plan=='suppress' and count('late','plan')==1 and count('defaulted','plan')==1,
+    'a reply after the window decided')
+  -- A wave that goes away leaves no stored reply.
+  reset()
+  evolution=.5
+  outpost()
+  g=vanilla(5,0,12)
+  wave=gathered(g,0)
+  arrive(g,359)
+  reply('plan',wave,plan(wave,'direct'),430)
+  waves.dead(wave,440)
+  g=vanilla(5,0,12)
+  gathered(g,0)
+  arrive(g,480)
+  assert(not open('plan',wave) and not storage.fed_questions.open['plan:'..wave.id],'the reply to a dead wave stayed')
+end
+print('PASS a reply within its window counts however late it is read')
+
+-- Every question: a reply of the window's last tick is kept for 600 ticks
+-- past the window and then dropped, one a tick later is refused. So it is
+-- for the Director's four kinds and for the requests of the older askers,
+-- which take theirs from the same link.
+do
+  local two={{id='a',label='A'},{id='b',label='B'}}
+  local asks,packets={},#f.packets
+  for _,row in ipairs{{'wave','operation',300},{'mix','operation',300},{'plan','tactic',120},{'breach','tactic',120}} do
+    asks[#asks+1]={name=row[1],role=row[2],group=row[1]..':77',
+      ask=function(tick) assert(decisions.ask(row[1],77,two,'a',row[3],tick)) end,
+      read=function(tick)
+        local choice,how=decisions.answer(row[1],77,tick)
+        return how=='answered' and choice or nil
+      end}
+  end
+  for _,row in ipairs{{'tactic','9',75},{'operation','front',180},{'operation','rally',150},{'plan','front',1800}} do
+    asks[#asks+1]={name=row[1]..' '..row[2],role=row[1],group=row[2],
+      ask=function(tick) assert(session.request(row[1],row[2],1,tick,row[3],'State',two)) end,
+      read=function(tick) return (session.take(row[1],row[2],tick)) end}
+  end
+  for _,a in ipairs(asks) do
+    local function asked(late)
+      reset{operation='ready'}
+      a.ask(7)
+      local p=link.pending[a.role..':'..a.group]
+      game.tick=p.expires+late
+      session.receive{payload=helpers.table_to_json{v=1,kind='choice',world='w',session='s',role=a.role,group=a.group,request=p.request,
+        generation=1,tick=p.tick,expires=p.expires,option='b'},source_port=10,player_index=1,tick=p.expires+late}
+      return p.expires
+    end
+    for _,wait in ipairs{0,1,600} do
+      local last=asked(0)
+      for tick=0,last+wait,60 do if tick>last then host(tick) end end
+      equal(a.read(last+wait),'b',a.name..': a reply in time read '..wait..' ticks after the window')
+      equal(next(link.pending),nil,a.name..': a read reply stayed')
+    end
+    local last=asked(0)
+    equal(a.read(last+601),nil,a.name..': a reply read 601 ticks after the window')
+    equal(next(link.pending),nil,a.name..': a lapsed reply stayed after its read')
+    last=asked(0)
+    for tick=0,last+660,60 do if tick>last then host(tick) end end
+    equal(next(link.pending),nil,a.name..': a reply nobody read stayed for good')
+    last=asked(1)
+    equal(a.read(last+1),nil,a.name..': a reply after the window counted')
+    last=asked(1)
+    host(last-last%60+60)
+    equal(next(link.pending),nil,a.name..': a question without a reply outlived its window')
+  end
+  -- The older askers' requests are none of the wave layer's (below).
+  for i=#f.packets,packets+1,-1 do f.packets[i]=nil end
+end
+print('PASS a reply in time is kept for 600 ticks past its window, for every asker')
+
+-- The budget's pause, in which no reply of a clutch is read: one that came in
+-- time decides when the pause ends, unless that is more than 600 ticks past
+-- the window. Then the default decides.
+do
+  local budget=require('campaign.wave_budget')
+  local rules=budget.wave_rules
+  local pause
+  budget.wave_rules=function(...)
+    local r={}
+    for k,v in pairs(rules(...)) do r[k]=v end
+    r.defense_only=pause
+    return r
+  end
+  for _,ends in ipairs{480,1020,1080} do
+    reset()
+    outpost()
+    pause=false
+    local g=vanilla(5,0,12)
+    local clutch=gathered(g,0)
+    clutch.clutch=0
+    arrive(g,300)
+    assert(open('plan',clutch),'the clutch was not asked')
+    pause,RULES.defense_only=true,true
+    reply('plan',clutch,plan(clutch,'direct'),415)
+    for tick=360,ends-60,60 do decide(tick) end
+    assert(clutch.phase=='holding','the clutch went in the pause')
+    pause,RULES.defense_only=false,nil
+    decide(ends)
+    equal(clutch.phase..' '..clutch.plan,ends<=1020 and 'dispatched direct' or 'dispatched suppress','the pause ended at '..ends)
+    equal(count('answered','plan')..' '..count('defaulted','plan'),ends<=1020 and '1 0' or '0 1','the counts, the pause ended at '..ends)
+  end
+  budget.wave_rules=rules
+end
+print('PASS a reply in time decides after the budget\'s pause, up to 600 ticks past its window')
+
+-- A pass leaves the open questions alone, and passes over a wave that turns
+-- to another sector in the same tick. A wave that merges is due anew, also in
+-- the tick of a pass it waited in.
+do
+  local function stand(sizes)
+    local g,w={},{}
+    for i,size in ipairs(sizes) do
+      g[i]=vanilla(5,0,size)
+      w[i]=gathered(g[i],0)
+      w[i].staging={x=100+30*i,y=0}
+      g[i].command.destination=w[i].staging
+    end
+    return g,w
+  end
+  reset()
+  evolution,link.median_ms=.5,{tactic=500}
+  outpost()
+  local g,w=stand{14,12}
+  arrive(g[1],300)
+  local first=open('plan',w[1])
+  arrive(g[2],310)
+  assert(first and open('plan',w[1])==first and open('plan',w[2]) and count('asked','plan')==2,'a pass touched an open question')
+  local north_sector='go:'..contacts.sector{x=0,y=-200}
+  for _,asked in ipairs{false,true} do
+    reset{operation='ready',tactic='off'}
+    evolution,link.median_ms=.5,{tactic=500,operation=500}
+    outpost()
+    north()
+    base.book.defenses[4]=turret(40,'gun-turret',8,-195)
+    g,w=stand{12,12}
+    if asked then link.roles.operation,link.roles.tactic='off','ready' end
+    arrive(g[1],300)
+    link.roles.operation='ready'
+    arrive(g[2],310)
+    if asked then decide(360) end
+    equal(open('plan',w[1])~=nil,asked,'the turning wave asked its plan before')
+    link.roles.tactic='ready'
+    reply('wave',w[1],'wave:'..w[1].id..':'..north_sector,370)
+    reply('wave',w[2],'wave:'..w[2].id..':go:'..contacts.sector{x=200,y=0},370)
+    decide(420)
+    assert(w[1].phase=='staging' and open('plan',w[2]),'the waves did not follow their answers')
+    if asked then decide(480) end
+    assert(not open('plan',w[1]) and not storage.fed_questions.open['plan:'..w[1].id],'a wave that turns has a plan question on its way')
+  end
+  -- The first wave waited in the pass of tick 420, then the second read its
+  -- answer; the third comes in the same tick.
+  reset()
+  evolution=.5
+  outpost()
+  g,w=stand{12,14,5}
+  w[3].staging=w[1].staging
+  g[3].command.destination=w[3].staging
+  arrive(g[2],310)
+  arrive(g[1],320)
+  assert(open('plan',w[2]) and not open('plan',w[1]),'the first wave does not wait for a place')
+  reply('plan',w[2],plan(w[2],'direct'),370)
+  decide(420)
+  assert(not open('plan',w[1]),'the place came free before the pass')
+  move(g[3],g[3].command.destination)
+  finish(g[3],420)
+  assert(w[1].slots==17 and open('plan',w[1]),'the merged wave was not asked')
+end
+print('PASS a pass asks only waves that stand with their plan to choose')
+
+-- One pass over the waiting waves per tick, not one per wave; a wave below B
+-- slots starts none.
+do
+  local ordered=require('field.ordered')
+  local keys=ordered.keys
+  local function passes(count,size)
+    reset()
+    evolution=.9
+    outpost()
+    for i=1,count do
+      local g=vanilla(5,0,size)
+      local wave=gathered(g,0)
+      wave.staging={x=-5000+40*i,y=0}
+      wave.steps,wave.step={{type='go_to',destination=wave.staging,radius=8,distraction='by_damage'}},1
+      g.command.destination=wave.staging
+      arrive(g,300)
+      assert(wave.phase=='holding')
+    end
+    local n=0
+    ordered.keys=function(t)
+      if t==storage.fed_questions.waves then n=n+1 end
+      return keys(t)
+    end
+    decide(360)
+    ordered.keys=keys
+    return n
+  end
+  equal(passes(12,5),1,'passes with 12 waves below B slots')
+  equal(passes(12,12),2,'passes with 12 waves of B slots')
+end
+print('PASS the waiting waves are ranked once per tick')
 
 -- The plan question replaces the flank question: the approach is part of
 -- the plan, and the field model is asked about waves in plan and breach
