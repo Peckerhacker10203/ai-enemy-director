@@ -14,6 +14,7 @@ local bases=require("field.bases")
 local registry=require("field.nest_registry")
 local ordered=require("field.ordered")
 local work=require("campaign.work_phases")
+local roster=require("campaign.wave_roster")
 -- Every attack is a commanded wave (spec 5.2.12). The operations here are
 -- defenses: a nest's free units against an attacker at the nest.
 local engagements = {}
@@ -100,10 +101,13 @@ end
 
 -- Native units can report a field hit; away from the nest its position
 -- may later be investigated. No live entity handle enters remote knowledge.
+-- What a member of a commanded wave hits is in the wave's notes, which bring
+-- it home (spec 5.7.1).
 function engagements.report_contact(event)
   local scout,target=event.cause,event.entity
   if not observations.is_objective(target) or not scout or not scout.valid or scout.type~="unit"
-    or scout.force~=game.forces.enemy or not scout.commandable or not observations.hostile(scout,target) then return end
+    or scout.force~=game.forces.enemy or not scout.commandable or not observations.hostile(scout,target)
+    or roster.of(scout) then return end
   local ai=scout.commandable
   local op=ai.parent_group and storage.fed_combat and storage.fed_combat.operations[ai.parent_group.unique_id]
   local nest=ai.spawner or (op and op.nest)
