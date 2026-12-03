@@ -10,7 +10,8 @@
 --   ticks), the way home, or destroy(). The poll is only a safety net.
 -- * Death: the last tracked member dying or leaving marks the wave, and the
 --   next 15-tick check finds it dead outside the poll budget.
---   on_object_destroyed arrives 43-56 ticks later and only cleans up.
+--   on_object_destroyed arrives 43-56 ticks later and only cleans up; for a
+--   wave the engine took apart with members alive it marks the wave too.
 -- * Focus fire (5.2.14 points 5 and 6): while an attack step on a seen
 --   turret runs, the wave's focus is that turret. Every 15-tick slot the
 --   poll checks each focused wave: a turret that no longer stands gives the
@@ -698,8 +699,8 @@ function waves.on_gathered(event)
   start(wave,event.tick,rules)
 end
 
--- A wave's group is gone. With a support group the wave stays until the next
--- check, which makes it fall back.
+-- A wave's group is gone: the next check ends the wave with its outcome, or
+-- lets its support group take over.
 function waves.on_destroyed(event)
   local s=storage.fed_waves
   local id=s and s.registrations[event.registration_number]
@@ -707,7 +708,7 @@ function waves.on_destroyed(event)
   s.registrations[event.registration_number]=nil
   local wave=s.records[id]
   if not (wave and wave.registration==event.registration_number) then return end
-  if wave.support then s.marked[id]=true else remove(wave) end
+  s.marked[id]=true
 end
 
 local function lose(wave,unit)

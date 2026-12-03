@@ -1096,6 +1096,7 @@ do
   chain.split(waves.state(),other,405)
   support.valid=false
   waves.on_destroyed{registration_number=wave.registration}
+  waves.poll(420,{})
   assert(not waves.state().records[wave.id] and count(waves.state().groups)==1
     and waves.state().groups[other.support.id]==other.id,'the end of one wave\'s group is not its own')
   -- Both groups dead at once: the wave is dead, not regrouped.
@@ -1118,12 +1119,43 @@ do
   assert(waves.state().records[wave.id]==wave,'the support group was orphaned')
   waves.poll(405,{})
   assert(wave.group==support and wave.phase=='regrouping' and wave.slots==4,'the support group did not fall back')
-  -- Without a support group the record goes as before.
-  wave=marching(false,12,0,0)
+  -- Without a support group that check ends the wave.
+  wave,g=marching(false,12,0,0)
+  g.valid=false
   waves.on_destroyed{registration_number=wave.registration}
+  waves.poll(405,{})
   assert(not waves.state().records[wave.id])
 end
 print('PASS a front the engine took apart leaves no orphaned support group')
+
+-- A wave with a chosen composition records its trial once (5.5.5), however
+-- its chain ends: the support group that takes over, or falls back and dies
+-- later, carries the composition, and the front alone records nothing.
+do
+  local composition=require('campaign.composition')
+  local record,rows=composition.record,{}
+  composition.record=function(_,id,front,mix,result) rows[#rows+1]=table.concat({id,front,mix,result},' ') end
+  local function bought(...)
+    rows={}
+    local wave,g,support=marching(...)
+    wave.mix,wave.mix_front='flood','here'
+    return wave,g,support
+  end
+  local failure=base.id..' here flood failure'
+  for _,over in ipairs{true,false} do
+    local wave,g,support=bought(false,over and 4 or 8,over and 8 or 4,0)
+    for _,u in ipairs{table.unpack(g.members)} do die(u,400) end
+    waves.poll(405,{})
+    assert(wave.group==support and (wave.phase=='regrouping')==not over)
+    assert(#rows==(over and 0 or 1),'the dead front recorded '..#rows..' trials')
+    for _,u in ipairs{table.unpack(support.members)} do die(u,500) end
+    waves.poll(510,{})
+    assert(not waves.state().records[wave.id] and #rows==1 and rows[1]==failure,
+      'the wave its support group took over recorded '..table.concat(rows,', '))
+  end
+  composition.record=record
+end
+print('PASS a wave its support group took over records its composition once')
 
 -- The support group dies or the engine takes it apart: the front goes on
 -- with its order.

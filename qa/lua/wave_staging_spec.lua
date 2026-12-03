@@ -550,6 +550,15 @@ do
   waves.poll(30,{})
   assert(not waves.state().records[gone_wave.id] and (outcomes().done or 0)==(before.done or 0)+1,
     'a wave whose group turned invalid reported no end')
+  -- The same when on_object_destroyed comes before a check visits the wave.
+  before=outcomes()
+  k=vanilla(5,0,3)
+  gone_wave=gathered(k,40)
+  k.valid=false
+  waves.on_destroyed{registration_number=gone_wave.registration}
+  waves.poll(45,{})
+  assert(not waves.state().records[gone_wave.id] and (outcomes().done or 0)==(before.done or 0)+1,
+    'a wave the engine took apart reported no end')
   before=outcomes()
   gathered(vanilla(5,0,3),0)
   waves.dissolve_all('disabled')
