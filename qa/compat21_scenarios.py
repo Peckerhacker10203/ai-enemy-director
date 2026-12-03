@@ -78,7 +78,8 @@ def run_variant(engine, scratch, evidence, package, directory, variant, previous
         results = []
         for index, phase in enumerate(phases):
             path = logs / ('test-'+phase+'.log')
-            content = logged([*command, '--test-save', save, '--test-arg', phase, '--test-ticks', '36000'], path)
+            content = logged([*command, '--test-save', save, '--test-arg', phase, '--test-ticks', str(variant.get('ticks', 36000))],
+                             path, variant.get('seconds', 180))
             marker = r'(?m)^.*Script @[^:\n]+:\d+: ENEMY-DIRECTOR-PASS '+re.escape(directory.name)+r'\s*$'
             ticks = re.findall(r'(?m)RunTest\.cpp:\d+: Test passed at tick (\d+)\s*$', content)
             if not re.search(marker, content) or len(ticks) != 1:

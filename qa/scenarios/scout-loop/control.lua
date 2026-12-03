@@ -1460,6 +1460,132 @@ function save_new.update(q,tick)
   end
 end
 
+-- The whole run: a walled factory with boilers (without a polluter the engine's
+-- attack groups never start) between two enemy bases, for 60,000 ticks. Nobody
+-- answers the wave layer's questions, so every wave goes by its defaults.
+-- Reconnaissance has no default: 'whole-run' takes the first one the menu
+-- offers, and 'host-off' runs without a host, so without scouts.
+local whole={}
+local RUN,SAMPLE=60000,3000
+local WALL=24
+
+local function factory_plan()
+  local plan={}
+  local function add(name,x,y) plan[#plan+1]={name=name,x=x,y=y} end
+  for i=-WALL,WALL do
+    for _,side in ipairs{-WALL,WALL} do
+      add('stone-wall',i+.5,side+.5)
+      if math.abs(i)<WALL then add('stone-wall',side+.5,i+.5) end
+    end
+  end
+  for _,x in ipairs{-19,19} do
+    for _,y in ipairs{-19,19} do add('gun-turret',x,y) end
+  end
+  for x=-9,9,6 do
+    for y=-9,3,6 do add('assembling-machine-1',x+.5,y+.5) end
+  end
+  for x=-9,9,6 do add('solar-panel',x+.5,12.5) end
+  add('radar',15.5,.5)
+  for y=-9,6,5 do add('boiler',-17.5,y) end
+  return plan
+end
+
+-- Puts up what is missing, as a player's robots would.
+local function rebuild(q)
+  local s=game.surfaces.nauvis
+  for i,row in ipairs(q.plan) do
+    local e=q.built[i]
+    local p=at(q.factory,row.x,row.y)
+    if not (e and e.valid) then
+      e=s.can_place_entity{name=row.name,position=p,force='player'} and build(s,row.name,p) or nil
+      q.built[i]=e
+      if e and row.name=='boiler' then
+        -- One infinity pipe gives the water, the other takes the steam.
+        for _,pipe in ipairs{{2,.5,'water',1,'at-least'},{0,-1.5,'steam',0,'exactly'}} do
+          local place=at(p,pipe[1],pipe[2])
+          local old=s.find_entity('infinity-pipe',place)
+          if old then old.destroy() end
+          build(s,'infinity-pipe',place).set_infinity_pipe_filter{name=pipe[3],percentage=pipe[4],mode=pipe[5]}
+        end
+      end
+    end
+    if e and row.name=='gun-turret' and e.get_item_count('firearm-magazine')<10 then
+      e.insert{name='firearm-magazine',count=10}
+    elseif e and row.name=='boiler' then e.get_fuel_inventory().insert{name='coal',count=20} end
+  end
+end
+
+function whole.setup(tick)
+  local pollution=game.map_settings.pollution
+  local modifier=pollution.enemy_attack_pollution_consumption_modifier
+  local o={x=-3184,y=-3184}
+  local s=prepare(o,-352,-352,160,160)
+  pollution.enemy_attack_pollution_consumption_modifier=modifier
+  game.forces.enemy.set_evolution_factor(0.3,s)
+  local q={factory=o,plan=factory_plan(),built={},waves={},cells={}}
+  rebuild(q)
+  for i,p in ipairs{at(o,-224,0),at(o,0,-224)} do
+    nest_with(s,p,5)
+    for _,cell in ipairs(line_plume(p,i==1 and 1 or 0,i==2 and 1 or 0,7,8,8,1)) do q.cells[#q.cells+1]=cell end
+  end
+  director(0)
+  return q
+end
+
+-- What the living waves have done so far, by wave.
+local function watch_waves(q)
+  for id,wave in pairs(storage.fed_waves and storage.fed_waves.records or {}) do
+    local row=q.waves[id] or {phases={},closest=math.huge}
+    q.waves[id]=row
+    row.phases[wave.phase]=true
+    row.slots=math.max(row.slots or 0,wave.slots)
+    if wave.group.valid then
+      row.closest=math.min(row.closest,math.floor(distance(wave.group.position,q.factory)))
+      row.fought=row.fought or wave.group.state==defines.group_state.attacking_target
+        or wave.group.state==defines.group_state.attacking_distraction
+    end
+  end
+end
+
+-- The factory's losses to the enemy force, by name.
+local function losses()
+  local lost={}
+  for name,n in pairs(game.forces.enemy.get_kill_count_statistics(game.surfaces.nauvis).input_counts) do lost[name]=n end
+  return lost
+end
+
+local function summary(q)
+  local seen={waves=0,staged=0,dispatched=0,reached=0,fought=0}
+  for _,row in pairs(q.waves) do
+    seen.waves=seen.waves+1
+    if row.phases.staging or row.phases.holding then seen.staged=seen.staged+1 end
+    if row.phases.dispatched or row.phases.breach then seen.dispatched=seen.dispatched+1 end
+    if row.closest<=WALL+16 then seen.reached=seen.reached+1 end
+    if row.fought then seen.fought=seen.fought+1 end
+  end
+  return {seen=seen,losses=losses(),funnel=counts(),credits=math.floor(storage.fed_director.credits),
+    waves=remote.call('factorio-enemy-director','status').waves}
+end
+
+function whole.update(q,tick)
+  local s=game.surfaces.nauvis
+  if tick%600==0 then
+    plume(s,q.cells)
+    rebuild(q)
+  end
+  if tick%15==1 then watch_waves(q) end
+  if q.variant=='whole-run' then pick('^%a+:',function(id) return kinds.is_recon(id:match('^%a+')) end) end
+  if (tick-q.start)%SAMPLE==0 then note('sample',summary(q)) end
+  if tick-q.start<RUN then return end
+  local result=summary(q)
+  note('waves',q.waves)
+  local seen,f=result.seen,result.funnel
+  check(f.waves_adopted>0 and seen.staged>0 and f.waves_dispatched>0,'no wave was adopted, staged and dispatched',result)
+  check(seen.reached>0 and seen.fought>0 and next(result.losses),'no wave reached and damaged the factory',result)
+  if q.variant=='whole-run' then check(f.recon_returned>0 and f.cards_delivered>0,'no scout came home with a report',result) end
+  return pass(result)
+end
+
 -- A periodic snapshot of the loop for the evidence log.
 local function trace(q)
   local s=engagements.state()
@@ -1494,6 +1620,8 @@ local variants={
   ['stock-starvation']={stock_starvation,16000},
   ['hatch-ground']={hatch_ground,8000},
   ['assault']={assault_run,24000},
+  ['whole-run']={whole,RUN+1000},
+  ['host-off']={whole,RUN+1000},
   ['save-011-old']={save_old,6000},
   ['save-011']={save_new,8000},
 }
@@ -1504,7 +1632,7 @@ script.on_nth_tick(1,function(event)
   local row=variants[name]
   check(row,'unknown variant')
   local tick=event.tick
-  keep_link(tick)
+  if name~='host-off' then keep_link(tick) end
   local q=storage.qa_scout_loop
   if q and q.variant~=name then q=nil end
   if not q then
