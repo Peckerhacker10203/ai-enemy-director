@@ -105,6 +105,8 @@ internal static class BridgeChecks
         Console.WriteLine("Bridge lanes passed: 16 unanswered questions fill the operation lane, a 17th is refused, a replacement is not, an answered one frees its slot.");
         await Bound();
         Console.WriteLine("Bridge bound passed: a lane keeps at most twice its limit of answered questions for replay.");
+        await Window();
+        Console.WriteLine("Bridge window passed: host.log keeps as many decisions as it kept before a decision wrote its stage line.");
         return 0;
     }
 
@@ -208,6 +210,52 @@ internal static class BridgeChecks
         rig.Game.Question("operation", "g17", "r17b", tick++);
         Expect.Equal(Request(await rig.Game.ReceiveAsync()), "r17b", "reply to the 17th question after 16 answered ones");
         Expect.Equal(Refusals(rig, "operation"), 1, "refusals after the 17th question was answered");
+    }
+
+    private static async Task Window()
+    {
+        // The support report reads host.log and its one previous file, so the decisions it covers are what those
+        // two files hold. Measured live (Task 25), a decision weighed 195 bytes before it wrote a stage line and 407
+        // after, so 512,000 bytes held 2,600 decisions at the very least and must now hold as many.
+        const int before = 2_600, live = 407;
+        string[] lines;
+        await using (var rig = new Rig())
+        {
+            await rig.Game.OpenAsync();
+            rig.Game.Question("operation", "g1", "r1", 100);
+            await rig.Game.ReceiveAsync();
+            foreach (string pattern in new[] { " decision metric ", " choice role=", " decision stages " })
+                await rig.LogLinesAsync(pattern, 1);
+            lines = rig.Log().Where(l => Regex.IsMatch(l, " (decision metric |choice role=|decision stages )")).ToArray();
+        }
+        Expect.Equal(lines.Length, 3, "the lines of one decision");
+        // The fake's numbers are shorter than a live decision's, so its last line is padded to the live weight.
+        long fake = lines.Sum(l => l.Length + (long)Environment.NewLine.Length);
+        string[] messages = lines.Select(l => l[(l.IndexOf(' ') + 1)..]).ToArray();
+        messages[^1] += new string('x', (int)Math.Max(0, live - fake));
+
+        string data = Directory.CreateTempSubdirectory("host-log-window-").FullName;
+        var stderr = Console.Error;
+        Console.SetError(TextWriter.Null);
+        try
+        {
+            var log = new HostLog(data);
+            long worst = long.MaxValue;
+            // Enough decisions to pass several rotations, so every position in one is seen.
+            for (int decision = 1; decision <= 3 * before + 2 * before; decision++)
+            {
+                foreach (string message in messages) log.Write(message);
+                long kept = new[] { "host.log", "host.log.1" }.Select(f => Path.Combine(data, f)).Where(File.Exists)
+                    .Sum(f => new FileInfo(f).Length) / live;
+                if (decision >= before) worst = Math.Min(worst, kept);
+            }
+            Expect.Equal(worst >= before, true, $"decisions host.log keeps at the least: {worst}, wanted {before}");
+        }
+        finally
+        {
+            Console.SetError(stderr);
+            Directory.Delete(data, true);
+        }
     }
 
     private static async Task Bound()
