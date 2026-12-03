@@ -111,9 +111,9 @@ do
   local op={id=g.unique_id,group=g,scout=member,nest=nest,origin=nest.position,model=true,
     recruits={[member.unit_number]='melee'},cost=1,started=0,hits=0,damage=0,deaths=0,kind='defend',
     generation=0,objective=factory,objective_id=factory.unit_number,destination=factory.position}
-  local base={phase='objective',entity=factory,id='objective/'..factory.unit_number}
-  local other={phase='intercept',entity=radar,id='intercept/'..radar.unit_number}
-  local side={phase='detour',entity=factory,id='detour/'..factory.unit_number,point={x=5,y=5}}
+  local base={phase='defend',entity=factory,id='defend/'..factory.unit_number}
+  local other={phase='worm_counter',entity=radar,id='worm_counter/'..radar.unit_number}
+  local side={phase='fire_wait',entity=factory,id='fire_wait/'..factory.unit_number,point={x=5,y=5}}
   local menu={side,other,base}
   assert(orders.apply_order(op,1,menu,base.id,100) and op.attack_started==100)
   s.operations[op.id]=op
@@ -139,8 +139,8 @@ do
   local op={id=g.unique_id,group=g,scout=member,nest=nest,origin=nest.position,model=false,
     recruits={[member.unit_number]=true},cost=1,started=0,hits=0,damage=0,deaths=0,kind='defend',
     generation=0,objective=factory,objective_id=factory.unit_number,destination=factory.position}
-  local base={phase='objective',entity=factory,id='objective/'..factory.unit_number}
-  local side={phase='detour',entity=factory,id='detour/'..factory.unit_number,point={x=5,y=5}}
+  local base={phase='defend',entity=factory,id='defend/'..factory.unit_number}
+  local side={phase='fire_wait',entity=factory,id='fire_wait/'..factory.unit_number,point={x=5,y=5}}
   assert(orders.apply_order(op,1,{side,base},side.id,0) and not op.attack_started)
   s.operations[op.id]=op
   combat.update(10,rules)
@@ -151,8 +151,8 @@ do
   local walking={id=g2.unique_id,group=g2,scout=member2,nest=nest,origin=nest.position,model=true,
     recruits={[member2.unit_number]=true},cost=1,started=0,hits=0,damage=0,deaths=0,kind='defend',
     generation=0,objective=late,objective_id=late.unit_number,destination=late.position}
-  local detour={phase='detour',entity=late,id='detour/'..late.unit_number,point={x=5,y=8}}
-  assert(orders.apply_order(walking,1,{detour},detour.id,0))
+  local pause={phase='fire_wait',entity=late,id='fire_wait/'..late.unit_number,point={x=5,y=8}}
+  assert(orders.apply_order(walking,1,{pause},pause.id,0))
   walking.travel_deadline=500
   s.operations[walking.id]=walking
   combat.update(501,rules)
@@ -170,7 +170,7 @@ do
   local op={id=g.unique_id,group=g,scout=member,nest=nest,origin=nest.position,model=true,
     recruits={[member.unit_number]='melee'},cost=1,started=0,hits=0,damage=0,deaths=0,kind='defend',
     generation=0,objective=factory,objective_id=factory.unit_number,destination=factory.position}
-  local base={phase='objective',entity=factory,id='objective/'..factory.unit_number}
+  local base={phase='defend',entity=factory,id='defend/'..factory.unit_number}
   assert(orders.apply_order(op,1,{base},base.id,100) and op.attack_started==100)
   s.operations[op.id]=op
   local back={phase='retreat',id='retreat',point={x=0,y=0}}
@@ -193,7 +193,7 @@ do
   local op={id=g.unique_id,group=g,scout=member,nest=nest,origin=nest.position,model=true,
     recruits={[member.unit_number]='melee'},cost=1,started=0,hits=0,damage=0,deaths=0,kind='defend',
     generation=0,objective=factory,objective_id=factory.unit_number,destination=factory.position}
-  local base={phase='objective',entity=factory,id='objective/'..factory.unit_number}
+  local base={phase='defend',entity=factory,id='defend/'..factory.unit_number}
   assert(orders.apply_order(op,1,{base},base.id,17000) and op.attack_started==17000)
   s.operations[op.id]=op
   combat.update(17999,rules)

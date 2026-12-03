@@ -133,7 +133,6 @@ for tier=2,4 do assert(not a["artillery-"..tier],"a gun turret cannot counter ar
 for _,role in ipairs{"tank","runner","swarm","mirror","ceramic"} do
   for tier=1,4 do assert(a[role.."-"..tier],"the gun turret counters "..role.." tier "..tier) end
 end
-assert(a.stagger and a["breach-reserve"],"an armed defender allows both manoeuvres")
 for _,branch in ipairs{"tank-5","artillery-5","spitter-5"} do assert(not a[branch],branch.." is not fielded on Hard") end
 
 -- Lasers (24) outrange artillery tiers 2-4.
@@ -164,19 +163,18 @@ assert(a["artillery-4"],"artillery tier 4 stands inside the flamethrower's reach
 for key,min in pairs(minimum) do graph.counters[key].min=min end
 game.players={{force=player}}
 
--- No turret at all: nothing that fights is fielded and no manoeuvre.
+-- No turret at all: nothing that fights is fielded.
 local unarmed=human(1)
 game.players={{force=unarmed}}
 a=allowed()
 for _,branch in ipairs{"tank-1","swarm-1","artillery-1","runner-3"} do assert(not a[branch],branch.." without a counter") end
-assert(not a.stagger and not a["breach-reserve"],"an unarmed defender allows no manoeuvre")
 assert(not a["small-worm-turret"],"nor a worm")
 
--- A defender that can hurt only worms gets worms but neither role units nor manoeuvres.
+-- A defender that can hurt only worms gets worms but no role units.
 game.players={{force=human(1,"worm-launcher","worm-round")}}
 a=allowed()
 assert(a["small-worm-turret"],"the launcher outranges the worm")
-assert(not a["tank-1"] and not a.stagger and not a["breach-reserve"],"worm-only rounds do not arm the defender")
+assert(not a["tank-1"],"worm-only rounds do not arm the defender")
 
 -- Every hostile force must hold the counter: a second team without lasers
 -- keeps artillery tiers 2-4 out although the first has lasers.
@@ -344,19 +342,14 @@ storage={fed_director={credits=5,income_tick=0,booked={},recon_credits=0,recon_b
     scout_jobs={},stock={[77]={unit=old_unit,origin=85,home=hatchery,quarantined=true}},stock_size=1,local_count={[85]=1}}}
 brood.migrate()
 local s=storage.fed_brood
-assert(s.unlocked.stagger and not s.unlocked.runner and not s.unlocked.armored and not s.unlocked.siege
-  and not s.unlocked["siege-ii"] and not s.unlocked.ranged,"branch research is dropped, manoeuvres stay")
-equal(s.research,3,"no research point is refunded")
-equal(s.research_spent,26,"spent research stays spent")
-assert(not s.project and not s.active and not s.jobs,"branch project, active branch and branch clutches go")
+assert(not s.unlocked and not s.research and not s.research_tick and not s.research_spent,
+  "the research and the unlocked branches are dropped")
+assert(not s.maneuver and not s.project and not s.active and not s.jobs,"manoeuvre, project, active branch and branch clutches go")
 equal(s.failed,4,"the queued branch eggs count as failed")
 assert(s.assault_jobs and not s.stock[77].quarantined,"assault clutches exist and the recall hold ends")
 equal(old_unit.commandable.command.type,defines.command.stop,"the held unit waits at its nest")
 brood.update(9000,rules,hatchery)
-equal(brood.status(nil,nil,9000,true).research,13,"research points accrue again for the manoeuvres")
-storage.fed_brood.project={branch="stagger",action="activate",due=10000,nest=hatchery}
-brood.migrate()
-assert(storage.fed_brood.project,"a manoeuvre project survives the migration")
+assert(not storage.fed_brood.research and not storage.fed_brood.project,"no research accrues again")
 print("PASS a 0.20 brood migrates without refund")
 
 -- Evolution only rises, so its unlock gates hatching alone. A 0.20 siege-ii
@@ -403,8 +396,7 @@ storage={fed_director={credits=5,income_tick=0,booked={},recon_credits=0,recon_b
     project={branch="siege",action="research",due=12000,nest=hatchery}}}
 brood.migrate()
 local s11=storage.fed_brood
-assert(s11.unlocked.stagger and not s11.unlocked.ranged and not s11.unlocked.runner and not s11.unlocked.armored,
-  "the 0.11 branch research is dropped, the manoeuvre stays")
+assert(not s11.unlocked and not s11.research and not s11.research_spent,"the 0.11 research is dropped")
 assert(not s11.jobs and not s11.active and not s11.warning and not s11.project,
   "the 0.11 branch clutches, active branch, warning and project go")
 equal(s11.failed,3,"the queued 0.11 eggs count as failed")
@@ -422,8 +414,8 @@ do
   data={extend=function(_,list) for _,prototype in ipairs(list) do declared[prototype.name]=prototype end end}
   dofile("mod/settings.lua")
   assert(declared["fed-difficulty"] and not declared["fed-siege-trial"],"fed-siege-trial is still declared")
-  for line in io.lines("mod/locale/en/brood.cfg") do
-    assert(not line:find("fed-siege-trial",1,true),"brood.cfg still names fed-siege-trial")
+  for line in io.lines("mod/locale/en/enemy-director.cfg") do
+    assert(not line:find("fed-siege-trial",1,true),"the locale still names fed-siege-trial")
   end
   settings={global={["fed-siege-trial"]={value=true}},startup={}}
   for name,prototype in pairs(declared) do settings.global[name]={value=prototype.default_value} end

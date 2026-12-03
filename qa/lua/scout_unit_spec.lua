@@ -133,7 +133,6 @@ local allowed=tech.allowed(enemy,true)
 for _,branch in ipairs{'runner-1','tank-1','swarm-1','artillery-1','runner-3'} do
   assert(not allowed[branch],'an unarmed defender allows '..branch)
 end
-assert(not allowed.stagger and not allowed['breach-reserve'],'an unarmed defender allows a manoeuvre')
 enemy.get_friend=function() return true end
 tech.invalidate()
 equal(next(tech.allowed(enemy,true)),nil,'with no hostile faction nothing is fielded')

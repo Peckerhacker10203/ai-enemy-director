@@ -42,6 +42,14 @@ function directives.outcome(link,area,mission,outcome,tick,reference,goal)
   changes[#changes+1]={area=area,tick=tick}
 end
 
+-- The hold lasts while the probe the plan linked is out (5.9.2): when the
+-- order chosen under it is not that probe, no probe is out and the hold ends
+-- at once, with its plan.
+function directives.release_unfollowed(link,order)
+  local plan=link.plan
+  if order.hold and not order.followed and plan and plan.reference==order.hold then link.plan=nil end
+end
+
 -- A missing scout is not evidence of an opening. Release the bank when the
 -- observation deadline passes, a real nest alarm intervenes, or the map changes.
 function directives.refresh(link,tick,generation,alarm)

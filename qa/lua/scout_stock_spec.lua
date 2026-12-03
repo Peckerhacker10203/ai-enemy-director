@@ -117,20 +117,17 @@ do
 end
 print('PASS a minimum stock hatches from recon credits, waits at the nest and joins script parties')
 
--- Without past experience manoeuvre research stops; the scout clutch keeps running.
+-- Without past experience the scout clutch keeps running.
 do
   local w=world('medium',true,2)
   local nest,id=w.nests[1],w.nests[1].unit_number
   w.account.recon_credits=2
   w.step(60)
   local s=storage.fed_brood
-  local other=w.nests[2]
-  s.project={branch='stagger',action='research',due=5000,nest=other}
   w.rules.experience=false
   settings.global['fed-experience'].value=false
   w.step(120)
-  assert(not s.project and s.failed==0,'manoeuvre research kept running without past experience')
-  assert(s.scout_jobs[id],'the scout clutch stopped without past experience')
+  assert(s.failed==0 and s.scout_jobs[id],'the scout clutch stopped without past experience')
   w.step(660)
   equal(#brood.scouts(nest),2,'scouts did not hatch without past experience')
 

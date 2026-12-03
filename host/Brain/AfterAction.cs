@@ -18,7 +18,7 @@ static class AfterAction
     internal static string Label(string id) => id switch {
         "repeat-pressure" => "Consider a similar visible objective when the cost and observed approach are comparable.",
         "preserve-reserve" => "Keep units in reserve if the same unfavorable local conditions recur.",
-        "space-approach" => "Compare two observed approaches and stagger groups if the same line or splash coverage remains.",
+        "space-approach" => "Compare two observed approaches and stage the next wave on the one the same line or splash coverage spares.",
         "verify-breach" => "Check the observed opening before advancing the reserved group.",
         "recheck-route" => "Recheck the observed route before spending on another advance.",
         "confirm-contact" => "Use the returned survey to locate the objective. Reconfirm its defenses before committing a larger force.",

@@ -59,17 +59,8 @@ do
   s.missions=nil
 end
 
--- Stagger reserves are indexed nowhere and escorts by their parent; both are
--- Director parties as well.
+-- Escorts are indexed by their parent; they are Director parties as well.
 do
-  local _,g=walker(10)
-  local r={id=g.unique_id,group=g,command_point={x=10,y=0},started=0}
-  s.operations[900]={id=900,kind='defend',battle={reserve=r},group={valid=false}}
-  complete(r,'success',50)
-  assert(r.walk_completed,'a reserve that completed its walk widens its arrival radius')
-  complete(r,'fail',60)
-  assert(not r.walk_completed and r.retry.failed_at==60 and r.retry.kind=='defend')
-  s.operations[900]=nil
   local _,eg=walker(12)
   local escort={id=eg.unique_id,group=eg,command_point={x=12,y=0},members={},deadline=900}
   s.operations[901]={id=901,kind='defend',battle={rescue=escort},group={valid=false}}
@@ -208,15 +199,6 @@ do
   local record=bridge.record
   bridge.record=function(_,_,_,note) notes[#notes+1]=note end
   local failures=counts().command_failures
-  -- A paid reserve held outside repeats its own walk.
-  local _,rg=walker(6)
-  local reserve={id=rg.unique_id,group=rg,command_point={x=6,y=0},started=2000}
-  op.battle.reserve=reserve
-  complete(reserve,'fail',2000)
-  combat.update(2060,rules)
-  assert(rg.command.destination.x==6 and rg.command.radius==2 and reserve.retry.reissues==1,
-    'a stagger reserve repeats its failed walk')
-  failures=failures+1
   for _,tick in ipairs{2010,2085} do
     g.command=nil
     complete(op,'fail',tick)
@@ -245,8 +227,8 @@ do
     recruits={[member.unit_number]='melee'},cost=1,started=3000,hits=0,damage=0,deaths=0,kind='defend',
     generation=0,objective=factory,objective_id=factory.unit_number,destination=factory.position}
   s.operations[op.id]=op
-  local base={phase='objective',entity=factory,id='objective/'..factory.unit_number}
-  local side={phase='detour',entity=factory,id='detour/'..factory.unit_number,point={x=5,y=5}}
+  local base={phase='defend',entity=factory,id='defend/'..factory.unit_number}
+  local side={phase='fire_wait',entity=factory,id='fire_wait/'..factory.unit_number,point={x=5,y=5}}
   assert(orders.apply_order(op,1,{base},base.id,3000))
   for _,tick in ipairs{3010,3080} do
     g.command=nil

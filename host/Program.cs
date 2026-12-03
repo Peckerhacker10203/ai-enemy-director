@@ -49,6 +49,9 @@ internal record Settings(string Assets, string Server, string Weights, string De
 
 internal sealed class HostLog
 {
+    // The support report reads this file and its one previous file. A decision weighs about 407 bytes, so the
+    // two hold the 2,600 decisions or more that 512,000 bytes held at 195 bytes before the stage line.
+    private const long RotateBytes = 1_100_000;
     private readonly string path;
     private readonly object gate = new();
     public HostLog(string data) => path = Path.Combine(data, "host.log");
@@ -62,7 +65,7 @@ internal sealed class HostLog
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                if (File.Exists(path) && new FileInfo(path).Length >= 512_000)
+                if (File.Exists(path) && new FileInfo(path).Length >= RotateBytes)
                     File.Move(path, path + ".1", true);
                 File.AppendAllText(path, line + Environment.NewLine);
             }

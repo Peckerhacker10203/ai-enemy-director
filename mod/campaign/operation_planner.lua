@@ -275,7 +275,8 @@ local function submit_wave(s,draft,link,tick,rules,memo)
     s.proposed_alarm=draft.alarm
     s.proposed_order={order=request,plan=using_plan and using_plan.reference,
       source=using_plan and using_plan.author or operations_model(link),intent=using_plan and using_plan.id,
-      stage=using_plan and using_plan.stage,recommended=recommended}
+      stage=using_plan and using_plan.stage,recommended=recommended,
+      hold=available and plan and plan.stage=='recon' and plan.reference or nil}
   end
 end
 
@@ -339,7 +340,12 @@ function planner.model_operation(offer,tick,options,gate)
     local key=s.proposed_wait_key
     local alarm=s.proposed_alarm
     local order=s.proposed_order
-    if order then order.followed=order.recommended and order.recommended[chosen]==true;order.recommended=nil end
+    if order then
+      order.followed=order.recommended and order.recommended[chosen]==true
+      order.recommended=nil
+      directives.release_unfollowed(link,order)
+      order.hold=nil
+    end
     s.proposed_order=nil
     s.proposed,s.proposed_wait_key,s.proposed_alarm=nil,nil,nil
     -- A chosen reconnaissance option that does not launch is counted by its

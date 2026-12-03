@@ -10,9 +10,8 @@ function tech.invalidate()
   storage.fed_counter_supply=nil
 end
 
--- What one force can field against the swarm: a damage path to any fighting
--- role unit (armed) and, per role branch and worm, a turret that outranges it
--- by 2 tiles. A melee unit closes in, so a turret's minimum range cannot
+-- What one force can field against the swarm: per role branch and worm, a
+-- turret that outranges it by 2 tiles. A melee unit closes in, so a turret's minimum range cannot
 -- shield it; a ranged unit fires from its own range, which must lie at or
 -- beyond the turret's minimum range.
 local function counter_reach(force,refresh)
@@ -32,23 +31,19 @@ local function counter_reach(force,refresh)
   local reach={}
   for _,name in ipairs(units.names()) do
     local branch,row=units.branch(name),units.row(name)
-    if branch then reach[name]={key=branch,distance=row.range,melee=row.chassis=="biter",fights=true} end
+    if branch then reach[name]={key=branch,distance=row.range,melee=row.chassis=="biter"} end
   end
   for _,worm in ipairs(units.fortifications) do
     local e=prototypes.entity[worm.name]
     if e and e.attack_parameters then reach[worm.name]={key=worm.name,distance=e.attack_parameters.range} end
   end
   local known=supply.known(graph,force,surface)
-  local result,targets={armed=false},{}
+  local result,targets={},{}
   for name,c in pairs(graph.counters) do
     local proof_key="counter:"..name
     local target=reach[c.target]
     if target and known[proof_key] then
       local key,d=target.key,target.distance
-      if target.fights then
-        result.armed=true
-        if not targets.armed or proof_key<targets.armed then targets.armed=proof_key end
-      end
       if c.range>=d+2 and (target.melee or c.min<=d) then
         result[key]=true
         if not targets[key] or proof_key<targets[key] then targets[key]=proof_key end
@@ -59,15 +54,12 @@ local function counter_reach(force,refresh)
   return result
 end
 
--- The manoeuvres need a defender that can hurt the swarm at all.
-local needs={stagger="armed",["breach-reserve"]="armed"}
-
 -- A role-tier is fielded once the given evolution unlocks it, tier 5 only on
 -- the Nightmare difficulty, and only while every hostile force can field a
 -- turret that outranges it by 2 tiles. Scouts deal no damage, need no human
 -- counter and have no branch. Without a hostile force nothing is fielded.
 local function fielded(enemy,refresh,evolution)
-  local stages={stagger=true,["breach-reserve"]=true}
+  local stages={}
   for _,worm in ipairs(units.fortifications) do stages[worm.name]=true end
   local nightmare=settings.global["fed-difficulty"].value=="nightmare"
   for _,name in ipairs(units.names()) do
@@ -81,7 +73,7 @@ local function fielded(enemy,refresh,evolution)
     checked[force.index]=true
     hostile=true
     local supplied=counter_reach(force,refresh)
-    for key,open in pairs(stages) do stages[key]=open and supplied[needs[key] or key] or false end
+    for key,open in pairs(stages) do stages[key]=open and supplied[key] or false end
   end
   for _,player in pairs(game.players) do
     has_players=true

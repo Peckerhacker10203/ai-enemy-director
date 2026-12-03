@@ -92,6 +92,4 @@ local gun={name='railgun-turret',type='ammo-turret',valid=true,destructible=true
   force=player,surface=surface,position={x=3,y=0}}
 local battle=require('field.battle')
 battle.damage(op,{entity=unit,cause=gun,tick=51})
-op.battle.field_effects={area={bearer=unit,direct=false,seen=51}}
-battle.deliver_effects(op,52)
 assert(not storage.fed_brood_observations,'fresh or returning evidence from a pre-migration cohort cannot repopulate current memory')
