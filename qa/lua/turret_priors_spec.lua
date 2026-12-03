@@ -26,9 +26,13 @@ local function raw()
       -- A modded beam the engine triggers every damage interval.
       ['pulse-turret']={type='electric-turret',name='pulse-turret',attack_parameters={cooldown=60,
         ammo_type={action={type='direct',action_delivery={type='beam',beam='pulse-beam',duration=60}}}}},
+      -- A modded turret that only sets fire, slowly.
+      ['torch-turret']={type='electric-turret',name='torch-turret',attack_parameters={cooldown=600,
+        ammo_type={action={type='direct',action_delivery={type='instant',target_effects={
+          {type='create-sticker',sticker='spark'},{type='create-fire',entity_name='ember'}}}}}}},
       -- A modded turret whose ammunition deals no damage.
       ['light-turret']={type='electric-turret',name='light-turret',attack_parameters={cooldown=60,
-        ammo_type={action={type='direct',action_delivery={type='instant',target_effects={{type='create-sticker',sticker='x'}}}}}}}},
+        ammo_type={action={type='direct',action_delivery={type='instant',target_effects={{type='create-sticker',sticker='slime'}}}}}}}},
     ['fluid-turret']={
       ['flamethrower-turret']={type='fluid-turret',name='flamethrower-turret',attack_parameters={type='stream',cooldown=4,
         range=30,fluids={{type='crude-oil'},{type='heavy-oil',damage_modifier=1.05},{type='light-oil',damage_modifier=1.1}},
@@ -52,7 +56,15 @@ local function raw()
         action={type='direct',action_delivery=damage(4,'electric')}}},
     ['chain-active-trigger']={['chain-tesla-turret-chain']={type='chain-active-trigger',name='chain-tesla-turret-chain',
       max_jumps=10,action={type='direct',action_delivery={type='beam',beam='chain-tesla-turret-beam-bounce',duration=30}}}},
-    stream={['flamethrower-fire-stream']={type='stream',name='flamethrower-fire-stream',
+    sticker={['fire-sticker']={type='sticker',name='fire-sticker',duration_in_ticks=1800,damage_interval=10,
+      damage_per_tick={amount=1000/60,type='fire'}},
+      spark={type='sticker',name='spark',duration_in_ticks=50,damage_interval=5,damage_per_tick={amount=1,type='fire'}},
+      slime={type='sticker',name='slime',duration_in_ticks=50}},
+    fire={['fire-flame']={type='fire',name='fire-flame',damage_per_tick={amount=13/60,type='fire'},maximum_damage_multiplier=6,
+      damage_multiplier_increase_per_added_fuel=1,damage_multiplier_decrease_per_tick=0.005,initial_lifetime=120},
+      ember={type='fire',name='ember',damage_per_tick={amount=0.25,type='fire'},maximum_damage_multiplier=6,initial_lifetime=120}},
+    stream={['flamethrower-fire-stream']={type='stream',name='flamethrower-fire-stream',particle_spawn_interval=2,
+      particle_spawn_timeout=8,
       action={{type='area',radius=2.5,action_delivery={type='instant',target_effects={{type='create-sticker',sticker='fire-sticker'},
         {type='damage',damage={amount=3,type='fire'}}}}},
         {type='direct',action_delivery={type='instant',target_effects={{type='create-fire',entity_name='fire-flame'}}}}}}},
@@ -65,7 +77,7 @@ end
 local function row(table,name) return table.turrets[name] end
 local function hits(r)
   local out={}
-  for i,h in ipairs(r.hits) do out[i]=h.type..'='..h.amount end
+  for i,h in ipairs(r.hits) do out[i]=h.type..'='..string.format('%.4g',h.amount) end
   return table.concat(out,',')
 end
 
@@ -75,15 +87,25 @@ do
   -- shot), times the damage modifier 2, every 40 ticks.
   local laser=row(built,'laser-turret')
   assert(laser and hits(laser)=='laser=20' and laser.cooldown==40 and laser.category=='laser','laser '..tostring(laser and hits(laser)))
-  -- Tesla: the chain's bounce and the start beam, 120 electric each.
-  assert(hits(row(built,'tesla-turret'))=='electric=120,electric=120','tesla '..hits(row(built,'tesla-turret')))
+  -- Tesla: the start beam, 120 electric. The chain only jumps on to other
+  -- targets (measured in both engines: one hit of 120 per shot).
+  assert(hits(row(built,'tesla-turret'))=='electric=120' and row(built,'tesla-turret').uncertain==nil,
+    'tesla '..hits(row(built,'tesla-turret')))
   -- A beam triggered every damage interval: 60 / 20 = 3 hits per shot.
   assert(hits(row(built,'pulse-turret'))=='electric=12','pulse '..hits(row(built,'pulse-turret')))
-  -- Flamethrower: the stream's area damage, 3 fire, with the first fluid
-  -- (crude oil, no modifier); stickers and ground fire do not count.
+  -- Flamethrower, per shot of 4 ticks with the first fluid (crude oil, no
+  -- modifier), as measured in both engines: the sticker's 16.67 every 10
+  -- ticks, 3 from each of the two particles the stream spawns, and the ground
+  -- fire at its full multiplier, 13 / 60 x 6 per tick. Together 268 a second.
   local flame=row(built,'flamethrower-turret')
-  assert(hits(flame)=='fire=3' and flame.cooldown==4 and flame.category=='flamethrower','flamethrower '..hits(flame))
-  assert(hits(row(built,'oil-turret'))=='fire=4.5','the first fluid modifier was not applied')
+  assert(hits(flame)=='fire=6.667,fire=6,fire=5.2' and flame.cooldown==4 and flame.category=='flamethrower' and not flame.uncertain,
+    'flamethrower '..hits(flame))
+  -- Every 10 ticks the stream spawns only until its timeout of 8 ticks; the
+  -- fluid's modifier 1.5 counts for all three.
+  assert(hits(row(built,'oil-turret'))=='fire=25,fire=18,fire=19.5','oil '..hits(row(built,'oil-turret')))
+  -- A sticker and a fire that end before the next shot count their own time
+  -- once, and a fire no fuel strengthens burns at its base damage.
+  assert(hits(row(built,'torch-turret'))=='fire=10,fire=30','torch '..hits(row(built,'torch-turret')))
   -- A projectile's action and its final action; the first ammo category.
   local rocket=row(built,'rocket-emplacement')
   assert(hits(rocket)=='physical=10,explosion=40' and rocket.category=='rocket','rocket '..hits(rocket))
@@ -116,13 +138,14 @@ do
     turret={
       odd=own(damage(5,'physical'),{type='flame-thrower'}),
       missing=own(damage(5,'physical'),{type='projectile',projectile='gone'}),
+      unstuck=own(damage(5,'physical'),{type='instant',target_effects={type='create-sticker',sticker='gone'}}),
       deep=own(damage(5,'physical'),nested(7)),
       shallow=own(damage(5,'physical'),nested(6)),
       twins=own({type='stream',stream='twin'},{type='beam',beam='twin'}),
       again=own({type='beam',beam='twin'},{type='beam',beam='twin'})},
     stream={twin={action={type='direct',action_delivery=damage(3,'fire')}}},
     beam={twin={action={type='direct',action_delivery=damage(4,'electric')}}}}
-  for _,name in ipairs{'odd','missing','deep'} do
+  for _,name in ipairs{'odd','missing','deep','unstuck'} do
     assert(hits(row(built,name))=='physical=5' and row(built,name).uncertain==true,name..' is not uncertain')
   end
   assert(hits(row(built,'shallow'))=='physical=5,fire=7' and row(built,'shallow').uncertain==nil,'shallow is uncertain')
