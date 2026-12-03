@@ -318,6 +318,27 @@ do
 end
 print("PASS a scout goes home to a member outside every known reach when there is one")
 
+-- The choice reads each member's position once, however many turrets it knows.
+do
+  local turrets={}
+  for i=1,20 do turrets[i]={100,i*3,18} end
+  local op,u=scene(60,turrets,{others={{20,24},{10,-28}}})
+  local reads=0
+  for _,e in ipairs(s.nests) do
+    local p=e.nest.position
+    e.nest.position=nil
+    setmetatable(e.nest,{__index=function(_,key)
+      if key=='position' then reads=reads+1 return p end
+    end})
+  end
+  trail.answer(s,op,u)
+  -- The way home is then measured to the chosen one.
+  equal(reads,4,"position reads for three members and 20 turrets")
+  reads=0
+  trail.answer(s,op,u)
+  equal(reads,3,"position reads of the next choice")
+end
+
 -- A wave on the march has no nest to return to: it keeps off the whole reach.
 do
   local op,_,t=scene(76)

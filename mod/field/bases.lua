@@ -59,18 +59,27 @@ end
 
 local function living(n) return contacts.is_nest(n) and n.active end
 
--- The living member nearest to the unit, of those allowed when a test is given;
+-- The living members on the unit's surface with their positions, nearest first;
 -- equal distances go to the lower unit number.
-function bases.home(s,base,unit,allowed)
-  local best,nearest
+function bases.homes(s,base,unit)
+  local here,surface,list=unit.position,unit.surface,{}
   for _,e in ipairs(bases.members(s,base)) do
     local n=e.nest
-    if living(n) and n.surface==unit.surface and (not allowed or allowed(n)) then
-      local d=distance(n.position,unit.position)
-      if not best or d<nearest then best,nearest=n,d end
+    if living(n) and n.surface==surface then
+      local p=n.position
+      list[#list+1]={nest=n,id=n.unit_number,position=p,distance=distance(p,here)}
     end
   end
-  return best
+  table.sort(list,function(a,b)
+    if a.distance~=b.distance then return a.distance<b.distance end
+    return a.id<b.id
+  end)
+  return list
+end
+
+function bases.home(s,base,unit)
+  local nearest=bases.homes(s,base,unit)[1]
+  return nearest and nearest.nest
 end
 
 -- Other bases with a living member within the radius of the nest, each

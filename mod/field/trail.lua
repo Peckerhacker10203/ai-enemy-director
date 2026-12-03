@@ -1181,27 +1181,36 @@ end
 -- to choose anew. Members its way home failed to reach are left out, until all
 -- have failed.
 function trail.answer(s,op,unit,anew)
-  local notes,base=op.field_notes,bases.get(s,op.base)
-  local list=notes.trail or notes.caution
-  local h=notes.trail and notes.trail.homing
-  local function outside(n)
-    for _,turret in ipairs(list and list.turrets or {}) do
-      if dist2(turret.position,n.position)<(turret.actual or turret.reach)^2-slack then return false end
+  local notes=op.field_notes
+  local t=notes.trail
+  local h=t and t.homing
+  local turrets=(t or notes.caution or {}).turrets or {}
+  local homes=bases.homes(s,bases.get(s,op.base),unit)
+  local safe=false
+  for _,row in ipairs(homes) do
+    row.outside=true
+    for _,turret in ipairs(turrets) do
+      if dist2(turret.position,row.position)<(turret.actual or turret.reach)^2-slack then row.outside=false break end
     end
-    return true
+    safe=safe or row.outside
   end
-  local safe=bases.home(s,base,unit,outside)~=nil
-  local function allowed(n) return not safe or outside(n) end
-  local function untried(n) return allowed(n) and not (h and h.failed and h.failed[n.unit_number]) end
-  local nest=h and not anew and h.nest==op.nest.unit_number
-    and bases.home(s,base,unit,function(n) return n.unit_number==h.nest and untried(n) end)
-    or bases.home(s,base,unit,untried)
+  local function choose(test)
+    for _,row in ipairs(homes) do
+      if (row.outside or not safe) and (not test or test(row)) then return row.nest end
+    end
+  end
+  local function untried(row) return not (h and h.failed and h.failed[row.id]) end
+  local nest
+  if h and not anew and h.nest==op.nest.unit_number then
+    nest=choose(function(row) return row.id==h.nest and untried(row) end)
+  end
+  nest=nest or choose(untried)
   if not nest and h then
     h.failed=nil
-    nest=bases.home(s,base,unit,allowed)
+    nest=choose()
   end
   op.nest=nest or op.nest
-  if notes.trail and not (h and h.nest==op.nest.unit_number) then measure(op,unit) end
+  if t and not (h and h.nest==op.nest.unit_number) then measure(op,unit) end
 end
 
 -- A walk of the way home has ended. The trip keeps the nearest the scout has
