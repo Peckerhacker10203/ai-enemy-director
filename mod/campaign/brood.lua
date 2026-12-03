@@ -1,9 +1,4 @@
--- Research is global to the swarm and served the two manoeuvres, whose
--- research and switch were bought from the retired raid menus: no menu
--- offers them now (the wave and composition menus have no place for them).
--- A manoeuvre project in flight from a 0.20 save still completes, and an
--- active manoeuvre stays while it is fair. Role units need no research:
--- evolution and fairness alone field them.
+-- Role units need no research: evolution and fairness alone field them.
 local trials=require("campaign.brood_trials")
 local budget=require("campaign.wave_budget")
 local units=require("campaign.brood_units")
@@ -16,8 +11,8 @@ local bases=require("field.bases")
 local brood={role=units.role,is_siege=units.is_siege,siege_limit=units.siege_limit,origin=units.origin}
 
 -- Whether the fairness rule (tech.allowed to hatch, tech.kept to stay) fields
--- a role branch or manoeuvre now. The check runs at most once per caller, and
--- only when a role unit, a manoeuvre or a clutch of role units asks.
+-- a role branch now. The check runs at most once per caller, and only when a
+-- role unit or a clutch of role units asks.
 local function fairness(rule,enemy,refresh)
   local fielded
   return function(key)
@@ -29,20 +24,17 @@ end
 local function state(tick)
   local s=storage.fed_brood
   if not s then
-    s={research=4,research_tick=tick,unlocked={},scout_jobs={},assault_jobs={},stock={},stock_size=0,local_count={},born=0,spots={},
-      spent=0,research_spent=0,failed=0,lost=0}
+    s={scout_jobs={},assault_jobs={},stock={},stock_size=0,local_count={},born=0,spots={},
+      spent=0,failed=0,lost=0}
     storage.fed_brood=s
   end
   return s
 end
 
--- The branches of the 0.20 brood, retired with their research and clutches.
-local retired={"ranged","runner","armored","siege","siege-ii"}
-
 -- Saves from before the scout stock start without scout clutches, saves
 -- from before assaults without assault clutches. A 0.20 brood drops its
--- branch research, its active branch, a project on a branch, its queued
--- branch clutches and its siege warning; nothing is refunded. A unit the
+-- research, its unlocked and active branches, its manoeuvre, its project, its
+-- queued branch clutches and its siege warning; nothing is refunded. A unit the
 -- 0.20 siege-ii recall held back waits at its nest again. A 0.20 assault
 -- clutch paid one main-bank credit per egg, and its eggs keep that price.
 function brood.migrate()
@@ -55,10 +47,10 @@ function brood.migrate()
       for i=1,job.remaining do job.prices[i]=1 end
     end
   end
-  for _,branch in ipairs(retired) do s.unlocked[branch]=nil end
-  if s.project and s.project.branch~="stagger" and s.project.branch~="breach-reserve" then s.project=nil end
   for _,job in pairs(s.jobs or {}) do s.failed=s.failed+job.remaining end
   s.jobs,s.active,s.warning=nil,nil,nil
+  s.research,s.research_tick,s.research_spent,s.unlocked=nil,nil,nil,nil
+  s.maneuver,s.project,s.switch_after=nil,nil,nil
   for _,record in pairs(s.stock) do
     local u=record.unit
     if record.quarantined then
@@ -451,22 +443,6 @@ local function prune(s,kept,tick)
   end
 end
 
-local function progress_project(s,tick,rules,fair)
-  local p=s.project
-  if not p then return end
-  if not local_nest(p.nest) or not fair(p.branch) or (rules.difficulty~="hard" and rules.difficulty~="nightmare") then
-    s.project=nil
-  elseif tick>=p.due then
-    if p.action=="research" then s.unlocked[p.branch]=true
-    elseif next(storage.fed_director.booked or {}) then return
-    else
-      s.maneuver=p.branch
-      s.switch_after=tick+1800
-    end
-    s.project=nil
-  end
-end
-
 -- Hatchlings are placed in the nest's spawning area (R88), as the engine
 -- places a spawner's own units: within its prototype's spawning radius of
 -- the nest's edge (2.1.25 base spawners declare radius 2 and spacing 1 and
@@ -626,23 +602,19 @@ function brood.suspend()
   local s=storage.fed_brood
   if not s then return end
   cancel(s,s.scout_jobs);cancel(s,s.assault_jobs or {})
-  s.scout_jobs,s.assault_jobs,s.project={},{},nil
+  s.scout_jobs,s.assault_jobs={},{}
 end
 
 -- Scouts hatch at the given nursery whether or not past experience is used.
--- Manoeuvre research learns from experience and stops without it.
 function brood.update(tick,rules,nursery)
   local s=storage.fed_brood
   local fair=fairness(tech.allowed,game.forces.enemy,true)
-  if s and (s.maneuver or s.project or next(s.stock) or next(s.scout_jobs)
-      or next(s.assault_jobs or {})) then
+  if s and (next(s.stock) or next(s.scout_jobs) or next(s.assault_jobs or {})) then
     prune(s,fairness(tech.kept,game.forces.enemy,true),tick)
     bring_home(s,tick)
-    if s.maneuver and not fair(s.maneuver) then s.maneuver=nil end
   end
   if not rules or not rules.model_missions then
     brood.suspend()
-    if s then s.research_tick=tick end
     return
   end
   s=state(tick)
@@ -651,16 +623,6 @@ function brood.update(tick,rules,nursery)
   hatch_all(s,s.scout_jobs,tick,rules,fair)
   hatch_all(s,s.assault_jobs,tick,rules,fair)
   brood.ensure_scouts(tick,rules,nursery)
-  if not rules.experience or not trials.learning() then
-    s.project,s.research_tick=nil,tick
-    return
-  end
-  local periods=math.floor((tick-s.research_tick)/900)
-  if periods>0 then
-    s.research=math.min(24,s.research+periods)
-    s.research_tick=s.research_tick+periods*900
-  end
-  progress_project(s,tick,rules,fair)
 end
 
 -- The brood's state and the composition trials: of one base's target sector
@@ -673,17 +635,12 @@ function brood.status(base,sector,tick,compact)
   for _,jobs in ipairs{s.scout_jobs or {},s.assault_jobs or {}} do
     for _,j in pairs(jobs) do queued=queued+j.remaining end
   end
-  local unlocked={}
-  for _,branch in ipairs{"stagger","breach-reserve"} do
-    if s.unlocked and s.unlocked[branch] then unlocked[#unlocked+1]=branch end
-  end
-  return {research=s.research or 0,active=s.active or "none",maneuver=s.maneuver or "none",unlocked=unlocked,queued=queued,
+  return {queued=queued,
     -- scout_stock reads the stock and jobs a brood not yet born lacks (unborn).
     scouts=scout_stock(storage.fed_brood or unborn),
-    born=s.born or 0,stock=s.stock_size or 0,spent=s.spent or 0,research_spent=s.research_spent or 0,
+    born=s.born or 0,stock=s.stock_size or 0,spent=s.spent or 0,
     failed=s.failed or 0,lost=s.lost or 0,retired=s.retired or 0,samples=e.samples,fronts=e.fronts,successes=e.successes,
-    failures=e.failures,project=s.project and (s.project.action.."-"..s.project.branch),
-    due=s.project and s.project.due}
+    failures=e.failures}
 end
 
 return brood

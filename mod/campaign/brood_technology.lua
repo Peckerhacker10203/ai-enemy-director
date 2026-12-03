@@ -59,15 +59,12 @@ local function counter_reach(force,refresh)
   return result
 end
 
--- The manoeuvres need a defender that can hurt the swarm at all.
-local needs={stagger="armed",["breach-reserve"]="armed"}
-
 -- A role-tier is fielded once the given evolution unlocks it, tier 5 only on
 -- the Nightmare difficulty, and only while every hostile force can field a
 -- turret that outranges it by 2 tiles. Scouts deal no damage, need no human
 -- counter and have no branch. Without a hostile force nothing is fielded.
 local function fielded(enemy,refresh,evolution)
-  local stages={stagger=true,["breach-reserve"]=true}
+  local stages={}
   for _,worm in ipairs(units.fortifications) do stages[worm.name]=true end
   local nightmare=settings.global["fed-difficulty"].value=="nightmare"
   for _,name in ipairs(units.names()) do
@@ -81,7 +78,7 @@ local function fielded(enemy,refresh,evolution)
     checked[force.index]=true
     hostile=true
     local supplied=counter_reach(force,refresh)
-    for key,open in pairs(stages) do stages[key]=open and supplied[needs[key] or key] or false end
+    for key,open in pairs(stages) do stages[key]=open and supplied[key] or false end
   end
   for _,player in pairs(game.players) do
     has_players=true

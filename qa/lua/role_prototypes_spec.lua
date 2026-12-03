@@ -330,13 +330,7 @@ do
   for _,key in ipairs{"strong","weak","range"} do assert(locale["fed-role"][key]:find("__1__"),"fed-role."..key) end
   assert(locale["fed-role"].strong:find("Strong to:"),"Strong line")
   assert(locale["fed-role"].weak:find("Weak to:"),"Weak line")
-  local brood=sections("mod/locale/en/brood.cfg")
-  for _,name in ipairs(RETIRED) do
-    same((brood["entity-name"] or {})[name],nil,"brood.cfg still names "..name)
-    same((brood["entity-description"] or {})[name],nil,"brood.cfg still describes "..name)
-  end
-  same(brood["fed-campaign"].stagger,"Staggered approach","manoeuvre stagger keeps its name")
-  same(brood["fed-campaign"]["breach-reserve"],"Breach reserve","manoeuvre breach-reserve keeps its name")
+  same(io.open("mod/locale/en/brood.cfg"),nil,"brood.cfg is retired")
   same(io.open("mod/locale/en/brood-compat.cfg"),nil,"brood-compat.cfg is retired")
   same(io.open("mod/campaign/brood_final.lua"),nil,"brood_final.lua is retired")
 end

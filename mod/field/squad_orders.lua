@@ -6,7 +6,7 @@ local orders = {}
 
 -- Preserve both continuity and the legal default when a busy encounter has
 -- more actions than fit on the wire. Rank sightings before trimming labels.
-local urgency={evacuate=12,retreat=11,fire_wait=10,exploit_gap=9,breach=8,supply_arm=8,stagger=7,worm_counter=7}
+local urgency={evacuate=12,retreat=11,fire_wait=10,worm_counter=7}
 function orders.model_menu(options,current,previous)
   if #options<=6 then return options end
   local ranked={}
@@ -28,9 +28,7 @@ end
 function orders.field_advice(options)
   local present={}
   for _,v in ipairs(options) do present[v.phase]=true end
-  if present.exploit_gap then return 'Reserve mission: reinforce only while the lead group can still fight. An opening alone is insufficient.' end
-  if present.supply_arm then return 'A witnessed reload depends on its inserter. Compare interrupting ammunition with finishing the gun.' end
-  if present.fire_wait or present.stagger then return 'Limit exposure to witnessed fire. Check the second approach before committing reserves.' end
+  if present.fire_wait then return 'Limit exposure to witnessed fire.' end
 end
 
 -- Every operation is a defense (spec 5.2.12): it engages the attacker while

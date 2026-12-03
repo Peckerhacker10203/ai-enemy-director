@@ -1,6 +1,5 @@
 package.path='mod/?.lua;'..package.path
 local battle=require('field.battle')
-local rally=require('field.battle_rally')
 local orders=require('field.squad_orders')
 local groups=require('field.recruitment')
 defines={command={attack=1,go_to_location=2},distraction={none=0}}
@@ -53,7 +52,7 @@ local function operation(target,nestx)
     u.commandable={}
     g.add_member(u)
   end
-  return {group=g,id=g.unique_id,model=true,scout=g.members[1],origin=n.position,nest=n,kind='objective',
+  return {group=g,id=g.unique_id,model=true,scout=g.members[1],origin=n.position,nest=n,kind='defend',
     objective=target,objective_id=target.unit_number,objective_name=target.name,destination=target.position,
     cost=4,deaths=0,hits=0,damage=0,generation=0,started=0}
 end
@@ -61,6 +60,11 @@ local rules={reserve=true,alternate_route=false,front_limit=3}
 local function choice(op,phase,tick)
   local opts=orders.candidates(op,op.scout,tick,rules)
   for _,v in ipairs(opts) do if v.phase==phase then return v,opts end end
+end
+-- A defense starts on its attack order at the attacker.
+local function begin(op,tick)
+  local v={phase=op.kind,entity=op.objective,id=op.kind..'/'..op.objective_id}
+  assert(orders.apply_order(op,op.generation+1,{v},v.id,tick))
 end
 local function take(op,phase,tick)
   local v,opts=choice(op,phase,tick)
@@ -74,56 +78,6 @@ local turret=entity(2,'ammo-turret',18)
 assert(not choice(op,'probe_retreat',15),'silent turret revealed loaded status')
 battle.damage(op,{entity=op.scout,cause=turret,damage_type={name='physical'},tick=30})
 assert(choice(op,'probe_retreat',30),'observed shot missing')
-local arm=entity(3,'inserter',17)
-arm.drop_target=turret
-arm.held_stack={valid_for_read=true,type='ammo'}
-arm.held_stack_position={x=16.5,y=0}
-assert(not choice(op,'supply_arm',45),'a stationary magazine revealed a delivery')
-arm.held_stack_position={x=17.5,y=0}
-assert(choice(op,'supply_arm',60),'visible magazine motion ignored')
-arm.held_stack={valid_for_read=false}
-local other=operation(radar)
-assert(not choice(other,'supply_arm',45),'manual turret resupply inferred')
-local wall=entity(4,'wall',10)
-op=operation(radar)
-take(op,'breach',60)
-assert(op.group.command.target==wall and op.battle.reserve and #op.battle.reserve.group.members>0)
-assert(#op.group.members+#op.battle.reserve.group.members==op.cost)
-wall.valid=false
-map.blocked=true
-assert(not choice(op,'exploit_gap',75),'blocked gap reported clear')
-map.blocked=false
-assert(choice(op,'exploit_gap',90),'visible passable breach missing')
-take(op,'exploit_gap',90)
-assert(#op.group.members==op.cost,'reserve not released')
-do
-  -- Another squad can destroy the radar while this group is breaching its wall.
-  for _,phase in ipairs{'breach','gap_watch','exploit_gap'} do
-    wall.valid=true
-    local squad=operation(radar)
-    take(squad,'breach',60)
-    wall.valid=false
-    squad.phase=phase
-    squad.objective=setmetatable({valid=false},{__index=function(_,key)
-      error('Destroyed objective read: '..key)
-    end})
-    local offered=orders.candidates(squad,squad.scout,90,rules)
-    assert(#offered==1 and offered[1].phase=='retreat','Destroyed objective leaves an unsafe breach mission')
-    assert(not squad.battle.reserve and #squad.group.members==squad.cost,'Stranded reserve after radar destruction')
-  end
-end
-wall.valid=true
-op=operation(wall)
-op.hits=1
-wall.health=30
-choice(op,'other_wall',100)
-wall.health=42
-choice(op,'other_wall',115)
-wall.health=55
-local alternate=entity(5,'wall',11)
-alternate.health=50
-take(op,'other_wall',130)
-assert(op.group.command.target==alternate)
 op=operation(radar)
 battle.damage(op,{entity=op.scout,damage_type={name='fire'},tick=150})
 local fire=entity(6,'fire',5)
@@ -167,115 +121,16 @@ local costly=operation(radar)
 costly.hits,costly.deaths,costly.damage=1,4,7
 assert(battle.outcome(costly,'lost')=='failure','one hit offset total losses')
 assert(battle.outcome(costly,'ownership changed')=='aborted')
-local a,b=operation(radar),operation(arm,8)
-assert(rally.compatible(a,b))
-b.nest=a.nest
-assert(not rally.compatible(a,b),'a nest created a second front from itself')
--- Run the two asynchronous operational choices through the same real group
--- commands used for all tactical orders. Move members explicitly to model
--- physical arrival; the command group position alone never counts.
-a,b=operation(radar),operation(other.objective,8)
-b.objective,b.objective_id,b.destination=turret,turret.unit_number,turret.position
-take(a,'objective',0)
-take(b,'objective',0)
 local bridge=require('inference.map_session')
-local asked,reply=0,nil
 storage={fed_generation=1,fed_link={session='valid',roles={operation='ready'}}}
-bridge.request=function(role,key) assert(role=='operation' and key=='rally') asked=asked+1 return true end
-bridge.take=function() local x=reply reply=nil return x end
+bridge.request=function() error('no model question is expected here') end
+bridge.take=function() end
 bridge.cancel=function() end
-local registry={operations={[a.id]=a,[b.id]=b}}
-rally.update(registry,120,rules)
-assert(asked==1)
-reply='gather'
-rally.update(registry,135,rules)
-take(a,'rally',135)
-take(b,'rally',135)
-for _,e in ipairs(a.group.members) do e.position=a.battle.rally_point end
-rally.update(registry,150,rules)
-assert(asked==1,'first arrival released two fronts')
-for _,e in ipairs(b.group.members) do e.position=b.battle.rally_point end
-rally.update(registry,165,rules)
-assert(asked==2)
-reply='advance'
-rally.update(registry,180,rules)
-assert(not registry.rally and not a.battle.recall and not b.battle.recall and a.cost+b.cost==8)
-take(a,'objective',180)
-take(b,'objective',180)
-a.battle.rally_retry,b.battle.rally_retry=nil,nil
-rally.update(registry,240,rules)
-reply='gather'
-rally.update(registry,255,rules)
-rally.update(registry,870,rules)
-assert(not registry.rally and a.battle.recall and b.battle.recall,'stranded peers did not withdraw')
-local c
-a,b,c=operation(radar),operation(turret,8),operation(arm,-8)
-for _,v in ipairs{a,b,c} do take(v,'objective',900) end
-registry={operations={[a.id]=a,[b.id]=b,[c.id]=c}}
-rally.update(registry,960,rules)
-reply='gather'
-rally.update(registry,975,rules)
-assert(c.battle.rally_point,'third compatible front left out of the rendezvous')
-for _,v in ipairs{a,b,c} do take(v,'rally',975) end
-for _,v in ipairs{a,b} do for _,u in ipairs(v.group.members) do u.position=v.battle.rally_point end end
-for _,u in ipairs(c.group.members) do u.position={x=-65,y=0} end
-local before=asked
-rally.update(registry,1590,rules)
-assert(registry.rally and asked==before+1,'late front prevented a decision on two physically ready fronts')
-reply='advance'
-rally.update(registry,1605,rules)
-assert(not registry.rally and not a.battle.recall and not b.battle.recall and c.battle.recall and c.battle.return_by,
-  'a recalled rally group has no return window of its own')
--- Without an answer a rally resolves as an advance would: a release question
--- that expires sends ready groups on, and a lost operation role while the
--- groups gather sends the ready one on and recalls the other.
-local function gathered(tick)
-  local x,y=operation(radar),operation(turret,8)
-  for _,v in ipairs{x,y} do take(v,'objective',tick) end
-  registry={operations={[x.id]=x,[y.id]=y}}
-  rally.update(registry,tick+60,rules)
-  reply='gather'
-  rally.update(registry,tick+75,rules)
-  for _,v in ipairs{x,y} do take(v,'rally',tick+75) end
-  for _,u in ipairs(x.group.members) do u.position=x.battle.rally_point end
-  return x,y
-end
-local x,y=gathered(2100)
-for _,u in ipairs(y.group.members) do u.position=y.battle.rally_point end
-rally.update(registry,2190,rules)
-assert(registry.rally and registry.rally.release,'two ready groups were not asked to advance')
-rally.update(registry,2339,rules)
-assert(registry.rally,'the release question ended before it expired')
-rally.update(registry,2340,rules)
-assert(not registry.rally and not x.battle.recall and not y.battle.recall,'an unanswered release recalled ready groups')
-x,y=gathered(2460)
-storage.fed_link.roles.operation='lost'
-rally.update(registry,2550,rules)
-assert(not registry.rally and not x.battle.recall and y.battle.recall,
-  'a lost operation role did not send the ready group on and recall the other')
-storage.fed_link.roles.operation='ready'
--- A rally records its paid costs when it begins: a role lost on the first
--- update after that, or a rally saved without its costs and loaded while the
--- role is not ready, resolves unanswered. Not yet gathered, nothing is recalled.
-for _,saved in ipairs{false,true} do
-  local p,q=operation(radar),operation(turret,8)
-  for _,v in ipairs{p,q} do take(v,'objective',2700) end
-  registry={operations={[p.id]=p,[q.id]=q}}
-  rally.update(registry,2760,rules)
-  assert(registry.rally and registry.rally.costs[p.id]==p.cost and registry.rally.costs[q.id]==q.cost,
-    'a new rally did not record its paid costs')
-  if saved then registry.rally.costs=nil end
-  storage.fed_link.roles.operation='lost'
-  rally.update(registry,2775,rules)
-  assert(not registry.rally and not p.battle.recall and not q.battle.recall,
-    'a rally that lost its role before gathering did not resolve unanswered')
-  storage.fed_link.roles.operation='ready'
-end
 local combat=require('field.engagements')
 local adopted=operation(radar)
 adopted.recruits={}
 for _,member in ipairs(adopted.group.members) do adopted.recruits[member.unit_number]=true end
-take(adopted,'objective',1015)
+begin(adopted,1015)
 storage.fed_combat={operations={[adopted.id]=adopted},missions={},index={},nests={}}
 local outsider=entity(99990,'unit',2,foe)
 outsider.commandable={parent_group=adopted.group}
@@ -300,14 +155,12 @@ local function evacuation(now)
     raid.recruits[u.unit_number]=true
   end
   raid.scout.health=20
-  take(raid,'objective',now)
+  begin(raid,now)
   take(raid,'evacuate',now+15)
   local escort=assert(raid.battle.rescue,'wounded and one paid escort must form a physical group')
   assert(#raid.group.members==2 and #escort.group.members==2 and raid.cost==5)
-  assert(raid.phase=='objective' and raid.group.command.target==enemy_target,'remaining fit units lost their order')
+  assert(raid.phase=='defend' and raid.group.command.target==enemy_target,'remaining fit units lost their order')
   assert(escort.group.command.destination.x==raid.origin.x+3,'the wounded walk to the free tile next to the spawner')
-  -- Every operation the engagements run is a defense (spec 5.2.12).
-  raid.kind='defend'
   storage.fed_combat={nests={},index={},operations={[raid.id]=raid}}
   game.surfaces={}
   return raid,escort,enemy_target
@@ -354,19 +207,6 @@ do
   combat.update(1845,{front_limit=1})
   assert(row.changed_orders==1,'lost escort or retired primary counted as another takeover')
 end
-do
-  local main=operation(radar)
-  main.recruits={}
-  for _,unit in ipairs(main.group.members) do main.recruits[unit.unit_number]=true end
-  storage.fed_combat={operations={[main.id]=main}}
-  wall.valid=true
-  take(main,'breach',1870)
-  local reserve=assert(main.battle.reserve).group
-  reserve.set_command(foreign)
-  battle.release(main,true)
-  battle.release(main,true)
-  assert(storage.fed_combat.recruitment_flow[1].changed_orders==1 and reserve.command==foreign)
-end
 defines.behavior_result={success=2,fail=1,deleted=3}
 defines.group_state={finished=4}
 local function park(when)
@@ -402,50 +242,6 @@ assert(battle.update_rescue(main,2045),"remote virtual formation counted as home
 party.group.position.x=main.origin.x+8
 assert(not battle.update_rescue(main,2060) and main.battle.rescue_result.returned==2)
 print('PASS observed combat actions, actual paid reserve, retreat, wound escort and costs')
--- A paid tactic divides a real paid roster; both groups retain one operation.
-do
-  entities={}
-  local goal=entity(8151,'radar',22)
-  local op=operation(goal)
-  op.recruits={}
-  for i,u in ipairs(op.group.members) do u.name=i%2==1 and 'small-spitter' or 'small-biter';op.recruits[u.unit_number]=true end
-  storage={fed_brood={maneuver='stagger'}}
-  rules.experience,rules.difficulty=true,'nightmare'
-  op.battle={last_effect={kind='area',seen=21}}
-  local v,opts=choice(op,'stagger',21)
-  assert(v,'observed area attack with two open legs must offer the purchased formation')
-  take(op,'stagger',21)
-  assert(#op.group.members==2 and #op.battle.reserve.group.members==2)
-  local reserve=op.battle.reserve
-  assert(reserve.command_point.y==0,'a staggered reserve starts at its staging point')
-  choice(op,'stagger',60)
-  assert(reserve.command_point.y==0)
-  for _,u in ipairs(op.group.members) do u.position={x=v.point.x,y=v.point.y} end
-  choice(op,'stagger',140)
-  assert(reserve.command_point.y~=0 and reserve.command_point.y*v.point.y<0,'second wave must use the other sighted leg')
-  local right=reserve.command_point
-  for _,u in ipairs(reserve.group.members) do u.position={x=right.x,y=right.y} end
-  op.group.members[1].position={x=v.point.x+5,y=v.point.y}
-  assert(choice(op,'stagger',145),'a front five tiles from its waypoint has not arrived')
-  op.group.members[1].position={x=v.point.x,y=v.point.y}
-  reserve.group.members[1].position={x=right.x+5,y=right.y}
-  assert(choice(op,'stagger',150),'a reserve five tiles from its waypoint has not arrived')
-  for _,u in ipairs(reserve.group.members) do u.position=reserve.command_point end
-  choice(op,'objective',155)
-  assert(not op.battle.reserve and #op.group.members==4,'paid group reunited after physical arrival')
-  local next=operation(goal)
-  next.recruits={}
-  for i,u in ipairs(next.group.members) do u.name=i%2==1 and 'small-spitter' or 'small-biter';next.recruits[u.unit_number]=true end
-  storage.fed_brood.maneuver='breach-reserve'
-  local wall=entity(8172,'wall',12)
-  next.battle={last_effect={kind='repair',seen=300}}
-  local bv,options=choice(next,'breach',300)
-  assert(bv and bv.typed_reserve,'confirmed wall repair calls up the paid reserve')
-  take(next,'breach',300)
-  for _,u in ipairs(next.group.members) do assert(u.name=='small-biter') end
-  for _,u in ipairs(next.battle.reserve.group.members) do assert(u.name=='small-spitter') end
-  print('PASS staggered second route, melee breach and held spitters')
-end
 do
   storage={}
   local trial=require('campaign.brood_trials')

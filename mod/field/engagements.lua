@@ -2,7 +2,6 @@ local groups = require("field.recruitment")
 local observations = require("field.contact_map")
 local orders = require("field.squad_orders")
 local battle = require("field.battle")
-local rally = require("field.battle_rally")
 local bridge = require("inference.map_session")
 local brood = require("campaign.brood")
 local intelligence = require("field.intelligence")
@@ -45,10 +44,10 @@ end
 -- in flight dissolves in place with its stagger reserve and its escort, its
 -- model questions are withdrawn and its booking leaves the front ledger, so
 -- no front slot or unit count stays committed; its credits were spent at
--- launch. The joint order, the raid donor cursors and the raids' wall
--- crossing requests go with them, and so do a menu awaiting its answer and a
--- draft awaiting its plan that offer a retired option, so no answer reaches
--- one.
+-- launch. The joint order, the raid donor cursors, the raids' wall
+-- crossing requests and the rally of raid fronts go with them, and so do a
+-- menu awaiting its answer and a draft awaiting its plan that offer a
+-- retired option, so no answer reaches one.
 function engagements.retire(s,director)
   if not s then return end
   local function dissolve(part)
@@ -78,7 +77,8 @@ function engagements.retire(s,director)
     end
   end
   for _,entry in ipairs(s.nests) do entry.donor_cursor=nil end
-  s.joint,s.corridors=nil,nil
+  bridge.cancel("operation","rally")
+  s.joint,s.corridors,s.rally=nil,nil,nil
   if offers_retired(s.proposed) then
     s.proposed,s.proposed_order,s.proposed_wait_key,s.proposed_alarm=nil,nil,nil,nil
   end
@@ -229,13 +229,6 @@ function engagements.battle_damage(event)
     local group=victim.commandable and victim.commandable.parent_group
     local op=group and s.operations[group.unique_id]
     if op and groups.owned(op) and (not op.recruits or op.recruits[victim.unit_number]) then battle.damage(op,event) end
-    if group and not op then
-      for _,parent in pairs(s.operations) do
-        local reserve=parent.battle and parent.battle.reserve
-        if reserve and reserve.group==group and groups.owned(reserve) and
-          (not parent.recruits or parent.recruits[victim.unit_number]) then battle.damage(parent,event) break end
-      end
-    end
   elseif event.cause and event.cause.valid and event.cause.force==game.forces.enemy and event.cause.type=="turret" then
     for _,op in pairs(s.operations) do battle.worm_hit(op,event) end
   end
@@ -354,12 +347,6 @@ local function model_order(op, options, tick)
   elseif tick-(op.asked or 0)<120 then return end
   local condition=battle.condition(op,tick)
   local prompt="Current order "..op.phase..". "..condition
-  for _,v in ipairs(options) do
-    if v.phase=='exploit_gap' then
-      prompt="The mission is to reach the "..objective_name..
-        ". The scout confirmed the breach is open for the reserve. "..condition
-    end
-  end
   local danger=op.known_danger
   local advice=orders.field_advice(offered)
   if advice then prompt=prompt..' '..advice end
@@ -377,7 +364,6 @@ end
 local function finish(s,op,tick,reason)
   funnel.count("raids_ended",1,op.kind)
   if not op.model then return end
-  battle.release(op,false)
   battle.finish_whole_escort(op,reason)
   bridge.cancel("tactic",tostring(op.id))
   local outcome=battle.outcome(op,reason)
@@ -408,11 +394,11 @@ local function paid_strength(op)
     end
   end
   add(op)
-  if op.battle then add(op.battle.reserve) add(op.battle.rescue) end
+  if op.battle then add(op.battle.rescue) end
   return count
 end
 
--- A stagger reserve and an escort repeat the walk to their own point.
+-- An escort repeats the walk to its own point.
 local function walk_again(part,radius)
   if not groups.owned(part) then return false end
   part.walk_completed=nil
@@ -421,14 +407,10 @@ local function walk_again(part,radius)
   part.group.start_moving()
   return true
 end
-local function reserve_walk(part) return walk_again(part,2) end
 local function escort_walk(part) return walk_again(part,3) end
 
--- A reserve that exhausts its re-issues keeps its own stagger deadline. An
--- operation that exhausts them ends with path_failed.
+-- An operation that exhausts its re-issues ends with path_failed.
 local function recover(op,tick)
-  local reserve=op.battle and op.battle.reserve
-  if reserve then retry.update(reserve,tick,reserve_walk) end
   return retry.update(op,tick,orders.reissue)
 end
 
@@ -448,7 +430,6 @@ end
 function engagements.update(tick, rules)
   local s = engagements.state()
   observe_nest(s,tick,rules.model_missions)
-  rally.update(s,tick,rules)
   local active = {}
   -- Operations can compete for one goal or slot in one tick: they move by id.
   for _,id in ipairs(ordered.keys(s.operations)) do
@@ -486,7 +467,6 @@ function engagements.update(tick, rules)
         if not op.primary_end then
           op.primary_end=reason
           bridge.cancel("tactic",tostring(id))
-          battle.release(op,false)
           if owned then op.group.destroy() end
           for member in pairs(op.recruits) do
             if not op.battle.rescue.members[member] then op.recruits[member]=nil end

@@ -1,9 +1,8 @@
 -- Retired operations (spec 5.2.12, 5.8 lost): every attack is a commanded
 -- wave. Raids, leads, joint and mass operations and mobilization are gone:
 -- no planner menu offers them, idle units are never recruited for an attack,
--- and a delivered card is a wave target. Defense (relieve, screen), the
--- battle rally and colony jobs stay. A defense operation whose units all
--- died ends lost.
+-- and a delivered card is a wave target. Defense (relieve, screen) and
+-- colony jobs stay. A defense operation whose units all died ends lost.
 package.path='mod/?.lua;'..package.path
 local enemy={get_friend=function() return false end,get_cease_fire=function() return false end}
 local player={}
@@ -181,18 +180,6 @@ do
 end
 print('PASS defend, screen and relief, and colony jobs are still offered')
 
--- The battle rally still runs with the defense operations.
-do
-  reset()
-  local rally=require('field.battle_rally')
-  local update,ran=rally.update,false
-  rally.update=function() ran=true end
-  combat.update(1860,budget.rules{difficulty='hard'})
-  rally.update=update
-  assert(ran,'the battle rally no longer runs')
-end
-print('PASS the battle rally still runs')
-
 -- A defense operation whose units all died ends lost: the death check comes
 -- before the ownership check, whatever the engine did to the emptied group.
 do
@@ -235,8 +222,8 @@ end
 print('PASS a defense operation whose units all died ends lost')
 
 -- A 0.20 save: an in-flight raid with its stagger reserve and its escort, a
--- lead, a joint order, savings, the mobilization roster, a focus plan and
--- the lead counts of the funnel. The raid and the lead dissolve in place,
+-- lead, a joint order, a raid rally, savings, the mobilization roster, a focus
+-- plan and the lead counts of the funnel. The raid and the lead dissolve in place,
 -- leave the front ledger (their credits were spent at launch, so none moves)
 -- and drop their model questions; a defense, a scout trip and every other
 -- booking stay. Migrating twice changes nothing.
@@ -260,6 +247,7 @@ do
   s.joint={id='joint:1:9',legs={}}
   s.corridors={pending={[7]={id=801,expires=90}},counts={requested=1},window=0,issued=1}
   s.nests[1].donor_cursor=3
+  s.rally={ids={801},points={},costs={},expires=9000}
   director.booked={[801]=12,[804]=3,[805]=9}
   director.recon_booked={[806]=1}
   local credits=director.credits
@@ -278,12 +266,13 @@ do
   session.cancel=cancel
   assert(not raid.valid and not reserve.valid and not escort.valid and not lead.valid,'a retired group stayed commanded')
   assert(defense.valid and trip.valid and s.operations[804] and s.missions[806],'a defense or a scout trip was retired')
-  assert(not s.operations[801] and not s.missions[805] and s.joint==nil and s.corridors==nil and s.nests[1].donor_cursor==nil,
+  assert(not s.operations[801] and not s.missions[805] and s.joint==nil and s.corridors==nil and s.rally==nil and s.nests[1].donor_cursor==nil,
     'retired storage stayed')
   assert(director.booked[801]==nil and director.booked[805]==nil and director.booked[804]==3 and director.recon_booked[806]==1,
     'the front ledger kept a retired booking or lost a live one')
   assert(director.credits==credits,'credits moved in migration')
-  assert(table.concat(cancelled,','):find('operation/muster:801',1,true) and table.concat(cancelled,','):find('tactic/801',1,true),
+  assert(table.concat(cancelled,','):find('operation/muster:801',1,true) and table.concat(cancelled,','):find('tactic/801',1,true) and
+    table.concat(cancelled,','):find('operation/rally',1,true),
     'the retired raid kept its model questions')
   assert(link.savings==nil and link.mobilization==nil and link.plan==nil,'the link kept savings, the roster or a focus plan')
   local counts=storage.fed_funnel
