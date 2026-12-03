@@ -46,9 +46,7 @@ local SLACK,WALK_RADIUS,WAIT=chain.slack,orders.walk_radius,limits.spacing
 
 local function dist(a,b) return math.sqrt((a.x-b.x)^2+(a.y-b.y)^2) end
 
--- The wave's tracked units in one of its groups, by unit number: none when
--- the group is gone.
-local function units_in(wave,group) return roster.units{group=group,members=wave.members} end
+local function units_in(wave,group) return roster.among(wave,{group}) end
 
 -- The way the front came, as its points: from where the breach call found
 -- the wave through the breach, or from its staging point along its corridor,
@@ -81,10 +79,10 @@ end
 
 -- The stand-off: the shortest range of the units less 2.
 local function stand_off(list)
-  local shortest
+  local shortest=math.huge
   for _,unit in ipairs(list) do
     local range=unit.prototype.attack_parameters.range
-    if not shortest or range<shortest then shortest=range end
+    shortest=math.min(shortest,range)
   end
   return shortest-SLACK
 end
@@ -166,6 +164,15 @@ function chain.follow(s,wave,tick)
   local command=support.group.command
   if command and command.type==support.issued and same(support.step,step) then return end
   give(support,step,tick)
+end
+
+-- True when the support group, which has the front's attack on the turret,
+-- fires at it: it attacks its target and stands within its shortest range of
+-- the turret, 2 tiles for the turret's size on top.
+function chain.fires(wave,turret)
+  local group=wave.support.group
+  return group.valid and group.state==defines.group_state.attacking_target
+    and dist(group.position,turret.position)<=stand_off(units_in(wave,group))+2*SLACK
 end
 
 -- The support group's order completed. As for a wave, a group that already

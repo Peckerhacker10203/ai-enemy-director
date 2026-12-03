@@ -685,12 +685,12 @@ function order.refresh(s,wave,corridor,tick)
   return fresh
 end
 
--- The repair a focused turret shows (5.2.14 repair abort): the wave's
--- damage per second against it plus the health it gained per second over
--- the ticks. Returns the turret's class and the rate.
-function order.repair(wave,entity,before,ticks)
+-- The repair a focused turret shows (5.2.14 repair abort): the damage per
+-- second of the units that attacked it plus the health it gained per second
+-- over the ticks. Returns the turret's class and the rate.
+function order.repair(members,entity,before,ticks)
   local proto=entity.prototype
-  local rate=dps_of(attacks(roster.units(wave)),proto)+(entity.health-before)*60/ticks
+  local rate=dps_of(attacks(members),proto)+(entity.health-before)*60/ticks
   return weapons.profile(proto,entity.name,entity.type).class,rate
 end
 

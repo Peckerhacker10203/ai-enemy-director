@@ -12,10 +12,11 @@ function roster.wave(id)
   return s and (s.records[id] or s.records[s.groups[id]])
 end
 
--- The wave's tracked units in its groups, by unit number.
-function roster.units(wave)
+-- The wave's tracked units in the given groups, by unit number: none from a
+-- group that is gone.
+function roster.among(wave,groups)
   local list={}
-  for _,group in ipairs{wave.group,wave.support and wave.support.group} do
+  for _,group in ipairs(groups) do
     if group.valid then
       for _,unit in ipairs(group.members) do
         if unit.valid and wave.members[unit.unit_number] then list[#list+1]=unit end
@@ -24,6 +25,11 @@ function roster.units(wave)
   end
   table.sort(list,function(a,b) return a.unit_number<b.unit_number end)
   return list
+end
+
+-- The wave's tracked units in its groups, by unit number.
+function roster.units(wave)
+  return roster.among(wave,{wave.group,wave.support and wave.support.group or nil})
 end
 
 return roster

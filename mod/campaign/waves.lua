@@ -901,11 +901,13 @@ local function regroup_due(wave,tick)
 end
 
 -- The repair abort (5.2.14): the wave files the repair rate it saw for the
--- turret's class (its damage per second on the turret plus the health the
--- turret gained per second), regroups to its staging point and holds there
--- as a reserve for a merge.
+-- turret's class (the damage per second on the turret of its front, and of a
+-- support group that fired at it, plus the health the turret gained per
+-- second), regroups to its staging point and holds there as a reserve for a
+-- merge.
 local function abort(wave,e,focus,tick)
-  local class,rate=order.repair(wave,e,focus.health,tick-focus.tick)
+  local members=roster.among(wave,{wave.group,focus.support and wave.support and wave.support.group or nil})
+  local class,rate=order.repair(members,e,focus.health,tick-focus.tick)
   notes.of(wave).repair[class]={rate=rate,tick=tick}
   wave.focus=nil
   regroup(wave,tick)
@@ -915,7 +917,8 @@ end
 -- next step; while the group attacks its target, a chain's support group
 -- joins the attack, and a turret whose health has not fallen over 300 ticks
 -- aborts the suppression. A slot in which the group does not attack its
--- target starts the 300 ticks again.
+-- target starts the 300 ticks again, and so does the support group's first
+-- fire at the turret, once, so the rate filed is that of what fired.
 local function watch(wave,tick)
   local focus=wave.focus
   local e=game.get_entity_by_unit_number(focus.id)
@@ -924,7 +927,10 @@ local function watch(wave,tick)
     focus.health=nil
     return
   end
-  if wave.support then chain.follow(waves.state(),wave,tick) end
+  if wave.support then
+    chain.follow(waves.state(),wave,tick)
+    if not focus.support and chain.fires(wave,e) then focus.support,focus.health=true,nil end
+  end
   if not focus.health or e.health<focus.health then
     focus.health,focus.tick=e.health,tick
     return
