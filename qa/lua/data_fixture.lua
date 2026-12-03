@@ -138,9 +138,19 @@ return function(engine)
     item={["arithmetic-combinator"]={type="item",name="arithmetic-combinator"}},
     ["virtual-signal"]={["signal-I"]={type="virtual-signal",name="signal-I"}},
     technology={["circuit-network"]={effects={}}}}}
+  -- Both engines refuse a prototype whose localised string holds a number:
+  -- "Value must be a string in property tree".
+  local function localised(node,what)
+    if type(node)=="string" then return end
+    assert(type(node)=="table",what..": value must be a string, got "..type(node))
+    for index,child in ipairs(node) do localised(child,what.."["..index.."]") end
+  end
   function data:extend(list)
     for _,p in ipairs(list) do
       assert(p.type and p.name,"a prototype without type or name")
+      for _,key in ipairs{"localised_name","localised_description","factoriopedia_description"} do
+        if p[key]~=nil then localised(p[key],p.name.."."..key) end
+      end
       self.raw[p.type]=self.raw[p.type] or {}
       assert(not self.raw[p.type][p.name],"duplicate prototype "..p.type.."/"..p.name)
       self.raw[p.type][p.name]=p

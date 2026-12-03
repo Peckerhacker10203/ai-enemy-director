@@ -203,7 +203,7 @@ local function description(role,tier,row)
   local strong,weak=roles.strong(role,tier),roles.weak(role,tier)
   if #strong>0 then text[#text+1]="\n" text[#text+1]={"fed-role.strong",damage_list(strong)} end
   if #weak>0 then text[#text+1]="\n" text[#text+1]={"fed-role.weak",damage_list(weak)} end
-  if roles.chassis(role)=="spitter" then text[#text+1]="\n" text[#text+1]={"fed-role.range",row.range} end
+  if roles.chassis(role)=="spitter" then text[#text+1]="\n" text[#text+1]={"fed-role.range",tostring(row.range)} end
   return text
 end
 
