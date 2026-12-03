@@ -180,6 +180,16 @@ do
   e=order.estimate(s,wave,corridor,{t},0)
   assert(e.ttk[950]==nil and e.killable==false and e.time_under_fire==nil and e.damage_taken==nil
     and e.band=='low' and e.win==0 and e.destroyed_value==0,'repair at the DPS did not leave the turret unkillable')
+  -- The rate the wave's own notes filed counts before its base has it; of
+  -- two rates for a class the higher one does.
+  book.repair=nil
+  wave.notes={defenses={},repair={gun={rate=18,tick=0}}}
+  assert(order.estimate(s,wave,corridor,{t},0).ttk[950]==960,'the time to kill ignores the wave\'s own repair rate')
+  book.repair={gun={rate=8,tick=5}}
+  assert(order.estimate(s,wave,corridor,{t},0).ttk[950]==960,'a lower rate of the book replaced the wave\'s own')
+  book.repair={gun={rate=28,tick=0}}
+  assert(order.estimate(s,wave,corridor,{t},0).ttk[950]==1440,'a lower rate of the wave replaced the book\'s')
+  wave.notes=nil
   -- The health as seen while a member sees the turret, else the prototype's.
   book.repair=nil
   visible[950]={valid=true,health=240,position={x=0,y=0}}

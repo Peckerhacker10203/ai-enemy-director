@@ -312,6 +312,56 @@ do
 end
 print('PASS a turret repaired faster than it falls aborts the suppression and files the repair rate')
 
+-- The repair rate an aborting wave filed counts in its next plan, before
+-- its base has heard of it: in the merged wave's, whether it takes units in
+-- or its notes go to the host, which plans again at once although it
+-- planned for the same turrets 60 ticks before.
+do
+  -- A wave of the given size that aborts at 4015 against a turret that
+  -- keeps its health: it files its own damage per second, 120 a member.
+  local function aborted(count)
+    reset()
+    outpost()
+    local g=vanilla(5,0,count)
+    local wave=gathered(g,0)
+    arrive(g,300)
+    complete(g,3600)
+    arrive(g,3700)
+    g.state=defines.group_state.attacking_target
+    waves.poll(3715,{})
+    waves.poll(4015,{})
+    assert(wave.phase=='regrouping','the wave did not abort')
+    return g,wave
+  end
+  -- The group arrives and its units go to the other wave: it ends without a
+  -- next order.
+  local function join(g,tick)
+    move(g,g.command.destination)
+    g.command,game.tick=nil,tick
+    waves.on_command_completed{unit_number=g.unique_id,result=defines.behavior_result.success,tick=tick}
+    assert(not g.valid,'the wave did not merge')
+  end
+  local g,wave=aborted(8)
+  arrive(g,4100)
+  local h=vanilla(5,0,4)
+  gathered(h,4110)
+  join(h,4200)
+  -- 12 members deal 1440 per second, less the 960 filed: 240 health falls in
+  -- 30 ticks.
+  assert(wave.slots==12 and wave.corridor.estimate.ttk[30]==30,'the merged wave plans without the rate it filed: '..
+    tostring(wave.corridor.estimate.ttk[30]))
+  g,wave=aborted(6)
+  h=vanilla(5,0,8)
+  local host=gathered(h,4020)
+  arrive(h,4100)
+  assert(host.planned.tick==4100,'the host did not plan as it arrived')
+  join(g,4160)
+  -- 14 members deal 1680 per second, less the 720 the donor filed.
+  assert(host.slots==14 and not waves.state().records[wave.id] and host.planned.tick==4160
+    and host.corridor.estimate.ttk[30]==15,'the host plans without the rate its donor filed: '..host.corridor.estimate.ttk[30])
+end
+print('PASS the repair rate a wave filed counts in its next plan before its base has it')
+
 -- The scans of this spec: each wave reports the sightings given for it once,
 -- as new to its notes.
 local sightings={}

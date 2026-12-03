@@ -33,15 +33,17 @@
 --   prototype without one resists nothing.
 -- * Time to kill: the turret's health as seen (entity.health while a member
 --   sees it, else the prototype's maximum) over the wave's DPS less the
---   base's repair rate for the turret's class (book.repair, 0 when never
---   observed), in ticks rounded up. A turret whose repair reaches the DPS is
---   unkillable: it has no time to kill, and the estimate says killable=false
---   and holds no time under fire, damage taken or cost, so no infinite
---   number ever reaches storage. Focus order (the suppression set as it is
---   attacked): shortest time to kill, higher protection value, lower unit
---   number; unkillable turrets last. A wave with a member that cannot move
---   (speed 0) never walks a corridor that enters seen reach: its estimate
---   is killable=false as well; a walk outside every reach takes no time.
+--   repair rate for the turret's class, in ticks rounded up: the higher of
+--   the base's (book.repair) and the wave's own, filed in its notes and not
+--   delivered yet, 0 when never observed. A turret whose repair reaches the
+--   DPS is unkillable: it has no time to kill, and the estimate says
+--   killable=false and holds no time under fire, damage taken or cost, so
+--   no infinite number ever reaches storage. Focus order (the suppression
+--   set as it is attacked): shortest time to kill, higher protection value,
+--   lower unit number; unkillable turrets last. A wave with a member that
+--   cannot move (speed 0) never walks a corridor that enters seen reach:
+--   its estimate is killable=false as well; a walk outside every reach
+--   takes no time.
 -- * Time under fire: the corridor path's length inside seen reach at the
 --   wave's group pace, plus the time to kill of the set.
 -- * Damage taken: each seen turret fires at its class's observed rate
@@ -85,10 +87,11 @@
 --   inside reach, which is the time under fire; ties to direct, left,
 --   right, then the weak points in that order.
 -- * A wave's corridors are worked out again at once for another target,
---   and for a changed set of seen turrets at most once per 120 ticks
---   (wave.planned); otherwise the plan stands. A wave already suppressing
---   keeps the corridor it chose: its re-plan (point 6, order.refresh)
---   works out only that corridor's protection, set and estimate again.
+--   or changed repair rates in its notes, and for a changed set of seen
+--   turrets at most once per 120 ticks (wave.planned); otherwise the plan
+--   stands. A wave already attacking keeps the corridor it chose: its
+--   re-plan (point 6, order.refresh) works out only that corridor's
+--   protection, set and estimate again.
 -- * The plan menu (point 7, order.options) and its default: see there.
 --
 -- A corridor is {kind="direct"|"left"|"right"|"weak"|"peripheral",
@@ -97,6 +100,7 @@
 -- only through a weak point, objective (the card) only for a peripheral
 -- strike, whose path runs straight from where the wave stands.
 local bases=require('field.bases')
+local ordered=require('field.ordered')
 local trail=require('field.trail')
 local exposure=require('field.walk_exposure')
 local deadlines=require('field.deadlines')
@@ -356,8 +360,9 @@ local function raw(hits)
   return total
 end
 
-local function rate(book,field,class)
-  local row=book[field] and book[field][class]
+-- The rate the book or notes hold for the class in the field, or nil.
+local function rate(held,field,class)
+  local row=held[field] and held[field][class]
   return row and row.rate
 end
 
@@ -471,7 +476,7 @@ end
 -- the corridor's (a peripheral strike's card), else the wave target's card.
 function order.estimate(s,wave,corridor,set,tick,unfocused)
   local base=bases.get(s,wave.base)
-  local book=base and base.book or {}
+  local book,own=base and base.book or {},wave.notes or {}
   local seen=order.seen(s,wave)
   local members=tracked(wave)
   local protection=corridor.protection or {}
@@ -481,7 +486,8 @@ function order.estimate(s,wave,corridor,set,tick,unfocused)
     local proto=prototypes.entity[t.name]
     if proto then
       local dps=dps_of(attacks_of,proto)
-      local repair=rate(book,'repair',weapons.profile(proto,t.name,t.type).class) or 0
+      local class=weapons.profile(proto,t.name,t.type).class
+      local repair=math.max(rate(book,'repair',class) or 0,rate(own,'repair',class) or 0)
       if dps>repair then ttk[t.id]=math.ceil(health(t,proto,members)/(dps-repair)*60) else killable=false end
     else ttk[t.id]=0 end
   end
@@ -630,17 +636,28 @@ local function sightings(s,wave)
   return table.concat(ids,',')
 end
 
+-- The repair rates in the wave's own notes as their classes and ticks in
+-- order.
+local function repairs(wave)
+  local rows=wave.notes and wave.notes.repair
+  local list={}
+  for i,class in ipairs(ordered.keys(rows)) do list[i]=class..'='..rows[class].tick end
+  return table.concat(list,',')
+end
+
 -- The wave's candidate corridors to its target, killable first by
--- suppression cost: worked out again at once for another target, and for
--- a changed set of seen turrets once 120 ticks have passed.
+-- suppression cost: worked out again at once for another target or other
+-- repair rates in its notes, and for a changed set of seen turrets once 120
+-- ticks have passed.
 function order.corridors(s,wave,tick)
   local planned=wave.planned
-  local seen=sightings(s,wave)
-  if planned and planned.target==wave.target and (planned.seen==seen or tick-planned.tick<REPLAN) then
+  local seen,repair=sightings(s,wave),repairs(wave)
+  if planned and planned.target==wave.target and planned.repair==repair
+      and (planned.seen==seen or tick-planned.tick<REPLAN) then
     return planned.corridors
   end
   local list=plan(s,wave,tick)
-  wave.planned={tick=tick,target=wave.target,seen=seen,corridors=list}
+  wave.planned={tick=tick,target=wave.target,seen=seen,repair=repair,corridors=list}
   return list
 end
 
