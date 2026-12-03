@@ -52,6 +52,7 @@
 -- Books are reached through bases.book (bases.get for a base id).
 local intel=require('field.intelligence')
 local deaths=require('campaign.death_memory')
+local roster=require('campaign.wave_roster')
 local contacts=require('field.contact_map')
 local units=require('campaign.brood_units')
 local bases=require('field.bases')
@@ -95,10 +96,10 @@ end
 -- the observed fire rate of its class (spec 5.2.14, point 4) is the damage over
 -- the ticks between its hits. The first volley only starts the clock.
 function notes.hit(event)
-  local unit,turret,s=event.entity,event.cause,storage.fed_waves
-  if not (s and turret and turret.valid and unit.type=='unit') then return end
+  local unit,turret=event.entity,event.cause
+  if not (turret and turret.valid and unit.type=='unit') then return end
   local group=unit.commandable and unit.commandable.parent_group
-  local wave=group and group.valid and s.records[group.unique_id]
+  local wave=group and group.valid and roster.wave(group.unique_id)
   if not (wave and wave.members[unit.unit_number] and contacts.player_defense(turret)
       and distance(unit.position,turret.position)<=units.sight(unit)^2) then return end
   local own,profile,tick=notes.of(wave),weapons.of(turret),event.tick

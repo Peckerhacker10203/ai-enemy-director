@@ -434,6 +434,16 @@ do
   assert(table_size(wave.notes.firing)==64,'the notes follow '..table_size(wave.notes.firing)..' turrets')
   hit(crowd[70],4067,5)
   assert(table_size(wave.notes.firing)==1 and wave.notes.firing[crowd[70].unit_number],'resting turrets stay in the notes')
+  -- A hit on a member of the wave's support group counts for the wave.
+  local guard=member(800)
+  local support={unique_id=90,valid=true,members={guard}}
+  guard.commandable.parent_group=support
+  wave.support,wave.members[guard.unit_number]={group=support},true
+  storage.fed_waves.groups[90],wave.notes.fire=9,nil
+  for tick=5000,5012,6 do hit(left,tick,5,guard) end
+  local gun=wave.notes.fire and wave.notes.fire.gun
+  assert(gun and gun.damage==10 and gun.ticks==12,'a hit on the support group is no hit on the wave')
+  storage.fed_waves.groups[90],wave.support=nil,nil
   base.book.fire=nil
   storage.fed_waves,crowd=nil,storage.fed_waves
   hit(left,5000,5)
