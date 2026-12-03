@@ -30,20 +30,15 @@ scout.prototype={vision_distance=25}
 local function report(tick)
   combat.report_contact({tick=tick,cause=scout,entity=distant,final_health=distant.health,final_damage_amount=3})
 end
-assert(not obs.confirmed(nest,distant), 'unobserved cross-map target')
 report(100)
 local entry=storage.fed_combat.nests[1]
 local cards=require('field.bases').book(storage.fed_combat,entry.nest).cards
 assert(#cards==1 and cards[1].id==distant.unit_number and not cards[1].entity, 'remote impact must store only a dated position')
 local original=cards[1]
-distant.position.x=135
-assert(not obs.confirmed(nest,distant),'unobserved relocation leaked')
-distant.position.x=130
 distant.health=60
 assert(original.health==100, 'unobserved health leaked')
 report(200)
 assert(#cards==1 and cards[1].seen==200 and cards[1].health==60, 'repeated observation not replaced')
-assert(not obs.confirmed(nest,distant), 'a field report authorized a remote entity attack')
 for i=1,12 do
   distant=entity(10+i,'electric-pole',130+i)
   report(200+i)

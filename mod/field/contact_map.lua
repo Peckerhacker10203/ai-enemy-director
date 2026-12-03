@@ -318,12 +318,6 @@ function observations.can_strike(unit,target)
   return reach>0 and d<=reach^2 and d>=p.min_range^2
 end
 
--- A nest confirms only what it sees itself. Reports from beyond its sight
--- become leads, which confirm their goal on arrival.
-function observations.confirmed(nest,target)
-  return observations.is_objective(target) and observations.at_nest(nest,target)
-end
-
 -- Every sighting is ordered the same way: observed risk, then purpose, then
 -- squared distance from the viewpoint, then id. A card without observed risk
 -- (a reported hit, an old save, a changed ruleset) follows the observed ones.
