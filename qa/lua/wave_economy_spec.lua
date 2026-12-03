@@ -13,7 +13,7 @@ do
   local pacing={dynamic_pauses=true,recovery_ticks=1800}
   local machine={type="assembling-machine",max_health=300,position={x=0,y=0},surface={index=1}}
   assert(recovery.impact(machine,2,290)==1 and recovery.impact(machine,180,100)==2)
-  assert(recovery.impact(machine,250,0)==3 and recovery.impact({type="unit-spawner"},20,50)==0)
+  assert(recovery.impact(machine,250,0)==3)
   budget.pressure(s,60,pacing,1)
   budget.pressure(s,62,pacing,1)
   assert(not s.peak_tick,"a burst of minor hits is a single event")

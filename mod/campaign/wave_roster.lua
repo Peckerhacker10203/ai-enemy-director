@@ -12,6 +12,14 @@ function roster.wave(id)
   return s and (s.records[id] or s.records[s.groups[id]])
 end
 
+-- The wave that tracks the unit, or nil.
+function roster.of(unit)
+  local ai=unit and unit.valid and unit.type=='unit' and unit.commandable
+  local group=ai and ai.parent_group
+  local wave=group and group.valid and roster.wave(group.unique_id)
+  return wave and wave.members[unit.unit_number] and wave or nil
+end
+
 -- The wave's tracked units in the given groups, by unit number: none from a
 -- group that is gone.
 function roster.among(wave,groups)

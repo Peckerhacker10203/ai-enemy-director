@@ -667,6 +667,7 @@ do
   local trail=gathered(tg,due+120)
   assert(trail.march and trail.phase=='dispatched','the wave did not march the trail')
   assert(trail.slots==10 and #tg.members==10 and trail.mix=='flood','the trail wave did not take the waiting clutch')
+  assert(trail.funded and not a.funded,'a wave is funded exactly when it carries units of a clutch')
   assert(trail.mix_front==contacts.sector({x=200,y=0}),'the wave did not take the front the clutch was chosen for')
   for _,u in ipairs(tg.members) do assert(u.commandable.parent_group==tg) end
   assert(asked==2 and eggs()==2,'the trail wave\'s dispatch did not buy the next clutch')
@@ -784,6 +785,40 @@ do
     'a clutch in the pause marched the trail alone from its staging point')
 end
 print('PASS a clutch at its staging point holds in the pause whatever its card')
+
+-- A wave that carries units of a clutch is funded, so its hits start the
+-- budget's rest (control_spec): the clutch itself, the larger wave that takes it
+-- in, and both halves of one that splits. Its buyer is not.
+do
+  reset()
+  local ag=vanilla(5,0,5)
+  local a=gathered(ag,0)
+  arrive(ag,100)
+  local due=storage.fed_brood.assault_jobs[home.unit_number].due
+  for tick=60,due+60,60 do minute(tick) end
+  local clutch=clutch_waves()[1]
+  arrive(clutch.group,due+120)
+  assert(clutch.funded and not a.funded,'a clutch wave is not funded, or its buyer is')
+  waves.dissolve(a,'disabled')
+  local bg=vanilla(5,0,11)
+  local b=gathered(bg,due+200)
+  assert(not b.funded,'a vanilla wave is funded before the clutch joined it')
+  arrive(clutch.group,due+300)
+  arrive(bg,due+320)
+  assert(waves.state().records[b.id] and not waves.state().records[clutch.id] and b.funded,'the wave that took the clutch in is not funded')
+  reset{difficulty='nightmare',evolution=1}
+  local wg=vanilla(5,0,76,'big-biter')
+  local w=gathered(wg,0)
+  w.funded=true
+  arrive(wg,100)
+  local halves=0
+  for _,other in pairs(waves.state().records) do
+    assert(other.funded,'a half of a funded wave is not funded')
+    halves=halves+1
+  end
+  assert(halves==2,'the wave did not split')
+end
+print('PASS a wave with units of a clutch is funded through merge and split')
 
 -- T10 re-review (split-half edge): the half a buyer above 150 slots splits
 -- off in its purchase tick is the buyer; the clutch never meets it.

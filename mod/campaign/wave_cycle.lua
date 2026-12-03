@@ -15,9 +15,12 @@
 --   the tick the cycle asked, so a wave adopted while the answer comes
 --   still meets it.
 -- * The 0.20 pause: while the budget holds to defense (rules.defense_only:
---   the grace period and the rest after player pressure) no clutch is bought
+--   the grace period and the rest after a heavy attack) no clutch is bought
 --   and no ready clutch goes alone (waves.lua); it waits and may go once the
---   pause ends.
+--   pause ends. The attacks of the Director's own units start that rest
+--   (cycle.strikes): a wave that carries units of a clutch is funded, whatever
+--   it merges with or splits into. Waves of native units alone start none,
+--   else a map with many of them would never leave it.
 -- * The clutch: the chosen composition's units (composition.clutch: the
 --   preset's roles at their fielded tiers, by share; the nests' own spawn for
 --   the nests' mix), as many as the main bank pays at their fed-roles prices,
@@ -65,6 +68,7 @@ local bases=require('field.bases')
 local contacts=require('field.contact_map')
 local ordered=require('field.ordered')
 local recruitment=require('field.recruitment')
+local roster=require('campaign.wave_roster')
 local funnel=require('field.funnel')
 local cycle={}
 
@@ -257,7 +261,7 @@ function cycle.on_adopted(s,wave,tick,rules)
     local list=hatched(clutch)
     if #list>0 then
       wave_services().take(wave,list)
-      wave.mix,wave.mix_front=clutch.preset,clutch.front
+      wave.mix,wave.mix_front,wave.funded=clutch.preset,clutch.front,true
     end
   end
 end
@@ -295,9 +299,17 @@ local function form(row,base_id,clutch,list,tick,rules)
   for _,unit in ipairs(list) do group.add_member(unit) end
   local wave=services.register(group,base_id,tick)
   wave.clutch,wave.buyer,wave.mix,wave.mix_front=clutch.bought,clutch.buyer,clutch.preset,clutch.front
+  wave.funded=true
   row.wave=wave.id
   funnel.count('clutch_waves',1)
   services.start(wave,tick,rules)
+end
+
+-- The hit is a Director attack on a player's building: the attacker belongs to
+-- a funded wave.
+function cycle.strikes(unit,target)
+  local wave=roster.of(unit)
+  return wave~=nil and wave.funded==true and contacts.strikes(unit,target)
 end
 
 -- Every 60 ticks, after the brood hatched: a base whose composition is

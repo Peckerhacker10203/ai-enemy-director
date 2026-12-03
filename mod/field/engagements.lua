@@ -201,7 +201,7 @@ end
 
 function engagements.hit(cause,target,damage,remaining)
   local op=engagements.owns_attacker(cause,target)
-  if not op then return false end
+  if not op then return end
   local command=op.group.command
   if op.model and command and command.type==defines.command.attack and command.target==target
     and op.target_id==op.objective_id then
@@ -219,7 +219,6 @@ function engagements.hit(cause,target,damage,remaining)
     battle.note_hit(op,game.tick,remaining)
     if remaining and remaining<=0 then op.lethal_hit=true end
   end
-  return true,op
 end
 
 function engagements.battle_damage(event)
