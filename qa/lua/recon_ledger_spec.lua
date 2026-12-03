@@ -238,12 +238,12 @@ do
   state.booked[5],state.booked[6]=1,1
   -- The empty scout stock reserves the clutch price (ruling R64); one credit lies above it.
   state.recon_credits=2
-  nth[15]{tick=1815}
+  nth[15]{tick=1830}
   assert(state.booked[6]==1 and state.booked[5]==nil and state.recon_booked[5]==1,'live parties were not split by kind')
   assert(offered and offered.front_gate=='all_fronts_committed' and offered.free_recon==1,'the live recon count missed the offer')
   assert(offered.recon_reserve==2,'control did not pass the clutch reserve to the offer')
   trips.missions[7],returning[7]=party(7,'trail'),true
-  nth[15]{tick=1830}
+  nth[15]{tick=1845}
   assert(offered==nil,'an unbooked live scout left a recon slot open')
 
   returning={}
@@ -251,10 +251,10 @@ do
   storage.fed_colonies=nil
   settings.global['fed-reference-mode'].value=true
   state.next_wave=1000000
-  nth[15]{tick=1860}
+  nth[15]{tick=1890}
   assert(fronts_planned==0,'reference play planned a front through a recon slot')
   state.next_wave=0
-  nth[15]{tick=1920}
+  nth[15]{tick=1950}
   assert(fronts_planned==1,'reference play stopped planning open fronts')
 end
 print('PASS recon slots and credits, ungated reconnaissance, escort charges, lower limits, ledger reconciliation and the live split')

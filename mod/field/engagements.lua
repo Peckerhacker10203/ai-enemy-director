@@ -14,6 +14,7 @@ local deadlines=require("field.deadlines")
 local bases=require("field.bases")
 local registry=require("field.nest_registry")
 local ordered=require("field.ordered")
+local work=require("campaign.work_phases")
 -- Every attack is a commanded wave (spec 5.2.12). The operations here are
 -- defenses: a nest's free units against an attacker at the nest.
 local engagements = {}
@@ -267,7 +268,7 @@ local function observe_nest(s,tick,model_missions)
   if not surface or surface.peaceful_mode or surface.no_enemies_mode then return end
   -- Existing maps can already have fully populated nests that never emit a
   -- new spawn event. Look in one generated chunk per second to bootstrap them.
-  if tick%60 == 0 then
+  if work.phase(tick)==1 then
     local c = surface.get_random_chunk()
     if c then
       local x,y = c.x*32,c.y*32
@@ -286,8 +287,7 @@ local function observe_nest(s,tick,model_missions)
     else
       e.targets = {}
     end
-    if model_missions and tick>=(s.next_industry_look or 0) then
-      s.next_industry_look=tick+60
+    if model_missions and work.phase(tick)==1 then
       local entry=s.new_origin and s.nests[s.index[s.new_origin] or 0]
       if entry and not s.last_industry_priority then
         s.new_origin=nil

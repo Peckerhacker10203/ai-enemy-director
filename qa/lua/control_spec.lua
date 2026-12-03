@@ -4,7 +4,8 @@ local handlers, filters, nth, init, configure = {}, {}, {}, nil, nil
 commands={add_command=function() end}
 defines = {events=setmetatable({}, {__index=function(_, k) return k end}),
   entity_status={working=1},
-  command={attack=1,go_to_location=2,wander=3},distraction={none=0}}
+  command={attack=1,go_to_location=2,wander=3},distraction={none=0},
+  group_state={gathering=0,moving=1,attacking_distraction=2,attacking_target=3,finished=4}}
 script = {on_init=function(f) init=f end, on_configuration_changed=function(f) configure=f end,
   on_event=function(e,f,filter)
     for _,name in ipairs(type(e) == 'table' and e or {e}) do handlers[name],filters[name]=f,filter end
@@ -378,11 +379,10 @@ print('PASS commanded waves are answered in their completion event and dissolved
 
 -- The budget's pause reaches the wave layer through the real 15-tick wiring:
 -- a lone Director clutch past its hold deadline holds while the budget holds
--- to defense (the grace period) and goes at the first minute after it.
+-- to defense (the grace period) and goes at the first phase 2 after it.
 do
   local waves=require('campaign.waves')
   defines.command.stop=9
-  defines.group_state={gathering=0,moving=1,attacking_distraction=2,attacking_target=3,finished=4}
   setup()
   local g={unique_id=903,valid=true,members={units[1]},position={x=2,y=0},surface=surface,force=enemy,
     state=1}
@@ -392,11 +392,13 @@ do
   w.phase,w.hold_deadline,w.clutch='holding',0,0
   w.steps={{type='stop',ticks=600,distraction='none'},{type='go_to',destination={x=-90,y=0},radius=8,distraction='none'}}
   waves.advance(w,0)
-  assert(storage.fed_director.grace_until>120)
-  step(120)
+  assert(storage.fed_director.grace_until>90)
+  step(90)
   assert(w.phase=='holding' and g.command.type==defines.command.stop,'a lone clutch went alone in the grace period')
   storage.fed_director.grace_until=game.tick
-  step(180)
+  step(149)
+  assert(w.phase=='holding','the clutch went outside phase 2')
+  step(150)
   assert(w.phase=='dispatched' and g.command.destination.x==-90 and iface.status().waves.cycle.alone==1,
     'the lone clutch did not go after the pause')
   waves.dissolve_all('disabled')
@@ -405,7 +407,7 @@ print('PASS the budget pause holds a lone clutch through the real wiring')
 
 -- A breach reaches the wave layer through the real wiring (5.2.6): the death
 -- event takes player turrets, walls and gates, a turret a wave member kills
--- is queued, and the next minute's field work gives the witness its move.
+-- is queued, and the field work of the next phase 3 gives the witness its move.
 do
   local waves=require('campaign.waves')
   defines.command.attack_area=5
@@ -425,7 +427,9 @@ do
   waves.advance(w,0)
   local gun={unit_number=990,valid=true,type='ammo-turret',name='gun-turret',position={x=20,y=0},surface=surface,force=player.force}
   handlers.on_entity_died{tick=game.tick,entity=gun,cause=units[1]}
-  step(game.tick+60-game.tick%60)
+  step(44)
+  assert(w.phase=='dispatched','the breach was called outside phase 3')
+  step(45)
   assert(w.phase=='breach' and g.command.type==defines.command.attack_area and g.command.destination.x==52,
     'the witness did not take its breach move through the real wiring')
   units[1].commandable.parent_group=nil

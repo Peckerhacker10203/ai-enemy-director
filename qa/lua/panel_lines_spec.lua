@@ -13,7 +13,7 @@ package.preload['mod-gui']=function() return {get_button_flow=function() return 
 package.loaded['campaign.map_rules']={get=function() return snapshot end,can_select_profile=function() return true end,
   advertised_profile=function() return true end}
 table_size=function(t) local n=0 for _ in pairs(t) do n=n+1 end return n end
-defines={entity_status={working=1}}
+defines={entity_status={working=1},group_state={moving=1,attacking_distraction=2,attacking_target=3}}
 
 local director_status
 remote={call=function(name,method)
@@ -102,11 +102,14 @@ assert(not locale['fed-campaign.status']:find('Research',1,true) and not locale[
 -- The line reads the status the wave layer gives.
 do
   local records={}
-  for i,phase in ipairs{'holding','holding','dispatched','breach','staging'} do records[i]={id=i,phase=phase} end
+  for i,phase in ipairs{'holding','holding','dispatched','breach','staging'} do
+    local state=phase=='dispatched' and defines.group_state.attacking_target or defines.group_state.moving
+    records[i]={id=i,phase=phase,group={valid=true,state=state}}
+  end
   storage.fed_waves={records=records,released={small=2,stale=1}}
   director_status.waves=require('campaign.waves').status()
   panel_ui.sync(player,'ready')
-  assert(render(panel.fed_waves_status.caption)=='Waves: 5 commanded, 2 holding, 0 engaged, breaches 1 · released 3',
+  assert(render(panel.fed_waves_status.caption)=='Waves: 5 commanded, 2 holding, 1 engaged, breaches 1 · released 3',
     'wave line of the wave layer: '..render(panel.fed_waves_status.caption))
   storage.fed_waves=nil
 end

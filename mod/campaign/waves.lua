@@ -870,6 +870,12 @@ local function replan(wave,tick)
   if first==wave.step and (old.type~=steps[1].type or old.target_id~=steps[1].target_id) then waves.advance(wave,tick) end
 end
 
+-- The engine's state of a valid group: it attacks its target or what
+-- distracted it.
+local function attacking(group)
+  return group.valid and (group.state==defines.group_state.attacking_target or group.state==defines.group_state.attacking_distraction)
+end
+
 -- A budgeted visit: the members are settled, the wave observes and delivers
 -- (a new turret seen asks a wave on an attack plan to re-plan), and a stale
 -- wave gets its next step or is released.
@@ -888,9 +894,7 @@ local function check(wave,tick)
   -- so a seen fight refreshes this quiet clock. No completed order for
   -- 18,000 ticks makes a wave stale in any state. Only a completion resets
   -- the count, so a wave stale twice in a row had none in between.
-  if g.state==defines.group_state.attacking_target or g.state==defines.group_state.attacking_distraction then
-    wave.fought=tick
-  end
+  if attacking(g) then wave.fought=tick end
   local quiet=math.max(wave.completed,wave.stale_tick or wave.completed)
   if (g.state==defines.group_state.finished and not g.command) or tick-math.max(quiet,wave.fought or quiet)>=STALE
       or tick-quiet>=STALE_CEILING then
@@ -1006,13 +1010,27 @@ end
 -- The field work, every call (each 60 ticks): the breach queue calls its
 -- next entry, and the waves it reaches take their breach orders; then each
 -- chain takes its follow step when 120 ticks have passed since its last.
+-- Returns the work done: the breach entries processed and the follow steps.
 function waves.field(tick,rules)
+  local done={breach=0,follow=0}
   for _,row in ipairs(breach.update(storage.fed_combat,tick,rules)) do to_breach(row.wave,row.order,tick,rules) end
+  -- An entry that calls no wave is processed too.
+  if breach.state().processed==tick then done.breach=1 end
   local s=waves.state()
   for _,id in ipairs(ordered.keys(s.records)) do
     local wave=s.records[id]
-    if wave.support and tick-wave.support.followed>=chain.follow_ticks then chain.follow(s,wave,tick) end
+    if wave.support and tick-wave.support.followed>=chain.follow_ticks then
+      chain.follow(s,wave,tick)
+      done.follow=done.follow+1
+    end
   end
+  return done
+end
+
+-- The wave is in a fight when its group, or its chain's support group,
+-- attacks its target or what distracted it.
+local function fights(wave)
+  return attacking(wave.group) or (wave.support~=nil and attacking(wave.support.group))
 end
 
 function waves.status()
@@ -1022,8 +1040,8 @@ function waves.status()
   for _,wave in pairs(s.records) do
     status.commanded=status.commanded+1
     if wave.phase=='holding' then status.holding=status.holding+1
-    elseif wave.phase=='engaged' then status.engaged=status.engaged+1
-    elseif wave.phase=='breach' then status.breaches=status.breaches+1 end
+    elseif wave.phase=='breach' then status.breaches=status.breaches+1
+    elseif fights(wave) then status.engaged=status.engaged+1 end
   end
   for reason,n in pairs(s.released) do status.released[reason]=n end
   return status
