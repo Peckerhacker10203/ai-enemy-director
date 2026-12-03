@@ -6,9 +6,11 @@
 -- heading; every leg keeps reach + 8 from every turret the wave's members have
 -- seen. The first player building a member sees becomes the wave's target.
 -- Where a leg would end in water the march follows the shore, as the scout
--- does, for at most four detour legs (trail.plan_leg). The trip ends home when
--- the trail stops gaining, when no leg leads on past water, ungenerated chunks
--- or a defended line, after twelve legs, or at the mission deadline. The wave
+-- does, for at most four detour legs (trail.plan_leg). The march ends when the
+-- trail stops gaining, when no leg leads on past water, ungenerated chunks or a
+-- defended line, after twelve legs, or at the mission deadline. Then the wave
+-- attacks the weakest turret its members saw that still stands (ruling N-1):
+-- behind a line of turrets lies the factory. Without one it turns home. It
 -- files no note of the water that ended its march, as a scout's report does:
 -- its members note the water they see (wave_notes).
 --
@@ -21,18 +23,30 @@ local bases=require('field.bases')
 local units=require('campaign.brood_units')
 local notes=require('campaign.wave_notes')
 local targets=require('campaign.wave_targets')
+local order=require('campaign.target_order')
 local wave_trail={leg=32}
 
 local function length(unit) return math.min(wave_trail.leg,units.sight(unit)) end
 
+local function at(position,card)
+  return {target={kind='trail',card=card,sector=contacts.sector(position),goal={x=position.x,y=position.y}}}
+end
+
+-- The end of the march: {target=} for the weakest turret the wave's members
+-- saw, else {home=true}.
+local function ending(s,wave,tick)
+  local turret=order.weakest(s,wave,tick)
+  return turret and at(turret.position) or {home=true}
+end
+
 -- Starts the march and returns its first step: {position=} for the first leg,
--- or {home=true} when no ground around the wave leads anywhere.
-function wave_trail.begin(wave,tick)
+-- or the march's end when no ground around the wave leads anywhere.
+function wave_trail.begin(s,wave,tick)
   local unit=notes.observer(wave)
   if not unit then return {home=true} end
   local march={}
   local start=trail.begin({scout=unit,spec={kind='trail'},field_notes=march},nil,tick,length(unit))
-  if not start.position then return {home=true} end
+  if not start.position then return ending(s,wave,tick) end
   march.deadline=deadlines.at(trail.route,deadlines.pace(wave.group.members),tick)
   wave.march=march
   return start
@@ -40,7 +54,7 @@ end
 
 -- The march's next step after a leg: {target=} for the best card the wave's
 -- notes hold, or, when a delivery already handed its cards to the base, the
--- base's first candidate; {home=true} when the trail ends; else {position=}
+-- base's first candidate; the march's end when the trail ends; else {position=}
 -- of the next leg. A card that may be a decoy (contacts.lured) comes after
 -- the base's first candidate, unless that one may be a decoy too. A wave its
 -- poll visit scanned in this tick is not scanned again.
@@ -55,18 +69,17 @@ function wave_trail.step(s,wave,tick)
   end
   local witnessed=(not card or decoy) and targets.candidates(s,wave.base,tick,wave.slots)[1]
   if witnessed and not (card and witnessed.lured) then return {target=witnessed} end
-  if card then
-    return {target={kind='trail',card=card,sector=contacts.sector(card.position),goal={x=card.position.x,y=card.position.y}}}
-  end
+  if card then return at(card.position,card) end
   local unit=notes.observer(wave)
-  if not unit or tick>=march.deadline then return {home=true} end
+  if not unit then return {home=true} end
+  if tick>=march.deadline then return ending(s,wave,tick) end
   local seen={}
   for _,d in ipairs(own.defenses) do
     if not d.destroyed then seen[#seen+1]=d end
   end
   trail.sight(march,seen)
   local p=trail.plan_leg(march,unit,length(unit))
-  if not p then return {home=true} end
+  if not p then return ending(s,wave,tick) end
   return {position=p}
 end
 

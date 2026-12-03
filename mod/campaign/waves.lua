@@ -409,7 +409,8 @@ end
 local function own_staging(wave,target,tick)
   local tried,taken=0,{}
   local function try(t)
-    tried,taken[t.card.id],wave.target=tried+1,true,t
+    if t.card then taken[t.card.id]=true end
+    tried,wave.target=tried+1,t
     local corridor=orders.approach(storage.fed_combat,wave)
     return corridor and corridor.staging
   end
@@ -525,7 +526,7 @@ on_target=function(wave,tick)
   if turn=='turned' then stage(wave,wave.target,tick,rules_now(tick))
   else
     wave.target={kind='trail'}
-    march(wave,wave_trail.begin(wave,tick),tick)
+    march(wave,wave_trail.begin(storage.fed_combat,wave,tick),tick)
   end
   return false
 end
@@ -541,7 +542,7 @@ local function start(wave,tick,rules)
   end
   if target.kind~='trail' then return stage(wave,target,tick,rules) end
   wave.target=target
-  march(wave,wave_trail.begin(wave,tick),tick)
+  march(wave,wave_trail.begin(storage.fed_combat,wave,tick),tick)
 end
 
 -- At the staging point (5.2.9, 5.2.14 point 7): a wave whose card left the

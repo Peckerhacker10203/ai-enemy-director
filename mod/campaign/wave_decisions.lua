@@ -15,8 +15,8 @@
 -- * A question is asked only with at least two options; a subject whose
 --   question is not asked takes its default.
 -- * Waves: every wave of a base that reaches the staging point of a
---   witnessed target (a sector target, or a card its pollution trail
---   found) waits for its one wave question. Waiting waves are asked as
+--   witnessed target (a sector target, or what its pollution trail found, a
+--   card or a turret) waits for its one wave question. Waiting waves are asked as
 --   places free up, by slots x witnessed value (the purpose rank of the
 --   target card; 1 for a trail wave), ties by unique_id. The menu: go at
 --   the default target (the default; an outpost is named so), go at one
@@ -264,7 +264,8 @@ local function wave_options(s,wave,tick)
     end
   end
   if #options>1 then
-    options[1].label=attack(s,wave,targets.outpost(base.book,own.card,tick) and 'outpost' or 'sector',own.sector,tick)
+    local outpost=own.card and targets.outpost(base.book,own.card,tick)
+    options[1].label=attack(s,wave,outpost and 'outpost' or 'sector',own.sector,tick)
   end
   return options,options[1].id
 end
@@ -576,7 +577,7 @@ function decisions.at_staging(s,wave,tick,least,resting)
   local steps=orders.plan_default(s,wave,tick)
   if not steps then return {staged=false} end
   orders.hold(wave,steps)
-  local witnessed=aim.kind=='sector' or (aim.kind=='trail' and aim.card~=nil)
+  local witnessed=aim.kind=='sector' or (aim.kind=='trail' and aim.goal~=nil)
   if wave.base and witnessed then
     local q=root.waves[wave.id] or {queued=true}
     root.waves[wave.id]=q

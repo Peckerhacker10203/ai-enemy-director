@@ -447,6 +447,106 @@ do
 end
 print('PASS a march takes a building near a lure only when its base has nothing better')
 
+-- A march that ends with turrets in its notes attacks the weakest of them
+-- (ruling N-1): the shortest time to kill, its health as seen, ties to the
+-- lower unit number. It stages for it like for any target. Its notes alone
+-- hold them, and one that fell no longer counts.
+do
+  prototypes.entity['gun-turret']={name='gun-turret',type='ammo-turret',get_max_health=function() return 400 end,
+    attack_parameters={cooldown=6,range=18,ammo_type={action={{action_delivery={{type='instant',
+      target_effects={{type='damage',damage={amount=5,type='physical'}}}}}}}}}}
+  local function marching(x,y)
+    reset_book({})
+    pollution=rising
+    local g=vanilla(x,y,3,36)
+    for _,u in ipairs(g.members) do
+      u.name='medium-biter'
+      u.prototype.attack_parameters={cooldown=35,ammo_type={action={{action_delivery={{type='instant',
+        target_effects={{type='damage',damage={amount=15,type='physical'}}}}}}}}}
+    end
+    local wave=gathered(g,10)
+    assert(wave.march,'the wave does not march')
+    return wave,g
+  end
+  for _,how in ipairs{'deadline','no leg'} do
+    local wave,g=marching(6,0)
+    local first,weak=place_gun(50,22),place_gun(52,-22)
+    weak.health=40
+    -- The turrets leave no leg between them that keeps reach + 8.
+    arrive(g,how=='deadline' and wave.march.deadline or 100)
+    local c=g.command
+    assert(wave.phase=='staging' and not wave.march and c.type==defines.command.go_to_location,how..': the wave did not stage')
+    assert(wave.target.kind=='trail' and not wave.target.card and wave.target.goal.x==52 and wave.target.goal.y==-22
+      and wave.target.sector==contacts.sector(weak.position),how..': the weakest turret is not the target')
+    for _,d in ipairs(wave.notes.defenses) do
+      assert(dist(c.destination,d.position)>=d.reach+12,how..': the wave stages under a turret')
+    end
+    -- It suppresses what covers its way and strikes at the turret's place.
+    arrive(g,3000)
+    waves.decide(3700,rules())
+    local strike
+    for _,step in ipairs(wave.steps) do
+      for _,row in ipairs(step.commands or {step}) do
+        if row.type=='attack_area' then strike=strike or row end
+      end
+    end
+    assert(wave.phase=='dispatched' and strike.destination.x==52 and strike.destination.y==-22,how..': the wave did not attack the turret')
+    first.valid,weak.valid=false,false
+    waves.dissolve_all('disabled')
+  end
+  -- A turret the wave saw fall is none to attack.
+  local wave,g=marching(6,0)
+  local fallen=place_gun(38,32)
+  arrive(g,100)
+  assert(#wave.notes.defenses==1)
+  wave.notes.defenses[1].destroyed=120
+  fallen.valid=false
+  arrive(g,wave.march.deadline)
+  assert(wave.phase=='home','a wave attacked a turret it saw fall')
+  waves.dissolve_all('disabled')
+  -- Nor is one only its base knows: the march found nothing there.
+  wave,g=marching(6,0)
+  arrive(g,100)
+  base.book.defenses={gun(1,0,200)}
+  arrive(g,wave.march.deadline)
+  assert(wave.phase=='home','a wave attacked a turret its members never saw')
+  waves.dissolve_all('disabled')
+  -- A wave whose card left the book and that finds no first leg of a march.
+  reset_book({card(1,0,100,0)})
+  g=vanilla(6,0,3,36)
+  wave=gathered(g,10)
+  fallen=place_gun(20,110)
+  base.book.cards={}
+  move(g,{x=0,y=90})
+  waves.poll(150,{})
+  water=function(p) return dist(p,g.position)>2 end
+  arrive(g,200)
+  assert(wave.phase=='staging' and wave.target.goal.x==20 and wave.target.goal.y==110,
+    'a wave that could not start its march did not attack the turret it saw')
+  water=function() return false end
+  fallen.valid=false
+  waves.dissolve_all('disabled')
+  -- A building comes first.
+  wave,g=marching(6,0)
+  local turret=place_gun(50,22)
+  local factory=f.entity('assembling-machine','assembling-machine-1',60,0,f.player)
+  factory.prototype={is_building=true}
+  arrive(g,wave.march.deadline)
+  assert(wave.target.card and wave.target.card.id==factory.unit_number,'a turret went before a building')
+  factory.valid,turret.valid=false,false
+  waves.dissolve_all('disabled')
+  -- Without a base there is no line to stage on: the wave attacks at once.
+  wave,g=marching(400,0)
+  turret=place_gun(440,20)
+  arrive(g,wave.march.deadline)
+  local c=g.command
+  assert(not wave.base and c.type==defines.command.attack_area and c.destination.x==440 and c.destination.y==20,
+    'a wave without a base did not attack the turret it saw')
+  turret.valid=false
+  waves.dissolve_all('disabled')
+end
+print('PASS a march that ends at seen turrets attacks the weakest of them')
+
 -- No gain: two legs without rising pollution end the trail and the wave walks
 -- home. Twelve legs are the most a march walks out, and the mission deadline
 -- ends it too.

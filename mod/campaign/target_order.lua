@@ -485,17 +485,12 @@ function order.seen(s,wave)
   return list
 end
 
--- Point 4: what suppressing the set on the corridor costs and gains. A
--- focused wave kills the set one by one, each turret firing until it dies;
--- an unfocused one (a direct strike) kills it in the same time, but every
--- turret of the set fires until the whole set is dead. The objective is
--- the corridor's (a peripheral strike's card), else the wave target's card.
-function order.estimate(s,wave,corridor,set,tick,unfocused)
+-- The ticks the wave needs to kill each turret of the set by its id, none for
+-- one that repair keeps up: its health as seen over the members' damage less
+-- the repair observed. Second whether it can kill them all.
+local function times_to_kill(s,wave,members,set)
   local base=bases.get(s,wave.base)
   local book,own=base and base.book or {},wave.notes or {}
-  local seen=order.seen(s,wave)
-  local members=roster.units(wave)
-  local protection=corridor.protection or {}
   local attacks_of=attacks(members)
   local ttk,killable={},true
   for _,t in ipairs(set) do
@@ -507,6 +502,13 @@ function order.estimate(s,wave,corridor,set,tick,unfocused)
       if dps>repair then ttk[t.id]=math.ceil(health(t,proto,members)/(dps-repair)*60) else killable=false end
     else ttk[t.id]=0 end
   end
+  return ttk,killable
+end
+
+-- The turrets in focus order (point 5): the shortest time to kill first, one
+-- the wave cannot kill last, ties to the higher protection value, then the
+-- lower unit number.
+local function in_focus_order(set,ttk,protection)
   local focus={}
   for i,t in ipairs(set) do focus[i]=t end
   table.sort(focus,function(a,b)
@@ -517,7 +519,23 @@ function order.estimate(s,wave,corridor,set,tick,unfocused)
     if pa~=pb then return pa>pb end
     return a.id<b.id
   end)
-  for i,t in ipairs(focus) do focus[i]=t.id end
+  return focus
+end
+
+-- Point 4: what suppressing the set on the corridor costs and gains. A
+-- focused wave kills the set one by one, each turret firing until it dies;
+-- an unfocused one (a direct strike) kills it in the same time, but every
+-- turret of the set fires until the whole set is dead. The objective is
+-- the corridor's (a peripheral strike's card), else the wave target's card.
+function order.estimate(s,wave,corridor,set,tick,unfocused)
+  local base=bases.get(s,wave.base)
+  local book=base and base.book or {}
+  local seen=order.seen(s,wave)
+  local members=roster.units(wave)
+  local protection=corridor.protection or {}
+  local ttk,killable=times_to_kill(s,wave,members,set)
+  local focus={}
+  for i,t in ipairs(in_focus_order(set,ttk,protection)) do focus[i]=t.id end
   local hopeless={ttk=ttk,focus=focus,killable=false,win=0,band='low',destroyed_value=0}
   if not killable then return hopeless end
   local dies,killing={},0
@@ -604,6 +622,20 @@ local function through(list,n,anchor,p,goal,seen)
   local path={point(anchor),from.staging,point(p),point(goal)}
   return {kind='weak',section=section(p),staging=from.staging,
     weak_point={position=point(p),radius=order.through_radius(p,seen)},path=path,exposure=trail.exposure(seen,path)}
+end
+
+-- The weakest turret the wave's own members saw that it still counts as
+-- standing: the first in focus order. nil without one.
+function order.weakest(s,wave,tick)
+  local own,set={},{}
+  for _,d in ipairs(wave.notes and wave.notes.defenses or {}) do own[d.id]=true end
+  for _,t in ipairs(order.seen(s,wave)) do
+    if own[t.id] then set[#set+1]=t end
+  end
+  if not set[1] then return end
+  local base=bases.get(s,wave.base)
+  local ttk=times_to_kill(s,wave,roster.units(wave),set)
+  return in_focus_order(set,ttk,order.protection(set,base and current(base.book,tick) or {},{}))[1]
 end
 
 local function plan(s,wave,tick)
