@@ -23,11 +23,12 @@
 --   order below; the list itself comes most covered samples first, ties to
 --   the higher protection value, then the lower unit number.
 -- * Wave damage (point 4). Each member, a chain's support group included
---   (wave_roster), deals its prototype's attack per cooldown: the damage of its attack's instant effects and projectiles
---   times the damage modifier. A spitter of fed-roles (units.role ranged)
---   spits a stream, whose damage the runtime does not expose: its damage is
---   its damage modifier as acid, as the role table defines it. A unit of
---   another mod counts what its prototype exposes, and nothing more.
+--   (wave_roster), deals its prototype's attack per cooldown: the damage of
+--   its attack's instant effects and projectiles times the damage modifier.
+--   A spitter of fed-roles (units.role ranged) spits a stream, whose damage
+--   the runtime does not expose: its damage is its damage modifier as acid,
+--   as the role table defines it. A unit of another mod counts what its
+--   prototype exposes, and nothing more.
 --   Against a turret each hit counts (damage - decrease) x (1 - percent)
 --   of the turret prototype's resistance to its type, at least 0; a
 --   prototype without one resists nothing.
