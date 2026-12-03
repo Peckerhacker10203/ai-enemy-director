@@ -833,6 +833,8 @@ do
   local gap=math.sqrt((stand.x-100)^2+(stand.y-4)^2)
   assert(gap>=26-0.01 and stand.x<110,'the search walks into the seen turret\'s reach + 8: '..stand.x..','..stand.y)
   assert(math.abs(stand.y)<1e-6 and gap<26.6,'the stand-off is not the farthest clear point on the line: '..gap)
+  -- Its time covers the way to the goal: the turret may turn out to be gone.
+  equal(op.deadline,missions.deadline(220,deadlines.pace(op.group.members),4000),'the deadline of a search that stands off')
   -- At the stand-off the scout sees the goal 36 tiles away and turns home with it.
   op.group.position,u.position=point(stand.x,stand.y),point(stand.x,stand.y)
   missions.update(w.s,4600,w.rules)

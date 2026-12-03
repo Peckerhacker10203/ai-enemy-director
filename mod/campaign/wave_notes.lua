@@ -15,6 +15,8 @@
 --     scanned=tick}               -- the last scan (one scan per tick)
 --   book.defenses[i].destroyed = tick  -- a survivor saw the turret gone;
 --                                      -- a later sighting replaces the record
+--   book.defenses[i].unconfirmed = tick -- a scout saw its spot empty; a later
+--                                      -- sighting replaces the record
 --   book.breaches = {{position, tick, type}}, newest first, at most 16
 --   book.repair = {[class]={rate, tick}}  -- health per second regained by
 --                                         -- attacked defenses; Task 19 reads
@@ -120,16 +122,6 @@ local function copy(t)
   return c
 end
 
--- A survivor saw the turret gone: the book's sighting of it, unless a newer
--- one replaced it, is marked destroyed at that tick.
-local function file_destroyed(book,d)
-  for _,entry in ipairs(book.defenses) do
-    if entry.id==d.id then
-      if entry.seen<=d.destroyed then entry.destroyed=d.destroyed end
-      return
-    end
-  end
-end
 
 -- Something the base has not been told yet.
 local function pending(own)
@@ -150,7 +142,7 @@ function notes.deliver(s,wave,tick)
   for i,d in ipairs(own.defenses) do filed[i]=copy(d) end
   intel.file_sightings(s,nest,own.cards,filed,tick)
   for _,d in ipairs(own.defenses) do
-    if d.destroyed then file_destroyed(book,d) end
+    if d.destroyed then intel.mark_gone(book,d.id,'destroyed',d.destroyed) end
   end
   book.breaches=book.breaches or {}
   for i=#own.breaches,1,-1 do

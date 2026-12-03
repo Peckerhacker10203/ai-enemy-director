@@ -235,6 +235,7 @@ do
   assert(result.outcome=="success","The scout did not deliver its probe")
   local book=bases.book(s,n)
   assert(book.weak_points[1] and book.weak_points[1].span>=24,"The weak point did not reach the notebook")
+  assert(near(book.weak_points[1].far,point(1)),"The weak point does not say which side lies beyond it")
   assert(book.cards[1].id==behind.unit_number and book.cards[1].weak_point and near(book.cards[1].weak_point.position,w.position),
     "The assembler behind the gap was not delivered as seen through the weak point")
 

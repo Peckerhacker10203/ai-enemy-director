@@ -153,10 +153,10 @@ local function release(op,tick)
 end
 
 -- The deadline covers the planned walk in straight legs: from the given
--- point out through the departure, then home.
-local function schedule(op,from,departure,tick)
+-- point out to the goal, then home.
+local function schedule(op,from,goal,tick)
   local path={from}
-  if departure then path[#path+1]=departure end
+  if goal then path[#path+1]=goal end
   path[#path+1]=op.origin
   op.deadline=missions.deadline(deadlines.length(path),deadlines.pace(op.group.members),tick)
 end
@@ -242,9 +242,11 @@ function missions.launch(s,spec,rules,tick)
     op.leave_after,op.first_leg=tick+180,departure
     walk(op,op.origin)
   else walk(op,departure) end
-  -- A trail plans its whole route: twelve legs out and the trail back.
+  -- A trail plans its whole route: twelve legs out and the trail back. Any
+  -- other party plans the way to its goal, also when it stands off from it: a
+  -- turret its base told it of may be gone (spec 5.7.2).
   if kinds.follows_trail(spec.kind) then op.deadline=missions.deadline(trail.route,deadlines.pace(group.members),tick)
-  else schedule(op,op.origin,departure,tick) end
+  else schedule(op,op.origin,spec.position,tick) end
   s.missions[op.id]=op
   return op.id,count
 end
