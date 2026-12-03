@@ -242,15 +242,3 @@ assert(battle.update_rescue(main,2045),"remote virtual formation counted as home
 party.group.position.x=main.origin.x+8
 assert(not battle.update_rescue(main,2060) and main.battle.rescue_result.returned==2)
 print('PASS observed combat actions, actual paid reserve, retreat, wound escort and costs')
-do
-  storage={}
-  local trial=require('campaign.brood_trials')
-  local op=operation(entity(9301,'radar',21))
-  op.trial={sector='nauvis/0,0',front='G0L0F1W0'}
-  local flame=entity(9302,'fluid-turret',12)
-  flame.name='flamethrower-turret'
-  battle.damage(op,{entity=op.scout,final_health=90,tick=320,damage_type={name='fire'}})
-  assert(not trial.effects(op.trial.sector,op.trial.front,320).area,'source-free damage cannot teach a maneuver')
-  battle.damage(op,{entity=op.scout,cause=flame,final_health=90,tick=321,damage_type={name='fire'}})
-  assert(trial.effects(op.trial.sector,op.trial.front,321).area,'witnessed base flamethrower teaches area exposure')
-end

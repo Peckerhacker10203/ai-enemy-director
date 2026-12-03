@@ -31,14 +31,14 @@ local b=rules.describe({boblibrary='2.1.0',bobwarfare='2.1.0',base='2.0.77'},{['
 assert(a.signature==b.signature)
 local changed=rules.describe(active,{['bobmods-warfare-robotupdate']={value=false}})
 assert(changed.signature~=a.signature)
-local trial={}; local op={trial=trial}
+local op={trial={front='example'}}
 storage={fed_generation=5,fed_director={credits=91,booked={[42]=60}},
   fed_combat={operations={[42]=op},nests={},missions={},proposed={1}},fed_brood_trials={fronts={}},
   fed_brood={research=9},fed_link={outbox={{sector='old'}},pending={}},fed_compatibility=a}
 assert(not rules.install(b))
 assert(rules.install(changed))
 assert(storage.fed_director.credits==91 and storage.fed_director.booked[42]==60 and storage.fed_brood.research==9)
-assert(trial.uncertain and op.legacy_profile==a.signature and not storage.fed_combat.proposed)
+assert(op.legacy_profile==a.signature and not storage.fed_combat.proposed)
 assert(storage.fed_generation==6 and not storage.fed_brood_trials and storage.fed_link.outbox[1].sector=='old')
 local one=rules.memory_sector('nauvis/2,4','first'); local two=rules.memory_sector('nauvis/2,4','second')
 assert(one~=two and one~=rules.memory_sector('nauvis/2,4','first',a.signature) and #one<=96)
@@ -59,9 +59,7 @@ local trip={id=52,spec={kind='scout',payload=gone,front=plasma},sector=colony.se
 prototypes={entity={radar={}}}
 storage.fed_colonies={sites={},claims={},protected={},missions={[51]=colony}}
 storage.fed_combat.missions[52]=trip
-op.battle={last_effect={kind='line'},field_effects={line={direct=true}},blocked_hit={tick=15}}
-op.battle.opening_hit={seen=23}
-trial.effects={line=true}
+op.battle={last_effect={kind='line'},field_effects={line={direct=true}},source_class='gun',turret_seen=true}
 assert(rules.install(a))
 assert(#book.cards==1 and radar.id==12 and radar.seen==23 and radar.position.x==55 and not radar.front,
   'dated radar stays but its removed plasma cover must be scouted again')
@@ -69,13 +67,13 @@ assert(not book.routes and not book.approved and not trip.field_notes.approach)
 assert(not book.weak_points and #book.defenses==0 and #book.lost_routes==1,
   'a weapons change kept reach-based weak points or defense sightings, or dropped lost routes')
 assert(book.danger and not book.danger.turret_seen and not book.danger.source_class,'a weapons change kept a shooter identity')
-assert(not book.opening and not op.battle.opening_hit and not storage.fed_combat.origin_reports)
+assert(not book.opening and not storage.fed_combat.origin_reports)
 local carried=trip.field_notes.cards
 assert(#carried==1 and carried[1].id==21 and not carried[1].front and not carried[1].risk and not carried[1].guns
   and not trip.spec.payload and trip.spec.front=='unknown',
   'a returning scout or a relay cannot republish the old weapon layout')
 assert(colony.legacy_profile==changed.signature and trip.legacy_profile==changed.signature,'all active missions retain their own ruleset')
-assert(not op.battle.field_effects and not op.battle.last_effect and not op.battle.blocked_hit and not trial.effects)
+assert(not op.battle.source_class and not op.battle.turret_seen)
 local notes={}
 package.loaded['inference.map_session']={cancel=function() end,record=function(...) notes[#notes+1]={...} end}
 require('field.missions').suspend(storage.fed_combat,50)
@@ -86,10 +84,10 @@ local surface={name='nauvis'}
 local enemy={get_friend=function() return false end,get_cease_fire=function() return false end}
 local player={};game={forces={enemy=enemy,neutral={}}};script.active_mods['space-age']='2.0.77'
 op.model=true;op.nest={name='biter-spawner',valid=true,force=enemy,surface=surface,position={x=0,y=0}}
-trial.front,trial.sector='example','nauvis/1,1'
 local unit={valid=true,health=10,force=enemy,surface=surface,position={x=1,y=0},prototype={vision_distance=30}}
 local gun={name='railgun-turret',type='ammo-turret',valid=true,destructible=true,health=25,
   force=player,surface=surface,position={x=3,y=0}}
 local battle=require('field.battle')
 battle.damage(op,{entity=unit,cause=gun,tick=51})
-assert(not storage.fed_brood_observations,'fresh or returning evidence from a pre-migration cohort cannot repopulate current memory')
+assert(op.battle.source_class=='railgun' and not storage.fed_brood_observations,
+  'a defense saved with a trial does not fight on, or fills the retired trial memory')

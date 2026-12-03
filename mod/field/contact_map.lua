@@ -93,9 +93,6 @@ local cover_code={G=1,L=2,F=3,W=4}
 -- fire a walking unit meets, so vanilla artillery covers nothing.
 local in_fire_arc=weapons.covers
 local cardinal={'N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'}
-function observations.has(front,class)
-  return type(front)=='string' and front:find('|'..class..'=',1,true)~=nil
-end
 function observations.brief(front)
   if not front or front=='unknown' then return 'unknown defenses' end
   local parts={}
@@ -111,15 +108,6 @@ function observations.brief(front)
   return detail..'Cover MG/laser/flame/wall '..table.concat({g or '?',l or '?',f or '?',w or '?'},'/')..
     (water and ('. Water samples '..water..'/3') or '')..(front:sub(-1)=='+' and ' (partial)' or '')..
     '. Firing/loading unknown.'
-end
-
--- Route samples change with the observer's direction of travel. A scout
--- approaching a reported plant can still identify the defenses at the plant.
-function observations.same_destination(a,b)
-  if a==b then return true end
-  if not a or not b then return false end
-  local function destination(front) return (front:gsub('T%d+',''):gsub('R%x+','')) end
-  return destination(a)==destination(b)
 end
 
 function observations.front_key(observer,target,visible)

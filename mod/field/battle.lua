@@ -1,7 +1,5 @@
 local observations = require("field.contact_map")
 local weapons=require('compat.weapons')
-local trials=require('campaign.brood_trials')
-local losses=require('field.loss_observations')
 local groups = require("field.recruitment")
 local flow=require('field.recruitment_flow')
 local arrival=require('field.arrival')
@@ -36,29 +34,6 @@ local function home(op,phase,label)
   if observations.is_nest(op.nest) and op.nest.active then return option(phase,label,nil,arrival.home(op)) end
 end
 
--- Knowledge on a distant front stays with the witnesses. A nearby nest can
--- receive its own direct observation. Keys are limited to the known kinds of
--- evidence.
-local function evidence(op,kind,tick,witness,position)
-  local b=state(op)
-  b.last_effect={kind=kind,seen=tick}
-  if op.legacy_profile then return end
-  local trial=op.trial
-  if not trial or not trial.front or trial.front=='unknown' or trial.front:find('+',1,true) then return end
-  b.field_effects=b.field_effects or {}
-  local old=b.field_effects[kind]
-  if old and tick-old.seen<60 then return end
-  local nest=op.nest
-  local direct=observations.is_nest(nest) and nest.surface==witness.surface and
-    distance(nest.position,witness.position)<=36^2 and distance(nest.position,position)<=36^2
-  b.field_effects[kind]={seen=tick,bearer=witness,direct=direct}
-  if direct then
-    trial.effects=trial.effects or {}
-    trial.effects[kind]=true
-    if trials.note then trials.note(trial.sector,trial.front,kind,tick) end
-  end
-end
-
 function battle.damage(op,event)
   if not op.model then return end
   local b=state(op)
@@ -73,28 +48,6 @@ function battle.damage(op,event)
           (not op.recruits or op.recruits[u.unit_number]) and visible(u,unit) then witness=u break end
     end
     if not witness then return end
-  end
-  local damage_type=event.damage_type and event.damage_type.name
-  local source=event.force or (event.cause and event.cause.valid and event.cause.force)
-  if op.trial and op.recruits and op.recruits[unit.unit_number] and damage_type and source and
-      source~=unit.force and source~=game.forces.neutral and not unit.force.get_friend(source) and
-      not unit.force.get_cease_fire(source) and (event.final_damage_amount or 0)>0 and trials.learning() then
-    local scout=op.scout
-    local reporter=witness
-    if scout and scout.valid and (scout.health or 0)>0 and scout.force==unit.force and
-        op.recruits[scout.unit_number] and scout.commandable and scout.commandable.parent_group==group and
-        visible(scout,unit) and (scout~=unit or not dead) then reporter=scout end
-    local mixed,clustered=losses.observe(b,reporter.unit_number,unit.unit_number,unit.position,event.tick,
-      damage_type,event.final_damage_amount,unit.max_health,dead)
-    -- A loss on the way to a distant objective, or after visible rebuilding,
-    -- cannot teach a lesson about the original destination's layout.
-    if (mixed or clustered) and visible(reporter,op.objective) then
-      local current=observations.front_key(reporter,op.objective)
-      if observations.same_destination(current,op.trial.front) then
-        if mixed then evidence(op,'mixed_finish',event.tick,reporter,unit.position) end
-        if clustered then evidence(op,'clustered_losses',event.tick,reporter,unit.position) end
-      end
-    end
   end
   b.last_hurt=event.tick
   b.danger_at={x=unit.position.x,y=unit.position.y}
@@ -112,8 +65,6 @@ function battle.damage(op,event)
     b.shot_tick=event.tick
     b.turret_seen=p.stationary
     b.source_class,b.source_name=p.class,cause.name
-    if p.effect=='line' then evidence(op,'line',event.tick,witness,cause.position)
-    elseif p.class=='flame' and b.damage_kind=='fire' then evidence(op,'area',event.tick,witness,cause.position) end
   end
 end
 
@@ -142,7 +93,6 @@ local function stats(op,scout,tick)
     if b.last_health and health and health>b.last_health and op.hits>0 then
       b.repairs=b.repairs+1
       b.repaired=(b.repaired or 0)+health-b.last_health
-      if op.objective.type=='wall' or op.objective.type=='gate' then evidence(op,'repair',tick,scout,op.objective.position) end
     end
     b.last_health,b.observed_tick=health,tick
   else

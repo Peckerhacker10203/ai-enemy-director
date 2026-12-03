@@ -15,53 +15,13 @@
 --                   the front since the last success there; any success at
 --                   the front ends every run.
 -- The outcomes and runs are the composition rule and are kept whether or not
--- past experience is enabled. Field effects (note, effects) are kept apart in
--- storage.fed_brood_observations, per sector and observed defense layout,
--- and only with past experience enabled.
+-- past experience is enabled.
 local trials={}
 local MAX_FRONTS,BASE_FRONTS,MAX_REPORTS,LIFETIME=64,16,16,36000
 local OUTCOMES={success=true,failure=true}
 
-function trials.learning()
-  local setting=settings and settings.global and settings.global["fed-experience"]
-  return not setting or setting.value==true
-end
-
-local function key(sector,front)
-  if type(sector)=="string" and #sector>0 and #sector<=80 and
-      type(front)=="string" and #front>0 and #front<=512 then return sector.."\n"..front end
-end
-
 local function integer(n)
   return type(n)=="number" and n>=0 and n<math.huge and n%1==0
-end
-
-local effect_names={line=true,area=true,repair=true,mixed_finish=true,clustered_losses=true}
-function trials.note(sector,front,kind,tick)
-  local k=key(sector,front)
-  if not k or front=="unknown" or front:find("+",1,true) or not effect_names[kind] or
-      not integer(tick) or not trials.learning() then return end
-  local memory=storage.fed_brood_observations
-  if not memory then memory={fronts={},order={}};storage.fed_brood_observations=memory end
-  local row=memory.fronts[k]
-  if not row then
-    if #memory.order>=MAX_FRONTS then memory.fronts[table.remove(memory.order,1)]=nil end
-    row={};memory.fronts[k]=row;memory.order[#memory.order+1]=k
-  end
-  row[kind]=tick
-end
-
-function trials.effects(sector,front,tick)
-  local k=key(sector,front)
-  local memory=storage and storage.fed_brood_observations
-  local row=k and memory and memory.fronts[k]
-  local result={}
-  if row and trials.learning() then
-    for kind,seen in pairs(row) do
-      if seen<=tick and tick-seen<=LIFETIME then result[kind]=true end
-    end
-  end
-  return result
 end
 
 local function front_key(base,sector)

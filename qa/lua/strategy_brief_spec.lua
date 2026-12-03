@@ -15,18 +15,7 @@ assert(#brief.for_nest(history,25000,true)==0)
 local untouched=history.routes[1].seen
 brief.for_nest(history,1100,true)
 assert(history.routes[1].seen==untouched)
-local first={kind='defend',target={valid=true,name='radar',max_health=250,health=250,position={x=1,y=2}},front='G1L0F0W0'}
 storage={}
-assert(not brief.for_target(first,600,true),'a target without witnessed effects has a loss pattern')
-require('campaign.brood_trials').note('nauvis/0,0',first.front,'clustered_losses',500)
-local note=assert(brief.for_target(first,600,true))
-assert(note:find('Test spacing'),note)
-assert(not brief.for_target(first,600,false),'a world without past experience has a loss pattern')
--- Every attack is a commanded wave (spec 5.2.12): a dated report is no
--- option's target, so it brings no evidence.
-local card={name='radar',position=first.target.position,health=250,max_health=250,seen=500}
-assert(not brief.for_target({front=first.front,report=card},650,true),'a dated report brought research evidence')
-assert(not brief.for_target({front='G0L0F0W0',target=first.target},600,true),'another defense layout inherited the loss pattern')
 print('PASS bounded strategic evidence, local counterexample and expiry')
 
 do

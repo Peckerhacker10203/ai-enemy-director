@@ -13,8 +13,6 @@ do
   gun.valid=false
   local bare=contacts.front_key(n,goal)
   assert(bare~=guarded and guarded~=moved and bare~=moved,'approach-only weapon did not distinguish trial layouts')
-  assert(contacts.same_destination(guarded,bare) and contacts.same_destination(moved,bare),
-    'a change of observer angle changed the identity of the destination')
   gun.position,gun.valid={x=4,y=0},true
   assert(contacts.front_key(n,goal)==guarded,'restored approach lost its comparable trial key')
   local _,risk,guns,approach_guns=contacts.front_key(n,goal)

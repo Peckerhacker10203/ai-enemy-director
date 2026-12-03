@@ -1,4 +1,3 @@
-local trials=require('campaign.brood_trials')
 local contacts=require('field.contact_map')
 local industry=require('field.industry_survey')
 local compatibility=require('compat.rules')
@@ -47,20 +46,6 @@ function brief.fronts(candidates)
     if v.nest then labels[v.id]=names[key_of(v)] end
   end
   return #keys>0 and keys or nil,labels,descriptions,reps
-end
-
-function brief.loss_pattern(sector,front,tick)
-  local effects=trials.effects(sector,front,tick)
-  if effects.clustered_losses and effects.mixed_finish then return 'Close losses; a different damage type finished a wounded member. Test spacing.' end
-  if effects.clustered_losses then return 'Nearby members died close together. Test spacing on this approach.' end
-  if effects.mixed_finish then return 'A different damage type finished a wounded member; the last hit alone is weak evidence.' end
-end
-
-function brief.for_target(op,tick,enabled)
-  if not enabled or not op.front then return end
-  local target=op.target and op.target.valid and op.target
-  if not target then return end
-  return brief.loss_pattern(contacts.sector(target.position),op.front,tick)
 end
 
 -- Read only the chosen nest's dated evidence from the current save. This text
@@ -115,10 +100,7 @@ function brief.compare(reps,s,tick,learn,images)
     local target=v.target and v.target.valid and v.target
     local position=target and target.position or v.position or v.destination
     local book=bases.book(s,v.nest)
-    local local_facts=brief.for_nest(book,tick,learn)
-    local comparison=brief.for_target(v,tick,learn)
-    if comparison then table.insert(local_facts,1,comparison) end
-    facts[i]=local_facts
+    facts[i]=brief.for_nest(book,tick,learn)
     if images and v.target and v.target.valid and v.nest and v.nest.valid and contacts.at_nest(v.nest,v.target) then
       local panel=contacts.grid(v.nest,position)
       if panel then

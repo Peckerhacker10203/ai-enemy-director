@@ -109,9 +109,3 @@ for _,bad in ipairs{
 end
 assert(trials.evidence(3,FRONT,300).samples==2)
 print('PASS outcomes are kept with or without past experience, and only in their shape')
-
--- Field effects stay apart from the outcomes, per sector and defense layout.
-field()
-trials.note('nauvis/6,0','G1L0F0W0','repair',100)
-assert(trials.effects('nauvis/6,0','G1L0F0W0',200).repair and trials.evidence(3,FRONT,200).samples==0)
-print('PASS field effects are kept apart from the composition outcomes')

@@ -64,8 +64,7 @@ for _,stored in ipairs{'0.20','0.7.3'} do
   local book={cards={card},defenses={{id=5,reach=18,seen=20}},weak_points={{id='1,1',seen=20}},
     returning_hits={{id=7,seen=21,profile=old.signature}},routes={{shape='old'}},approved={shape='old'},
     lost_routes={{heading=30,seen=20}},danger={seen=20,turret_seen=true,source_class='gun'}}
-  local trial={}
-  local op={trial=trial,battle={blocked_hit={tick=15},field_effects={line={direct=true}},source_class='gun'}}
+  local op={trial={},battle={field_effects={line={direct=true}},source_class='gun'}}
   prototypes={entity={radar={}}}
   storage={fed_generation=4,fed_compatibility=old,fed_brood_trials={fronts={west={trials=2}}},fed_brood_observations={},
     fed_turret_fire={active={},claims={}},fed_combat={operations={[42]=op},missions={},nests={},
@@ -75,8 +74,7 @@ for _,stored in ipairs{'0.20','0.7.3'} do
   assert(rules.install(current,true),'a save of revision '..stored..' kept its old rules')
   assert(storage.fed_generation==5 and not storage.fed_brood_trials and not storage.fed_brood_observations
     and not storage.fed_turret_fire,'revision '..stored..': trials or turret memory survived')
-  assert(trial.uncertain and not op.battle.blocked_hit and not op.battle.field_effects and not op.battle.source_class,
-    'revision '..stored..': a running trial kept its weapon evidence')
+  assert(not op.battle.source_class,'revision '..stored..': a running defense kept its weapon evidence')
   assert(not book.weak_points and #book.defenses==0 and not book.returning_hits and not book.routes and not book.approved
     and not book.danger.turret_seen and #book.lost_routes==1,'revision '..stored..': weapon knowledge survived')
   assert(#book.cards==1 and book.cards[1]==card and card.seen==23 and card.delivered==40 and card.position.x==55

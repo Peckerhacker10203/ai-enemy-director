@@ -1,11 +1,10 @@
--- Role units need no research and no paid branch clutch: a funded nest whose
--- front once showed a field effect is offered no brood option.
+-- Role units need no research and no paid branch clutch: a funded nest is
+-- offered no brood option.
 local planner=require('campaign.operation_planner')
 local combat=require('field.engagements')
 local bridge=require('inference.map_session')
 local brood=require('campaign.brood')
 local budget=require('campaign.wave_budget')
-local contacts=require('field.contact_map')
 local enemy={get_friend=function() return false end,get_cease_fire=function() return false end,
   get_evolution_factor=function() return .7 end}
 local human={index=1,recipes={["gun-turret"]={enabled=true}}}
@@ -28,7 +27,6 @@ local rules=budget.rules(opts)
 rules.model_missions=true
 storage.fed_director=budget.new(0,rules)
 combat.on_spawned{spawner=nest}
-require('campaign.brood_trials').note(contacts.sector(radar.position),contacts.front_key(nest,radar),'repair',300)
 local selected,seen
 bridge.request=function(role,group,generation,tick,lifetime,state,choices)
   if role=='operation' then seen=choices end

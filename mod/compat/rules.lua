@@ -68,10 +68,7 @@ function rules.install(next_profile,existing)
     for _,group in ipairs{combat.operations or {},combat.missions or {}} do
       for _,op in pairs(group) do
         op.legacy_profile=op.legacy_profile or previous
-        if op.trial then op.trial.uncertain=true;op.trial.effects=nil end
         if op.battle then
-          op.battle.field_effects,op.battle.last_effect,op.battle.blocked_hit=nil,nil,nil
-          op.battle.opening_hit,op.battle.hits,op.battle.nearby_deaths=nil,nil,nil
           op.battle.source_class,op.battle.source_name,op.battle.turret_seen=nil,nil,nil
         end
         forget_shooter(op.known_danger)
