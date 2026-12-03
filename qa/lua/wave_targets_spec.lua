@@ -358,6 +358,27 @@ do
 end
 print('PASS the first building a member sees becomes the wave\'s target')
 
+-- The turrets such a wave saw on its march are in its own notes alone: its
+-- base has no sighting yet. Its staging point still keeps reach + 12 from them.
+do
+  reset_book({})
+  pollution=rising
+  local g=vanilla(6,0,3,36)
+  local wave=gathered(g,10)
+  assert(wave.base==base.id and wave.march,'the wave did not march from its base')
+  local factory=f.entity('assembling-machine','assembling-machine-1',60,0,f.player)
+  factory.prototype={is_building=true}
+  local guard=place_gun(62,10)
+  arrive(g,100)
+  local c=g.command
+  assert(wave.phase=='staging' and wave.target.card.id==factory.unit_number,'the wave did not stage for the building it saw')
+  assert(#base.book.defenses==0 and #wave.notes.defenses==1,'the turret is not in the notes of the wave alone')
+  assert(dist(c.destination,guard.position)>=wave.notes.defenses[1].reach+12,'the wave staged under a turret it had seen')
+  factory.valid,guard.valid=false,false
+  waves.dissolve_all('disabled')
+end
+print('PASS a wave stages clear of the turrets it saw on its march')
+
 -- No gain: two legs without rising pollution end the trail and the wave walks
 -- home. Twelve legs are the most a march walks out, and the mission deadline
 -- ends it too.

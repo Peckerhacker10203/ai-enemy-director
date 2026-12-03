@@ -124,9 +124,10 @@ function orders.dispatch_steps(wave,corridor,target)
 end
 
 -- The wave's default corridor to its target: the direct one, or with none
--- the least exposed flank (ties to the left); nil when none exists.
+-- the least exposed flank (ties to the left); nil when none exists. A turret
+-- that only the wave's own notes hold, seen on its march, counts as well.
 function orders.approach(s,wave)
-  local c=staging.corridors(s,wave.base,wave.target.goal,order.largest(wave),targets.seen(s,wave.base))
+  local c=staging.corridors(s,wave.base,wave.target.goal,order.largest(wave),order.seen(s,wave))
   local corridor=c.direct
   if not corridor then
     corridor=c.left

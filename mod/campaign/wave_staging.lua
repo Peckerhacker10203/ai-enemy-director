@@ -1,6 +1,6 @@
--- Staging points and approach corridors (spec 5.2.5). Seen turrets are the
--- base book's defense sightings that count as standing; a wave
--- stages out of their reach + 12 tiles and attacks from there.
+-- Staging points and approach corridors (spec 5.2.5). The caller names
+-- the seen turrets: what the wave counts as standing (target_order.seen). A
+-- wave stages out of their reach + 12 tiles and attacks from there.
 --
 -- * Direct: on the straight line from the base anchor to the goal, the point
 --   nearest the goal that lies outside every seen reach + 12 (to a tile),
