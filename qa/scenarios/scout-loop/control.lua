@@ -1582,6 +1582,7 @@ function whole.update(q,tick)
   local seen,f=result.seen,result.funnel
   check(f.waves_adopted>0 and seen.staged>0 and f.waves_dispatched>0,'no wave was adopted, staged and dispatched',result)
   check(seen.reached>0 and seen.fought>0 and next(result.losses),'no wave reached and damaged the factory',result)
+  check(f.clutches_bought>0 and f.clutch_waves>0,'no clutch was bought and hatched',result)
   if q.variant=='whole-run' then check(f.recon_returned>0 and f.cards_delivered>0,'no scout came home with a report',result) end
   return pass(result)
 end
