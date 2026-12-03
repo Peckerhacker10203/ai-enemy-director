@@ -818,7 +818,11 @@ function intel.begin(s,op,tick)
   -- The pair an escort leaves for is escorted once; it is marked as it leaves.
   local first,second
   if op.spec.kind=='escort' then first,second=trail.lost_pair(routes,tick) end
-  local start=trail.begin(op,routes,tick,nil,book,book and look_around(book,op.scout,tick))
+  local seen=book and look_around(book,op.scout,tick)
+  local start=trail.begin(op,routes,tick,nil,book,seen)
+  -- A scout that stays at home tells its base at once what it saw there; one that
+  -- leaves carries it.
+  if start.outcome and book then intel.file_sightings(s,op.nest,{},seen,tick) end
   if first and not start.outcome then first.escorted,second.escorted=true,true end
   return start
 end

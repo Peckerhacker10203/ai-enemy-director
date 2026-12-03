@@ -379,6 +379,25 @@ do
 end
 print("PASS a trail that leaves from inside a reach walks out of it and goes on")
 
+-- A scout that stays at home tells its base what it saw, and the next party of
+-- the base knows it. One that leaves tells nothing before it is back.
+do
+  for _,row in ipairs{{19,18},{21,0}} do
+    local book=scene()
+    for _,r in ipairs(ring('gun',row[1])) do turret(r[1],r[2],r[3]) end
+    book.weak_points={{id='20,0',position=point(20),span=30,seen=NOW-100}}
+    local _,_,start=leave('trail')
+    equal(start.outcome,row[2]>0 and 'failure' or nil,"start in a ring of "..row[1].." tiles")
+    equal(#book.defenses,row[2],"turrets the base knows in a ring of "..row[1].." tiles")
+    equal(#book.weak_points,row[2]>0 and 0 or 1,"gaps the base knows in a ring of "..row[1].." tiles")
+    if row[2]>0 then
+      equal(book.defenses[1].seen,NOW,"tick of the sighting")
+      equal(#leave('search',{position=point(140),contact_id=7,seen=NOW-5000}).field_notes.caution.turrets,18,"turrets the next party knows")
+    end
+  end
+end
+print("PASS a refused start tells the base of the turrets in view")
+
 -- Turrets that vanished, in view as the scout leaves, neither stop nor turn
 -- it, and the base knows at once: two guns 24 tiles off, a ring around it.
 for _,list in ipairs{{{'gun',20,17},{'gun',20,-17}},ring('gun',17)} do
