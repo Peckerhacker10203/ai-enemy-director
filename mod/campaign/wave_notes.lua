@@ -11,7 +11,7 @@
 --     sightings_changed=true|nil, -- defenses changed since the last delivery
 --     missing={[card id]=tick}|nil, -- cards of the book whose spot a member saw
 --                                 -- without the building
---     breaches={{position, tick, type}},
+--     breaches={{position, tick, type, near}}, -- near as in the book, below
 --     deaths={[sector]={[damage_type]=slots}},  -- sector from contacts.sector
 --     repair={[class]={rate, tick}},            -- Task 20 writes it
 --     fire={[class]={damage, ticks, tick}}|nil, -- what seen turrets dealt the
