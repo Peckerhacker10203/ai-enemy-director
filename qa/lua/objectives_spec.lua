@@ -101,9 +101,9 @@ end
 -- A fresh card is a wave target, never a mission (spec 5.2.12); an ageing
 -- one is searched.
 for _,legacy in ipairs{true,false} do
-  local fresh=branch(false,legacy,180)
-  local old=branch(false,legacy,3780)
+  local fresh=branch(false,legacy,210)
+  local old=branch(false,legacy,3810)
   assert(not fresh:find(':1:30',1,true) and old:find('search:1:30'),'a fresh card was offered or an ageing one not searched')
-  assert(fresh==branch(true,legacy,180) and old==branch(true,legacy,3780),'unseen demolition changed planner options')
+  assert(fresh==branch(true,legacy,210) and old==branch(true,legacy,3810),'unseen demolition changed planner options')
 end
 print('PASS observed industrial targets, defensive works, bounded scout contacts and expiry')

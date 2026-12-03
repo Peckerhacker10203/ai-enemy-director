@@ -37,6 +37,7 @@ local weapons=require('compat.weapons')
 local industry=weapons.facility_roles
 local purpose=require('field.target_purpose')
 local arrival=require('field.arrival')
+local work=require('campaign.work_phases')
 
 local function point(p) return {x=p.x,y=p.y} end
 local function dist(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
@@ -1052,7 +1053,7 @@ end
 -- out turns it home like a full scan.
 local function follow_trail(s,op,unit,tick,arrived,rules)
   local notes=op.field_notes
-  if notes.stage=='out' and (arrived or tick%60==0) then
+  if notes.stage=='out' and (arrived or work.phase(tick)==2) then
     local book,t=bases.book(s,op.nest),notes.trail
     local cards,_,defenses=inspect(unit,tick,op.nest.unit_number,nil,false,op.nest.position)
     local seen
@@ -1100,7 +1101,7 @@ function intel.step(s,op,unit,tick,arrived,rules)
   end
   -- A scout can see useful ground before the engine finishes its group walk.
   -- Keep a real witness and require the same return trip as a waypoint sighting.
-  if not arrived and tick%60==0 and rules and rules.alternate_route and
+  if not arrived and work.phase(tick)==2 and rules and rules.alternate_route and
       v.kind=="scout" and notes.stage=="out" and not v.shift_goal and not v.prediction then
     local cards,_,defenses=inspect(unit,tick,op.nest.unit_number,nil,false,op.nest.position)
     if #cards>0 or #defenses>0 then

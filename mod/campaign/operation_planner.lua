@@ -14,6 +14,7 @@ local planner = {}
 
 local origin_reports=require('field.origin_reports')
 local funnel=require('field.funnel')
+local work=require('campaign.work_phases')
 
 -- The intents a plan question offers: the reserve, and the route test and
 -- supply check of a drafted probe or survey.
@@ -316,7 +317,7 @@ end
 
 function planner.model_operation(offer,tick,options,gate)
   local s=engagements.state()
-  if gate and tick%60==0 then count_reason(review_window(s,tick),gate) end
+  if gate and work.phase(tick)==2 then count_reason(review_window(s,tick),gate) end
   local link=storage.fed_link
   directives.refresh(link,tick,storage.fed_generation,engagements.has_alarm(tick))
   local planning=link.pending and link.pending['plan:front']
@@ -433,7 +434,7 @@ function planner.model_operation(offer,tick,options,gate)
     end
     return
   end
-  if tick%60~=0 or not offer or not link.roles or link.roles.operation~="ready" then return end
+  if work.phase(tick)~=2 or not offer or not link.roles or link.roles.operation~="ready" then return end
   local pending=link.pending["operation:front"]
   if pending and pending.expires>=tick then return end
   local list={}

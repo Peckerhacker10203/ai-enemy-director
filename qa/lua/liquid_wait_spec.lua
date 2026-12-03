@@ -49,41 +49,41 @@ local function poll(tick,choice)
   planner.model_operation(budget.offer(storage.fed_director,rules,tick,0,false),tick,options)
 end
 reset()
-local recovery_offer=assert(budget.offer(storage.fed_director,rules,600,0,false))
+local recovery_offer=assert(budget.offer(storage.fed_director,rules,630,0,false))
 recovery_offer.defense_only,recovery_offer.model_missions=true,true
-planner.model_operation(recovery_offer,600,options)
+planner.model_operation(recovery_offer,630,options)
 assert(storage.fed_combat.raid_reviews[1].defense_only==1,'unexplained logistics-only planning window')
 reset()
-poll(600);poll(615,'wait');poll(660)
+poll(630);poll(645,'wait');poll(690)
 local reasons=assert(storage.fed_combat.raid_reviews,'missing planning window diagnostics')
 assert(reasons[#reasons].scans>0,'the planning window was not scanned')
 assert(reasons[#reasons].menus==1 and reasons[#reasons].explicit_hold==1,'submitted and held menus must be distinct')
 assert(#actions==1,'unchanged menu immediately reopened after an explicit wait')
-poll(1200);assert(#actions==1)
-poll(1260);assert(#actions==2,'deferred menu did not reopen within ten seconds plus planner cadence')
-poll(1275,'wait')
+poll(1230);assert(#actions==1)
+poll(1290);assert(#actions==2,'deferred menu did not reopen within ten seconds plus planner cadence')
+poll(1305,'wait')
 radar.health=80
-poll(1320);assert(#actions==3,'new confirmed damage failed to wake Liquid')
-poll(1335,'wait')
+poll(1350);assert(#actions==3,'new confirmed damage failed to wake Liquid')
+poll(1365,'wait')
 radar.health=200
-poll(1380);assert(#actions==3,'returning to a recently declined menu requested it again')
-assert(combat.on_damage{entity=nest,cause=radar,final_damage_amount=1,tick=1390})
-poll(1440);assert(#actions==4,'a newly observed threat was suppressed')
-poll(1455,'wait')
+poll(1410);assert(#actions==3,'returning to a recently declined menu requested it again')
+assert(combat.on_damage{entity=nest,cause=radar,final_damage_amount=1,tick=1420})
+poll(1470);assert(#actions==4,'a newly observed threat was suppressed')
+poll(1485,'wait')
 storage.fed_generation=2
-poll(1500);assert(#actions==5,'old rules suppressed new generation')
-poll(1515,'wait')
+poll(1530);assert(#actions==5,'old rules suppressed new generation')
+poll(1545,'wait')
 storage.fed_link.session='second'
-poll(1560);assert(#actions==6,'old wait leaked into a new host session')
-poll(1575,'wait')
+poll(1590);assert(#actions==6,'old wait leaked into a new host session')
+poll(1605,'wait')
 options.brain='qa'
-poll(1620);assert(actions[#actions].role=='plan','Liquid wait blocked an independent Mother Brain request')
+poll(1650);assert(actions[#actions].role=='plan','Liquid wait blocked an independent Mother Brain request')
 options.brain='off'
 reset()
-poll(600);poll(840)
+poll(630);poll(870)
 assert(#actions==2,'missing answer was interpreted as explicit wait')
 reset()
-for tick=600,4200,60 do
+for tick=630,4230,60 do
   local count=#actions
   poll(tick)
   if #actions>count then poll(tick+15,'wait') end
@@ -110,30 +110,30 @@ local function hit(tick,damage)
   nest.health=nest.health-damage
   assert(combat.on_damage{entity=nest,cause=attacker,final_damage_amount=damage,tick=tick})
 end
-hit(601,7);hit(620,11)
-poll(660)
+hit(631,7);hit(650,11)
+poll(690)
 local offer=requests[#requests]
 assert(offer and offer.role=='operation' and offer.state:find('18 damage',1,true),
   'sustained observed nest damage was not sent directly to Liquid')
 assert(offer.state:find('182 HP',1,true) and offer.state:find('4 available',1,true),'missing visible health and available defenders')
 assert(#offer.options==3 and offer.options[1].id=='defend:1:30' and offer.options[2].id=='screen:1:30' and offer.options[3].id=='wait')
-poll(675,'wait')
+poll(705,'wait')
 local prior=#requests
-poll(720)
+poll(750)
 assert(#requests==prior,'elapsed time woke Liquid without a new shot')
-hit(735,17);poll(780)
+hit(765,17);poll(810)
 assert(requests[#requests].state:find('17 more damage',1,true),'consequence of holding reserve was lost')
 local launched
 combat.defend=function(_,r,_,n,e)
   launched={n,e,r.recruit_limit}
   return 100,r.recruit_limit
 end
-poll(795,'screen:1:30')
+poll(825,'screen:1:30')
 assert(launched and launched[1]==nest and launched[2]==attacker and launched[3]==2,
   'screen did not deploy the offered smaller group')
-hit(820,1);hit(825,2);poll(840)
+hit(850,1);hit(855,2);poll(870)
 attacker.position.x=60;launched=nil
-poll(855,'defend:1:30')
+poll(885,'defend:1:30')
 assert(not launched,'stale alarm sent troops beyond the observed nest perimeter')
 -- Two players can keep adjacent nests under fire in the same 6-second window.
 -- Updating the second nest must not erase the first nest's damage evidence.
@@ -141,13 +141,13 @@ local other={name='biter-spawner',type='unit-spawner',unit_number=2,valid=true,a
   health=300,position={x=5,y=3},surface=map,force=enemy}
 reset()
 attacker.position.x=4;nest.health=200
-hit(601,7)
-assert(combat.on_damage{entity=other,cause=attacker,final_damage_amount=90,tick=609})
-hit(620,11);poll(660)
+hit(631,7)
+assert(combat.on_damage{entity=other,cause=attacker,final_damage_amount=90,tick=639})
+hit(650,11);poll(690)
 assert(requests[#requests].role=='operation' and requests[#requests].state:find('18 damage',1,true),
   'alternating nest alarms discarded or combined local damage')
 local old_request_count=#requests
-hit(1000,1);poll(1020)
+hit(1030,1);poll(1050)
 assert(#requests>old_request_count and not (requests[#requests].state or ''):find('18 damage',1,true),
   'expired assault burst was reused')
 print('PASS observed ongoing damage, immediate Liquid response, consequence of waiting, affordable partial defence and stale choice')
@@ -175,7 +175,7 @@ local function guarded_alarm(count)
     if q.type=='unit' then return q.position==other.position and guards or {} end
     return original_scan(q)
   end
-  hit(601,7);hit(620,11)
+  hit(631,7);hit(650,11)
 end
 local help='relieve:1:2:30'
 local function offered_relief()
@@ -183,23 +183,23 @@ local function offered_relief()
     for _,op in ipairs(packet.options) do if op.id==help then return packet end end
   end
 end
-guarded_alarm(3);poll(660);assert(not offered_relief(),'sent the standing garrison')
+guarded_alarm(3);poll(690);assert(not offered_relief(),'sent the standing garrison')
 guarded_alarm(7);colony_guard_bonus=2;guards[7].commandable.parent_group={}
-poll(660)
+poll(690)
 local neighbors=offered_relief()
 assert(neighbors and #neighbors.options==2 and neighbors.options[2].id=='wait',
   'empty nest failed to offer a single visible surplus donor alongside waiting')
-poll(675,help)
+poll(705,help)
 assert(launched and launched.paid==1 and launched.protected==5 and launched.nest==other
   and launched.target==attacker,'borrowed defended or already committed animals')
-guarded_alarm(7);poll(660);other.position.x=45;poll(675,help)
+guarded_alarm(7);poll(690);other.position.x=45;poll(705,help)
 assert(not launched,'a neighbor attacked beyond its own observation range')
-guarded_alarm(7);poll(660);poll(1020,help)
+guarded_alarm(7);poll(690);poll(1050,help)
 assert(not launched,'a neighbor launched on an expired alarm')
-guarded_alarm(7);poll(660);assert(combat.on_damage{entity=other,cause=attacker,final_damage_amount=7,tick=661})
-poll(675,help);assert(not launched,'a different nest alarm accepted old reinforcements')
-guarded_alarm(7);poll(660);assert(combat.on_damage{entity=other,cause=attacker,final_damage_amount=7,tick=661})
-hit(662,1);poll(675,help);assert(not launched,'an interrupted alarm revived a response to its earlier episode')
-guarded_alarm(7);poll(660);guards[1].commandable.parent_group={};poll(675,help)
+guarded_alarm(7);poll(690);assert(combat.on_damage{entity=other,cause=attacker,final_damage_amount=7,tick=691})
+poll(705,help);assert(not launched,'a different nest alarm accepted old reinforcements')
+guarded_alarm(7);poll(690);assert(combat.on_damage{entity=other,cause=attacker,final_damage_amount=7,tick=691})
+hit(692,1);poll(705,help);assert(not launched,'an interrupted alarm revived a response to its earlier episode')
+guarded_alarm(7);poll(690);guards[1].commandable.parent_group={};poll(705,help)
 assert(not launched,'a changed donor roster sent fewer animals than promised')
 print('PASS neighboring reserve visibility, real availability, garrison, ownership and alarm expiry')

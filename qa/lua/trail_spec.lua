@@ -186,10 +186,10 @@ do
   local t=op.field_notes.trail
   u.position=point(110)
   op.field_notes.trail.goal=point(131)
-  assert(not step(s,op,u,59,false),"The scout re-planned between checks")
+  assert(not step(s,op,u,89,false),"The scout re-planned between checks")
   local turret=gun(148,0)
-  assert(not step(s,op,u,61,false) and #t.legs==2,"The scout re-planned outside the 60-tick check")
-  local result=step(s,op,u,120,false)
+  assert(not step(s,op,u,121,false) and #t.legs==2,"The scout re-planned outside the 60-tick check")
+  local result=step(s,op,u,150,false)
   assert(#t.turrets==1 and t.turrets[1].id==turret.unit_number and t.turrets[1].reach==18,"The turret was not recorded")
   assert(result and result.position and #t.legs==3 and near(t.legs[3],point(110)),"The leg was not cancelled where the scout stood")
   -- Heading 0 and the 30-degree turns pass within 26 tiles of the turret (19 tiles); 60 degrees left clears it.
@@ -261,7 +261,7 @@ do
   for y=-29,30 do building("wall","stone-wall",60,y) end
   local guns={gun(70,-8),gun(70,8)}
   local t=op.field_notes.trail
-  local result=step(s,op,u,60,false)
+  local result=step(s,op,u,90,false)
   equal(#t.turrets,2,"turrets seen behind the walls")
   assert(result and result.position and op.field_notes.stage=="out","The scout did not re-plan its leg")
   for _,g in ipairs(guns) do
@@ -278,7 +278,7 @@ do
   local t=op.field_notes.trail
   t.turrets={{id=999,position=point(88),reach=18}}
   local factory=building("assembling-machine","assembling-machine-1",73,0)
-  step(s,op,u,60,false)
+  step(s,op,u,90,false)
   assert(op.field_notes.cards[1] and op.field_notes.cards[1].id==factory.unit_number,"The factory was not seen")
   assert(t.ended~="objective","A factory in the reach of a turret seen earlier turned the scout home")
 end
@@ -289,7 +289,7 @@ do
   local s,u,op=fixture()
   reach(s,op,u,1)
   for y=-32,31 do gun(55,y) end
-  step(s,op,u,60,false)
+  step(s,op,u,90,false)
   local t=op.field_notes.trail
   assert(op.field_notes.stage~="out" and t.ended=="blind","A blind turret scan did not turn the scout home")
 end
@@ -319,7 +319,7 @@ do
       before[e.unit_number]={front=front,risk=risk,guns=count,approach_guns=approach}
     end
   end
-  step(s,op,u,60,false)
+  step(s,op,u,90,false)
   local cards,guarded=op.field_notes.cards,0
   assert(#cards==24,"The scan did not fill the trip's cards")
   for _,card in ipairs(cards) do
@@ -431,11 +431,11 @@ do
   state.recon_credits,state.grace_until=3,0
   -- The trail takes the reconnaissance place once the scent list holds the
   -- nest; a menu without the trail is withdrawn and drafted again.
-  local id,pending,tick='trail:'..w.nest.unit_number..':scent',nil,180
+  local id,pending,tick='trail:'..w.nest.unit_number..':scent',nil,210
   while not (pending and pending.options[id]) do
     if pending then session.cancel('operation','front') end
     tick=tick+60
-    assert(tick<=600,"no menu offered the trail")
+    assert(tick<=630,"no menu offered the trail")
     planner.model_operation(assert(budget.offer(state,w.rules,tick,0,false)),tick,opts)
     pending=storage.fed_link.pending['operation:front']
   end
@@ -792,11 +792,11 @@ do
   local w=world('medium')
   w.scout(w.nest,3)
   local account=storage.fed_director
-  account.income_tick,account.recon_credits=600,2
-  local offer=assert(budget.offer(account,w.rules,600,0,false,0))
+  account.income_tick,account.recon_credits=630,2
+  local offer=assert(budget.offer(account,w.rules,630,0,false,0))
   assert(offer.recon_open,'the scene has no recon slot')
   local id='trail:'..w.nest.unit_number..':scent'
-  for _,tick in ipairs{600,660,720} do
+  for _,tick in ipairs{630,690,750} do
     planner.model_operation(offer,tick,{brain='off',difficulty='medium',experience=false})
     assert(menu and #menu==2 and menu[1]==id and menu[2]=='wait',
       'the trail did not take the reconnaissance place at tick '..tick..': '..table.concat(menu or {},','))
@@ -804,7 +804,7 @@ do
   assert(labels[id]:find(trail.label,1,true),'the menu did not offer the trail')
   dofile('qa/lua/host_contract.lua')(w.s.proposed,'trail draft')
   account.scent={}
-  planner.model_operation(offer,780,{brain='off',difficulty='medium',experience=false})
+  planner.model_operation(offer,810,{brain='off',difficulty='medium',experience=false})
   assert(menu and #menu==2 and menu[1]:find('^scout:'..w.nest.unit_number..':') and menu[2]=='wait',
     'without a trail the draft did not offer the scout-carried frontier scouting')
 end
@@ -879,3 +879,24 @@ do
   intel.eligible=eligible
 end
 print("PASS a search observes a goal under a seen turret from reach + 8 and delivers it, whoever carries it")
+
+-- On its way a scout looks at colonies once per cycle, in phase 2 (spec 5.9.1).
+do
+  local colonies=require('campaign.colonies')
+  local observe,eligible=colonies.observe,intel.eligible
+  intel.eligible=function() return true end
+  local w=world('medium')
+  w.scout(w.nest,3)
+  local looks,now={}
+  colonies.observe=function() looks[#looks+1]=now end
+  local id=assert(missions.launch(w.s,{source='intel',nest=w.nest,kind='scout',position=point(200),
+    id='scout:'..w.nest.unit_number..':t',pursuit='scout:t',label='scout',limit=1},w.rules,0),'the scout did not launch')
+  for tick=15,240,15 do
+    now=tick
+    missions.update(w.s,tick,w.rules)
+    assert(w.s.missions[id] and w.s.missions[id].field_notes.stage=='out','the scout is not on its way at tick '..tick)
+  end
+  equal(table.concat(looks,' '),'30 90 150 210','ticks of the looks at colonies')
+  colonies.observe,intel.eligible=observe,eligible
+end
+print("PASS a scout on its way looks at colonies once per cycle, in phase 2")

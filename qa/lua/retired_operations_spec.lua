@@ -86,7 +86,7 @@ do
   assert(book.cards[1] and book.cards[1].delivered==100,'the remote card was not delivered')
   -- The draft rotates its one reconnaissance place: two drafts of the old
   -- card offer both of its missions.
-  for _,tick in ipairs{180,3780,3840} do
+  for _,tick in ipairs{210,3810,3870} do
     planner.model_operation(offer,tick,{brain='off',difficulty='medium'})
   end
   local seen={}
@@ -97,7 +97,7 @@ do
     end
   end
   assert(seen['search:1:30:100'],'the old card was not searched')
-  local target=require('campaign.wave_targets').candidates(s,base.id,180)[1]
+  local target=require('campaign.wave_targets').candidates(s,base.id,210)[1]
   assert(target and target.kind=='sector' and target.card.id==30,'a delivered card is no wave target')
 end
 print('PASS no menu offers a raid, lead, joint or mass operation; a delivered card is a wave target')
@@ -141,8 +141,8 @@ do
   local function hit(tick)
     assert(combat.on_damage{entity=nest,cause=attacker,final_damage_amount=9,tick=tick,final_health=90})
   end
-  hit(601) hit(620)
-  planner.model_operation(budget.offer(storage.fed_director,budget.rules{difficulty='hard'},660,0,true),660,{brain='off',difficulty='hard'})
+  hit(631) hit(650)
+  planner.model_operation(budget.offer(storage.fed_director,budget.rules{difficulty='hard'},690,0,true),690,{brain='off',difficulty='hard'})
   local ids=table.concat(menus[#menus] or {},',')
   assert(ids:find('defend:1:60',1,true) and ids:find('screen:1:60',1,true),'defense options went: '..ids)
   -- The alarmed nest has no defender to spare; its neighbor relieves it.
@@ -161,8 +161,8 @@ do
     end
     return {}
   end
-  hit(1201) hit(1220)
-  planner.model_operation(budget.offer(storage.fed_director,budget.rules{difficulty='hard'},1260,0,true),1260,{brain='off',difficulty='hard'})
+  hit(1231) hit(1250)
+  planner.model_operation(budget.offer(storage.fed_director,budget.rules{difficulty='hard'},1290,0,true),1290,{brain='off',difficulty='hard'})
   ids=table.concat(menus[#menus] or {},',')
   assert(ids:find('relieve:1:3:60',1,true),'relief went: '..ids)
   recruitment.capacity=capacity
@@ -173,7 +173,7 @@ do
   local propose,valid=colonies.propose,colonies.valid
   colonies.propose=function(_,n) return n==nest and {{id='supply:1:9',label='Supply a daughter',kind='colony',nest=nest}} or {} end
   colonies.valid=function() return true end
-  planner.model_operation(budget.offer(storage.fed_director,budget.rules{difficulty='hard'},1800,0,false),1800,{brain='off',difficulty='hard'})
+  planner.model_operation(budget.offer(storage.fed_director,budget.rules{difficulty='hard'},1830,0,false),1830,{brain='off',difficulty='hard'})
   colonies.propose,colonies.valid=propose,valid
   ids=table.concat(menus[#menus] or {},',')
   assert(ids:find('supply:1:9',1,true),'colony jobs went: '..ids)
@@ -307,9 +307,9 @@ do
   local credits=storage.fed_director.credits
   local take=session.take
   session.take=function(role) if role=='operation' then session.take=take return 'research-stagger' end end
-  planner.model_operation(offer,180,{brain='off',difficulty='medium'})
+  planner.model_operation(offer,210,{brain='off',difficulty='medium'})
   session.take=take
-  assert(storage.fed_director.credits==credits and require('campaign.brood').status(nil,nil,180).queued==0,
+  assert(storage.fed_director.credits==credits and require('campaign.brood').status(nil,nil,210).queued==0,
     'the answer to a retired brood purchase bought it')
   local defense={{id='defend:1:60',label='defend',kind='defend',nest=nest},{id='wait',label='wait'}}
   s.proposed=defense
@@ -332,7 +332,7 @@ do
     session.take=function(role)
       if role=='plan' then return answer end
     end
-    planner.model_operation(offer,180,{brain='off',difficulty='medium'})
+    planner.model_operation(offer,210,{brain='off',difficulty='medium'})
     session.take=take
     assert(link.plan==nil,'the 0.20 plan answer '..answer..' installed a plan')
     assert(link.plan_sector==nil and link.plan_purchases==nil,'the 0.20 plan request kept its sector or purchases')
@@ -344,7 +344,7 @@ do
   local take=session.take
   session.take=function(role) if role=='plan' then return 'reserve' end end
   storage.fed_director.credits=20
-  planner.model_operation(offer,180,{brain='off',difficulty='medium'})
+  planner.model_operation(offer,210,{brain='off',difficulty='medium'})
   session.take=take
   assert(link.plan and link.plan.id=='reserve','the reserve answer installed no plan')
 end

@@ -117,7 +117,7 @@ do
   artillery(60,0)
   local machine=building("assembling-machine","assembling-machine",30,-30,{is_building=true},defines.entity_status.working)
   u.position=point(40)
-  local turn=step(s,op,u,60,false)
+  local turn=step(s,op,u,30,false)
   local card=op.field_notes.cards[1]
   assert(card and card.id==machine.unit_number and card.guns==0,"Artillery counted as a gun covering the machine")
   assert(turn and turn.position and dist(turn.position,n.position)==0 and op.field_notes.stage=="home",

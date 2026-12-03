@@ -221,17 +221,17 @@ do
     if u~=scout then fallen=u table.remove(op.group.members,i) break end
   end
   fallen.valid=false
-  assert(missions.update(w.s,630,offer)[id] and w.s.missions[id]==op and op.scout==scout,'an escort death ended the trip')
+  assert(missions.update(w.s,645,offer)[id] and w.s.missions[id]==op and op.scout==scout,'an escort death ended the trip')
   -- A factory comes into view beyond the nest's own surroundings: the scout
   -- carries it, no escort does.
   local factory=w.f.entity('assembling-machine','assembling-machine-1',40,0,w.f.player)
   factory.status,factory.prototype=defines.entity_status.working,{is_building=true}
-  assert(missions.update(w.s,660,offer)[id],'the escort ended on its first look')
+  assert(missions.update(w.s,690,offer)[id],'the escort ended on its first look')
   local notes=op.field_notes
   assert(notes.cards[1] and notes.cards[1].id==factory.unit_number and notes.bearer==scout.unit_number,
     'the scout did not carry what it saw')
   scout.valid=false
-  assert(not missions.update(w.s,670,offer)[id] and not w.s.missions[id],'an escort took over the report')
+  assert(not missions.update(w.s,700,offer)[id] and not w.s.missions[id],'an escort took over the report')
   equal(#book.cards,0,'the escort delivered a card')
   equal(counted('recon_lost','escort'),1,'recon_lost of the escort')
   equal(book.lost_routes[1].heading,30,'the lost escort route')
@@ -248,11 +248,11 @@ do
   assert(budget.book_recon(storage.fed_director,id,1,offer,count-1) and storage.fed_director.credits==0,
     'the booking refused a group that formed')
   -- The escort's budget counts the walk home at the group pace of its
-  -- slowest member: 140 tiles out at tick 9,600 leave time at the scout's
+  -- slowest member: 140 tiles out at tick 9,630 leave time at the scout's
   -- own pace, not at the escorts'.
   op=small.s.missions[id]
   op.scout.position=point(140)
-  assert(missions.update(small.s,9600,offer)[id],'the escort ended on its budget check')
+  assert(missions.update(small.s,9630,offer)[id],'the escort ended on its budget check')
   equal(op.field_notes.trail.ended,'budget','the escort did not turn home on its slowest member')
 end
 print('PASS the escort is one group of scout and ordinary units; only the scout carries notes')
@@ -426,7 +426,7 @@ do
   local account=storage.fed_director
   local escort,lone='escort:'..w.nest.unit_number..':lost:500','trail:'..w.nest.unit_number..':scent'
   local drafts=0
-  for _,tick in ipairs{600,720} do
+  for _,tick in ipairs{630,750} do
     account.income_tick,account.recon_credits=tick,2
     w.s.proposed,labels=nil,nil
     planner.model_operation(assert(budget.offer(account,w.rules,tick,0,false,0)),tick,

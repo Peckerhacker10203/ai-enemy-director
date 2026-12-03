@@ -170,11 +170,11 @@ do
   for i,leg in ipairs(walk) do
     building(leg[2],leg[3],leg[4],leg[5])
     u.position=point(leg[1])
-    assert(not step(s,op,u,60*i,false) and op.field_notes.stage=="out","Sighting "..i.." ended the walk")
+    assert(not step(s,op,u,60*i+30,false) and op.field_notes.stage=="out","Sighting "..i.." ended the walk")
     assert(#op.field_notes.cards==i,"Expected "..i.." distinct cards, got "..table.concat(ids(op.field_notes.cards),","))
   end
   local machine=building("assembling-machine",80,4,1)
-  local turn=step(s,op,u,360,false)
+  local turn=step(s,op,u,390,false)
   assert(turn and dist(turn.position,n.position)==0 and op.field_notes.stage=="home",
     "An unguarded working machine should turn the scout home")
   assert(#op.field_notes.cards==6 and op.field_notes.cards[1].id==machine.unit_number)
@@ -186,7 +186,7 @@ do
   gun(48,2);gun(40,10)
   u.position=point(30)
   -- R79: the walk may stop at a stand-off outside the guns' reach + 8; it does not end.
-  local r=step(s,op,u,60,false)
+  local r=step(s,op,u,90,false)
   assert(op.field_notes.stage=="out" and r and r.position and op.field_notes.standoff and dist(r.position,op.field_notes.standoff)==0,
     "A guarded plant should stop the walk at a stand-off, not end it")
   local cards=op.field_notes.cards
@@ -198,17 +198,17 @@ do
   local s,u,op=fixture()
   gun(44,6);gun(46,6);gun(48,6)
   u.position=point(30)
-  local r=step(s,op,u,60,false)
+  local r=step(s,op,u,90,false)
   assert(r and r.position and op.field_notes.standoff and dist(r.position,op.field_notes.standoff)==0
     and op.field_notes.stage=="out" and #op.field_notes.cards==0,"A gun cluster should stop the walk at a stand-off")
   local seen=op.field_notes.defenses
   assert(#seen==3,"Expected one sighting per turret")
   for _,row in ipairs(seen) do
-    assert(row.reach==9 and row.seen==60 and row.name=="ammo-turret" and row.type=="ammo-turret" and row.position)
+    assert(row.reach==9 and row.seen==90 and row.name=="ammo-turret" and row.type=="ammo-turret" and row.position)
   end
   u.position=point(32)
-  step(s,op,u,120,false)
-  assert(#op.field_notes.defenses==3 and op.field_notes.defenses[1].seen==120,"A turret was recorded twice")
+  step(s,op,u,150,false)
+  assert(#op.field_notes.defenses==3 and op.field_notes.defenses[1].seen==150,"A turret was recorded twice")
 end
 print("PASS mid-route sightings continue until one unguarded worthwhile objective")
 
@@ -254,23 +254,23 @@ do
   local s,u,op=fixture()
   local a,b=gun(44,6),gun(46,6)
   u.position=point(30)
-  step(s,op,u,60,false)
+  step(s,op,u,90,false)
   u.position=point(0)
   op.field_notes.stage="home"
-  assert(step(s,op,u,120,true).outcome=="success")
+  assert(step(s,op,u,150,true).outcome=="success")
   local book=require("field.bases").book(s,s.nests[1].nest)
   assert(#book.defenses==2)
   b.valid=false
   local c=gun(48,6)
-  intel.begin(s,op,180)
+  intel.begin(s,op,210)
   u.position=point(30)
-  step(s,op,u,240,false)
+  step(s,op,u,270,false)
   u.position=point(0)
   op.field_notes.stage="home"
-  assert(step(s,op,u,300,true).outcome=="success")
+  assert(step(s,op,u,330,true).outcome=="success")
   local by={}
   for _,row in ipairs(book.defenses) do assert(not by[row.id],"A turret was stored twice");by[row.id]=row end
-  assert(#book.defenses==3 and by[a.unit_number].seen==240 and by[b.unit_number].seen==60 and by[c.unit_number].seen==240)
+  assert(#book.defenses==3 and by[a.unit_number].seen==270 and by[b.unit_number].seen==90 and by[c.unit_number].seen==270)
   assert(book.defenses[3].id==b.unit_number,"The oldest sighting should be last")
 end
 print("PASS technical guards and notebook bounds keep the best cards and merge defense sightings")

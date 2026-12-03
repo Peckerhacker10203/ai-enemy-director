@@ -15,6 +15,7 @@ local funnel=require('field.funnel')
 local trail=require('field.trail')
 local budget=require('campaign.wave_budget')
 local ordered=require('field.ordered')
+local work=require('campaign.work_phases')
 local missions={}
 
 local function near(a,b,radius)
@@ -399,7 +400,7 @@ function missions.update(s,tick,rules)
           if homeward(op) then walk(op,op.destination) else arrived=true end
         else lost=true end
       end
-      if arrived or tick%60==0 then
+      if arrived or work.phase(tick)==2 then
         op.colony_report=colonies.observe(op.nest,unit,tick) or op.colony_report
       end
       -- A relay that could not reach its receiver files its payload nowhere.

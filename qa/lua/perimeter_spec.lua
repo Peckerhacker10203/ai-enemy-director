@@ -116,7 +116,7 @@ end
 local function meet(s,op,u,gap)
   reach(s,op,u,1)
   u.position=point(line_x-gap)
-  return step(s,op,u,120,false)
+  return step(s,op,u,150,false)
 end
 
 -- Squared distance from q to the segment a-b.
@@ -170,7 +170,7 @@ do
   assert(t.flat==1 and t.out==2,"The first flat leg was not counted")
   u.position=point(50)
   turret("gun",80,0)
-  local result=step(s,op,u,120,false)
+  local result=step(s,op,u,150,false)
   assert(op.field_notes.stage=="out" and result and result.position,"The cancelled leg turned the scout home")
   assert(t.flat==1 and t.out==2 and t.heading==270,"The cancelled leg was counted")
 end
@@ -285,10 +285,10 @@ do
   local dx,dy=w.position.x-from.x,w.position.y-from.y
   local length=math.sqrt(dx*dx+dy*dy)
   u.position=point(w.position.x-8*dx/length,w.position.y-8*dy/length)
-  step(s,op,u,240,false)
+  step(s,op,u,270,false)
   local t=op.field_notes.trail
   assert(op.field_notes.stage=="back" and t.ended=="objective","The assembler seen short of the gap did not turn the scout home")
-  local result=home(s,op,u,241)
+  local result=home(s,op,u,271)
   assert(result.outcome=="success","The scout did not deliver its probe")
   local book=bases.book(s,n)
   local card
@@ -486,7 +486,7 @@ do
   local t=op.field_notes.trail
   assert(t.extended==clock.tick,"The save lost the used extension")
   u.position=point(60.5,90)
-  local tick=extended-extended%60+60
+  local tick=extended-extended%60+90
   result=step(s,op,u,tick,false)
   assert(op.field_notes.stage=="back" and t.ended=="budget","A spent extended budget did not turn the scout home")
   equal(op.deadline,extended,"deadline after a second spent budget")
@@ -858,7 +858,7 @@ local function walk_trip(s,op,u,tick)
   until result and result.outcome or now>=op.deadline
   surface.find_entities_filtered=find
   for at in pairs(log.full) do
-    assert(at%60==0 or log.arrivals[at],"A full inspection ran between two 60-tick re-checks at tick "..at)
+    assert(at%60==30 or log.arrivals[at],"A full inspection ran between two 60-tick re-checks at tick "..at)
   end
   return result,now,log
 end
@@ -870,7 +870,7 @@ end
 -- leg it makes unacceptable stops there and is planned again. Each leg starts
 -- so that a 60-tick re-check falls just before the turret comes into view:
 -- that cadence alone let the scout finish the leg inside the turret's reach.
-for _,case in ipairs{{"laser",15},{"flame",60}} do
+for _,case in ipairs{{"laser",45},{"flame",90}} do
   local kind,start=case[1],case[2]
   local s,u,op=fixture()
   local t=op.field_notes.trail
@@ -895,7 +895,7 @@ for _,case in ipairs{{"laser",15},{"flame",60}} do
     assert(math.abs(p.x-67)>1e-6 or math.abs(p.y)>1e-6,"The scout finished the leg into the "..kind.."'s reach")
   end
   local between=false
-  for at in pairs(log.turrets) do between=between or at%60~=0 and not log.full[at] end
+  for at in pairs(log.turrets) do between=between or at%60~=30 and not log.full[at] end
   assert(between,"No turret read ran between two 60-tick re-checks ("..kind..")")
 end
 print("PASS a laser and a flamethrower seen mid-leg: the walk stops and is planned again outside their reach")
@@ -967,11 +967,11 @@ do
   -- 68 guns 38 to 40 tiles from x=44.5, all more than 40 tiles from x=40.
   for y=-10,10,0.625 do turret("gun",82.5,y) turret("gun",83,y) end
   u.position=point(40)
-  assert(not step(s,op,u,60,false) and #t.turrets==0,"The scout saw the guns from x=40")
+  assert(not step(s,op,u,90,false) and #t.turrets==0,"The scout saw the guns from x=40")
   u.position=point(44.5)
-  local result=step(s,op,u,75,false)
+  local result=step(s,op,u,105,false)
   local legs=#t.legs
-  local again=step(s,op,u,90,false)
+  local again=step(s,op,u,120,false)
   surface.find_entities_filtered=find
   assert(not again and #t.legs==legs,"A blind read on the way home turned the scout again")
   assert(op.field_notes.stage=="back" and t.ended=="blind","A blind 15-tick read did not turn the scout home")
@@ -988,20 +988,20 @@ do
   reach(s,op,u,1)
   local gun=turret("gun",83.5,0)
   u.position=point(40)
-  step(s,op,u,60,false)
+  step(s,op,u,90,false)
   assert(#notes.defenses==0,"The scout saw the gun from x=40")
   u.position=point(44.5)
-  step(s,op,u,75,false)
+  step(s,op,u,105,false)
   local row=notes.defenses[1]
-  assert(#notes.defenses==1 and row.id==gun.unit_number and row.seen==75 and row.reach==18,
+  assert(#notes.defenses==1 and row.id==gun.unit_number and row.seen==105 and row.reach==18,
     "A turret seen by a 15-tick read was not filed as a dated defense sighting")
   assert(notes.bearer==u.unit_number,"The scout does not carry its defense sightings")
   trail.return_home(s,op,u,'budget')
   local other=turret("laser",44.5,39)
-  step(s,op,u,90,false)
+  step(s,op,u,120,false)
   local filed
   for _,d in ipairs(notes.defenses) do if d.id==other.unit_number then filed=d end end
-  assert(filed and filed.seen==90 and filed.reach==24,"A turret read on the way home was not filed")
+  assert(filed and filed.seen==120 and filed.reach==24,"A turret read on the way home was not filed")
 end
 print("PASS turrets seen by 15-tick reads become dated defense sightings")
 
@@ -1084,7 +1084,7 @@ do
   -- A gun ahead comes into view mid-walk and makes the step unacceptable.
   u.position=point(59,14)
   turret("gun",76,40)
-  result=step(s,op,u,240,false)
+  result=step(s,op,u,270,false)
   assert(t.perimeter.at==nil and result.position,"The re-check did not plan the cancelled step again")
   for _,turret in ipairs(t.turrets) do
     assert(segment(u.position,result.position,turret.position)>=math.min((turret.reach+8)^2,dist(u.position,turret.position))-1e-6,

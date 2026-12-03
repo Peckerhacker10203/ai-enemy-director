@@ -182,7 +182,7 @@ do
   plant(60,20)
   local op,u=leave('scout',{position=point(90),seen=0})
   u.position=point(30)
-  step(op,u,60,false)
+  step(op,u,90,false)
   equal(sectors(op.field_notes.water),sector(60,20),"the sectors a scout noted on its way")
 end
 print("PASS water in view of an objective is noted across the approach to its sector and reported")
@@ -351,7 +351,7 @@ do
   equal(t.shores,1,"detour legs")
   u.position=point(99,22)
   gun(117,48)
-  step(op,u,60,false)
+  step(op,u,90,false)
   equal(t.shores,1,"detour legs after one was cut short and planned anew")
   equal(walk(op,u),'32@120',"the new detour leg")
   equal(t.out,4,"legs out")
@@ -375,7 +375,7 @@ do
   equal(op.field_notes.trail.walk.shores,nil,"an ordinary leg")
   u.position=point(120,28)
   gun(147,44)
-  step(op,u,60,false)
+  step(op,u,90,false)
   equal(walk(op,u)..' '..op.field_notes.trail.out,'32@330 5',"the leg planned anew")
   equal(op.field_notes.trail.shores,1,"detour legs after an ordinary leg was cut short")
 end

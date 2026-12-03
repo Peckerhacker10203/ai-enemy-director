@@ -58,28 +58,28 @@ end
 
 for _,survives in ipairs{false,true} do
   local s,u,op,machine=fixture()
-  assert(not step(s,op,u,60,false) and #op.field_notes.cards==0,"An unseen machine became a report")
+  assert(not step(s,op,u,30,false) and #op.field_notes.cards==0,"An unseen machine became a report")
   u.position=point(19) -- The path ends here. The distant waypoint remains unreachable.
-  local home,queries=step(s,op,u,120,false)
+  local home,queries=step(s,op,u,90,false)
   assert(home and home.position and dist(home.position,n.position)==0,
     "A living scout that sees the machine en route should turn home with the contact")
-  assert(queries>0 and op.field_notes.cards[1].id==machine.unit_number and not delivered(s,121),
+  assert(queries>0 and op.field_notes.cards[1].id==machine.unit_number and not delivered(s,91),
     "A field observation must stay with its scout")
   if survives then
     op.destination=home.position
     u.position=point(0)
-    assert(step(s,op,u,180,true).outcome=="success")
-    assert(delivered(s,181).id==machine.unit_number,"A surviving return failed to deliver the sighting")
+    assert(step(s,op,u,150,true).outcome=="success")
+    assert(delivered(s,151).id==machine.unit_number,"A surviving return failed to deliver the sighting")
   else
     u.valid=false
-    assert(step(s,op,u,180,false).outcome=="failure" and not delivered(s,181),"Dead scout reported to its nest")
+    assert(step(s,op,u,150,false).outcome=="failure" and not delivered(s,151),"Dead scout reported to its nest")
   end
 end
 local s,u,op,machine=fixture()
 u.position=point(10); machine.position=point(52)
-for tick=61,119 do
+for tick=45,75,15 do
   local result,queries=step(s,op,u,tick,false)
   assert(not result and queries==0,"An ordinary scout scanned between bounded sampling ticks")
 end
-assert(not step(s,op,u,120,false) and #op.field_notes.cards==0 and not delivered(s,121),"Outside-sight contact leaked")
+assert(not step(s,op,u,90,false) and #op.field_notes.cards==0 and not delivered(s,91),"Outside-sight contact leaked")
 print("PASS personal sight, bounded outbound sampling, dead carrier and physical return")

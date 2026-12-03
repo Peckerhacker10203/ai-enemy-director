@@ -194,9 +194,9 @@ nest.health=200
 -- Defense needs the reserve of Hard and above.
 settings.global['fed-difficulty'].value='hard'
 handlers.on_runtime_mod_setting_changed{setting='fed-difficulty',player_index=1}
-step(570)
-strike(571,191) strike(580,182)
 step(600)
+strike(601,191) strike(610,182)
+step(630)
 local req=assert(latest('observe','operation'),'a defense never requested the operational model')
 assert(req.world=='world-abc' and req.expires>game.tick and not group and iface.status().credits==12)
 local function find(req,fragment)
@@ -206,10 +206,10 @@ end
 local selected=find(req,'defend:1:102')
 for _,v in ipairs(req.options) do assert(not v.id:match('^raid:'),'a raid was offered') end
 deliver(choose(req,'invalid'))
-step(615)
+step(645)
 assert(not group,'unknown choice recruited units')
 deliver(choose(req,selected))
-step(630)
+step(660)
 assert(group and group.command.target==attacker and iface.status().credits==6,'d1 defense/booking ignored')
 deliver(choose(req,selected))
 assert(iface.status().operation_count==1)
@@ -246,7 +246,7 @@ assert(iface.status().combat.paid_objective_hits==1,'confirmed paid hit missing 
 assert(iface.status().funnel.paid_objective_hits==1,'confirmed paid hit missing from the funnel')
 assert(iface.status().funnel.by_kind.paid_objective_hits.defend==1,'a defense hit did not count as defend')
 attacker.valid=false
-step(750)
+step(780)
 local ep=assert(latest('episode'),'missing observed group outcome')
 assert(ep.parent=='root' and ep.world=='world-abc' and ep.outcome=='success' and ep.summary:find('7'))
 local mission=assert(storage.fed_campaign_orders[1])
@@ -260,7 +260,7 @@ picker.selected_index=2
 handlers.on_gui_selection_state_changed{player_index=1,element=picker}
 assert(settings.global['fed-brain-profile'].value=='default','GUI failed to select host profile')
 handlers.on_runtime_mod_setting_changed{setting='fed-brain-profile'}
-step(751)
+step(781)
 local reopened=latest('hello')
 assert(reopened.brain=='default' and reopened.checkpoint==checkpoint)
 deliver(ready(h))
@@ -272,14 +272,14 @@ assert(iface.status().status=='ready')
 -- Existing group orders and episode lineage survive a save reload. Old
 -- choices and role confirmations cannot reactivate the previous session.
 load_control()
-step(752)
+step(782)
 local reloaded=latest('hello')
 assert(reloaded.open and reloaded.boot~=reopened.boot and reloaded.checkpoint==checkpoint)
 deliver(second)
 assert(iface.status().status=='waiting')
 game.simulation={}
 local prior=#wire
-step(1005)
+step(1035)
 assert(#wire==prior,'menu simulation contacted service')
 game.simulation=nil
 mp=true
@@ -314,10 +314,10 @@ deliver(ready(prove(latest('hello'))))
 handlers.on_entity_spawned{tick=1,spawner=nest}
 -- The empty scout stock keeps the clutch price in reserve (ruling R64); the scout pays the credit above it.
 storage.fed_director.recon_credits=3
-step(600)
+step(630)
 local survey=latest('observe','operation')
 deliver(choose(survey,find(survey,'scout:')))
-step(615)
+step(645)
 local trip=assert(storage.fed_combat.missions[group.unique_id])
 local field=trip.destination
 local miner=radar(401,field.x)
@@ -331,12 +331,12 @@ surface.find_entities_filtered=function(q)
   return scan(q)
 end
 trip.scout.position={x=field.x,y=field.y}
-handlers.on_entity_damaged{cause=trip.scout,entity=miner,tick=615,final_damage_amount=2,final_health=248}
-step(630)
+handlers.on_entity_damaged{cause=trip.scout,entity=miner,tick=645,final_damage_amount=2,final_health=248}
+step(660)
 local book=require('field.bases').book(storage.fed_combat,storage.fed_combat.nests[1].nest)
 assert(#book.cards==0 and not storage.fed_combat.nests[1].contacts,'scout report delivered without returning')
 trip.scout.position={x=0,y=0}
-step(645)
+step(675)
 assert(#book.cards==1 and book.cards[1].id==401)
 assert(iface.status().active_fronts==0 and iface.status().units_committed==0,'a scout was booked as a front')
 assert(storage.fed_director.recon_credits==2 and iface.status().funnel.recon_launched==1,'the scout did not pay a recon credit')

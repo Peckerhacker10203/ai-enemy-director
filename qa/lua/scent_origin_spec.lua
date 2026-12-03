@@ -189,10 +189,10 @@ end
 do
   local w=planning{0,0,0,0,0,0,0,0,0,30,20,10}
   assert(ids(w.state.scent)=='10,11,12','the scent list was not ready before drafting')
-  assert(w.draft(600)=='10,1,2,3','the first draft did not start long scouting at the most polluted nest')
-  assert(w.draft(660)=='11,4,5,6','the scent place did not rotate to the next nest')
-  assert(w.draft(720)=='12,7,8,9','the scent place did not reach the last nest')
-  assert(w.draft(780)=='10,11,12,1','the scent place did not wrap around its list')
+  assert(w.draft(630)=='10,1,2,3','the first draft did not start long scouting at the most polluted nest')
+  assert(w.draft(690)=='11,4,5,6','the scent place did not rotate to the next nest')
+  assert(w.draft(750)=='12,7,8,9','the scent place did not reach the last nest')
+  assert(w.draft(810)=='10,11,12,1','the scent place did not wrap around its list')
 end
 print('PASS one origin place rotates through the polluted nests')
 
@@ -200,10 +200,10 @@ print('PASS one origin place rotates through the polluted nests')
 do
   local w=planning{0,0,0,0,0,0,0,0,0,30,20,10}
   local panel=w.f.entity('solar-panel','solar-panel',1020,0,w.f.player)
-  w.s.origin_reports={{id=10,goal=panel,seen=600}}
-  assert(w.draft(600)=='10,11,1,2','a sighted nest held the scent place twice')
+  w.s.origin_reports={{id=10,goal=panel,seen=630}}
+  assert(w.draft(630)=='10,11,1,2','a sighted nest held the scent place twice')
   assert(w.state.scent_cursor==3,'the cursor did not pass the skipped nest')
-  assert(w.draft(660)=='12,3,4,5','the rotation did not continue after the skipped nest')
+  assert(w.draft(690)=='12,3,4,5','the rotation did not continue after the skipped nest')
 end
 print('PASS a listed nest passes the scent place on')
 
@@ -212,12 +212,12 @@ print('PASS a listed nest passes the scent place on')
 do
   local w=planning{0,0,0,0,0,0,0,0,0,30,20,10}
   local panel=w.f.entity('solar-panel','solar-panel',1020,0,w.f.player)
-  w.s.origin_reports={{id=10,goal=panel,seen=600}}
-  local gated=assert(budget.offer(w.state,w.rules,600,0,false))
+  w.s.origin_reports={{id=10,goal=panel,seen=630}}
+  local gated=assert(budget.offer(w.state,w.rules,630,0,false))
   gated.front_gate='no_credits'
-  planner.model_operation(gated,600,{brain='off',difficulty='medium',experience=false})
+  planner.model_operation(gated,630,{brain='off',difficulty='medium',experience=false})
   assert(#w.s.origin_reports==1,'a gated draft spent the industry sighting')
-  assert(w.draft(660):sub(1,2)=='10','the next open draft did not take the sighting first')
+  assert(w.draft(690):sub(1,2)=='10','the next open draft did not take the sighting first')
 end
 print('PASS a gated draft keeps its industry sighting')
 
@@ -225,7 +225,7 @@ print('PASS a gated draft keeps its industry sighting')
 do
   local w=planning{0,0,0,0,0,0,0,0,0,0,0,0}
   assert(#w.state.scent==0,'a clean colony has scent rows')
-  assert(w.draft(600)=='1,2,3,4' and w.draft(660)=='5,6,7,8' and w.draft(720)=='9,10,11,12',
+  assert(w.draft(630)=='1,2,3,4' and w.draft(690)=='5,6,7,8' and w.draft(750)=='9,10,11,12',
     'origins changed without polluted nests')
   assert(w.state.scent_cursor==1,'the scent cursor moved without polluted nests')
 end
@@ -234,20 +234,20 @@ print('PASS clean colonies keep the plain origin rotation')
 -- Only a nest with a stocked scout in its guard area takes the scent place.
 do
   local w=planning({0,0,0,0,0,0,0,0,0,30,20,10},'medium',{[11]=true})
-  assert(w.draft(600)=='11,1,2,3','an unstocked polluted nest took the scent place')
+  assert(w.draft(630)=='11,1,2,3','an unstocked polluted nest took the scent place')
   local scout=storage.fed_brood.stock[13].unit
   scout.position={x=1100+21,y=0}
-  assert(w.draft(660)=='4,5,6,7','a scout outside the guard area stocked its nest')
+  assert(w.draft(690)=='4,5,6,7','a scout outside the guard area stocked its nest')
   scout.position={x=1103,y=0}
   scout.commandable.parent_group={}
-  assert(w.draft(720)=='8,9,10,11','a scout out with a party stocked its nest')
+  assert(w.draft(750)=='8,9,10,11','a scout out with a party stocked its nest')
 end
 print('PASS the scent place needs a stocked scout')
 
 -- Easy keeps the plain origin rotation, polluted nests and scouts notwithstanding.
 do
   local w=planning({0,0,0,0,0,0,0,0,0,30,20,10},'easy')
-  assert(w.draft(600)=='1,2,3,4' and w.draft(660)=='5,6,7,8','Easy gave a place to a polluted nest')
+  assert(w.draft(630)=='1,2,3,4' and w.draft(690)=='5,6,7,8','Easy gave a place to a polluted nest')
   assert(w.state.scent_cursor==1,'the scent cursor moved on Easy')
 end
 print('PASS Easy has no scent place')

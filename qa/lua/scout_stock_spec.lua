@@ -266,24 +266,24 @@ end
 do
   local w=planning()
   local nest,id=w.nests[1],w.nests[1].unit_number
-  local gated=w.offer(600,1,0,2)
+  local gated=w.offer(630,1,0,2)
   assert(gated.front_gate=='all_fronts_committed' and gated.recon_open,'the scene did not gate fronts')
-  local ids=w.draft(gated,600)
+  local ids=w.draft(gated,630)
   assert(find(ids,'incubate-scout'),'gated fronts dropped the scout breeding option')
   assert(labels['incubate-scout']:find('Breed 2 scouts for 2 recon credits in 10 s',1,true),'the option lost its label')
   assert(kinds.is_recon(ids[1]:match('^[^:]+')) and recon(ids)==1,'scout breeding took the reconnaissance place')
   equal(ids[#ids],'wait','the wait option is missing')
 
-  local closed=w.offer(660,0,2,2)
+  local closed=w.offer(690,0,2,2)
   assert(not closed.recon_open and not closed.front_gate,'the scene did not close reconnaissance')
-  ids=w.draft(closed,660)
+  ids=w.draft(closed,690)
   assert(find(ids,'incubate-scout') and recon(ids)==0,'scout breeding needed a recon slot')
 
-  equal(w.choose(gated,675,'incubate-scout'),nil,'scout breeding launched a party')
+  equal(w.choose(gated,705,'incubate-scout'),nil,'scout breeding launched a party')
   local job=storage.fed_brood.scout_jobs[id]
-  assert(job and job.due==1275 and w.account.recon_credits==0,'the chosen clutch was not started and charged')
+  assert(job and job.due==1305 and w.account.recon_credits==0,'the chosen clutch was not started and charged')
   equal(w.account.credits,40,'the chosen clutch touched the main bank')
-  w.step(1275)
+  w.step(1305)
   assert(#brood.scouts(nest)==2 and counted('scouts_hatched_model')==2 and counted('scouts_hatched_auto')==0,
     'scouts chosen by the model were not counted as such')
 end
@@ -295,13 +295,13 @@ do
   local link=storage.fed_link
   link.savings={points=4,expires=5000,area='nauvis/0,0',generation=storage.fed_generation,session=link.session,
     spent=0,multiple=false}
-  assert(find(w.draft(w.offer(600,1,0,2),600),'incubate-scout'),'savings hid scout breeding')
+  assert(find(w.draft(w.offer(630,1,0,2),630),'incubate-scout'),'savings hid scout breeding')
   link.savings=nil
   link.plan={id='reserve',reference='test-reserve',author='mother-brain',sector='nauvis/0,0',
     reserve_floor=w.account.credits,expires=1800,enforced_until=1800,generation=1}
-  local reserved=w.offer(660,1,0,2)
-  assert(find(w.draft(reserved,660),'incubate-scout'),'a strategic reserve hid scout breeding')
-  w.choose(reserved,675,'incubate-scout')
+  local reserved=w.offer(690,1,0,2)
+  assert(find(w.draft(reserved,690),'incubate-scout'),'a strategic reserve hid scout breeding')
+  w.choose(reserved,705,'incubate-scout')
   assert(storage.fed_brood.scout_jobs[w.nests[1].unit_number] and w.account.recon_credits==0,
     'a strategic reserve refused scout breeding')
 end
@@ -311,7 +311,7 @@ print('PASS savings and the strategic reserve leave scout breeding alone')
 do
   local w=planning()
   local nest=w.nests[1]
-  local tick=600
+  local tick=630
   for _=1,3 do
     w.account.recon_credits=2
     assert(brood.choose_scouts(nest,tick,w.rules),'a clutch below the ceiling was refused')
@@ -320,14 +320,14 @@ do
   end
   local scouts=brood.scouts(nest)
   equal(#scouts,6,'three clutches did not stock six scouts')
-  local ids=w.draft(w.offer(2460,1,0,2),2460)
+  local ids=w.draft(w.offer(2490,1,0,2),2490)
   assert(not find(ids,'incubate-scout'),'a stock of six still offered scout breeding')
-  assert(not brood.choose_scouts(nest,2460,w.rules) and w.account.recon_credits==2,'a seventh clutch was bred')
+  assert(not brood.choose_scouts(nest,2490,w.rules) and w.account.recon_credits==2,'a seventh clutch was bred')
   groups.form(nest,{brood.take_scout(nest)},1)
-  assert(not find(w.draft(w.offer(2520,1,0,2),2520),'incubate-scout'),'a scout out with a party left the ceiling')
+  assert(not find(w.draft(w.offer(2550,1,0,2),2550),'incubate-scout'),'a scout out with a party left the ceiling')
   scouts[6].valid=false
-  assert(find(w.draft(w.offer(2580,1,0,2),2580),'incubate-scout'),'a stock of five hid scout breeding')
-  assert(not find(w.draft(w.offer(2640,1,0,1),2640),'incubate-scout'),'one recon credit offered a clutch of two')
+  assert(find(w.draft(w.offer(2610,1,0,2),2610),'incubate-scout'),'a stock of five hid scout breeding')
+  assert(not find(w.draft(w.offer(2670,1,0,1),2670),'incubate-scout'),'one recon credit offered a clutch of two')
 end
 print('PASS a stock of six hides scout breeding')
 
@@ -575,15 +575,15 @@ do
   local w=planning()
   local reserve=brood.scout_reserve(w.rules,w.nests[1])
   equal(reserve,2,'an empty Medium stock reserved no clutch price')
-  w.account.income_tick=600
+  w.account.income_tick=630
   w.account.recon_credits=2
-  local held=assert(budget.offer(w.account,w.rules,600,0,false,0,reserve))
+  local held=assert(budget.offer(w.account,w.rules,630,0,false,0,reserve))
   assert(not held.recon_open and held.recon_reserve==2,'credits within the reserve opened a recon place')
-  local ids=w.draft(held,600)
+  local ids=w.draft(held,630)
   assert(recon(ids)==0,'the menu offered reconnaissance from reserved credits')
   assert(find(ids,'incubate-scout'),'the reserve hid Liquid scout breeding')
   w.account.recon_credits=3
-  local open=assert(budget.offer(w.account,w.rules,615,0,false,0,reserve))
+  local open=assert(budget.offer(w.account,w.rules,645,0,false,0,reserve))
   assert(open.recon_open,'a credit above the reserve opened no recon place')
   assert(budget.book_recon(w.account,'first',1,open),'the credit above the reserve was not booked')
   assert(not budget.book_recon(w.account,'second',1,open) and w.account.recon_credits==2,

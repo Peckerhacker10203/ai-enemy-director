@@ -5,14 +5,14 @@
 --
 --   0  the brood and the Director clutches; the native map pacing settings
 --   1  the front watch and the nest observation
---   2  the wave decisions due; reference play's defense
+--   2  the wave decisions due; the missions' wide scans and the planner's
+--      draft; reference play's defense
 --   3  the breach queue and the follow steps of the attack chains
 --
 -- What must answer within 15 ticks runs in every slot and is a small bounded
 -- visit there: the map switch, the fire reaction, the wave poll (with the
 -- focus watch), the operations, missions and colony jobs, the quiet nests and
--- the operation model's replies. The missions' wide scans and the planner's
--- draft keep their own 60-tick gates, in phase 0.
+-- the operation model's replies.
 --
 -- Work is bounded and shed by count, never by measured time: a time differs
 -- between peers, and a decision on it would break the lockstep. The declared

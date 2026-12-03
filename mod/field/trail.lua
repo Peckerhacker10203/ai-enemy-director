@@ -12,6 +12,7 @@ local bases=require('field.bases')
 local deadlines=require('field.deadlines')
 local funnel=require('field.funnel')
 local units=require('campaign.brood_units')
+local work=require('campaign.work_phases')
 local trail={}
 
 local leg,max_legs,passed=32,12,4
@@ -1365,7 +1366,7 @@ function trail.step(s,op,unit,tick,arrived,rules)
   t.leaving=t.leaving and inside(t,unit.position) or nil
   if notes.hit then return trail.return_home(s,op,unit,'hit') end
   if not arrived then
-    if (tick%60~=0 or not spent(op,t,unit,tick)) and clear(t,unit.position,t.goal,t.perimeter~=nil) then return end
+    if (work.phase(tick)~=2 or not spent(op,t,unit,tick)) and clear(t,unit.position,t.goal,t.perimeter~=nil) then return end
   end
   settle(t,arrived,unit.position,arrived and not notes.stop)
   t.legs[#t.legs+1]=point(unit.position)

@@ -318,7 +318,7 @@ do
   storage.fed_director=require("campaign.wave_budget").new(0)
   requests={}
   local offer={difficulty="hard",model_missions=true,recruit_limit=4,reserve=true}
-  planner.model_operation(offer,180,{difficulty="hard",brain="off"})
+  planner.model_operation(offer,210,{difficulty="hard",brain="off"})
   local offered=false
   for _,r in ipairs(requests) do for _,c in ipairs(r[7]) do if c.id==supply.id then offered=true end end end
   assert(offered,"parent outside the 512 combat observers never reaches the real Liquid planner")

@@ -148,18 +148,18 @@ class ReplicaTest(unittest.TestCase):
         peer.lua.execute(Path(__file__).with_name("savings_scene.lua").read_text(encoding="utf8"))
         peer.g.allow_departures()
         bank=peer.g.storage.fed_director
-        peer.g.advance(590)
+        peer.g.advance(620)
         bank.credits=12
         peer.lua.execute("""require('campaign.directives').accept(storage.fed_link,'reserve',storage.fed_generation,
-            590,'nauvis/0,0',nil,'mother-brain','defense-floor')""")
+            620,'nauvis/0,0',nil,'mother-brain','defense-floor')""")
         bank.credits=6
         peer.g.alarm_first_nest()
         peer.g.alarm_first_nest()
-        peer.g.advance(600)
+        peer.g.advance(630)
         menu=next(p for _,p in peer.packets if p.get("role")=="operation")
         defend=next(r["id"] for r in menu["options"] if r["id"].startswith("defend:"))
         peer.deliver(dict(v=1,kind="choice",option=defend,**{k:menu[k] for k in ("world","session","role","group","request","generation")}))
-        peer.g.advance(615)
+        peer.g.advance(645)
         self.assertGreater(bank.spent,0)
         self.assertLess(bank.credits,peer.g.storage.fed_link.plan.reserve_floor)
 

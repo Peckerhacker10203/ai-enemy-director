@@ -121,14 +121,14 @@ do
     local difficulty=row[3]
     local op,u,t=looking(difficulty)
     for i=1,row[1] do
-      local before=spent(op,u,t,60*i)
-      local result=step(op,u,60*i,false,difficulty)
+      local before=spent(op,u,t,60*i+30)
+      local result=step(op,u,60*i+30,false,difficulty)
       assert(op.field_notes.stage=='out' and near(result.position,point(70)),difficulty..": no look extension "..i)
       equal(op.deadline,before+row[2],difficulty..": deadline after extension "..i)
-      equal(t.extended,60*i,"tick of the last extension")
+      equal(t.extended,60*i+30,"tick of the last extension")
     end
-    local before=spent(op,u,t,600)
-    step(op,u,600,false,difficulty)
+    local before=spent(op,u,t,630)
+    step(op,u,630,false,difficulty)
     equal(t.ended,'budget',difficulty..": end without an extension left")
     equal(op.deadline,before,difficulty..": deadline without an extension")
     equal(funnel.status().look_extensions,row[1],difficulty..": extensions counted")
@@ -136,14 +136,14 @@ do
   -- A trip of a 0.20 save that had its extension holds only the tick of it.
   local op,u,t=looking('hard')
   t.extended=30
-  spent(op,u,t,60)
-  step(op,u,60,false,'hard')
+  spent(op,u,t,90)
+  step(op,u,90,false,'hard')
   equal(t.ended,'budget',"end of a saved trip that had its extension")
   op,u,t=looking('nightmare')
   t.extended=30
   for i=1,2 do
-    spent(op,u,t,60*i)
-    step(op,u,60*i,false,'nightmare')
+    spent(op,u,t,60*i+30)
+    step(op,u,60*i+30,false,'nightmare')
     equal(t.ended,i==2 and 'budget' or nil,"end of a saved trip at its spent budget "..i)
   end
 end
@@ -156,7 +156,7 @@ local function judged(legs,build,arrived)
   for i=1,legs do reach(op,u,i) end
   assert(op.field_notes.stage=='out' and t.out==legs+1,"The scout does not stand after leg "..legs)
   build(u.position.x)
-  if arrived then reach(op,u,60) else step(op,u,60,false) end
+  if arrived then reach(op,u,90) else step(op,u,90,false) end
   return t.ended or op.field_notes.stage,op,u,t
 end
 local function continued() return funnel.status().trail_end_lure_continue end
@@ -170,13 +170,13 @@ do
   equal(op.field_notes.cards[1] and op.field_notes.cards[1].id,card.unit_number,"the card in the notes")
   equal(continued(),1,"trips that went on past a decoy")
   equal(funnel.status().by_kind.trail_end_lure_continue.trail,1,"trails that did")
-  step(op,u,120,false)
+  step(op,u,150,false)
   equal(op.field_notes.stage,'out',"stage at the next scan")
   plant(u.position.x+2,30)
-  step(op,u,180,false)
+  step(op,u,210,false)
   equal(continued(),1,"trips counted after three scans")
   op.field_notes.hit=true
-  step(op,u,195,false)
+  step(op,u,225,false)
   home(op,u,200)
   local ids={}
   for _,c in ipairs(bases.book(s,n).cards) do ids[c.id]=true end
@@ -212,7 +212,7 @@ do
   units={}
   u.position=point(u.position.x+20,-30)
   plant(u.position.x+2,-14)
-  step(op,u,120,false)
+  step(op,u,150,false)
   equal(t.ended,'objective',"end at a plant near two poles seen before")
 end
 -- A guarded plant is no decoy, and an objective the base knows is no news.
@@ -229,7 +229,7 @@ do
     op.destination=point(40)
     t.goal=point(40)
     u.position=point(38)
-    step(op,u,120,false)
+    step(op,u,150,false)
     equal(t.ended,nil,"end at a plant in the reach of a turret seen before")
     equal(continued(),0,"trips counted at a plant in the reach of a turret seen before")
   end
@@ -240,7 +240,7 @@ do
   local op,u=leave('scout')
   plant(50,10)
   u.position=point(30)
-  step(op,u,60,false)
+  step(op,u,90,false)
   equal(op.field_notes.stage,'home',"stage of a waypoint scout at a lone plant")
   -- A view too full of turrets cannot show that it is unguarded.
   scene()
@@ -248,7 +248,7 @@ do
   plant(50,-10)
   for i=1,64 do gun(40,20+i/16) end
   u.position=point(30)
-  step(op,u,60,false)
+  step(op,u,90,false)
   equal(op.field_notes.stage,'out',"stage of a waypoint scout in a blind scan")
 end
 print("PASS a trail scout passes a possible decoy by, files its card and goes on")
@@ -520,7 +520,7 @@ do
   reach(op,u,1)
   plant(60,0)
   pole(60,30)
-  step(op,u,60,false)
+  step(op,u,90,false)
   equal(op.field_notes.cards[1].kind,'electric-pole',"the first card of a trip near a lure")
   local wave,w=wave_at(55,10)
   look(wave,w,55,10,70)

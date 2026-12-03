@@ -37,12 +37,12 @@ end
 bridge.take=function(role)
   if role=='operation' then local reply=selected;selected=nil;return reply end
 end
-local offer=assert(budget.offer(storage.fed_director,rules,600,0,false))
-planner.model_operation(offer,600,opts)
+local offer=assert(budget.offer(storage.fed_director,rules,630,0,false))
+planner.model_operation(offer,630,opts)
 -- The paid branch clutch was this nest's only option, so no question is asked.
 assert(not seen,'a nest without fighters or brood options was asked')
 local credits=storage.fed_director.credits
 selected='incubate-ranged'
-planner.model_operation(offer,615,opts)
-assert(storage.fed_director.credits==credits and brood.status(nil,nil,615).queued==0,'a retired brood option was bought')
+planner.model_operation(offer,645,opts)
+assert(storage.fed_director.credits==credits and brood.status(nil,nil,645).queued==0,'a retired brood option was bought')
 print('PASS funded planning offers no role brood option')

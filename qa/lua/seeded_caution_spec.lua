@@ -274,7 +274,7 @@ do
     scene()
     local e=turret('gun',row[1],row[2])
     -- Both the read every 15 ticks and the full one.
-    for _,ticks in ipairs{15,60} do
+    for _,ticks in ipairs{15,90} do
       local op,u=leave('trail')
       step(op,u,NOW+ticks,false)
       local t=op.field_notes.trail
@@ -286,7 +286,7 @@ do
   scene()
   assembler(25,25)
   local op,u=leave('trail')
-  step(op,u,NOW+60,false)
+  step(op,u,NOW+90,false)
   assert(op.field_notes.stage=='out' and #op.field_notes.cards==0,"A building near its own nest turned the scout home")
 end
 -- With no clear leg the scout walks as far as it can toward the pollution and
@@ -592,7 +592,7 @@ do
   local own=turret('gun',60,25)
   reach(op,u,NOW+1)
   own.valid=false
-  step(op,u,NOW+60,false)
+  step(op,u,NOW+90,false)
   equal(ids(op.field_notes.trail.turrets),tostring(own.unit_number),"turrets the scout saw")
 end
 print("PASS a turret missing from its spot leaves the trip and is unconfirmed in the book until seen again")
@@ -678,7 +678,7 @@ for _,spent in ipairs{false,true} do
   for y=-60,60,20 do turret('gun',75,y) end
   reach(op,u,NOW+1)
   u.position=point(55)
-  step(op,u,NOW+20-(NOW+20)%60+60,false)
+  step(op,u,NOW+20-(NOW+20)%60+90,false)
   assert(t.perimeter,"The scene needs a probe")
   for _,e in ipairs(units) do trail.forget(t,e.unit_number) e.valid=false end
   if spent then op.deadline=NOW end
@@ -697,7 +697,7 @@ for _,case in ipairs{'open','spent','narrow'} do
   for y=-20,20,20 do turret('gun',75,y) end
   reach(op,u,NOW+1)
   u.position=point(55)
-  step(op,u,NOW+60,false)
+  step(op,u,NOW+90,false)
   assert(t.perimeter,"The scene needs a probe")
   for _,e in ipairs(units) do
     if math.abs(e.position.y)<=(case=='narrow' and 0 or 20) then trail.forget(t,e.unit_number) e.valid=false end
@@ -925,13 +925,13 @@ do
     local op,u=leave('trail')
     if turrets then turrets() end
     u.position=point(x)
-    step(op,u,NOW+60,false)
+    step(op,u,NOW+90,false)
     return op.field_notes,op.field_notes.weak_points and op.field_notes.weak_points[1]
   end
   local notes,row=look(30.9)
   assert(not row and notes.trail.revisit,"The gap was judged from 14.1 tiles")
   notes,row=look(31)
-  assert(row and row.seen==NOW+60 and near(row.far,point(0,1)) and not notes.trail.revisit,"The gap was not looked at from 14 tiles")
+  assert(row and row.seen==NOW+90 and near(row.far,point(0,1)) and not notes.trail.revisit,"The gap was not looked at from 14 tiles")
   notes,row=look(35,function() for i=0,63 do turret('gun',8+i%8,-25+math.floor(i/8)) end end)
   assert(not row,"A full scan refreshed the gap")
   notes,row=look(35,function() turret('gun',60,15) end)
