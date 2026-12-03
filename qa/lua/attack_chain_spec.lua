@@ -91,7 +91,7 @@ end
 local next_group=700
 local function group_of(members,x,y,scripted)
   next_group=next_group+1
-  local g={unique_id=next_group,valid=true,is_unit_group=true,is_script_driven=scripted or false,force=f.enemy,surface=f.map,
+  local g=f.group{unique_id=next_group,valid=true,is_unit_group=true,is_script_driven=scripted or false,force=f.enemy,surface=f.map,
     position={x=x,y=y},state=G.moving,members=members,log={},started=0,joined=0,command=not scripted and {type=C.attack_area} or nil}
   g.set_autonomous=function() error('set_autonomous() was called') end
   g.set_command=function(c) assert(g.valid,'a command for an invalid group') g.command=c g.log[#g.log+1]=c end
@@ -813,8 +813,9 @@ do
   complete(support,321)
   assert(support.command.type==C.stop)
   -- The event of a group that is gone gives no order.
+  local id=support.unique_id
   support.valid,support.command=false,nil
-  assert(not waves.on_command_completed{unit_number=support.unique_id,result=defines.behavior_result.deleted,tick=322})
+  assert(not waves.on_command_completed{unit_number=id,result=defines.behavior_result.deleted,tick=322})
 end
 print('PASS every completion of the support group gives its next order in the same event')
 
@@ -1039,7 +1040,7 @@ do
   move(g,185)
   move(support,174)
   for _,u in ipairs{table.unpack(g.members)} do die(u,400) end
-  local old=wave.registration
+  local old,front=wave.registration,g.unique_id
   local outcomes=waves.status().cycle.outcomes
   local before=outcomes.regrouped or 0
   waves.poll(405,{})
@@ -1053,9 +1054,9 @@ do
   -- The old front's late events.
   local orders=#support.log
   support.command=nil
-  assert(not waves.on_command_completed{unit_number=g.unique_id,result=defines.behavior_result.deleted,tick=420})
+  assert(not waves.on_command_completed{unit_number=front,result=defines.behavior_result.deleted,tick=420})
   support.command=support.log[orders]
-  waves.on_destroyed{registration_number=old,useful_id=g.unique_id}
+  waves.on_destroyed{registration_number=old,useful_id=front}
   assert(#support.log==orders and waves.state().records[wave.id]==wave,'the old front\'s end reached the wave')
   arrive(support,600)
   assert(wave.reserve and wave.phase=='holding','the support group does not hold as a reserve')

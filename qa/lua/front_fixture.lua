@@ -35,14 +35,19 @@ return function()
     world[#world+1]=u
     return u
   end
-  -- A search at a position without a radius finds what stands on it, of any
-  -- quality unless the filter names one.
+  -- A placed turret without a prototype has the gun turret's collision box
+  -- (data/base/prototypes/entity/turrets.lua).
+  local GUN_BOX={left_top={x=-0.7,y=-0.7},right_bottom={x=0.7,y=0.7}}
+  -- A search at a position without a radius finds the entities whose
+  -- collision box holds it, of any quality unless the filter names one.
   local function standing_at(q)
     local found={}
     for _,list in ipairs{world,services.placed()} do
       for _,e in pairs(list) do
+        local box=e.prototype and e.prototype.collision_box or GUN_BOX
+        local x,y=q.position.x-e.position.x,q.position.y-e.position.y
         if e.valid and e.name==q.name and (not q.quality or q.quality==(e.quality and e.quality.name or 'normal'))
-            and math.abs(e.position.x-q.position.x)<1 and math.abs(e.position.y-q.position.y)<1 then found[#found+1]=e end
+            and x>=box.left_top.x and x<=box.right_bottom.x and y>=box.left_top.y and y<=box.right_bottom.y then found[#found+1]=e end
       end
     end
     return found
@@ -66,10 +71,19 @@ return function()
     end
     return found
   end
+  -- A unit group with the fields. As in the engine, an invalid one raises on
+  -- every read but valid; what a spec records on it stays readable.
+  local OPEN={valid=true,log=true,joined=true,started=true}
+  local function group(fields)
+    return setmetatable({},{__newindex=fields,__index=function(_,key)
+      if not fields.valid and not OPEN[key] then error('LuaCommandable was invalid: '..key,2) end
+      return fields[key]
+    end})
+  end
   local made=0
   function map.create_unit_group(q)
     made=made+1
-    local g={unique_id=made,valid=true,members={},is_script_driven=true,force=q.force,surface=map,position=q.position}
+    local g=group{unique_id=made,valid=true,members={},is_script_driven=true,force=q.force,surface=map,position=q.position}
     function g.set_command(c) g.command=c end
     function g.start_moving() end
     function g.add_member(u)
@@ -97,7 +111,7 @@ return function()
     u.ai_settings={join_attacks=true,allow_try_return_to_spawner=true}
     return u
   end
-  services.entity,services.guard,services.enemy,services.player,services.map=entity,guard,enemy,player,map
+  services.entity,services.guard,services.enemy,services.player,services.map,services.group=entity,guard,enemy,player,map,group
   services.packets,services.count=packets,function() return made end
   return services
 end

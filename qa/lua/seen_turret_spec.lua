@@ -26,6 +26,7 @@ standing={turret(1,10),turret(2,30,'legendary')}
 assert(seen_turret.find(1,place(10))==standing[1],'a standing turret was not found')
 assert(seen_turret.find(2,place(30))==standing[2],'a turret above normal quality was not found')
 assert(seen_turret.find(1,place(50))==nil,'a turret was found where it was not seen')
+assert(seen_turret.find(1,place(10.6)) and not seen_turret.find(1,place(10.8)),'the search does not follow the collision box')
 -- Built in place of the seen one (a fast upgrade): another turret.
 standing[1].unit_number=7
 assert(seen_turret.find(1,place(10))==nil,'the turret built in its place counts as the seen one')

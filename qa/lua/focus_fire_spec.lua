@@ -78,7 +78,7 @@ end
 local next_group=900
 local function vanilla(x,y,count)
   next_group=next_group+1
-  local g={unique_id=next_group,valid=true,is_unit_group=true,is_script_driven=false,force=f.enemy,surface=f.map,
+  local g=f.group{unique_id=next_group,valid=true,is_unit_group=true,is_script_driven=false,force=f.enemy,surface=f.map,
     position={x=x,y=y},command={type=defines.command.attack_area},state=defines.group_state.moving,members=units(x,y,count),log={}}
   g.set_command=function(c) assert(g.valid,'a command for an invalid group') g.command=c g.log[#g.log+1]=c end
   g.destroy=function()

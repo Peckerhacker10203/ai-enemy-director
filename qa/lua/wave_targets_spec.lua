@@ -59,7 +59,7 @@ local function vanilla(x,y,count,vision)
     u.commandable={set_command=function(c) u.commandable.command=c end}
     members[i]=u
   end
-  local g={unique_id=next_group,valid=true,is_unit_group=true,is_script_driven=false,force=f.enemy,surface=f.map,
+  local g=f.group{unique_id=next_group,valid=true,is_unit_group=true,is_script_driven=false,force=f.enemy,surface=f.map,
     position={x=x,y=y},command={type=defines.command.attack_area},state=defines.group_state.moving,members=members,log={}}
   g.set_command=function(c) g.command=c g.log[#g.log+1]=c end
   g.destroy=function() g.valid=false end
@@ -82,7 +82,7 @@ local function arrive(g,tick)
   g.command=nil
   game.tick=tick
   waves.on_command_completed{unit_number=g.unique_id,result=defines.behavior_result.success,tick=tick}
-  assert(g.command or not g.valid,'a completion left the wave without an order')
+  assert(not g.valid or g.command,'a completion left the wave without an order')
   return command
 end
 local function card(id,x,y,seen,rank)

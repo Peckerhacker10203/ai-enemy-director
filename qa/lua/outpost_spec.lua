@@ -86,7 +86,7 @@ local function vanilla(x,y,count)
     u.commandable={set_command=function(c) u.commandable.command=c end}
     members[i]=u
   end
-  local g={unique_id=next_group,valid=true,is_unit_group=true,is_script_driven=false,force=f.enemy,surface=f.map,
+  local g=f.group{unique_id=next_group,valid=true,is_unit_group=true,is_script_driven=false,force=f.enemy,surface=f.map,
     position={x=x,y=y},command={type=defines.command.attack_area},state=defines.group_state.moving,members=members}
   g.set_command=function(c) g.command=c end
   g.destroy=function() g.valid=false end

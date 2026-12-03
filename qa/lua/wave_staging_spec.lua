@@ -54,7 +54,7 @@ local next_group=700
 local destroyed=0
 local function group_of(members,x,y)
   next_group=next_group+1
-  local g={unique_id=next_group,valid=true,is_unit_group=true,is_script_driven=false,force=f.enemy,surface=f.map,
+  local g=f.group{unique_id=next_group,valid=true,is_unit_group=true,is_script_driven=false,force=f.enemy,surface=f.map,
     position={x=x,y=y},command={type=defines.command.attack_area},state=defines.group_state.moving,members=members,log={}}
   g.set_command=function(c) assert(g.valid,'a command for an invalid group') g.command=c g.log[#g.log+1]=c end
   g.destroy=function()
@@ -409,6 +409,33 @@ do
   assert(waves.on_command_completed{unit_number=bg.unique_id,result=defines.behavior_result.deleted,tick=501}==false)
 end
 print('PASS a merge partner vanishing leaves each wave what it holds; engine-replaced orders come back')
+
+-- A holding wave whose group the engine took apart keeps its record until
+-- the next check. Until then no other wave merges with it, before and after
+-- on_object_destroyed, and the minute gives it no order past its deadline.
+do
+  for _,told in ipairs{false,true} do
+    reset()
+    book({card(39,200,0)})
+    local lg=vanilla(5,0,3)
+    local lost=gathered(lg,0)
+    arrive(lg,100)
+    local ng=vanilla(5,0,5)
+    local wave=gathered(ng,110)
+    assert(wave.staging.x==lost.staging.x and lost.phase=='holding')
+    lg.valid=false
+    if told then waves.on_destroyed{registration_number=lost.registration} end
+    arrive(ng,200)
+    assert(wave.phase=='holding' and wave.slots==5 and wave.hold_from==110 and lost.phase~='merged',
+      'a wave merged with one whose group is gone')
+    waves.decide(lost.hold_deadline,rules())
+    assert(waves.state().records[lost.id]==lost and lost.phase=='holding','the minute sent a wave whose group is gone')
+    waves.state().marked[lost.id]=true
+    waves.poll(lost.hold_deadline+15,{})
+    assert(not waves.state().records[lost.id] and waves.state().records[wave.id],'the check did not end the wave that is gone')
+  end
+end
+print('PASS no wave merges with one whose group is gone, and the minute gives that one no order')
 
 -- Island goal (Review Focus 3): no standable staging point on any corridor:
 -- the wave is released home (or dissolved without a base) and never ordered

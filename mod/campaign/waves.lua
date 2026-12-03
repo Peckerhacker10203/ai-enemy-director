@@ -385,12 +385,13 @@ end
 -- Another wave of the base in one of the phases with a staging point for
 -- the same target sector, or for any sector with any_sector (the lowest
 -- unique_id); with near, only one whose staging point lies within that many
--- tiles of the wave's.
+-- tiles of the wave's. A wave whose group the engine took apart keeps its
+-- record until the next check and is none.
 local function fellow(wave,phases,near,any_sector)
   local s=waves.state()
   for _,id in ipairs(ordered.keys(s.records)) do
     local other=s.records[id]
-    if other~=wave and other.base==wave.base and other.staging and phases[other.phase]
+    if other~=wave and other.group.valid and other.base==wave.base and other.staging and phases[other.phase]
         and other.target and (any_sector or other.target.sector==wave.target.sector) and joins(wave,other)
         and (not near or (other.staging.x-wave.staging.x)^2+(other.staging.y-wave.staging.y)^2<=near^2) then
       return other
@@ -987,13 +988,13 @@ end
 
 -- Decisions due every 60 ticks: each holding wave's target size and hold
 -- deadline follow the current difficulty and evolution, and a holding wave
--- that no longer waits goes.
+-- that no longer waits goes. One whose group is gone waits for its check.
 function waves.decide(tick,rules)
   local s=waves.state()
   local evo
   for _,id in ipairs(ordered.keys(s.records)) do
     local wave=s.records[id]
-    if wave and wave.phase=='holding' then
+    if wave and wave.phase=='holding' and wave.group.valid then
       if wave.hold_from then
         evo=evo or evolution()
         refresh(wave,rules,evo)

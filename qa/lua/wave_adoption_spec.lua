@@ -172,8 +172,9 @@ print('PASS recon units go back to their party in the same tick and never join a
 do
   local orphan,scout,fighter=unit(home),unit(home,'fed-scout-biter-2'),unit(home)
   local lost=f.map.create_unit_group{position={x=5,y=0},force=f.enemy}
+  local id=lost.unique_id
   lost.destroy()
-  s.missions={[lost.unique_id]={id=lost.unique_id,group=lost,
+  s.missions={[id]={id=id,group=lost,
     recruits={[orphan.unit_number]=true,[scout.unit_number]=true}}}
   local wave=gathered(vanilla{orphan,scout,fighter},34)
   assert(wave and table_size(wave.members)==1 and wave.members[fighter.unit_number],'an orphaned recruit joined the wave')
