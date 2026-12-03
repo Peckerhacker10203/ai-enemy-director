@@ -72,7 +72,13 @@ internal static class BridgeChecks
             await bridge.DisposeAsync();
             socket.Dispose();
             stop.Dispose();
-            Directory.Delete(data, true);
+            // A late log line of a question still finishing can hold host.log open while the folder goes, as it
+            // does on a slow machine. The folder is scratch in the temp directory: retry briefly, then leave it.
+            for (int attempt = 0; attempt < 20; attempt++)
+            {
+                try { Directory.Delete(data, true); return; }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { await Task.Delay(50); }
+            }
         }
     }
 
