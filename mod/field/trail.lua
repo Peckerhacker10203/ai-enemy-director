@@ -21,7 +21,7 @@ local lost_window,lost_gap=18000,45
 trail.escorts=4
 local probes={-60,-30,0,30,60}
 local turns={0,-30,30,-60,60,-90,90}
-local scout_speed=0.30 -- movement speed of fed-scout-biter (data.lua)
+local scout_speed=0.30 -- movement speed of every fed-scout-biter tier (roles.lua)
 local reserve,return_slack,return_margin=600,1.25,300
 -- Once per trip a clear look walk through a filed gap that the budget would
 -- end gets 1,800 more ticks, on the budget and the mission deadline alike.
