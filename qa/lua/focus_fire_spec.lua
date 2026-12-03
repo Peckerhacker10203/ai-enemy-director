@@ -277,8 +277,10 @@ print('PASS each covering turret dies in turn, from the completion or the poll')
 -- health has not fallen over 300 ticks makes the wave abort: it files the
 -- repair rate it saw (its damage per second plus the health regained),
 -- regroups to its staging point without fighting and holds there as a
--- reserve for a merge. A fall, or a slot without the attack, starts the 300
--- ticks again.
+-- reserve for a merge. A fall, or two slots in a row without the attack,
+-- starts the 300 ticks again. One does not: in the engine a group that
+-- attacks its target reads finished and moving for 2 ticks of every 30, so
+-- every second slot of an unlucky wave.
 do
   reset()
   outpost()
@@ -296,12 +298,19 @@ do
   assert(wave.phase=='dispatched' and wave.focus,'the wave aborted while the turret lost health')
   g.state=defines.group_state.moving
   waves.poll(4315,{})
+  waves.poll(4330,{})
   g.state=defines.group_state.attacking_target
   waves.poll(4450,{})
   waves.poll(4600,{})
-  assert(wave.phase=='dispatched','a slot without the attack did not start the 300 ticks again')
+  assert(wave.phase=='dispatched','two slots without the attack did not start the 300 ticks again')
   live[30].health=220
   local outcomes=waves.status().cycle.outcomes.regrouped or 0
+  for tick=4605,4725,30 do
+    g.state=defines.group_state.finished
+    waves.poll(tick,{})
+    g.state=defines.group_state.attacking_target
+    waves.poll(tick+15,{})
+  end
   waves.poll(4750,{})
   assert(wave.phase=='regrouping' and wave.arrival=='reserve' and wave.focus==nil,'a repaired turret did not abort the suppression')
   assert(g.command.type==defines.command.go_to_location and g.command.distraction==defines.distraction.none

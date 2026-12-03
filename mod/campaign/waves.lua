@@ -946,10 +946,11 @@ end
 -- The focus watch, every 15-tick slot: the focused turret gone gives the
 -- next step; while the group attacks its target, a chain's support group
 -- joins the attack, and a turret whose health has not fallen over 300 ticks
--- aborts the suppression. A slot in which the group does not attack its
--- target starts the 300 ticks again, and so does the support group's first
--- fire at the turret, once, so the rate filed is that of what fired. Returns
--- the follow steps given.
+-- aborts the suppression. Two slots in a row in which the group does not
+-- attack its target start the 300 ticks again (in one alone the engine only
+-- renews the attack: the group reads finished, then moving, for 2 ticks of
+-- every 30), and so does the support group's first fire at the turret, once,
+-- so the rate filed is that of what fired. Returns the follow steps given.
 local function watch(wave,tick)
   local focus=wave.focus
   local e=seen_turret.find(focus.id,focus)
@@ -958,9 +959,11 @@ local function watch(wave,tick)
     return 0
   end
   if wave.group.state~=defines.group_state.attacking_target then
-    focus.health=nil
+    if focus.idle then focus.health=nil end
+    focus.idle=true
     return 0
   end
+  focus.idle=nil
   local followed=0
   if wave.support then
     chain.follow(waves.state(),wave,tick)
