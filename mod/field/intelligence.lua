@@ -23,6 +23,8 @@ local trip_cards, trip_defenses, book_cards, book_defenses, searches_per_base = 
 -- 16 newest of turrets. A wall breach stands for its line 24 tiles around; a
 -- turret within 3 tiles stands at its spot.
 local kept_breaches,breach_gap,breach_spot=16,24,3
+-- A book remembers the 32 cards it heard gone last.
+local kept_vanished=32
 -- A wave's notes keep the trip bounds when two waves merge.
 intel.trip_cards,intel.trip_defenses=trip_cards,trip_defenses
 -- Dated notebook lists keep their newest records within these limits.
@@ -73,6 +75,7 @@ end
 local function get(list,id)
   for _,item in ipairs(list) do if item.id==id then return item end end
 end
+local function by_id(row) return row.id end
 
 local function live(n)
   return contacts.is_nest(n) and n.active and not n.surface.peaceful_mode and not n.surface.no_enemies_mode
@@ -364,7 +367,7 @@ local function bound_cards(book,from,tick)
   end
 end
 
--- The cards whose building a wave saw missing from its spot, by card id and
+-- The cards whose building a unit saw missing from its spot, by card id and
 -- tick, leave the list unless they were seen after it.
 function intel.drop_cards(cards,missing)
   for i=#cards,1,-1 do
@@ -373,7 +376,18 @@ function intel.drop_cards(cards,missing)
   end
 end
 
+-- They leave the book, which remembers the tick: a sighting made before it and
+-- reported later does not bring the card back.
+function intel.forget_cards(book,missing)
+  intel.drop_cards(book.cards,missing)
+  for _,id in ipairs(ordered.keys(missing)) do
+    book.vanished=bases.merge(book.vanished,{{id=id,seen=missing[id]}},kept_vanished,'seen',by_id)
+  end
+end
+
 local function file_card(book,card,from,tick)
+  local gone=get(book.vanished or {},card.id)
+  if gone and card.seen<=gone.seen then return false end
   if not record(book.cards,card,math.huge) then return false end
   bound_cards(book,from,tick)
   return get(book.cards,card.id)==card
@@ -905,11 +919,8 @@ local function deliver_home(s,book,anchor,notes,op,tick,learn)
     end
     return {outcome='success',reason='Returned industry survey: '..verdict}
   end
-  if notes.missing then
-    for i,card in ipairs(book.cards) do
-      if card.id==notes.missing and card.seen<=op.spec.seen then table.remove(book.cards,i) break end
-    end
-  end
+  -- A trip of a 0.20 save knows no tick of it: there the card it was sent with.
+  if notes.missing then intel.forget_cards(book,{[notes.missing]=notes.missing_seen or op.spec.seen}) end
   -- A trail ties the cards it saw beyond the line to the gaps it filed.
   trail.tie(notes)
   -- The base keeps the gaps a scout found; uncovered objectives travel as
@@ -943,8 +954,6 @@ end
 
 -- Readings a 0.11 notebook took at its own nest.
 local sensed={'observed','pollution','rising','cars','departures','last_departure','last_match','last_alarm'}
-local function by_id(row) return row.id end
-
 -- One nest's notebook joins its base's: the best cards and the newest
 -- records within each list's limit.
 local function merge_book(book,old,anchor)
@@ -1152,8 +1161,8 @@ function intel.step(s,op,unit,tick,arrived,rules)
     return {position=point(op.nest.position)}
   end
   -- Only a goal in the observer's view can be found missing.
-  if v.kind~="probe" and v.contact_id and not card and dist(here,v.position)<=units.sight(unit)^2 then
-    notes.missing=v.contact_id
+  if v.kind~="probe" and v.contact_id and not card and contacts.vanished(unit,{id=v.contact_id,position=v.position}) then
+    notes.missing,notes.missing_seen=v.contact_id,tick
   end
   carry(notes,cards,defenses,op.nest.position,goal,lures)
   note_water(notes,unit,tick,cards)

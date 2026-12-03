@@ -318,6 +318,20 @@ function observations.can_strike(unit,target)
   return reach>0 and d<=reach^2 and d>=p.min_range^2
 end
 
+-- A building stands on a card's spot within a tile of its position.
+local spot=1
+function observations.on_spot(a,b) return distance2(a,b)<=spot^2 end
+
+-- The unit sees the card's spot, and the card's building is not there. The spot
+-- itself is looked at: a crowded scan does not show every building.
+function observations.vanished(unit,card)
+  if distance2(card.position,unit.position)>(units.sight(unit)-spot)^2 then return false end
+  for _,e in ipairs(unit.surface.find_entities_filtered{position=card.position,radius=spot}) do
+    if e.unit_number==card.id then return false end
+  end
+  return true
+end
+
 -- Objectives within 24 tiles of each other stand together. A lone building may
 -- be a decoy (spec 5.7.6): a spot where a wave found nothing else is a lure.
 local together,lure_radius=24,32

@@ -40,6 +40,9 @@
 --                                         -- approach witnesses saw cross water
 --                                         -- (bases.note_water), the 32 newest;
 --                                         -- composition reads it
+--   book.vanished = {{id, seen=tick}}     -- cards whose spot a unit saw without
+--                                         -- the building (intelligence.forget_cards),
+--                                         -- the 32 newest
 --   book.lures = {{position, seen}}       -- spots where a wave found only the
 --                                         -- single building it was sent to
 --                                         -- (bases.note_lure), the 16 newest
@@ -55,8 +58,6 @@ local ordered=require('field.ordered')
 local weapons=require('compat.weapons')
 local notes={call_radius={easy=96,medium=128,hard=160,nightmare=192}}
 local CARDS,DEFENSES=intel.trip_cards,intel.trip_defenses
--- The tiles around a card's position in which its building is looked for.
-local SPOT=1
 -- A turret fires on while it hits again within its cooldown and a second. Its
 -- class has a rate from 300 ticks of fire on, all its turrets together. The
 -- notes follow at most 64 turrets at once.
@@ -126,15 +127,6 @@ function notes.observer(wave)
   return best
 end
 
--- The observing member sees the card's spot, and its building is not there.
-local function vanished(card,unit)
-  if distance(card.position,unit.position)>(units.sight(unit)-SPOT)^2 then return false end
-  for _,e in ipairs(unit.surface.find_entities_filtered{position=card.position,radius=SPOT}) do
-    if e.unit_number==card.id then return false end
-  end
-  return true
-end
-
 -- Confirm on sight (R87): a vanished building leaves the wave's own cards at
 -- once. One the base still holds a card of is missing, until the base is
 -- told. What the scan just showed stands; for the rest the spot itself is
@@ -144,11 +136,11 @@ local function confirm(own,book,unit,tick)
   for _,card in ipairs(own.cards) do shown[card.id]=card.seen==tick end
   for i=#own.cards,1,-1 do
     local card=own.cards[i]
-    if not shown[card.id] and vanished(card,unit) then table.remove(own.cards,i) end
+    if not shown[card.id] and contacts.vanished(unit,card) then table.remove(own.cards,i) end
   end
   for _,card in ipairs(book and book.cards or {}) do
     local known=own.missing and own.missing[card.id]
-    missing[card.id]=known or not shown[card.id] and vanished(card,unit) and tick or nil
+    missing[card.id]=known or not shown[card.id] and contacts.vanished(unit,card) and tick or nil
   end
   own.missing=next(missing) and missing
 end
@@ -166,7 +158,7 @@ local function judge(wave,own,unit,cards,defenses,tick)
   end
   local spot=own.spot
   for _,e in ipairs(cards) do
-    if distance(e.position,spot.position)<=SPOT^2 then spot.found=true
+    if contacts.on_spot(e.position,spot.position) then spot.found=true
     elseif contacts.together(e.position,spot.position) then spot.company=true end
   end
   for _,d in ipairs(defenses) do spot.company=spot.company or contacts.together(d.position,spot.position) end
@@ -280,7 +272,7 @@ function notes.deliver(s,wave,tick)
   for _,d in ipairs(own.defenses) do
     if d.destroyed then intel.mark_gone(book,d.id,'destroyed',d.destroyed) end
   end
-  intel.drop_cards(book.cards,own.missing)
+  intel.forget_cards(book,own.missing)
   intel.file_breaches(book,own.breaches)
   intel.file_water(book,own.water)
   for _,sector in ipairs(ordered.keys(own.deaths)) do
