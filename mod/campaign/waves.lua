@@ -557,11 +557,20 @@ end
 
 -- Arrived at the staging point, or back at it to regroup as a reserve. A
 -- wave of the base holding there for the same sector merges with it: the
+-- A wave with the front its mix was chosen for (mix_front) records that
+-- purchase's outcome, so a donor's front goes with its mix to a host without
+-- one. When both carry a front the host keeps its own, and the donor's
+-- purchase ends without a trial: the merged wave's result cannot be
+-- separated. A host that was a clutch, or took one in, is none any more.
+local function take_mix(host,donor)
+  if donor.mix_front and not host.mix_front then host.mix,host.mix_front=donor.mix,donor.mix_front end
+  host.clutch,host.buyer=nil,nil
+end
+
 -- smaller into the larger (ties into the older), and the donor's notes go to
 -- the host. If a group turns invalid mid-merge, the other wave keeps what it
--- holds, its own notes included. A wave that took in a clutch carries the
--- clutch's mix. The wave that stays takes the staging decision, which
--- replaces any hold it had.
+-- holds, its own notes included. The wave that stays takes the staging
+-- decision, which replaces any hold it had.
 local function arrive(wave,tick)
   if wave.arrival=='reserve' then wave.reserve,wave.hold_from,wave.target_slots=true,tick,nil end
   wave.arrival=nil
@@ -570,12 +579,11 @@ local function arrive(wave,tick)
   if other then
     local host,donor=other,wave
     if wave.slots>other.slots or (wave.slots==other.slots and wave.id<other.id) then host,donor=wave,other end
-    local clutch=host.clutch and host or donor.clutch and donor
     orders.merge(host,donor,tick)
     if host.group.valid then
       if not donor.group.valid or next(donor.members)==nil then
         notes.absorb(storage.fed_combat,host,donor)
-        if clutch then host.mix,host.mix_front,host.clutch,host.buyer=clutch.mix,clutch.mix_front,nil,nil end
+        take_mix(host,donor)
         donor.phase='merged'
         funnel.count('waves_merged',1)
         remove(donor)

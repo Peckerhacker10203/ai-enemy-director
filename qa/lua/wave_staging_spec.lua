@@ -535,6 +535,38 @@ do
   clutch.clutch,clutch.buyer,clutch.mix,clutch.mix_front=0,0,'flood','front-a'
   arrive(small,1200)
   assert(host.mix=='flood' and host.mix_front=='front-a','the host did not take the clutch\'s front with its mix')
+  -- The host merges into a larger arrival: the front goes on with its mix, and
+  -- the purchase records its one trial when that wave dies.
+  local composition=require('campaign.composition')
+  local record,trials=composition.record,{}
+  composition.record=function(_,_,front,mix,trial) trials[#trials+1]=front..'/'..mix..'/'..trial end
+  local third=vanilla(5,0,9)
+  local larger=gathered(third,1300)
+  larger.mix='nests'
+  arrive(third,1400)
+  assert(waves.state().records[larger.id] and not waves.state().records[host.id] and larger.mix=='flood' and larger.mix_front=='front-a',
+    'a wave that merged as a donor lost the front of its purchase')
+  waves.dead(larger,1500)
+  assert(table.concat(trials,' ')=='front-a/flood/failure','the purchase did not record one trial: '..table.concat(trials,' '))
+  -- Both carry a front: the host keeps its own, whichever of them is the
+  -- clutch, and the donor's purchase ends without a trial.
+  for _,bought in ipairs{'host','donor','neither'} do
+    reset()
+    book({card(35,200,0)})
+    trials={}
+    local ag,bg=vanilla(5,0,5),vanilla(5,0,3)
+    local a=gathered(ag,1000)
+    arrive(ag,1100)
+    local b=gathered(bg,1100)
+    a.mix,a.mix_front,b.mix,b.mix_front='flood','front-a','siege','front-b'
+    if bought=='host' then a.clutch,a.buyer=0,0 elseif bought=='donor' then b.clutch,b.buyer=0,0 end
+    arrive(bg,1200)
+    assert(waves.state().records[a.id] and not waves.state().records[b.id] and a.mix=='flood' and a.mix_front=='front-a' and not a.clutch,
+      'the host did not keep its own front; the clutch: '..bought)
+    waves.dead(a,1300)
+    assert(table.concat(trials,' ')=='front-a/flood/failure','two fronts recorded: '..table.concat(trials,' '))
+  end
+  composition.record=record
   reset()
   book({card(36,200,0)})
   local g=vanilla(5,0,16,'fed-tank-biter-3')
