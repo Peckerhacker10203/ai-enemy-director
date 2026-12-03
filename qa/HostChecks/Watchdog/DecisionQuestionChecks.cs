@@ -78,6 +78,8 @@ internal static class DecisionQuestionChecks
         };
         Check(Composition, "The next wave of this base gets a clutch. Choose its mix from what the base's units saw at this front.", mix);
         Check(Composition, comparison, mix);
+        // A tactical menu stays a tactic question even when one of its options is a mix.
+        Check(DecisionQuestion.Tactic, comparison, mix, tactical: true);
         Check(DecisionQuestion.Tactic, "A wave of this base is about to attack. Choose its plan from what its units saw.",
             new Dictionary<string, string> { ["plan:901:direct"] = "Attack on the direct approach", ["plan:901:stagger"] = "Stagger the attack" },
             tactical: true);

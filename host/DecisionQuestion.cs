@@ -9,7 +9,7 @@ internal static class DecisionQuestion
 
     // A menu with a coordinated operation, a wave or reconnaissance (spec 5.9.3) is an operation,
     // never an industry comparison.
-    private static readonly string[] Operations = ["joint:", "mass:", "wave:", "scout:", "trail:", "escort:", "relay:", "search:", "probe:", "survey:"];
+    private static readonly string[] OperationPrefixes = ["joint:", "mass:", "wave:", "scout:", "trail:", "escort:", "relay:", "search:", "probe:", "survey:"];
 
     internal static string For(bool tactical, string state, IReadOnlyDictionary<string, string> options)
     {
@@ -25,7 +25,7 @@ internal static class DecisionQuestion
         bool exposed = false;
         foreach (var (id, label) in options)
         {
-            if (Operations.Any(prefix => id.StartsWith(prefix, StringComparison.Ordinal))) return Operation;
+            if (OperationPrefixes.Any(prefix => id.StartsWith(prefix, StringComparison.Ordinal))) return Operation;
             if (!id.StartsWith("raid:", StringComparison.Ordinal)) continue;
             raids++;
             exposed |= label.Contains("Low-risk attack.", StringComparison.Ordinal);
