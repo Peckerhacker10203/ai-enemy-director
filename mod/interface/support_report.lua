@@ -1,10 +1,38 @@
 local diagnostics = {}
 local filename = 'enemy-director-support.json'
 
+-- The funnel's raid totals also count the retired 0.20 raids; the defenses are
+-- the live part of them, and the per-kind counts hold only live kinds.
+local defense_stages = {raids_launched = 'defenses_launched', raids_ended = 'defenses_ended'}
+
+local function live_funnel(funnel)
+  if not funnel then return end
+  local live, by_kind = {}, {}
+  for key, count in pairs(funnel) do
+    if key ~= 'by_kind' and not defense_stages[key] then live[key] = count end
+  end
+  for key, kinds in pairs(funnel.by_kind or {}) do
+    if defense_stages[key] then live[defense_stages[key]] = kinds.defend or 0 else by_kind[key] = kinds end
+  end
+  for _, name in pairs(defense_stages) do live[name] = live[name] or 0 end
+  live.by_kind = by_kind
+  return live
+end
+
+-- The model decided what it answered in time; every other question took its default.
+local function question_counts(questions)
+  if not questions then return end
+  local answered, defaulted = 0, 0
+  for _, count in pairs(questions.answered or {}) do answered = answered + count end
+  for _, count in pairs(questions.defaulted or {}) do defaulted = defaulted + count end
+  return {asked = questions.asked, answered = questions.answered, late = questions.late, defaulted = questions.defaulted,
+    latency = questions.latency, model_decided_share = answered + defaulted > 0 and answered / (answered + defaulted) or nil}
+end
+
 function diagnostics.export(player)
   local status = remote.call('factorio-enemy-director', 'status')
   local report = {
-    schema_version = 2,
+    schema_version = 3,
     mod_version = script.active_mods[script.mod_name],
     factorio_version = script.active_mods.base,
     map_mode = status.status,
@@ -48,9 +76,12 @@ function diagnostics.export(player)
     report.campaign_orders=storage.fed_campaign_orders
     report.compatibility=status.compatibility
     report.recent_decisions=status.recent_decisions
-    report.raid_reviews=status.raid_reviews
+    report.planner_reviews=status.raid_reviews
     report.recruitment_flow=status.recruitment_flow
-    report.funnel=status.funnel
+    report.funnel=live_funnel(status.funnel)
+    report.waves=status.waves
+    report.questions=question_counts(status.questions)
+    report.work=status.work
     report.colonies=status.colonies
   end
   helpers.write_file(filename, helpers.table_to_json(report), false, player.index)

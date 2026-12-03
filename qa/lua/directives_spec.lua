@@ -52,7 +52,8 @@ storage={fed_director={spent=10}}
 for _,author in ipairs{'mother-brain','liquid','laya'} do
   storage.fed_director.credits=80
   d.accept(campaign,'test-route',1,100,a,{goal=99,origin=8},author,'conditional')
-  assert(campaign.plan.stage=='recon' and not campaign.plan.reserve_floor and not campaign.plan.enforced_until,
+  -- Only the Mother Brain's plan holds the bank for its probe's follow-up (brain_hold_spec).
+  assert(campaign.plan.stage=='recon' and (author=='mother-brain')==(campaign.plan.reserve_floor~=nil),
     'reconnaissance paid from recon credits held the main bank')
   assert(not d.due(campaign,state,fronts,rules,a,101,1),'routine planning displaced active conditional recon')
   d.outcome(campaign,a,'probe','success',125,'conditional',99)
