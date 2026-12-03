@@ -51,6 +51,9 @@ do
   contract.note(note,'a lost defense')
   contract.note(note..' Escort group lost. 0/2 home, 0/1 wounded home, 2 deaths.','a defense with an escort')
   local old=note:gsub(' Last order',' Interceptions 0, detours 0, feints 0. Last order')
+  contract.note(note:gsub('no confirmed kill','lethal hit'),'a note with a lethal hit')
+  assert(not pcall(contract.note,note:gsub('no confirmed kill','some damage'),'a note with another kill phrase'),
+    'the contract took a kill phrase the host does not know')
   assert(not pcall(contract.note,old,'a 0.20 note'),'the contract took the 0.20 tactic counts')
   assert(not pcall(contract.note,note:gsub('Later effect unknown%.$','Later'),'a cut note'),'the contract took a cut note')
   local long=note:gsub('Objective character','Objective '..string.rep('x',200))

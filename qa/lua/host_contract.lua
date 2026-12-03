@@ -21,7 +21,7 @@
 local OPERATION='Which funded colony operation should happen next? Compare observed approaches, likely damage, recruit costs, and reserves. Scout or hold when evidence is weak.'
 local TACTIC='Which move should this group take now? Use the latest observed danger, reachable targets, and its current mission.'
 local NOTE='^%l+ damage goal%. %d+ units committed, %d+ observed recruit deaths%. %d+ observed objective hits, %d+%.%d damage, '..
-  '[%l ]+%. End: [^.]+%. Objective [^.]+%. Last order [^.]+%. Repairs seen %d+%. Later effect unknown%.$'
+  '([%l ]+)%. End: [^.]+%. Objective [^.]+%. Last order [^.]+%. Repairs seen %d+%. Later effect unknown%.$'
 local ESCORT=' Escort [^.]+%. %d+/%d+ home, %d+/%d+ wounded home, %d+ deaths%.$'
 
 local contract={questions={
@@ -33,7 +33,9 @@ local contract={questions={
 
 function contract.note(note,where)
   assert(#note<=384,where..': the outcome note is cut before the host: '..note)
-  assert((note:gsub(ESCORT,'')):match(NOTE),where..': the outcome note left the host contract: '..note)
+  local kill=(note:gsub(ESCORT,'')):match(NOTE)
+  assert(kill,where..': the outcome note left the host contract: '..note)
+  assert(kill=='lethal hit' or kill=='no confirmed kill',where..': the outcome note states no kill outcome: '..note)
 end
 
 -- Checks a menu; with a question kind, also that it offers only that kind's
