@@ -46,9 +46,11 @@ local function gun(id,x,y) return {id=id,name='gun-turret',type='ammo-turret',po
 local base
 local link
 local tick
+-- The tactic model is off unless a case asks for it: no plan question
+-- (plan_questions_spec).
 local function world(o)
   o=o or {}
-  storage={fed_generation=1,fed_link={roles={operation='ready',tactic='ready',brain='off'},session='s',world='w',
+  storage={fed_generation=1,fed_link={roles={operation='ready',tactic=o.tactic or 'off',brain='off'},session='s',world='w',
     seq=0,pending={},outbox={},host_port=10},fed_waves={records={}}}
   link=storage.fed_link
   base={id=3,anchor={x=0,y=0},surface=1,members={},book={cards=o.cards or {card(60,200,0,3),card(61,0,-200,1)},
@@ -149,7 +151,7 @@ print('PASS the capacity per role is the reply window over the reported median i
 -- tactic role. A question not asked returns nil: its subject takes the
 -- default.
 do
-  world()
+  world{tactic='ready'}
   assert(decisions.ask('mix',3,menu(2,'mix:3:'),'mix:3:1',300,tick),'the first composition question')
   assert(not decisions.ask('wave',900,menu(2,'wave:900:'),'wave:900:1',300,tick),'a second operation question at capacity 1')
   assert(decisions.ask('plan',900,menu(2,'plan:900:'),'plan:900:1',120,tick),'the tactic role has its own capacity')
@@ -499,7 +501,7 @@ do
   -- Called away on its way, and where the pause held it.
   for _,paused in ipairs{false,true} do
     w=turned(paused and 945 or 944)
-    if paused then assert(decisions.at_staging(s,w,tick+900,true).hold==true,'the paused wave did not hold') end
+    if paused then assert(decisions.at_staging(s,w,tick+900,12,true).hold==true,'the paused wave did not hold') end
     w.phase='breach'
     decisions.hold(s,wave(946,10),tick+960)
     w.phase='holding'

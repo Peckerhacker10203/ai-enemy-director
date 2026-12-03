@@ -667,6 +667,12 @@ function order.corridors(s,wave,tick)
   return list
 end
 
+-- Drops the wave's corridors when it counts other turrets now than they
+-- do, so the next menu shows what it knows at this tick: the plan question
+-- and its answer (wave_decisions) do not wait for the 120 ticks.
+function order.renew(s,wave)
+  if wave.planned and wave.planned.seen~=sightings(s,wave) then wave.planned=nil end
+end
 
 -- Point 6: the corridor worked out again for the turrets the wave counts
 -- as standing now: protection values against that corridor alone, its

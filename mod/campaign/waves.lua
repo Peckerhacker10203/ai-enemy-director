@@ -270,10 +270,14 @@ local function next_step(wave,tick)
   waves.advance(wave,tick)
 end
 
+-- The base's B slots (5.2.4), from which on a wave is asked its plan and its
+-- move at a breach (5.2.13).
+local function base_slots(rules) return BASE_SLOTS[rules.difficulty] end
+
 -- Target size (5.2.4): min(max_unit_group_size, round(B x (1 + 3 x
--- evolution))), B by difficulty.
+-- evolution))).
 function waves.target_slots(rules,evolution)
-  local size=math.floor(BASE_SLOTS[rules.difficulty]*(1+3*evolution)+0.5)
+  local size=math.floor(base_slots(rules)*(1+3*evolution)+0.5)
   return math.min(game.map_settings.unit_group.max_unit_group_size,size)
 end
 
@@ -460,7 +464,11 @@ local function to_breach(wave,order,tick,rules)
   local entry=breach.entry(wave.breach.entry)
   local clutch=STAGED[wave.phase] and entry.waves<breach.waves_per_entry and clutch_for(wave)
   if clutch and not shares_staging(clutch,wave) then clutch=nil end
-  if clutch then clutch.clutch,clutch.buyer=nil,nil end
+  if clutch then
+    clutch.clutch,clutch.buyer=nil,nil
+    decisions.called_away(clutch)
+  end
+  decisions.called_away(wave)
   take_breach(wave,order)
   if wave.sent then leave(wave,tick) else launch(wave,tick,rules) end
   if not clutch then return end
@@ -537,19 +545,18 @@ local function start(wave,tick,rules)
   march(wave,wave_trail.begin(wave,tick),tick)
 end
 
--- At the staging point (5.2.9): a wave whose card left the book turns first
--- (R90); it holds while wave_decisions says so (its wave question, else the
--- default: below target size before the deadline, or while its plan waits to
--- merge), then goes with the default plan; with no corridor left the wave is
--- released. A lone clutch in the budget's pause holds and checks its card
--- when it goes.
+-- At the staging point (5.2.9, 5.2.14 point 7): a wave whose card left the
+-- book turns first (R90); it holds on its plan while wave_decisions says so
+-- (its wave and plan questions, else the default: below target size before
+-- the deadline, or while its plan waits to merge), then goes on it; with no
+-- corridor left the wave is released. A lone clutch in the budget's pause
+-- holds and checks its card when it goes.
 local function at_staging(wave,tick)
   local rules=rules_now(tick)
   local rest=paused(wave,tick,rules)
   if not rest and not on_target(wave,tick) then return end
-  local d=decisions.at_staging(storage.fed_combat,wave,tick,rest)
-  if not d.steps then return waves.release(wave,'no_staging') end
-  orders.hold(wave,d.steps)
+  local d=decisions.at_staging(storage.fed_combat,wave,tick,base_slots(rules),rest)
+  if not d.staged then return waves.release(wave,'no_staging') end
   if d.hold then return waves.advance(wave,tick) end
   go(wave,tick,rules,true)
 end
@@ -607,9 +614,9 @@ end
 
 -- A holding wave waits while the budget's pause keeps a lone clutch back,
 -- which leaves its answer for the end of the pause, or while wave_decisions
--- holds it (its answer, or the default).
+-- holds it (a reply that may come, its answer, or the default).
 local function waits(wave,tick,rules)
-  return paused(wave,tick,rules) or decisions.hold(storage.fed_combat,wave,tick)
+  return paused(wave,tick,rules) or decisions.hold(storage.fed_combat,wave,tick,base_slots(rules))
 end
 
 -- The wave's current order completed: a release falls due, the march takes
@@ -619,8 +626,9 @@ local function proceed(wave,tick)
   if wave.release_due then return waves.release(wave,wave.release_due) end
   if wave.march then return march(wave,wave_trail.step(storage.fed_combat,wave,tick),tick) end
   if wave.phase=='holding' and wave.hold_deadline then
-    if waits(wave,tick) then return waves.advance(wave,tick) end
-    return go(wave,tick,rules_now(tick))
+    local rules=rules_now(tick)
+    if waits(wave,tick,rules) then return waves.advance(wave,tick) end
+    return go(wave,tick,rules)
   end
   if wave.steps[wave.step+1] then return next_step(wave,tick) end
   if wave.phase=='home' then return finish(wave,tick) end
@@ -721,10 +729,12 @@ local function lose(wave,unit)
 end
 
 -- A unit died: a tracked member of a wave is lost. Any other entity is a
--- player defense, which may be a breach (5.2.6).
+-- player defense, which may be a breach (5.2.6); the witness of one that is
+-- queued may be asked its move.
 function waves.entity_died(event)
   if event.entity.type~='unit' then
-    breach.record(event)
+    local entry=breach.record(event)
+    if entry and entry.id then decisions.breach_opened(entry,event.tick,base_slots(budget.rules(map_rules.get()))) end
     return
   end
   local commandable=event.entity.commandable
@@ -1003,11 +1013,12 @@ function waves.decide(tick,rules)
   end
 end
 
--- The field work, every call (each 60 ticks): the breach queue calls its
--- next entry, and the waves it reaches take their breach orders; then each
--- chain takes its follow step when 120 ticks have passed since its last.
+-- The field work, every call (each 60 ticks): the witnesses take their
+-- decided moves, the breach queue calls its next entry, and the waves it
+-- reaches take their breach orders; then each chain takes its follow step
+-- when 120 ticks have passed since its last.
 function waves.field(tick,rules)
-  for _,row in ipairs(breach.update(storage.fed_combat,tick,rules)) do to_breach(row.wave,row.order,tick,rules) end
+  for _,row in ipairs(breach.update(storage.fed_combat,tick,rules,decisions.breach_move)) do to_breach(row.wave,row.order,tick,rules) end
   local s=waves.state()
   for _,id in ipairs(ordered.keys(s.records)) do
     local wave=s.records[id]
