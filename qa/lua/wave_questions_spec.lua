@@ -265,6 +265,21 @@ do
   reply(asked('wave',910),'wave:910:go:'..NORTH,tick+20)
   decisions.hold(s,wary,tick+60)
   assert(not decisions.turn(wary),'the wave turned to a target that is a lure by now')
+  -- The lure is filed between the decision that took the answer and the one
+  -- that would give the turn.
+  world{cards={card(60,200,0,3),card(61,0,-200,1)}}
+  local misled=wave(913,10)
+  decisions.at_staging(s,misled,tick)
+  reply(asked('wave',913),'wave:913:go:'..NORTH,tick+20)
+  equal(decisions.hold(s,misled,tick+60),false,'the wave does not go to its turn')
+  base.book.cards[2].guns=0
+  base.book.lures={{position={x=0,y=-190},seen=0}}
+  equal(decisions.hold(s,misled,tick+120),true,'the wave goes at a target that is a lure by now')
+  assert(not decisions.turn(misled),'the turn of the decision before outlived the lure')
+  world{cards={card(60,200,0,3),card(61,0,-200,1),card(62,0,300,1)}}
+  outposts[62]=true
+  for i=2,3 do base.book.cards[i].guns=0 end
+  base.book.lures={{position={x=0,y=-190},seen=0},{position={x=0,y=310},seen=0}}
   local wiser=wave(911,10)
   wave(912,6,nil,{phase='staging',staging={x=45,y=3}})
   decisions.at_staging(s,wiser,tick)

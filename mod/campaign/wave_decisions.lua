@@ -344,8 +344,10 @@ local function names(choice,target)
 end
 
 -- The answered choice of the wave: true holds, false goes (after the turn
--- it set, when it chose another target), nil when it is no longer valid.
+-- it set, when it chose another target), nil when it is no longer valid. A
+-- turn set before and not taken yet is judged anew.
 local function follow(s,wave,q,tick)
+  q.turn=nil
   local choice=q.choice
   if choice:sub(-5)==':hold' then
     if tick<wave.hold_deadline and incoming(wave) then return true end
