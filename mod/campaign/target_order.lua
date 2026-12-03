@@ -714,7 +714,8 @@ end
 -- The peripheral strike (point 4): of the base's next candidates for the
 -- wave's slots besides its own target (at most 3), the first whose
 -- objective no seen turret covers, else the first the wave wins with at
--- least a medium chance on the straight walk from where it stands. nil
+-- least a medium chance on the straight walk from where it stands. A lured
+-- card, which the candidates hold last, only when it wins nowhere else. nil
 -- when none. Returns {target, corridor}.
 function order.peripheral(s,wave,tick)
   local base=bases.get(s,wave.base)
@@ -726,7 +727,7 @@ function order.peripheral(s,wave,tick)
   for _,t in ipairs(targets.candidates(s,wave.base,tick,wave.slots)) do
     if not (own and t.card.id==own.id) then
       tried=tried+1
-      if tried>PERIPHERAL then break end
+      if tried>PERIPHERAL or t.lured and beaten then break end
       local c=order.refresh(s,wave,{kind='peripheral',staging=from,path={from,from,point(t.goal)},objective=t.card},tick)
       if not trail.in_reach(seen,t.goal) then return {target=t,corridor=c} end
       if not beaten and c.estimate.band~='low' then beaten={target=t,corridor=c} end

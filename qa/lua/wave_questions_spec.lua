@@ -253,6 +253,23 @@ do
   equal(ids(packet.options),'wave:901:go:'..EAST..',wave:901:go:'..NORTH..',wave:901:outpost:62,wave:901:hold','full menu')
   equal(packet.options[3].label,'Attack the outpost with no seen turrets, no recent losses, 10 slots now','outpost label')
   equal(packet.options[4].label,'Hold for the wave of this base on its way here: 66 s left','hold label')
+  -- A target near a lure is no choice, whether a sector or an outpost, nor is
+  -- one that became it while the reply was on its way.
+  world{cards={card(60,200,0,3),card(61,0,-200,1),card(62,0,300,1)}}
+  outposts[62]=true
+  local wary=wave(910,10)
+  decisions.at_staging(s,wary,tick)
+  equal(ids(sent('wave:910').options),'wave:910:go:'..EAST..',wave:910:go:'..NORTH..',wave:910:outpost:62','menu before the lures')
+  for i=2,3 do base.book.cards[i].guns=0 end
+  base.book.lures={{position={x=0,y=-190},seen=0},{position={x=0,y=310},seen=0}}
+  reply(asked('wave',910),'wave:910:go:'..NORTH,tick+20)
+  decisions.hold(s,wary,tick+60)
+  assert(not decisions.turn(wary),'the wave turned to a target that is a lure by now')
+  local wiser=wave(911,10)
+  wave(912,6,nil,{phase='staging',staging={x=45,y=3}})
+  decisions.at_staging(s,wiser,tick)
+  equal(ids(sent('wave:911').options),'wave:911:go:'..EAST..',wave:911:hold','menu with lures')
+  base.book.lures=nil
   -- The ids and labels keep the host's contract (ids of [A-Za-z0-9-_.:/,]
   -- within 96 bytes, no retired prefix), and the menu offers only wave
   -- options, so the host asks its wave question.

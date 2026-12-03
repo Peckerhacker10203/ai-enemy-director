@@ -15,7 +15,8 @@
 --    so its card carries the flag. An outpost goes first while the decayed
 --    deaths in its sector are fewer than half the slots of the wave
 --    choosing; among outposts the sector order of step 3 holds. With more
---    deaths it ranks as a sector, where its deaths already weigh.
+--    deaths it ranks as a sector, where its deaths already weigh, and so
+--    does a lured card.
 -- 3. The weakest witnessed sector. Among the base's cards seen within 36,000
 --    ticks, every 32-tile sector (contacts.sector) is represented by its card
 --    of the highest purpose rank, then nearest the base anchor, then the lowest
@@ -26,11 +27,14 @@
 --    card was seen through, or a breach the book holds as a weak point
 --    within 24 tiles of the walk. The lowest score goes first;
 --    ties go to the higher purpose rank, the nearer goal, the lower card id.
+--    A lured card (5.7.6: alone and unguarded near a spot where a unit found
+--    nothing else, targets.lured) comes after every other: it stands for its
+--    sector, and is a target, only when nothing else is left.
 -- 4. No witnessed target (no current card, or no base): the wave marches the
 --    pollution trail (wave_trail).
 --
 -- A target is {kind="breach"|"sector"|"trail", card=, sector=, goal=,
--- score=, seen_turrets=, deaths=}; a breach target holds its queue entry's
+-- score=, seen_turrets=, deaths=, lured=true|nil}; a breach target holds its queue entry's
 -- id in entry=, and a trail target before any sighting only its kind. A
 -- sector target is a card taken from the book, an outpost's included, so
 -- the sector retarget (R90, cycle.retarget) keeps or turns both alike.
@@ -64,6 +68,9 @@ function targets.seen(s,base_id)
   local base=bases.get(s,base_id)
   return base and standing(base.book) or {}
 end
+
+-- The book's cards that may be decoys, as a set of ids (contacts.lured).
+function targets.lured(book,tick) return contacts.lured(book.cards or {},bases.lures(book,tick)) end
 
 -- The card's outpost: the book's cards chained to it within 32 tiles, one
 -- after another, the card included, and its members by id. Each card joins
@@ -114,9 +121,11 @@ end
 -- every defense sighting of the book, and no seen turret covers any of them.
 function targets.outpost(book,card,tick) return outpost(book,card,tick,standing(book)) end
 
--- The order of the sectors: lower score, higher purpose rank, nearer goal,
--- lower card id. Rows carry score (nil while unscored), rank, distance, card.
+-- The order of the sectors: lured cards last, then lower score, higher purpose
+-- rank, nearer goal, lower card id. Rows carry lured, score (nil while
+-- unscored), rank, distance, card.
 local function before(a,b)
+  if a.lured~=b.lured then return b.lured end
   if a.score~=b.score then return a.score<b.score end
   if a.rank~=b.rank then return a.rank>b.rank end
   if a.distance~=b.distance then return a.distance<b.distance end
@@ -132,11 +141,12 @@ end
 
 -- Each sector's representative card among the base's current cards, by sector.
 local function representatives(base,tick)
-  local rows={}
+  local rows,lured={},targets.lured(base.book,tick)
   for _,card in ipairs(base.book.cards or {}) do
     if current(card,tick) then
       local sector=contacts.sector(card.position)
-      local row={card=card,sector=sector,score=0,rank=card.purpose_rank or 0,distance=distance(base.anchor,card.position)}
+      local row={card=card,sector=sector,lured=lured[card.id] or false,score=0,rank=card.purpose_rank or 0,
+        distance=distance(base.anchor,card.position)}
       local old=rows[sector]
       if not old or before(row,old) then rows[sector]=row end
     end
@@ -174,25 +184,25 @@ function targets.candidates(s,base_id,tick,slots)
   local rows={}
   for _,row in pairs(representatives(base,tick)) do
     score(s,base,row,turrets,tick)
-    row.first=slots~=nil and 2*row.dead<slots and outpost(base.book,row.card,tick,turrets)
+    row.first=slots~=nil and not row.lured and 2*row.dead<slots and outpost(base.book,row.card,tick,turrets)
     rows[#rows+1]=row
   end
   table.sort(rows,ahead)
   local list={}
   for i,row in ipairs(rows) do
     list[i]={kind='sector',card=row.card,sector=row.sector,goal=point(row.card.position),score=row.score,
-      seen_turrets=row.seen,deaths=row.dead}
+      seen_turrets=row.seen,deaths=row.dead,lured=row.lured or nil}
   end
   return list
 end
 
 -- Commit (5.2.7): every candidate scores above twice its seen turret count,
 -- so every sector the base knows has heavy deaths. The base still goes at the
--- least-bad one.
+-- least-bad one. Lured cards do not count while there is another candidate.
 function targets.commit(s,base_id,tick)
   local list=targets.candidates(s,base_id,tick)
   for _,target in ipairs(list) do
-    if target.score<=2*target.seen_turrets then return false end
+    if target.lured==list[1].lured and target.score<=2*target.seen_turrets then return false end
   end
   return #list>0
 end

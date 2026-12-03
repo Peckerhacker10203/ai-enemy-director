@@ -186,6 +186,40 @@ do
 end
 print('PASS commit when every candidate scores above twice its seen turrets, still at the least-bad sector')
 
+-- A card that stands alone and unguarded near a lure (5.7.6) comes after every
+-- other target, whatever its sector scores: it is a wave's target only when
+-- nothing else is left. It does not stand for its sector while another card of
+-- it does, and its empty sector is no reason to spare the others (commit).
+do
+  local decoy,east=card(41,0,-100,10,9),card(42,100,0,10)
+  decoy.guns,east.guns=0,2
+  reset_book({decoy,east},{gun(11,40,5),gun(12,60,5),gun(13,80,5)})
+  local wave={base=base.id,slots=34,group={position={x=0,y=0}}}
+  assert(targets.choose(s,wave,20,rules()).card==decoy,'the lone card was not the best target before its lure')
+  base.book.lures={{position={x=10,y=-110},seen=5}}
+  local list=targets.candidates(s,base.id,20,wave.slots)
+  assert(list[1].card==east and not list[1].lured and list[2].card==decoy and list[2].lured,'a lured card was not ranked last')
+  deaths.record(s,base.id,contacts.sector(east.position),'physical',8,20)
+  assert(targets.choose(s,wave,20,rules()).card==east,'a lured card beat a sector with many deaths')
+  assert(targets.commit(s,base.id,20)==true,'the empty sector of a decoy held back the commit')
+  base.book.cards={decoy}
+  assert(targets.choose(s,wave,20,rules()).card==decoy,'a base with nothing else left had no target')
+  assert(targets.commit(s,base.id,20)==false,'a base with a lured card alone committed')
+  -- A lure older than 36,000 ticks is forgotten.
+  base.book.cards={decoy,east}
+  decoy.seen,east.seen=36000,36000
+  assert(targets.candidates(s,base.id,36006,wave.slots)[1].card==decoy,'a forgotten lure still counted')
+  -- Two cards of one sector, too far apart to stand together.
+  local lone,plain=card(44,65,-65,10,9),card(45,94,-94,10,1)
+  lone.guns,plain.guns=0,1
+  assert(contacts.sector(lone.position)==contacts.sector(plain.position))
+  reset_book({lone,plain})
+  base.book.lures={{position={x=60,y=-60},seen=5}}
+  assert(targets.candidates(s,base.id,20)[1].card==plain,'a lured card stood for its sector')
+  base.book.lures=nil
+end
+print('PASS a lured card is the target of a wave only when nothing else is left')
+
 -- Adopted with a witnessed target: the first order, in the adoption tick, is
 -- the walk to the target's staging point (go_to, radius 8, by_damage); with
 -- no seen turret that is the card's own position.

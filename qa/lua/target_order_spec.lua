@@ -247,6 +247,24 @@ do
 end
 print('PASS the time to kill weighs resistances, repair and the seen health')
 
+-- A peripheral strike goes at a card near a lure only when the wave beats no
+-- other candidate.
+do
+  local t=gun(955,-100,0,7.5)
+  local guarded,decoy=panel(2,-100,0),panel(3,-200,200)
+  guarded.guns,decoy.guns=1,0
+  reset({panel(1,0,0),guarded,decoy},{t})
+  book.lures={{position={x=-200,y=190},seen=0}}
+  local wave=wave_of(units(60),{kind='sector',card=book.cards[1],goal={x=0,y=0}})
+  local strike=order.peripheral(s,wave,0)
+  assert(strike.target.card.id==2,'the wave struck a lured card')
+  book.fire={gun={rate=1e6,tick=0}}
+  strike=order.peripheral(s,wave,0)
+  assert(strike.target.card.id==3,'the wave with nothing else left struck no lured card')
+  book.lures=nil
+end
+print('PASS a peripheral strike takes a lured card only when it beats no other')
+
 -- Win bands: 10 small biters (100 health, 1 slot each) walk 7.5 tiles in
 -- reach (60 ticks at pace 0.125) and kill the turret in 240 ticks, under
 -- fire for 5 seconds. The prior is the first bullet magazine by name: 5

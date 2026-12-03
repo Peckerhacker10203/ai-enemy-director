@@ -895,6 +895,16 @@ do
   assert(contacts.sector(base.book.cards[2].position)==sector)
   assert(cycle.retarget(s,wave,200)=='turned' and wave.target.card.id==63,'the wave did not turn to the freshest card of its sector')
   assert(cycle.retarget(s,wave,210)=='kept','a standing card was replaced')
+  -- A card near a lure is not the freshest one of the sector, and the wave
+  -- goes to it only when nothing else is left.
+  local decoy=card(65,200,12,90)
+  decoy.guns=0
+  base.book.cards,base.book.lures={decoy,card(64,0,-200,90)},{{position={x=190,y=12},seen=80}}
+  assert(cycle.retarget(s,wave,212)=='turned' and wave.target.card.id==64,'the wave turned to a lured card')
+  base.book.cards={decoy}
+  assert(cycle.retarget(s,wave,214)=='turned' and wave.target.card.id==65,'the last card left was no target')
+  assert(cycle.retarget(s,wave,216)=='kept','a wave on its way to its last target turned')
+  wave.target,base.book.lures={kind='sector',card=card(61,200,0),sector=sector,goal={x=200,y=0}},nil
   base.book.cards={card(64,0,-200,90)}
   -- The turn goes to the base's first candidate for the wave's own slots
   -- (an outpost keeps first place only against a wave of enough slots).

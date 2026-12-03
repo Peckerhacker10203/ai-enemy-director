@@ -334,9 +334,9 @@ end
 -- While its base's book
 -- holds its card the wave keeps it ('kept', with the book's current copy);
 -- when the card left the book (the target was found missing) the wave turns
--- to the freshest current card of the same sector, else to its base's first
--- candidate for the wave's slots, which may be an outpost ('turned'). Nil
--- when neither exists. Only targets taken from the book are checked: a card
+-- to the freshest current card of the same sector that is no lured one, else
+-- to its base's first candidate for the wave's slots, which may be an outpost
+-- ('turned'). Nil when neither exists. Only targets taken from the book are checked: a card
 -- the wave found on its own trail is its own witness.
 function cycle.retarget(s,wave,tick)
   local turn=decisions.turn(wave)
@@ -348,12 +348,13 @@ function cycle.retarget(s,wave,tick)
   local base=target and target.kind=='sector' and bases.get(s,wave.base)
   if not base then return 'kept' end
   local fresh
+  local lured=targets.lured(base.book,tick)
   for _,card in ipairs(base.book.cards or {}) do
     if card.id==target.card.id then
       target.card=card
       return 'kept'
     end
-    if contacts.sector(card.position)==target.sector and card.seen<=tick and tick-card.seen<=targets.card_ticks
+    if not lured[card.id] and contacts.sector(card.position)==target.sector and card.seen<=tick and tick-card.seen<=targets.card_ticks
         and (not fresh or card.seen>fresh.seen or (card.seen==fresh.seen and card.id<fresh.id)) then
       fresh=card
     end
