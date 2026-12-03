@@ -1,4 +1,14 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.30.21
+Date: 2026-12-03
+  Changes:
+    - The Director commands the attack groups that your pollution raises.
+---------------------------------------------------------------------------------------------------
+Version: 0.30.20
+Date: 2026-12-03
+  Changes:
+    - The Director commands the attack groups that your pollution raises.
+---------------------------------------------------------------------------------------------------
 Version: 0.20.21
 Date: 2026-11-30
   Major Features:
