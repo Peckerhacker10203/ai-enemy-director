@@ -291,3 +291,38 @@ do
   dofile('qa/lua/host_contract.lua')(w.s.proposed,'full draft')
 end
 print('PASS a full draft keeps the host contract on ids, labels and size')
+
+-- No probe out, no hold (5.9.2): a Mother Brain plan that linked a probe holds
+-- main-bank credits only while that probe is the chosen order. Any other
+-- answer, a scout or a wait, ends the hold at once; the linked
+-- probe keeps it and its tag.
+do
+  local function held(w)
+    local link=storage.fed_link
+    require('campaign.directives').accept(link,'test-route',storage.fed_generation,600,'nauvis/0,0',
+      {goal=99,origin=w.nest.unit_number,deadline=2400},'mother-brain','plan:hold')
+    assert(link.plan.reserve_floor and link.plan.stage=='recon','the plan holds no credits')
+    return link
+  end
+  for _,other in ipairs{'scout:','wait'} do
+    local w=scene()
+    local link=held(w)
+    local open=w.offer(660,0,2)
+    local ids=w.draft(open,660)
+    assert(link.plan,'drafting a menu dropped the hold')
+    local pick=find(ids,other)
+    assert(pick,'the draft offered no '..other..': '..table.concat(ids,','))
+    w.choose(open,720,pick)
+    assert(link.plan==nil,'an answer that is not the linked probe kept the hold: '..other)
+  end
+  local w=scene()
+  local link=held(w)
+  local open=w.offer(660,0,2)
+  local ids=w.draft(open,660)
+  local pick=find(ids,'scout:')
+  -- The planner marks the option of the probe the plan linked as recommended.
+  w.s.proposed_order.recommended={[pick]=true}
+  w.choose(open,720,pick)
+  assert(link.plan and link.plan.reserve_floor,'the linked probe lost its hold')
+end
+print('PASS a Mother Brain hold ends at once when the chosen order is not its probe')
