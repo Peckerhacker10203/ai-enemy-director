@@ -70,6 +70,7 @@ local notes=require('campaign.wave_notes')
 local exposure=require('field.walk_exposure')
 local units=require('campaign.brood_units')
 local roster=require('campaign.wave_roster')
+local contacts=require('field.contact_map')
 local intel=require('field.intelligence')
 local bases=require('field.bases')
 local ordered=require('field.ordered')
@@ -82,7 +83,6 @@ local PER_ENTRY,NEAR,INWARD,OPEN,SPOT=breach.waves_per_entry,breach.near,breach.
 -- scout at 36 tiles, and scouts never join a wave.
 local SIGHT=36
 local TURRETS={'turret','ammo-turret','electric-turret','fluid-turret'}
-local DEFENSES={turret=true,['ammo-turret']=true,['electric-turret']=true,['fluid-turret']=true,wall=true,gate=true}
 local WALLS={wall=true,gate=true}
 local MOVES={['breach:widen-left']='left',['breach:widen-right']='right',['breach:push']='push',['breach:hold']='hold'}
 local CALLED={staging=true,holding=true,dispatched=true,engaged=true,breach=true}
@@ -105,13 +105,6 @@ function breach.entry(id)
   for _,entry in ipairs(st and st.queue or {}) do
     if entry.id==id then return entry end
   end
-end
-
--- A defense of a player force: hostile to the enemy force, not neutral.
-local function player_defense(e)
-  local enemy,force=game.forces.enemy,e.force
-  return DEFENSES[e.type] and force~=enemy and force~=game.forces.neutral and not enemy.get_friend(force)
-    and not enemy.get_cease_fire(force)
 end
 
 -- The commanded wave that tracks the unit, or nil.
@@ -193,7 +186,7 @@ end
 function breach.record(event)
   local e=event.entity
   local waves=storage.fed_waves
-  if not (waves and next(waves.records) and player_defense(e)) then return end
+  if not (waves and next(waves.records) and contacts.player_defense(e)) then return end
   local wave,unit=witness(event)
   if not wave then return end
   local tick=event.tick
