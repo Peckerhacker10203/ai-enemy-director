@@ -7,11 +7,13 @@
 --   groups  a vanilla attack group and its units: orders, members, spawner
 --   fight   a commanded wave with its support group against walls and turrets
 --   repair  waves that give up on a turret repaired as fast as they hit it
+--   ends    waves whose group something else destroys, and one that dies
 --
 -- Every variant logs its measured values as ENGINE-CALLS <variant> <json> and
 -- passes only when every expectation held.
 local NAME='engine-calls'
 local engagements=require('field.engagements')
+local bases=require('field.bases')
 local seen_turret=require('field.seen_turret')
 local contacts=require('field.contact_map')
 local breach=require('field.breach')
@@ -20,6 +22,7 @@ local units=require('campaign.brood_units')
 local order=require('campaign.target_order')
 local orders=require('campaign.wave_orders')
 local notes=require('campaign.wave_notes')
+local losses=require('campaign.death_memory')
 local roster=require('campaign.wave_roster')
 local chain=require('campaign.wave_chain')
 local waves=require('campaign.waves')
@@ -791,6 +794,83 @@ function repair.update(q,tick)
   -- The members of one front do not all reach the turret at once.
   expect(q,math.abs(filed-got)<=0.25*got,'the fronts file a repair of '..filed/FRONTS..' a second, the turrets got '..got/FRONTS)
   finish(q)
+end
+
+-- ends ----------------------------------------------------------------------
+
+-- Two waves of a base lose their group to another script, one whole and one
+-- after a death; both end at their end (done) without a loss record. A third
+-- dies to the last unit and is a loss.
+local ends={limit=1200}
+variants.ends=ends
+local ENDS={{'whole',0,'done'},{'after_a_loss',1,'done'},{'died',5,'destroyed'}}
+local SIZE=5
+
+function ends.setup(q)
+  local o={x=4000,y=4000}
+  local s=prepare(o,-64,-64,96,64)
+  q.o,q.s,q.i=o,s,0
+  local nest=build(s,'biter-spawner',o,'enemy')
+  engagements.on_spawned{entity=nest,tick=game.tick}
+  q.base=assert(bases.of(storage.fed_combat,nest),'the nest has no base').id
+end
+
+local function trace(kind)
+  return function(q,event)
+    local wave=q.wave
+    if not wave then return end
+    local unit=event.unit or event.entity
+    if unit and not q.own[unit.unit_number] then return end
+    if not unit and event.registration_number~=wave.registration then return end
+    q.trace[#q.trace+1]=kind..(event.group and (event.group.valid and ' from the group' or ' from a group gone') or '')
+  end
+end
+ends.removed,ends.died,ends.destroyed=trace('removed'),trace('died'),trace('destroyed')
+
+local function ends_next(q,tick)
+  q.i=q.i+1
+  local row=ENDS[q.i]
+  if not row then return finish(q) end
+  local list={}
+  for i=1,SIZE do list[i]='small-biter' end
+  local group=group_at(q.s,at(q.o,32,0),list)
+  local wave=waves.register(group,q.base,tick)
+  wave.phase,wave.dispatch_slots,wave.sent='dispatched',wave.slots,true
+  wave.target={kind='sector',sector='loss:'..row[1],goal=at(q.o,90,0)}
+  wave.steps={orders.leg(wave,at(q.o,90,0),'none')}
+  q.wave,q.own,q.trace,q.begin=wave,{},{},tick
+  q.units=group.members
+  for _,u in ipairs(q.units) do q.own[u.unit_number]=true end
+  waves.advance(wave,tick)
+end
+
+function ends.update(q,tick)
+  if not q.wave then return ends_next(q,tick) end
+  local row,wave,age=ENDS[q.i],q.wave,tick-q.begin
+  local name,deaths,outcome=row[1],row[2],row[3]
+  if age==30 then
+    for i=1,deaths do q.units[i].die('player') end
+  elseif age==60 and deaths<SIZE then
+    if expect(q,wave.group.valid and table_size(wave.members)==SIZE-deaths,name..': the wave is not whole before its group goes') then
+      wave.group.destroy()
+    end
+  elseif age==120 then
+    local living=0
+    for _,u in ipairs(q.units) do living=living+(u.valid and 1 or 0) end
+    local outcomes=waves.status().cycle.outcomes
+    local loss=losses.count(storage.fed_combat,q.base,'loss:'..name,tick)
+    q.m[name]={events=q.trace,living=living,outcomes=outcomes,loss=round(loss)}
+    expect(q,not waves.state().records[wave.id],name..': the wave kept its record')
+    expect(q,living==SIZE-deaths,name..': '..living..' units live')
+    q.before=q.before or {}
+    for _,kind in ipairs{'done','destroyed','regrouped'} do
+      local n=(outcomes[kind] or 0)-(q.before[kind] or 0)
+      expect(q,n==(kind==outcome and 1 or 0),name..': '..n..' waves ended as '..kind)
+    end
+    q.before=outcomes
+    expect(q,(loss>0)==(outcome=='destroyed'),name..': the loss record is '..loss)
+    q.wave=nil
+  end
 end
 
 -- events --------------------------------------------------------------------

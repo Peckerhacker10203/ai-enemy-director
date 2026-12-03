@@ -781,11 +781,9 @@ function waves.on_destroyed(event)
   s.marked[id]=true
 end
 
--- wave.parted is true while the last member the wave lost left it alive.
-local function lose(wave,unit,parted)
+local function lose(wave,unit)
   local number=unit.unit_number
   if not wave.members[number] then return end
-  wave.parted=parted
   wave.members[number]=nil
   wave.slots=wave.slots-waves.slots(unit)
   waves.state().marked[wave.id]=true
@@ -818,7 +816,7 @@ function waves.unit_removed(event)
   local commandable=event.unit.commandable
   local now=commandable and commandable.parent_group
   if now and now.valid and now.unique_id~=event.group.unique_id and wave_of(now)==wave then return end
-  lose(wave,event.unit,true)
+  lose(wave,event.unit)
 end
 
 -- While the Director commands, a recon unit the engine adds to a group goes
@@ -887,17 +885,15 @@ local function regroup(wave,tick)
 end
 
 -- Settles the wave's members: an invalid group or no tracked member left ends
--- the record, under 1 slot the wave dissolves. When something else destroyed
--- the group of a living wave, 2.0 has reported every member as removed and 2.1
--- none: on both the wave is at its end. A chain whose front is gone counts as
--- one wave (5.6): with more than half its dispatch slots the support group
--- takes over the current step, else the wave falls back. A front whose support
--- group is gone waits no longer for it. True while the wave goes on with its
--- order.
+-- the record, under 1 slot the wave dissolves. A chain whose front is gone
+-- counts as one wave (5.6): with more than half its dispatch slots the
+-- support group takes over the current step, else the wave falls back. A
+-- front whose support group is gone waits no longer for it. True while the
+-- wave goes on with its order.
 local function settle(wave,tick)
   local whole=wave.support and chain.settle(waves.state(),wave)
   if not wave.group.valid then
-    if next(wave.members)==nil and not wave.parted then waves.dead(wave,tick) else vanish(wave,tick) end
+    if next(wave.members)==nil then waves.dead(wave,tick) else vanish(wave,tick) end
     return false
   end
   recount(wave)

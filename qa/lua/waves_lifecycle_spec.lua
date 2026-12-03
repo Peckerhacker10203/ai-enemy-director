@@ -364,9 +364,10 @@ end
 print('PASS a released wave walks home and dissolves there, or in place when home is out of reach')
 
 -- Something else destroys the group of a living wave (a script of another
--- mod). 2.0 reports every member as removed first, 2.1 none: both end it at its
--- end (done), without a loss record. Members that died before change nothing,
--- and a wave whose last member died is destroyed.
+-- mod). 2.0 reports every member as removed from a group that is invalid by
+-- then, 2.1 none (engine-calls, ends): the wave is at its end (done) on both,
+-- without a loss record. Members that died before change nothing, and a wave
+-- whose last member died is destroyed.
 do
   local losses=0
   wave_notes.file_loss=function(...) losses=losses+1 return file_loss(...) end
@@ -380,13 +381,14 @@ do
     wave.phase='dispatched'
     waves.advance(wave,0)
     for i,u in ipairs(units) do
-      if how=='one left, then fought' and i==1 then waves.unit_removed{group=g,unit=u,tick=5}
-      elseif how:find('fought',1,true) or (how=='engine 2.0 after a loss' and i==1) then waves.entity_died{entity=u,tick=10}
-      elseif how:find('2.0',1,true) then waves.unit_removed{group=g,unit=u,tick=20} end
-      -- The engine takes a dying unit out of its group too.
-      if how:find('fought',1,true) then waves.unit_removed{group=g,unit=u,tick=10} end
+      if how=='fought' or (how=='engine 2.0 after a loss' and i==1) then waves.entity_died{entity=u,tick=10} end
     end
     rawset(g,'valid',false)
+    if how:find('2.0',1,true) then
+      for i,u in ipairs(units) do
+        if how=='engine 2.0' or i>1 then waves.unit_removed{group=g,unit=u,tick=20} end
+      end
+    end
     waves.on_destroyed{registration_number=wave.registration,useful_id=43,tick=20}
     waves.poll(30,{})
     assert(not s.records[43],how..': the wave kept its record')
@@ -396,10 +398,8 @@ do
     local outcomes=gone(how)
     assert(outcomes.done==1 and not outcomes.destroyed and losses==0,how..': the living wave counted as a loss')
   end
-  for _,how in ipairs{'fought','one left, then fought'} do
-    local outcomes=gone(how)
-    assert(outcomes.destroyed==1 and not outcomes.done and losses==1,how..': a wave that died counted as done')
-  end
+  local outcomes=gone('fought')
+  assert(outcomes.destroyed==1 and not outcomes.done and losses==1,'a wave that died counted as done')
   wave_notes.file_loss=file_loss
 end
 print('PASS a living wave whose group something else destroyed ends the same on both engines')
