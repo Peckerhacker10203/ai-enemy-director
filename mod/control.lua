@@ -27,6 +27,8 @@ local battle = require("field.battle")
 local retry = require("field.command_retry")
 local turret_reaction = require("field.turret_reaction")
 local ordered = require("field.ordered")
+local work = require("campaign.work_phases")
+local decisions = require("campaign.wave_decisions")
 
 local function mode(world_options)
   if not world_options.enabled then return "disabled" end
@@ -290,10 +292,18 @@ local function paid_party_size(job,roster)
   return count
 end
 
-script.on_nth_tick(15, function(event)
+-- At most 32 watched fronts are looked at per cycle, as many as quiet nests;
+-- with more the fronts take turns. Up to 320 fronts each have their turn
+-- within the 600 ticks a front stays watched without a confirming look.
+local FRONT_LOOKS = 32
+
+-- One 15-tick slot: the polls of every slot, and the 60-tick work of its
+-- phase (campaign.work_phases).
+local function update(event)
   local options = map_rules.get()
+  local phase = work.phase(event.tick)
   -- Factorio exposes no event for admin edits to peaceful mode or map settings.
-  if options and event.tick % 60 == 0 and (options.native_map_pacing or storage.fed_native_map_pacing) then
+  if options and phase==0 and (options.native_map_pacing or storage.fed_native_map_pacing) then
     native_economy.sync(options)
   end
   -- Switching the map off, reference mode or peaceful mode dissolves every wave in place.
@@ -301,7 +311,7 @@ script.on_nth_tick(15, function(event)
   if not options or not options.enabled or options.recruitment~="free-units" or game.simulation then return end
   local state = storage.fed_director
   if not options.reference then turret_reaction.update(event.tick,options) end
-  if not options.reference and event.tick%60==0 then
+  if phase==1 and not options.reference then
     local all=colonies.active_groups()
     local s=storage.fed_combat
     for _,op in pairs(s and s.operations or {}) do
@@ -313,23 +323,27 @@ script.on_nth_tick(15, function(event)
     end
     for _,op in pairs(s and s.missions or {}) do all[#all+1]=op.group end
     watch.tick(event.tick,all,true)
-  elseif options.reference and event.tick%60==0 then watch.tick(event.tick,{},false) end
+  elseif phase==1 then watch.tick(event.tick,{},false) end
   local rules = budget.rules(options)
   rules.model_missions=not options.reference
   -- The wave layer decides under the budget's pause (defense_only).
   local wave_rules=commanding and budget.wave_rules(state,rules,event.tick)
   if commanding then
-    waves.poll(event.tick,wave_rules)
-    if event.tick%60==0 then
-      waves.decide(event.tick,wave_rules)
-      waves.field(event.tick,wave_rules)
+    local polled,followed=waves.poll(event.tick,wave_rules)
+    work.count('waves_polled',polled)
+    work.count('follow_steps',followed)
+    if phase==2 then waves.decide(event.tick,wave_rules) end
+    if phase==3 then
+      local done=waves.field(event.tick,wave_rules)
+      work.count('breach_entries',done.breach)
+      work.count('follow_steps',done.follow)
     end
   end
-  if event.tick%60==0 and (rules.model_missions or storage.fed_brood) then
+  if phase==0 and (rules.model_missions or storage.fed_brood) then
     brood.update(event.tick,rules,planner.scout_nursery(event.tick))
   end
-  -- Hatched Director clutches form their waves after the brood's minute.
-  if commanding and event.tick%60==0 then cycle.update(engagements.state(),event.tick,wave_rules) end
+  -- Hatched Director clutches form their waves after the brood's work.
+  if commanding and phase==0 then cycle.update(engagements.state(),event.tick,wave_rules) end
   if not options.reference and not storage.fed_link.roles and next(state.booked)==nil and next(state.recon_booked)==nil then
     return
   end
@@ -346,8 +360,10 @@ script.on_nth_tick(15, function(event)
     end
     if #s.nests>0 then
       s.watch_nests=s.watch_nests or {}
+      local looks=0
       local function see(nest)
         if nest and nest.valid and nest.active and not nest.surface.peaceful_mode and not nest.surface.no_enemies_mode then
+          looks=looks+1
           intelligence.observe(s,nest,event.tick,rules)
           colonies.sample(nest,event.tick)
           local slot=s.index[nest.unit_number]
@@ -357,27 +373,31 @@ script.on_nth_tick(15, function(event)
           end
         end
       end
-      -- Prioritize the few currently observed fronts. Even with 96 quiet nests
-      -- the background cursor revisits a nest within 180 simulation ticks.
+      -- Prioritize the few currently observed fronts. Even with the registry's
+      -- 512 nests the background cursor revisits a nest within 960 ticks.
       -- Base members share alarms, so the order of the looks decides which
       -- member claims one: nests are looked at by unit number.
-      if event.tick%60==0 then
+      if phase==1 then
         for _,id in ipairs(ordered.keys(s.operations)) do see(s.operations[id].nest) end
+        local fronts={}
         for _,id in ipairs(ordered.keys(s.watch_nests)) do
-          local seen=s.watch_nests[id]
-          if event.tick-seen>600 or not s.index[id] then s.watch_nests[id]=nil
-          else see(s.nests[s.index[id]].nest) end
+          if event.tick-s.watch_nests[id]>600 or not s.index[id] then s.watch_nests[id]=nil
+          else fronts[#fronts+1]=id end
         end
+        local share
+        share,s.front_cursor=work.share(fronts,FRONT_LOOKS,s.front_cursor or 0)
+        for _,id in ipairs(share) do see(s.nests[s.index[id]].nest) end
       end
       for _=1,math.min(8,#s.nests) do
         local i=math.min(s.ecology_cursor or 1,#s.nests)
         s.ecology_cursor=i%#s.nests+1
         see(s.nests[i].nest)
       end
+      work.count('nests_observed',looks)
     end
   end
   budget.release_missing(state, live, live_recon)
-  if options.reference and event.tick % 60 ~= 0 then return end
+  if options.reference and phase~=2 then return end
   local offer, gate = budget.offer(state, rules, event.tick, table_size(live), engagements.has_alarm(event.tick),
     table_size(live_recon), brood.scout_reserve(rules,planner.scout_nursery(event.tick)))
   local id,count,class
@@ -399,7 +419,8 @@ script.on_nth_tick(15, function(event)
     if not booked then funnel.count("bookings_refused",1,class) end
   end
   if booked and not options.reference then session.booked(id,count,event.tick) end
-end)
+end
+script.on_nth_tick(15, function(event) work.run(update,event) end)
 
 remote.add_interface("factorio-enemy-director", {
   status = function()
@@ -431,6 +452,8 @@ remote.add_interface("factorio-enemy-director", {
     result.colonies=colonies.status()
     result.brood=brood.status(nil,nil,game.tick)
     result.waves=waves.status()
+    result.questions=decisions.status()
+    result.work=work.status()
     local profile=storage.fed_compatibility
     if profile then
       result.compatibility={signature=profile.signature,profiles=profile.profiles}
@@ -446,5 +469,8 @@ remote.add_interface("factorio-enemy-director", {
         pending=table_size(link.pending),episodes=#link.outbox}
     end
     return result
-  end
+  end,
+  -- For performance runs: the script time of each slot goes to the log while
+  -- enabled. Nothing reads it.
+  profile_phases = function(enabled) work.profile(enabled) end
 })

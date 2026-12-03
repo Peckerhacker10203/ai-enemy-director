@@ -324,6 +324,34 @@ class ReplicaTest(unittest.TestCase):
         self.assertEqual(plain(host.g.storage), plain(guest.g.storage))
         self.assertFalse(guest.packets or guest.reads)
 
+    def test_phase_profiler_changes_no_peer(self):
+        # The remote call runs on every peer; the flag is saved, so a peer that
+        # joins later measures the same slots. A third game never measures.
+        host, plainly = Peer(True), Peer(True)
+        for machine in (host, plainly):
+            machine.g.convert_to_multiplayer()
+            machine.g.advance(1)
+            machine.confirm("p" * 32, 0)
+            machine.g.advance(20)
+        host.g.profile_phases(True)
+        guest = Peer(False, host)
+        for machine in (host, guest, plainly):
+            machine.lua.execute("game.forces={enemy={get_evolution_factor=function() return 0 end},neutral={}}")
+            machine.g.join()
+            machine.g.advance(140)
+        self.assertEqual(plain(host.g.storage), plain(guest.g.storage))
+        self.assertEqual((host.g.phase_lines, guest.g.phase_lines, plainly.g.phase_lines), (8, 8, 0))
+        for machine in (host, guest):
+            machine.g.profile_phases(False)
+            machine.g.advance(300)
+            self.assertEqual(machine.g.phase_lines, 8)
+        plainly.g.advance(300)
+        self.assertEqual(plain(host.g.storage), plain(guest.g.storage))
+        states = [plain(machine.g.storage) for machine in (host, plainly)]
+        for state in states:
+            state.pop("fed_work", None)
+        self.assertEqual(states[0], states[1])
+
     def test_scout_loop_state_matches_in_two_vms(self):
         # Separate VMs lay out memory and hash strings differently, so any
         # decision that depends on table iteration order makes the states differ.
