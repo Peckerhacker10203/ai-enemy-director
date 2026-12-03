@@ -9,6 +9,8 @@
 --                                 -- wave card names no origin nest
 --     defenses={sighting},        -- {id, name, type, position, reach, quality=name, seen, destroyed=tick|nil}
 --     sightings_changed=true|nil, -- defenses changed since the last delivery
+--     missing={[card id]=tick}|nil, -- cards of the book whose spot a member saw
+--                                 -- without the building
 --     breaches={{position, tick, type}},
 --     deaths={[sector]={[damage_type]=slots}},  -- sector from contacts.sector
 --     repair={[class]={rate, tick}},            -- Task 20 writes it
@@ -37,6 +39,8 @@ local registry=require('field.nest_registry')
 local ordered=require('field.ordered')
 local notes={call_radius={easy=96,medium=128,hard=160,nightmare=192}}
 local CARDS,DEFENSES=intel.trip_cards,intel.trip_defenses
+-- The tiles around a card's position in which its building is looked for.
+local SPOT=1
 
 local function distance(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 
@@ -71,6 +75,33 @@ function notes.observer(wave)
   return best
 end
 
+-- The observing member sees the card's spot, and its building is not there.
+local function vanished(card,unit)
+  if distance(card.position,unit.position)>(units.sight(unit)-SPOT)^2 then return false end
+  for _,e in ipairs(unit.surface.find_entities_filtered{position=card.position,radius=SPOT}) do
+    if e.unit_number==card.id then return false end
+  end
+  return true
+end
+
+-- Confirm on sight (R87): a vanished building leaves the wave's own cards at
+-- once. One the base still holds a card of is missing, until the base is
+-- told. What the scan just showed stands; for the rest the spot itself is
+-- looked at, because a crowded scan does not show every building.
+local function confirm(own,book,unit,tick)
+  local shown,missing={},{}
+  for _,card in ipairs(own.cards) do shown[card.id]=card.seen==tick end
+  for i=#own.cards,1,-1 do
+    local card=own.cards[i]
+    if not shown[card.id] and vanished(card,unit) then table.remove(own.cards,i) end
+  end
+  for _,card in ipairs(book and book.cards or {}) do
+    local known=own.missing and own.missing[card.id]
+    missing[card.id]=known or not shown[card.id] and vanished(card,unit) and tick or nil
+  end
+  own.missing=next(missing) and missing
+end
+
 -- One scan per poll visit from the observing member, within its own sight.
 -- A turret the notes hold inside that sight which a full scan no longer shows
 -- is marked destroyed. Returns the defense sightings new to the notes.
@@ -83,6 +114,7 @@ function notes.observe(s,wave,tick)
   for _,d in ipairs(own.defenses) do known[d.id]=true end
   local base=bases.get(s,wave.base)
   local defenses=intel.wave_scan(own,unit,tick,base and base.anchor or wave.group.position)
+  confirm(own,base and base.book,unit,tick)
   local seen,fresh={},{}
   for _,d in ipairs(defenses) do
     seen[d.id]=true
@@ -127,7 +159,8 @@ end
 
 -- Something the base has not been told yet.
 local function pending(own)
-  return own.sightings_changed or #own.cards>0 or next(own.deaths)~=nil or #own.breaches>0 or next(own.repair)~=nil
+  return own.sightings_changed or own.missing or #own.cards>0 or next(own.deaths)~=nil or #own.breaches>0
+    or next(own.repair)~=nil
 end
 
 -- Delivers the notes at the receiving nest and keeps the wave's own defense
@@ -146,6 +179,7 @@ function notes.deliver(s,wave,tick)
   for _,d in ipairs(own.defenses) do
     if d.destroyed then intel.mark_gone(book,d.id,'destroyed',d.destroyed) end
   end
+  intel.drop_cards(book.cards,own.missing)
   intel.file_breaches(book,own.breaches)
   local base_id=bases.of(s,nest).id
   for _,sector in ipairs(ordered.keys(own.deaths)) do
@@ -158,7 +192,8 @@ function notes.deliver(s,wave,tick)
     if not old or old.tick<=rep.tick then book.repair[class]={rate=rep.rate,tick=rep.tick} end
   end
   registry.witness(s,nest.unit_number,tick)
-  own.cards,own.breaches,own.deaths,own.repair,own.sightings_changed={},{},{},{},nil
+  own.cards,own.breaches,own.deaths,own.repair={},{},{},{}
+  own.sightings_changed,own.missing=nil,nil
   return true
 end
 
@@ -174,17 +209,22 @@ local function destroyed_marks(lists)
 end
 
 -- A merged wave's notes go to the wave that took its units. Cards: the newer
--- copy per id, then the best-ranked from the base anchor within the trip
--- bound, as a trip keeps them. Defense sightings: the newer copy per id
--- within the trip bound, and a destroyed mark from either wave stands unless
--- the kept sighting saw the turret standing after it. Deaths are summed,
--- breaches joined within the book's bounds, the newer repair rate per class
--- kept.
+-- copy per id, without those either wave saw missing since, then the
+-- best-ranked from the base anchor within the trip bound, as a trip keeps
+-- them. Defense sightings: the newer copy per id within the trip bound, and a
+-- destroyed mark from either wave stands unless the kept sighting saw the
+-- turret standing after it. Deaths are summed, breaches joined within the
+-- book's bounds, the newer repair rate per class kept.
 function notes.absorb(s,into,from)
   local a,b=notes.of(into),notes.of(from)
   local function id(row) return row.id end
   local base=bases.get(s,into.base)
   local cards=intel.rank_cards(bases.merge(a.cards,b.cards,math.huge,'seen',id),base and base.anchor or into.group.position)
+  for _,id in ipairs(ordered.keys(b.missing)) do
+    a.missing=a.missing or {}
+    a.missing[id]=math.max(a.missing[id] or 0,b.missing[id])
+  end
+  intel.drop_cards(cards,a.missing)
   a.cards={}
   for i=1,math.min(CARDS,#cards) do a.cards[i]=cards[i] end
   local marks=destroyed_marks{a.defenses,b.defenses}

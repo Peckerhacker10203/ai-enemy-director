@@ -328,6 +328,15 @@ local function bound_cards(cards,from,tick)
   end
 end
 
+-- The cards whose building a wave saw missing from its spot, by card id and
+-- tick, leave the list unless they were seen after it.
+function intel.drop_cards(cards,missing)
+  for i=#cards,1,-1 do
+    local gone=missing and missing[cards[i].id]
+    if gone and cards[i].seen<=gone then table.remove(cards,i) end
+  end
+end
+
 local function file_card(book,card,from,tick)
   if not record(book.cards,card,math.huge) then return false end
   bound_cards(book.cards,from,tick)

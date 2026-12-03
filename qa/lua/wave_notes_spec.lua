@@ -44,7 +44,7 @@ surface.find_entities_filtered=function(q)
     if q.area then
       inside=e.position.x>=q.area[1][1] and e.position.x<=q.area[2][1] and e.position.y>=q.area[1][2] and e.position.y<=q.area[2][2]
     else inside=dist(e.position,q.position)<=q.radius^2 end
-    if e.valid and kinds[e.type] and inside then
+    if e.valid and (not q.type or kinds[e.type]) and inside then
       found[#found+1]=e
       if #found==q.limit then break end
     end
@@ -265,3 +265,78 @@ do
   observer=nil
 end
 print('PASS a delivery with nothing new files and witnesses nothing')
+
+-- Confirm on sight (T18 M3): a wave that sees the spot of a card without its
+-- building drops the card, its own at once and the base's when it delivers.
+do
+  local wave,g,list=wave_at(7,400)
+  local function plant(x) return entity('assembling-machine',x,player,{prototype={is_building=true},status=1}) end
+  local razed,standing,unseen,edge=plant(410),plant(412),plant(460),plant(428)
+  local function card(e,seen)
+    return {id=e.unit_number,kind=e.type,name=e.name,position={x=e.position.x,y=0},seen=seen,hops=0,trail={},origin=nest.unit_number}
+  end
+  -- A hit an older save reported has no entity type.
+  local reported=card(plant(414),5)
+  reported.kind='unknown'
+  base.book.cards={card(razed,5),card(standing,5),card(unseen,5),reported,card(edge,5)}
+  local function ids(cards)
+    local names={[razed.unit_number]='razed',[standing.unit_number]='standing',[unseen.unit_number]='unseen',
+      [reported.id]='reported',[edge.unit_number]='edge'}
+    local set={}
+    for i,c in ipairs(cards) do set[i]=names[c.id] or c.id end
+    table.sort(set)
+    return table.concat(set,' ')
+  end
+  observer=list[1]
+  notes.observe(s,wave,700)
+  assert(ids(wave.notes.cards)=='edge razed reported standing','the wave did not see the plants: '..ids(wave.notes.cards))
+  assert(not wave.notes.missing,'a standing building was missing')
+  razed.valid,unseen.valid,edge.valid=false,false,false
+  for _,e in ipairs(world) do if e.unit_number==reported.id then e.valid=false end end
+  notes.observe(s,wave,710)
+  assert(ids(wave.notes.cards)=='edge standing','the wave kept a card whose spot it saw empty: '..ids(wave.notes.cards))
+  assert(wave.notes.missing[razed.unit_number]==710 and wave.notes.missing[reported.id]==710
+    and not wave.notes.missing[unseen.unit_number],'the missing buildings are not in the notes')
+  assert(ids(base.book.cards)=='edge razed reported standing unseen','the base learned of the loss before delivery')
+  -- The first look dates the loss, and a look at no card of the book forgets none.
+  notes.observe(s,wave,720)
+  move(g,600)
+  notes.observe(s,wave,730)
+  assert(wave.notes.missing[razed.unit_number]==710,'the notes lost a missing building')
+  -- Another base member saw the spot later than the wave did: that stands.
+  for _,c in ipairs(base.book.cards) do if c.id==reported.id then c.seen=715 end end
+  assert(notes.deliver(s,wave,740)==false,'a wave out of reach delivered')
+  move(g,100)
+  wave.notes.cards={}
+  assert(notes.deliver(s,wave,750),'a missing building alone is no news')
+  assert(ids(base.book.cards)=='edge reported standing unseen','the base kept a razed building: '..ids(base.book.cards))
+  assert(not wave.notes.missing and not notes.deliver(s,wave,751),'the loss was delivered twice')
+  observer=nil
+  -- A saturated view shows fewer buildings than stand there: the spot decides.
+  move(g,400)
+  -- A new building on the spot of a razed one is not the old one.
+  local function crowd() return entity('assembling-machine',401,player,{prototype={is_building=true}}) end
+  local replaced=crowd()
+  for _=1,60 do crowd() end
+  local hidden=crowd()
+  base.book.cards={card(hidden,5),card({unit_number=9001,position=replaced.position},5)}
+  wave.notes.cards={}
+  observer=list[1]
+  notes.observe(s,wave,760)
+  for _,c in ipairs(wave.notes.cards) do assert(c.id~=hidden.unit_number,'the view is not crowded') end
+  assert(not wave.notes.missing[hidden.unit_number],'a crowded view made a standing building missing')
+  assert(wave.notes.missing[9001]==760,'a new building passed for the razed one')
+  observer=nil
+  -- A wave that takes over another's notes drops the cards that one saw gone.
+  local other=wave_at(8,400)
+  notes.of(wave).missing,notes.of(wave).cards={[1]=90,[2]=95},{{id=3,seen=50,position={x=0,y=0}},{id=4,seen=70,position={x=0,y=0}}}
+  notes.of(other).missing={[1]=80,[3]=60,[4]=60}
+  notes.of(other).cards={{id=2,seen=95,position={x=0,y=0}},{id=5,seen=50,position={x=0,y=0}}}
+  notes.absorb(s,wave,other)
+  local kept={}
+  for _,c in ipairs(wave.notes.cards) do kept[c.id]=true end
+  assert(kept[4] and kept[5] and not kept[2] and not kept[3],'a merge kept a card the other wave saw gone')
+  assert(wave.notes.missing[1]==90 and wave.notes.missing[2]==95 and wave.notes.missing[3]==60,'a merge lost a missing building')
+  base.book.cards={}
+end
+print('PASS a wave drops the cards whose spot it sees without their building, the base on delivery')
