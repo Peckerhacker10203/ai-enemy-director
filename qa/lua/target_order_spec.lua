@@ -81,7 +81,7 @@ prototypes.entity['partial-turret']={name='partial-turret',type='electric-turret
   attack_parameters={cooldown=40,damage_modifier=1,range=18},get_max_health=function() return 480 end}
 
 local visible={}
-game.get_entity_by_unit_number=function(id) return visible[id] end
+f.placed=function() return visible end
 
 local waves=require('campaign.waves')
 local order=require('campaign.target_order')
@@ -215,7 +215,7 @@ do
   wave.notes=nil
   -- The health as seen while a member sees the turret, else the prototype's.
   book.repair=nil
-  visible[950]={valid=true,health=240,position={x=0,y=0}}
+  visible[950]={unit_number=950,name='gun-turret',valid=true,health=240,position={x=0,y=0}}
   e=order.estimate(s,wave,corridor,{t},0)
   assert(e.ttk[950]==600,'a turret no member sees took its health as seen')
   local close=wave_of(units(8,'small-biter',-20,0))
@@ -275,7 +275,7 @@ do
   local corridor={path={{x=-100,y=0},{x=-50,y=0},{x=0,y=0}},protection={[973]=4}}
   local set={gun(971,0,0,7.5),gun(972,-30,0,7.5),gun(973,5,0,7.5),gun(974,-5,0,7.5)}
   reset(nil,set)
-  visible[972]={valid=true,health=240,position={x=-30,y=0}}
+  visible[972]={unit_number=972,name='gun-turret',valid=true,health=240,position={x=-30,y=0}}
   local wave=wave_of(units(10,'small-biter',-40,0))
   local e=order.estimate(s,wave,corridor,set,0)
   assert(table.concat(e.focus,',')=='972,973,971,974','the focus order is wrong: '..table.concat(e.focus,','))

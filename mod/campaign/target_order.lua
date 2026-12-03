@@ -114,6 +114,7 @@ local bases=require('field.bases')
 local ordered=require('field.ordered')
 local trail=require('field.trail')
 local exposure=require('field.walk_exposure')
+local seen_turret=require('field.seen_turret')
 local deadlines=require('field.deadlines')
 local breach=require('field.breach')
 local weapons=require('compat.weapons')
@@ -384,10 +385,10 @@ end
 -- The turret's health as seen: the entity's while a member sees it, else
 -- its prototype's maximum.
 local function health(t,proto,members)
-  local e=game.get_entity_by_unit_number(t.id)
-  if e and e.valid then
-    for _,unit in ipairs(members) do
-      if dist2(unit.position,t.position)<=units.sight(unit)^2 then return e.health end
+  for _,unit in ipairs(members) do
+    if dist2(unit.position,t.position)<=units.sight(unit)^2 then
+      local e=seen_turret.find(t.id,{name=t.name,position=t.position,surface=unit.surface.name})
+      return e and e.health or proto.get_max_health()
     end
   end
   return proto.get_max_health()

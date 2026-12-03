@@ -38,7 +38,7 @@ prototypes.entity['gun-turret']={name='gun-turret',type='ammo-turret',get_max_he
 
 -- The turrets standing in this world, by unit number.
 local live={}
-game.get_entity_by_unit_number=function(id) return live[id] end
+f.placed=function() return live end
 
 local waves=require('campaign.waves')
 local chain=require('campaign.wave_chain')
@@ -741,7 +741,8 @@ do
   local wave,g,support=marching(true)
   live[11]={unit_number=11,name='gun-turret',type='ammo-turret',valid=true,position={x=195,y=0},health=480,
     prototype=prototypes.entity['gun-turret']}
-  table.insert(wave.steps,wave.step+1,{type='attack',target_id=11,distraction='none',plan=true})
+  table.insert(wave.steps,wave.step+1,{type='attack',target_id=11,name='gun-turret',position={x=195,y=0},surface='nauvis',
+    distraction='none',plan=true})
   move(g,180)
   g.state=G.attacking_target
   waves.poll(315,{})

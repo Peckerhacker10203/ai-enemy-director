@@ -57,6 +57,7 @@ local units=require('campaign.brood_units')
 local breach=require('field.breach')
 local deadlines=require('field.deadlines')
 local exposure=require('field.walk_exposure')
+local seen_turret=require('field.seen_turret')
 local limits=require('field.command_limits')
 local chain={limit=64,follow_ticks=120,slack=2,head_ticks=600,head_stops=4,lead_radius=1,gate_ticks=15,
   back_step=4,back_steps=8}
@@ -120,7 +121,7 @@ local function way(wave)
   local points,stops={wave.support.from,pushed and wave.breach.point or nil},0
   for i,step in ipairs(wave.steps) do
     for _,c in ipairs(step.commands or {step}) do
-      local target=c.type=='attack' and game.get_entity_by_unit_number(c.target_id)
+      local target=c.type=='attack' and seen_turret.find(c.target_id,c)
       local p=c.destination or (target and target.position)
       if c.type=='stop' then
         if i>=wave.step then stops=stops+c.ticks end
@@ -226,9 +227,10 @@ local function following(wave)
   local state=front.state
   local fights=state==defines.group_state.attacking_target or state==defines.group_state.attacking_distraction
   local ahead,opens=lead(wave,ranged)
-  if wave.focus then
-    local running=support.step and support.step.target_id==wave.focus.id
-    local attack={type='attack',target_id=wave.focus.id,distraction='none'}
+  local focus=wave.focus
+  if focus then
+    local running=support.step and support.step.target_id==focus.id
+    local attack={type='attack',target_id=focus.id,name=focus.name,position=focus.position,surface=focus.surface,distraction='none'}
     if (running or (fights and not opens)) and not orders.gone(attack) then return attack end
   end
   local d=stand_off(ranged)

@@ -45,7 +45,7 @@ turret_prototype('heavy-turret',480,6,400)
 
 -- The turrets standing in this world, by unit number.
 local live={}
-game.get_entity_by_unit_number=function(id) return live[id] end
+f.placed=function() return live end
 
 local waves=require('campaign.waves')
 local order=require('campaign.target_order')

@@ -1,10 +1,12 @@
 -- Wave orders: turns a wave step into one engine command, and builds the
 -- steps of the take-over (spec 5.2.4, 5.2.5, 5.2.7, 5.2.14). A step is
 -- {type="go_to"|"attack_area"|"attack"|"stop"|"compound", destination=,
--- radius=, target_id=, distraction=, ticks=, commands=, plan=}: distraction
--- names a defines.distraction ("none", "by_enemy", "by_damage",
--- "by_anything"), target_id is the unit number of the seen turret an attack
--- step kills (the entity is looked up when the step is given), ticks is a
+-- radius=, target_id=, name=, position=, surface=, distraction=, ticks=,
+-- commands=, plan=}: distraction names a defines.distraction ("none",
+-- "by_enemy", "by_damage", "by_anything"), target_id is the unit number of
+-- the seen turret an attack step kills and name, position and surface (its
+-- name) the place it was seen at (seen_turret finds the entity there when
+-- the step is given), ticks is a
 -- stop's ticks_to_wait, a compound step lists its steps in commands and runs
 -- them as one return_last command, and plan marks the steps of an attack
 -- plan from its compound dispatch or its focus fire on, which a re-plan
@@ -18,6 +20,7 @@
 local deadlines=require('field.deadlines')
 local bases=require('field.bases')
 local breach=require('field.breach')
+local seen_turret=require('field.seen_turret')
 local staging=require('campaign.wave_staging')
 local targets=require('campaign.wave_targets')
 local order=require('campaign.target_order')
@@ -37,7 +40,7 @@ local function command(step)
     c.commands={}
     for i,sub in ipairs(step.commands) do c.commands[i]=command(sub) end
   elseif step.type=='stop' then c.ticks_to_wait=step.ticks
-  elseif step.type=='attack' then c.target=game.get_entity_by_unit_number(step.target_id)
+  elseif step.type=='attack' then c.target=seen_turret.find(step.target_id,step)
   else c.destination,c.radius=step.destination,step.radius end
   return c
 end
@@ -108,9 +111,7 @@ end
 
 -- True for an attack step whose turret no longer stands: it is skipped.
 function orders.gone(step)
-  if step.type~='attack' then return false end
-  local e=game.get_entity_by_unit_number(step.target_id)
-  return not (e and e.valid)
+  return step.type=='attack' and not seen_turret.find(step.target_id,step)
 end
 
 -- Razing (5.2.14 point 5): the base's current cards within 64 tiles of the
@@ -153,9 +154,12 @@ end
 -- order, then through its weak point if it has one, the objective's
 -- attack_area (radius 16, by_enemy) and the razing.
 function orders.focus_steps(s,wave,corridor,tick)
-  local steps={}
+  local steps,seen={},{}
+  for _,t in ipairs(corridor.set) do seen[t.id]=t end
   for _,id in ipairs(corridor.estimate.focus) do
-    steps[#steps+1]={type='attack',target_id=id,distraction='none',plan=true}
+    local t=seen[id]
+    steps[#steps+1]={type='attack',target_id=id,name=t.name,position={x=t.position.x,y=t.position.y},
+      surface=wave.group.surface.name,distraction='none',plan=true}
   end
   local w=corridor.weak_point
   if w then

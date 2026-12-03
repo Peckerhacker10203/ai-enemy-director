@@ -52,6 +52,7 @@ local decisions=require('campaign.wave_decisions')
 local cycle=require('campaign.wave_cycle')
 local funnel=require('field.funnel')
 local breach=require('field.breach')
+local seen_turret=require('field.seen_turret')
 local order=require('campaign.target_order')
 local roster=require('campaign.wave_roster')
 local chain=require('campaign.wave_chain')
@@ -183,7 +184,7 @@ end
 local function give(wave,step,tick)
   wave.waiting=nil
   wave.command_point,wave.target_id=order_key(step)
-  wave.focus=step.type=='attack' and {id=step.target_id,tick=tick} or nil
+  wave.focus=step.type=='attack' and {id=step.target_id,name=step.name,position=step.position,surface=step.surface,tick=tick} or nil
   orders.issue(wave,step,tick)
 end
 
@@ -929,8 +930,8 @@ end
 -- fire at the turret, once, so the rate filed is that of what fired.
 local function watch(wave,tick)
   local focus=wave.focus
-  local e=game.get_entity_by_unit_number(focus.id)
-  if not (e and e.valid) then return next_step(wave,tick) end
+  local e=seen_turret.find(focus.id,focus)
+  if not e then return next_step(wave,tick) end
   if wave.group.state~=defines.group_state.attacking_target then
     focus.health=nil
     return

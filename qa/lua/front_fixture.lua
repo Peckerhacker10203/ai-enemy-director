@@ -10,9 +10,6 @@ return function()
   game={forces={enemy=enemy,neutral={},player=player},tick=0,surfaces={nauvis=map},connected_players={player},is_multiplayer=function() return false end,
     map_settings={unit_group={min_group_radius=5,max_group_radius=30,min_group_gathering_time=3600,max_group_gathering_time=36000,
       max_unit_group_size=200}}}
-  -- The turrets of these scenarios are book sightings, not entities of this
-  -- world: none is found by its unit number unless a spec places one.
-  game.get_entity_by_unit_number=function() end
   prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
   -- The values Factorio 2.0.77 and 2.1.25 report.
   defines={command={attack=1,go_to_location=2,compound=3,group=4,attack_area=5,wander=6,build_base=7,flee=8,stop=9},
@@ -23,6 +20,10 @@ return function()
   helpers={table_to_json=function(p) packets[#packets+1]=p return tostring(#packets) end,
     json_to_table=function(k) return packets[tonumber(k)] end}
   local world={}
+  -- The entities a spec places itself, as a list or by unit number. The
+  -- turrets of these scenarios are book sightings: none stands in this world
+  -- unless a spec places it.
+  local services={placed=function() return {} end}
   local sequence=0
   local function entity(kind,name,x,y,force)
     sequence=sequence+1
@@ -34,7 +35,20 @@ return function()
     world[#world+1]=u
     return u
   end
+  -- A search at a position without a radius finds what stands on it, of any
+  -- quality unless the filter names one.
+  local function standing_at(q)
+    local found={}
+    for _,list in ipairs{world,services.placed()} do
+      for _,e in pairs(list) do
+        if e.valid and e.name==q.name and (not q.quality or q.quality==(e.quality and e.quality.name or 'normal'))
+            and math.abs(e.position.x-q.position.x)<1 and math.abs(e.position.y-q.position.y)<1 then found[#found+1]=e end
+      end
+    end
+    return found
+  end
   function map.find_entities_filtered(q)
+    if q.position and not q.radius then return standing_at(q) end
     local kinds,found={},{}
     for _,kind in ipairs(type(q.type)=='table' and q.type or {q.type}) do kinds[kind]=true end
     for _,u in ipairs(world) do
@@ -83,5 +97,7 @@ return function()
     u.ai_settings={join_attacks=true,allow_try_return_to_spawner=true}
     return u
   end
-  return {entity=entity,guard=guard,enemy=enemy,player=player,map=map,packets=packets,count=function() return made end}
+  services.entity,services.guard,services.enemy,services.player,services.map=entity,guard,enemy,player,map
+  services.packets,services.count=packets,function() return made end
+  return services
 end
