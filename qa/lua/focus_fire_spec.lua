@@ -510,6 +510,24 @@ do
 end
 print('PASS a newly seen turret turns a direct strike into focus fire')
 
+-- The first wave against an outpost of which its base knows no turret: it
+-- strikes directly, and the turrets its members then see covering the
+-- objective die one by one, the shortest time to kill first, before it.
+do
+  reset()
+  book({card(50,200,0,3)},{})
+  local g=vanilla(5,0,12)
+  local wave=gathered(g,0)
+  arrive(g,300)
+  assert(wave.plan=='direct' and wave.phase=='dispatched' and g.command.type==defines.command.compound)
+  sightings[wave.id]={turret(20,'gun-turret',205,10),turret(30,'light-turret',195,-10,240)}
+  waves.poll(315,{})
+  assert(g.command.type==defines.command.attack and g.command.target==live[30]
+    and g.command.distraction==defines.distraction.none and ahead(wave)=='attack 30; attack 20; attack_area 200,0',
+    'the first wave at an outpost does not focus the turrets it meets: '..ahead(wave))
+end
+print('PASS the first wave at an unscouted outpost kills the turrets it meets one by one')
+
 -- The two halves of a split and the plan cache start from one corridor; a
 -- re-plan changes only the corridor of the wave that saw the turret.
 do
