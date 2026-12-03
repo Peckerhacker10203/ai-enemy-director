@@ -1,0 +1,253 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using EnemyDirector.Host;
+
+// Drives the real Bridge over loopback UDP with fake models, so what the bridge does around a model needs no
+// model: the reply's medianMs, the stage line of every question, the lanes and the replay of a duplicate.
+internal static class BridgeChecks
+{
+    // One bridge with its game, fake models and log, in a folder of its own.
+    private sealed class Rig : IAsyncDisposable
+    {
+        public readonly ManualClock Clock = new(new DateTimeOffset(2026, 12, 1, 10, 0, 0, TimeSpan.Zero));
+        public readonly FakeModels Models;
+        public readonly Game Game;
+        private readonly string data = Directory.CreateTempSubdirectory("bridge-checks-").FullName;
+        private readonly UdpClient socket = new(new IPEndPoint(IPAddress.Loopback, 0));
+        private readonly Bridge bridge;
+        private readonly CancellationTokenSource stop = new();
+        private readonly Task running;
+
+        public Rig()
+        {
+            Models = new FakeModels(Clock);
+            int port = ((IPEndPoint)socket.Client.LocalEndPoint!).Port;
+            var settings = new Settings(data, Path.Combine(data, "llama-server.exe"), Path.Combine(data, "weights"), "cpu", data, port, 120);
+            bridge = new Bridge(settings, socket, new HostLog(data), () => Models, Clock);
+            running = bridge.RunAsync(stop.Token);
+            Game = new Game(port);
+        }
+
+        // Read without blocking the host's own appends, which would drop a line.
+        public string[] Log()
+        {
+            string path = Path.Combine(data, "host.log");
+            if (!File.Exists(path)) return [];
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+        }
+
+        // Waits until the log holds the wanted number of lines matching the pattern, then returns them.
+        public async Task<string[]> LogLinesAsync(string pattern, int count)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (true)
+            {
+                var found = Log().Where(l => Regex.IsMatch(l, pattern)).ToArray();
+                if (found.Length >= count) return found;
+                if (DateTime.UtcNow > deadline) throw new Exception($"Expected {count} log lines matching {pattern}, found {found.Length}");
+                await Task.Delay(10);
+            }
+        }
+
+        // Waits until the models have been asked this many questions in all.
+        public async Task AskedAsync(int count)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (Models.Calls < count)
+            {
+                if (DateTime.UtcNow > deadline) throw new Exception($"The models were asked {Models.Calls} questions, expected {count}");
+                await Task.Delay(10);
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            Game.Dispose();
+            await stop.CancelAsync();
+            try { await running; } catch (OperationCanceledException) { }
+            await bridge.DisposeAsync();
+            socket.Dispose();
+            stop.Dispose();
+            Directory.Delete(data, true);
+        }
+    }
+
+    private static long Median(byte[] reply)
+    {
+        using var json = JsonDocument.Parse(reply);
+        var field = json.RootElement.GetProperty("medianMs");
+        if (field.ValueKind != JsonValueKind.Number || !field.TryGetInt64(out long value))
+            throw new Exception($"medianMs is not an integer: {field.GetRawText()}");
+        return value;
+    }
+
+    private static string Option(byte[] reply)
+    {
+        using var json = JsonDocument.Parse(reply);
+        return json.RootElement.GetProperty("option").GetString()!;
+    }
+
+    public static async Task<int> Main()
+    {
+        // A bridge that stops answering must fail the check, not hang it.
+        using var limit = new Timer(_ =>
+        {
+            Console.Error.WriteLine("Bridge checks did not finish within 2 minutes");
+            Environment.Exit(1);
+        }, null, TimeSpan.FromMinutes(2), Timeout.InfiniteTimeSpan);
+        await Timing();
+        Console.WriteLine("Bridge timing passed: every reply carries its role's median, one stage line per question, a duplicate replays its reply.");
+        await Lanes();
+        Console.WriteLine("Bridge lanes passed: 16 unanswered questions fill the operation lane, a 17th is refused, a replacement is not, an answered one frees its slot.");
+        await Bound();
+        Console.WriteLine("Bridge bound passed: a lane keeps at most twice its limit of answered questions for replay.");
+        return 0;
+    }
+
+    private static async Task Timing()
+    {
+        await using var rig = new Rig();
+        await rig.Game.OpenAsync();
+        string world = rig.Game.WorldId, session = rig.Game.Session;
+
+        // (a) The reply's medianMs is the role's median of the fake's inference times: the lower middle, whole
+        // milliseconds rounded up, each role on its own.
+        (string Role, string Group, double Millis, long Median)[] asked =
+        [
+            ("operation", "g1", 10, 10), ("operation", "g2", 30, 10), ("operation", "g3", 30, 30), ("tactic", "g4", 7.2, 8),
+        ];
+        var replies = new List<byte[]>();
+        var packets = new List<byte[]>();
+        long tick = 100;
+        foreach (var (role, group, millis, median) in asked)
+        {
+            rig.Models.Millis = millis;
+            packets.Add(rig.Game.Question(role, group, "r-" + group, tick, tick + 600));
+            replies.Add(await rig.Game.ReceiveAsync());
+            Expect.Equal(Median(replies[^1]), median, $"medianMs of {role} {group}");
+            Expect.Equal(Option(replies[^1]), group + ":a", $"option of {group}");
+            Expect.Equal(Game.Text(replies[^1]),
+                Game.Text(DecisionReply.Choice(world, session, "r-" + group, group, 1, role, tick, tick + 600, group + ":a", median)),
+                $"wire form of the {group} reply");
+            tick++;
+        }
+
+        // (d) A duplicate of an answered question replays the stored reply, byte for byte, without asking again.
+        int before = rig.Models.Calls;
+        rig.Game.Resend(packets[0]);
+        Expect.Equal(Game.Text(await rig.Game.ReceiveAsync()), Game.Text(replies[0]), "replayed reply");
+        Expect.Equal(rig.Models.Calls, before, "model questions after a duplicate");
+
+        // (b) One stage line per question taken, in the fixed format: each stage in milliseconds after the
+        // question was received, "-" for a stage it did not reach.
+        string time = @"\d{4}-\d\d-\d\dT[\d:.]+\+00:00";
+        string diagnostic = @"[0-9a-f]{12}";
+        // Lines are written as each question finishes, so order them by when the question was received.
+        var lines = (await rig.LogLinesAsync(" decision stages ", 4)).OrderBy(l => Regex.Match(l, "received=(\\S+)").Groups[1].Value, StringComparer.Ordinal).ToArray();
+        Expect.Equal(lines.Length, 4, "stage lines for four questions");
+        long elapsed = 0;
+        for (int i = 0; i < asked.Length; i++)
+        {
+            string received = new DateTimeOffset(2026, 12, 1, 10, 0, 0, TimeSpan.Zero).AddTicks(elapsed * TimeSpan.TicksPerMillisecond / 1000).ToString("O");
+            string took = ((long)Math.Round(asked[i].Millis * 1000) / 1000.0).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
+            Expect.Equal(Regex.IsMatch(lines[i], $"^{time} decision stages session={diagnostic} role={asked[i].Role} result=sent " +
+                $"received={Regex.Escape(received)} queued=\\+0\\.000 inference_start=\\+0\\.000 " +
+                $"inference_end=\\+{Regex.Escape(took)} sent=\\+{Regex.Escape(took)}$"), true, $"stage line {i}: {lines[i]}");
+            elapsed += (long)Math.Round(asked[i].Millis * 1000);
+        }
+
+        // A question that expires before its model answers has no inference end and no reply.
+        rig.Models.Hold = new TaskCompletionSource().Task;
+        rig.Game.Question("operation", "g5", "r-g5", tick, tick + 2);
+        lines = await rig.LogLinesAsync(" decision stages .* result=expired ", 1);
+        Expect.Equal(Regex.IsMatch(lines[0], $"^{time} decision stages session={diagnostic} role=operation result=expired received=\\S+ " +
+            @"queued=\+0\.000 inference_start=\+0\.000 inference_end=- sent=-$"), true, $"expired stage line: {lines[0]}");
+        Expect.Equal(await rig.Game.SilentAsync(TimeSpan.FromMilliseconds(200)), true, "reply to an expired question");
+        Expect.Equal((await rig.LogLinesAsync(" decision stages ", 5)).Length, 5, "stage lines after the expired question");
+    }
+
+    private static int Refusals(Rig rig, string role) =>
+        rig.Log().Count(l => Regex.IsMatch(l, $" decision metric .* role={role} result=capacity "));
+
+    private static string Request(byte[] reply)
+    {
+        using var json = JsonDocument.Parse(reply);
+        return json.RootElement.GetProperty("request").GetString()!;
+    }
+
+    private static async Task Lanes()
+    {
+        // The operation lane holds 16 questions (Bridge.laneLimit). While 16 are unanswered, a 17th is refused
+        // and gets no reply, but a new question of a group that is already open takes that group's place.
+        await using var rig = new Rig();
+        await rig.Game.OpenAsync();
+        var release = new TaskCompletionSource();
+        rig.Models.Hold = release.Task;
+        long tick = 100;
+        for (int i = 1; i <= 16; i++) rig.Game.Question("operation", $"g{i}", $"r{i}", tick++);
+        rig.Game.Question("operation", "g17", "r17", tick++);
+        await rig.LogLinesAsync(" decision metric .* role=operation result=capacity ", 1);
+        rig.Game.Question("operation", "g1", "r1b", tick++, generation: 2);
+        await rig.AskedAsync(17);
+        release.SetResult();
+        var answered = new List<string>();
+        for (int i = 1; i <= 16; i++) answered.Add(Request(await rig.Game.ReceiveAsync()));
+        Expect.Equal(string.Join(",", answered.Order(StringComparer.Ordinal)),
+            string.Join(",", Enumerable.Range(2, 15).Select(i => $"r{i}").Append("r1b").Order(StringComparer.Ordinal)),
+            "the 16 open questions that were answered");
+        Expect.Equal(Refusals(rig, "operation"), 1, "refusals of the 17th question and the replacing one");
+        Expect.Equal(await rig.Game.SilentAsync(TimeSpan.FromMilliseconds(200)), true, "reply to the refused question");
+
+        // The mod frees a question's slot once it is answered, so the host counts only unanswered questions:
+        // with the 16 above answered, a 17th within the same window is taken and answered.
+        rig.Models.Hold = null;
+        rig.Game.Question("operation", "g17", "r17b", tick++);
+        Expect.Equal(Request(await rig.Game.ReceiveAsync()), "r17b", "reply to the 17th question after 16 answered ones");
+        Expect.Equal(Refusals(rig, "operation"), 1, "refusals after the 17th question was answered");
+    }
+
+    private static async Task Bound()
+    {
+        // An answered question stays only to replay a duplicate, so a lane keeps at most twice its limit of
+        // questions: beyond 32, the oldest answered one is dropped, never one still waiting for its model.
+        await using var rig = new Rig();
+        await rig.Game.OpenAsync();
+        var release = new TaskCompletionSource();
+        rig.Models.Hold = release.Task;
+        rig.Game.Question("operation", "g0", "r0", 99);
+        await rig.AskedAsync(1);
+        rig.Models.Hold = null;
+        // Each role keeps its own: answered tactic questions do not count against the operation lane.
+        for (int i = 1; i <= 10; i++)
+        {
+            rig.Game.Question("tactic", $"t{i}", $"rt{i}", 100 + i);
+            Expect.Equal(Request(await rig.Game.ReceiveAsync()), $"rt{i}", $"reply to tactic question {i}");
+        }
+        var packets = new List<byte[]>();
+        for (int i = 1; i <= 40; i++)
+        {
+            packets.Add(rig.Game.Question("operation", $"g{i}", $"r{i}", 100 + i));
+            Expect.Equal(Request(await rig.Game.ReceiveAsync()), $"r{i}", $"reply to question {i}");
+        }
+        Expect.Equal(Refusals(rig, "operation"), 0, "refusals of 40 questions answered one by one");
+        // A new question of a group that is already kept takes its place and drops nothing.
+        rig.Game.Question("operation", "g40", "r40b", 141, generation: 2);
+        Expect.Equal(Request(await rig.Game.ReceiveAsync()), "r40b", "reply to the new question of group g40");
+        int asked = rig.Models.Calls;
+        foreach (int kept in new[] { 10, 39 })
+        {
+            rig.Game.Resend(packets[kept - 1]);
+            Expect.Equal(Request(await rig.Game.ReceiveAsync()), $"r{kept}", $"replay of question {kept}");
+            Expect.Equal(rig.Models.Calls, asked, $"model questions after the duplicate of question {kept}");
+        }
+        rig.Game.Resend(packets[8]);
+        Expect.Equal(Request(await rig.Game.ReceiveAsync()), "r9", "reply to the dropped question 9");
+        Expect.Equal(rig.Models.Calls, asked + 1, "model questions after the duplicate of the dropped question 9");
+        release.SetResult();
+        Expect.Equal(Request(await rig.Game.ReceiveAsync()), "r0", "reply to the question that waited through all of it");
+    }
+}

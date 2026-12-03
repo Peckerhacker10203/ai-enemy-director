@@ -8,7 +8,8 @@ using EnemyDirector.Brain;
 
 namespace EnemyDirector.Host;
 
-internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : IAsyncDisposable
+// The models are supplied, so checks can drive the bridge with a fake; clock times each question's stages.
+internal sealed class Bridge(Settings config, UdpClient socket, HostLog log, Func<IDecisionModels> loadModels, TimeProvider clock) : IAsyncDisposable
 {
     private sealed class Session
     {
@@ -27,6 +28,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
         public readonly Dictionary<string, int> Jobs = new() { ["tactic"] = 0, ["operation"] = 0, ["plan"] = 0 };
         public long LastProbe = long.MinValue / 2;
         public bool Probing;
+        public readonly InferenceTimes Times = new();
     }
     private sealed record Pending(string Request, int Generation, long Tick, long Expires, string Payload, CancellationTokenSource Cancel)
     {
@@ -42,7 +44,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
     private readonly Dictionary<(int Port, string World, string Boot), Challenge> challenges = [];
     private readonly object gate = new();
     private readonly LoopbackRcon? console = config.RconKey is null ? null : new(config.RconPort, config.RconKey, log);
-    private DecisionWorkers? workers;
+    private IDecisionModels? workers;
     private Task unloading = Task.CompletedTask;
     private readonly CancellationTokenSource shutdown = new();
     private bool slotMarked;
@@ -57,6 +59,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
             while (!token.IsCancellationRequested)
             {
                 var received = await socket.ReceiveAsync(token);
+                long arrived = clock.GetTimestamp();
                 if (!IPAddress.IsLoopback(received.RemoteEndPoint.Address) || received.Buffer.Length is < 2 or > 1200) continue;
                 try
                 {
@@ -74,7 +77,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
                             // Factorio may send from a distinct socket from its configured receive port.
                             switch (kind)
                             {
-                                case "observe": Observe(s, p); break;
+                                case "observe": Observe(s, p, arrived); break;
                                 case "episode": Episode(s, p); break;
                                 case "bye": Retire(s); break;
                             }
@@ -215,7 +218,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
         active.SourcePort = source.Port;
         active.Seen = Environment.TickCount64;
         active.Tick = Math.Max(active.Tick, Num(p, "tick"));
-        if (workers == null && unloading.IsCompleted) workers = new DecisionWorkers(config, log);
+        if (workers == null && unloading.IsCompleted) workers = loadModels();
         if (Flag(p, "probe") && !active.Probing && active.Seen - active.LastProbe >= 5000)
         {
             active.Probing = true;
@@ -275,7 +278,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
     };
     private void Metric(Session s, string role, string result, long ms) =>
         log.Write($"decision metric session={s.DiagnosticId} mode={config.ModelMode} backend={metricBackend} role={role} result={result} ms={ms}");
-    private void Observe(Session s, JsonElement p)
+    private void Observe(Session s, JsonElement p, long arrived)
     {
         if (Id(p, "request") is not string request || Id(p, "role") is not ("operation" or "tactic" or "plan") ||
             Id(p, "group") is not string group || Text(p, "state", 650) is not string state) return;
@@ -310,7 +313,10 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
             s.Latest.Remove(item.Key);
         }
         int laneLimit = role switch { "tactic" => 32, "operation" => 16, _ => 2 };
-        if (s.Jobs[role] >= 2 * laneLimit || (!s.Latest.ContainsKey(key) && s.Latest.Keys.Count(k => k.Role == role) >= laneLimit))
+        // The mod frees a question's slot once the host answers it, so only questions still waiting for their model
+        // fill the lane. A new question of an open group takes that group's place.
+        int open = s.Latest.Count(e => e.Key.Role == role && e.Key != key && e.Value.Reply == null);
+        if (s.Jobs[role] >= 2 * laneLimit || open >= laneLimit)
         {
             Metric(s, role, "capacity", 0);
             return;
@@ -319,6 +325,14 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
         {
             Metric(s, role, "not-ready", 0);
             return;
+        }
+        // An answered question stays only to replay a duplicate, so a lane keeps at most twice its limit of
+        // questions. Fewer than laneLimit are open here, so a full lane holds an answered one to drop.
+        if (!s.Latest.ContainsKey(key) && s.Latest.Count(e => e.Key.Role == role) >= 2 * laneLimit)
+        {
+            var oldest = s.Latest.Where(e => e.Key.Role == role && e.Value.Reply != null).MinBy(e => e.Value.Expires);
+            Cancel(oldest.Value);
+            s.Latest.Remove(oldest.Key);
         }
         if (s.Latest.Remove(key, out old)) Cancel(old);
         var cts = CancellationTokenSource.CreateLinkedTokenSource(s.End.Token);
@@ -331,6 +345,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
         var packet = role == "plan" || (role == "operation" && s.Experience) ? p.Clone() : default;
         var token = cts.Token;
         var timer = Stopwatch.StartNew();
+        var stages = new DecisionStages(clock, arrived);
         _ = Task.Run(async () =>
         {
             string outcome = "invalid";
@@ -340,8 +355,15 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
                 string? choice;
                 if (role == "plan")
                 {
+                    stages.Queued();
                     var b = await s.Brain.WaitAsync(token);
-                    choice = b == null ? null : await b.ChooseAsync(packet, token);
+                    if (b == null) choice = null;
+                    else
+                    {
+                        stages.Started();
+                        choice = await b.ChooseAsync(packet, token);
+                        stages.Ended();
+                    }
                 }
                 else
                 {
@@ -350,15 +372,18 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
                         var history = FrontHistory.Read(packet,b.History,sector);
                         if (history.Length > 0) state += "\nPrevious observations: " + history[..Math.Min(480, history.Length)];
                     }
-                    choice = await resident!.ChooseAsync(role, state, options, token);
+                    choice = await resident!.ChooseAsync(role, state, options, stages, token);
                 }
                 lock (gate)
                 {
+                    // Every inference that ended counts toward the role's median, whether or not its reply goes.
+                    if (stages.Inference is not { } inference) return;
+                    long median = s.Times.Record(role, inference);
                     if (choice == null || !options.ContainsKey(choice) || token.IsCancellationRequested || expires <= s.Tick ||
                         !s.Latest.TryGetValue(key, out var current) || !ReferenceEquals(job, current)) return;
-                    job.Reply = JsonSerializer.SerializeToUtf8Bytes(new { v = 1, kind = "choice", world = s.World, session = s.Id,
-                        request, group, generation = gen, role, tick, expires, option = choice });
+                    job.Reply = DecisionReply.Choice(s.World, s.Id, request, group, gen, role, tick, expires, choice, median);
                     Send(s.Peer, s.ConsoleReply, job.Reply);
+                    stages.Sent();
                     outcome = "sent";
                 }
                 log.Write($"choice role={role} latency_ms={timer.ElapsedMilliseconds}");
@@ -382,6 +407,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log) : I
                     }
                 }
                 Metric(s, role, outcome, timer.ElapsedMilliseconds);
+                log.Write(stages.Line(s.DiagnosticId, role, outcome));
             }
         });
     }

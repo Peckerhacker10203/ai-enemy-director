@@ -223,6 +223,29 @@ equal(next(a),nil,"no hostile force")
 enemy.get_friend=function() return false end
 print("PASS a role-tier is fielded only where every hostile force can counter it")
 
+-- The composition menu offers only presets the swarm may field (5.5.3,
+-- 5.5.4). Early game, with no turret researched and a low evolution, no
+-- role-tier is fair: a front whose picture offers Flood gets the nests' mix
+-- alone until a gun turret counters the swarm and the runner.
+do
+  local composition=require("campaign.composition")
+  local base={id=1,anchor={x=0,y=0},surface=1,members={},book={cards={{id=60,name="radar",kind="radar",
+    position={x=200,y=0},seen=0,purpose_rank=1}},defenses={}}}
+  local s={bases={[1]=base}}
+  local function menu()
+    tech.invalidate()
+    local ids={}
+    for i,o in ipairs(composition.options(s,1,100)) do ids[i]=o.id end
+    return table.concat(ids,",")
+  end
+  evolution=0.1
+  game.players={{force=unarmed}}
+  equal(menu(),"mix:1:nests","the early-game menu")
+  game.players={{force=player}}
+  equal(menu(),"mix:1:flood,mix:1:nests","the menu once a gun turret counters the swarm")
+end
+print("PASS the composition menu offers only presets the swarm may field now")
+
 -- Scouts: the tier of the current evolution, tier 5 only on Nightmare; never
 -- recruited for raids, leads, defense or colony jobs, at any tier.
 equal(units.scout_name(0),"fed-scout-biter-1","scout at evolution 0")
@@ -306,38 +329,9 @@ game.players={{force=player}}
 tech.invalidate()
 print("PASS assault clutches hatch fair role units")
 
--- The brood menu: no research, switch or clutch for roles; the manoeuvres keep theirs.
-local trials=require("campaign.brood_trials")
-local tactics=require("campaign.brood_manoeuvres")
-tactics.evidenced=function() return true end
-local sector,front="nauvis/1,2","east:gun:grass"
+-- The cases below run on Nightmare, with a funded bank.
 storage={fed_director={credits=80,income_tick=0,booked={},recon_credits=0,recon_booked={}}}
 rules.difficulty="nightmare"
-for i=1,4 do
-  local ranged=i%2==0 and 45 or 30
-  assert(trials.record({sector=sector,front=front,objective="radar",target_id=815,started=400*i,
-    melee=60-ranged,ranged=ranged,dead_melee=12,dead_ranged=0,cost=60,approach_losses=6,engaged_losses=6,
-    damage=i%2==0 and 80 or 10,max_health=100,destroyed=false,observed=true},400*i+300))
-end
-trials.note(sector,front,"repair",1900)
-brood.update(2000,rules,hatchery)
-storage.fed_brood.research=24
-local function offered(tick)
-  local ids={}
-  for _,o in ipairs(brood.options(hatchery,sector,front,tick,rules)) do ids[#ids+1]=o.id end
-  table.sort(ids)
-  return table.concat(ids,",")
-end
-equal(offered(2000),"research-breach-reserve,research-stagger","only manoeuvre research")
-assert(brood.choose("research-stagger",hatchery,sector,front,2000,rules),"manoeuvre research starts")
-equal(storage.fed_brood.research,18,"research costs 6 points")
-brood.update(4400,rules,hatchery)
-assert(storage.fed_brood.unlocked.stagger,"stagger researched after 40 s")
-equal(offered(4400),"activate-stagger,research-breach-reserve","the switch to a researched manoeuvre")
-for _,id in ipairs{"incubate-ranged","research-runner","activate-runner","research-armored","research-siege","incubate-siege-ii"} do
-  assert(not brood.choose(id,hatchery,sector,front,4400,rules),id.." is retired")
-end
-print("PASS the brood menu offers only the manoeuvres")
 
 -- A 0.20 brood with spent branch research migrates without error or refund.
 local old_unit={valid=true,name="fed-tank-biter-3",unit_number=77,force=enemy,commandable={}}
@@ -417,7 +411,7 @@ equal(s11.failed,3,"the queued 0.11 eggs count as failed")
 assert(s11.scout_jobs and s11.assault_jobs and not s11.stock[88].quarantined,"the 0.11 brood gains both clutch kinds")
 equal(armored.commandable.command.type,defines.command.stop,"the held 0.11 unit waits at its nest")
 brood.update(12000,rules,hatchery)
-equal(s11.spots,7,"hatch spots count on from the 0.11 births")
+equal(next(s11.spots),nil,"the 0.11 brood has no hatch spot cursor yet")
 assert(armored.valid and s11.stock[88],"the fair 0.11 unit stays in the stock")
 print("PASS a 0.11 brood migrates the same way")
 

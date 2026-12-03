@@ -65,6 +65,33 @@ function bridge.applied(role)
   count(role,'applied')
 end
 
+-- The questions the Director asks through campaign.wave_decisions (spec
+-- 5.2.13) use groups '<kind>:<subject>' of these kinds; no other request
+-- does. Per kind it counts how many were asked, answered in time, decided by
+-- default and answered late.
+local QUESTIONS={wave=true,mix=true,plan=true,breach=true}
+local function question(group)
+  local kind=group:match('^(%l+):')
+  return QUESTIONS[kind] and kind or nil
+end
+
+function bridge.tally(kind,field)
+  local all=storage.fed_decision_counts or {}
+  storage.fed_decision_counts=all
+  local kinds=all.questions or {}
+  all.questions=kinds
+  local row=kinds[kind] or {}
+  kinds[kind]=row
+  row[field]=(row[field] or 0)+1
+end
+
+-- The kind's counts: {asked=, answered=, defaulted=, late=}.
+function bridge.tallies(kind)
+  local all=storage.fed_decision_counts
+  local row=all and all.questions and all.questions[kind] or {}
+  return {asked=row.asked or 0,answered=row.answered or 0,defaulted=row.defaulted or 0,late=row.late or 0}
+end
+
 local function abandon(pending)
   for key in pairs(pending) do count(key:match('^[^:]+'),'cancelled') end
 end
@@ -118,6 +145,7 @@ function bridge.reset(notify)
   abandon(s.pending)
   s.pending, s.roles, s.session, s.boot, s.status, s.brainStatus = {}, nil, nil, nil, "waiting", nil
   s.brainDetail=nil
+  s.median_ms,s.closed=nil,nil
   s.ticket=nil
   s.last_reply,s.last_packet=nil,nil
   forget_plans(s)
@@ -203,6 +231,34 @@ local function boot_tick(s,m,tick)
   return start
 end
 
+-- The host reports its median inference time per role with each reply
+-- (medianMs). A reply is a synchronized input, so every peer reads the same
+-- value; it holds for the host session that sent it.
+local MEDIAN_LIMIT=60000
+local function timing(s,m)
+  local ms=m.medianMs
+  if type(ms)=='number' and ms>0 and ms<=MEDIAN_LIMIT then
+    s.median_ms=s.median_ms or {}
+    s.median_ms[m.role]=ms
+  end
+end
+
+-- The role's median inference time last reported by the host, nil before
+-- the session's first report.
+function bridge.median(role)
+  local s=storage.fed_link
+  return s and s.median_ms and s.median_ms[role]
+end
+
+-- The last 32 questions the Director closed without their answer.
+local CLOSED=32
+local function closed(s,m)
+  for _,c in ipairs(s.closed or {}) do
+    if c.request==m.request and c.role==m.role and c.group==m.group then return true end
+  end
+  return false
+end
+
 function bridge.receive(event,from_console)
   if from_console then
     if not bridge.console_input() or event.player_index~=nil then return end
@@ -244,7 +300,7 @@ function bridge.receive(event,from_console)
     if rotated then
       if s.session then s.retired=s.session end
       abandon(s.pending)
-      s.pending,s.ticket={},nil
+      s.pending,s.ticket,s.median_ms,s.closed={},nil,nil,nil
       forget_plans(s)
     end
     s.boot,s.boot_tick,s.session,s.last_packet=m.boot,start,m.session,event.tick
@@ -278,6 +334,7 @@ function bridge.receive(event,from_console)
     end
   elseif m.kind=="choice" and type(m.group)=="string" and
     (m.role=="tactic" or m.role=="operation" or m.role=="plan") then
+    timing(s,m)
     local p=s.pending[m.role..":"..m.group]
     if p and p.request==m.request and p.generation==m.generation and event.tick<=p.expires
       and (not m.tick or m.tick==p.tick) and (not m.expires or m.expires==p.expires)
@@ -290,7 +347,16 @@ function bridge.receive(event,from_console)
       recent[#recent+1]=event.tick-p.tick
       s.last_reply=event.tick
     else
-      count(m.role,'rejected_reply')
+      -- A reply to a question the Director asked that decides nothing: after
+      -- its default, for a subject that went, out of time or naming an
+      -- option it was not offered.
+      local kind=question(m.group)
+      if kind and ((p and p.request==m.request) or closed(s,m)) then
+        count(m.role,'late')
+        bridge.tally(kind,'late')
+      else
+        count(m.role,'rejected_reply')
+      end
     end
   end
 end
@@ -333,14 +399,20 @@ local function report_text(state,notes,descriptions,limit)
   return prefix(table.concat({state,table.concat(notes or {},' ')},' '):gsub(' $',''),limit)
 end
 
-function bridge.request(role, group, generation, tick, lifetime, state, options, sector, grid, evidence, front,fronts,panels,descriptions)
+-- Whether the host session can take a question of the role now.
+function bridge.ready(role)
   local s=storage.fed_link
-  local brain=s.brainStatus
-  if not s.roles or not s.session or (role~="plan" and s.roles[role]~="ready") or
-      (role=='plan' and (brain=='off' or brain=='loading' or brain=='unknown-profile' or brain=='credentials-unavailable')) then
+  local brain=s and s.brainStatus
+  return s~=nil and s.roles~=nil and s.session~=nil and (role=="plan" or s.roles[role]=="ready") and
+    not (role=='plan' and (brain=='off' or brain=='loading' or brain=='unknown-profile' or brain=='credentials-unavailable'))
+end
+
+function bridge.request(role, group, generation, tick, lifetime, state, options, sector, grid, evidence, front,fronts,panels,descriptions)
+  if not bridge.ready(role) then
     count(role,'not_ready')
     return
   end
+  local s=storage.fed_link
   local key=role..":"..group
   local p=s.pending[key]
   if p and p.expires>=tick then count(role,'pending_collision') return end
@@ -411,6 +483,41 @@ function bridge.take(role,group,tick)
   s.pending[key]=nil
   count(role,'taken')
   return p.choice,p.generation
+end
+
+-- Whether the question's request is still pending: a map rule change or a
+-- new host session drops it (its window is the asker's to judge).
+function bridge.waiting(role,group,request)
+  local p=storage.fed_link.pending[role..":"..group]
+  return p~=nil and p.request==request
+end
+
+-- A question the Director no longer waits for (it took the default, or its
+-- subject went): its request leaves the pending ones, and a reply to it that
+-- still arrives is late.
+function bridge.close(role,group,request)
+  local s=storage.fed_link
+  local key=role..":"..group
+  local p=s.pending[key]
+  if p and p.request==request then s.pending[key]=nil end
+  local list=s.closed or {}
+  s.closed=list
+  if #list==CLOSED then table.remove(list,1) end
+  list[#list+1]={request=request,role=role,group=group}
+end
+
+-- The role's reply round trips in milliseconds at the 50th and 95th
+-- percentile (nearest rank) over its last 32 replies, from the game ticks
+-- of each question and its reply; nil before the first reply.
+function bridge.latency(role)
+  local all=storage.fed_decision_counts
+  local samples=all and all[role] and all[role].round_trip_ticks
+  if not samples or #samples==0 then return end
+  local ms={}
+  for i,ticks in ipairs(samples) do ms[i]=math.floor(ticks*1000/60+0.5) end
+  table.sort(ms)
+  local function rank(p) return ms[math.max(1,math.ceil(p*#ms))] end
+  return {p50=rank(0.5),p95=rank(0.95)}
 end
 
 function bridge.cancel(role,group)

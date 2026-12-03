@@ -17,17 +17,6 @@ function tactics.routes(scout,target)
   if contacts.safe_leg(scout,left) and contacts.safe_leg(scout,right) then return left,right end
 end
 
-function tactics.evidenced(branch,effects,nest,target)
-  if branch=='breach-reserve' then return effects.repair end
-  if not (effects.line or effects.area or effects.clustered_losses) or not (target and target.valid) then return false end
-  local observers=nest.surface.find_entities_filtered{position=nest.position,radius=16,type='unit',force=nest.force,limit=8}
-  table.sort(observers,function(a,b) return a.unit_number<b.unit_number end)
-  for _,scout in ipairs(observers) do
-    if tactics.routes(scout,target) then return true end
-  end
-  return false
-end
-
 function tactics.current(op,scout,tick,rules)
   local b=op.battle
   if b.maneuver==nil then

@@ -288,6 +288,42 @@ class ReplicaTest(unittest.TestCase):
             self.assertIn(f"F{i} goal{i}",plan["state"])
             self.assertIn(f"T{i} observed",plan["state"])
 
+    def test_question_capacity_matches_on_every_peer(self):
+        # The capacity per role comes from the median inference time the host
+        # reports in its replies, a synchronized input: two peers fed the same
+        # reply packets cap the same questions.
+        host = Peer(True)
+        host.g.convert_to_multiplayer()
+        host.g.advance(1)
+        host.confirm("q" * 32, 0)
+        guest = Peer(False, host)
+        ask = """
+            local decisions=require('campaign.wave_decisions')
+            local options={{id='mix:3:flood',label='Flood'},{id='mix:3:nests',label="Nests' mix"}}
+            local first=decisions.ask('mix',3,options,'mix:3:flood',300,game.tick)
+            local second=decisions.ask('mix',4,{{id='mix:4:flood',label='Flood'},{id='mix:4:nests',label="Nests' mix"}},
+              'mix:4:flood',300,game.tick)
+            return decisions.capacity('operation'),first~=nil,second~=nil
+        """
+        for machine in (host, guest):
+            machine.g.join()
+            machine.g.advance(10)
+            self.assertEqual(machine.lua.execute(ask), (1, True, False))
+        observe = next(p for _, p in reversed(host.packets) if p["kind"] == "observe")
+        choice = dict(kind="choice", option="mix:3:nests", medianMs=1250,
+                      **{k: observe[k] for k in ("v", "world", "session", "request", "role", "group",
+                                                 "generation", "tick", "expires")})
+        for machine in (host, guest):
+            machine.deliver(choice)
+            machine.g.advance(20)
+            self.assertEqual(machine.lua.execute("""
+                local decisions=require('campaign.wave_decisions')
+                return decisions.capacity('operation'),decisions.mix(3,game.tick)
+            """), (4, "nests"))
+            self.assertEqual(machine.lua.execute(ask)[0], 4)
+        self.assertEqual(plain(host.g.storage), plain(guest.g.storage))
+        self.assertFalse(guest.packets or guest.reads)
+
     def test_scout_loop_state_matches_in_two_vms(self):
         # Separate VMs lay out memory and hash strings differently, so any
         # decision that depends on table iteration order makes the states differ.

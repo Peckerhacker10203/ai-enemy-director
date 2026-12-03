@@ -1236,7 +1236,8 @@ end
 -- south four tiles east of the nest's centre. The first scout clutch hatches
 -- in the nest's spawning area on dry ground joined to the nest: never across
 -- the channel, never beyond the area. The nest's first hatch spot lies due
--- east, so at least one found position is refused.
+-- east, so at least one found position is refused: the nest's cursor, which
+-- steps once per search, stands past its hatchlings.
 local hatch_ground={}
 function hatch_ground.setup(tick)
   local o={x=5904,y=-5872}
@@ -1259,8 +1260,10 @@ function hatch_ground.update(q,tick)
   for _,u in ipairs(scouts) do
     check(u.position.x<q.channel,'a scout hatched across the water from its nest',{x=u.position.x,channel=q.channel})
   end
-  check(b.spots>b.born,'no found position across the water or beyond the area was refused',{spots=b.spots,born=b.born})
-  pass{hatched=rows,channel=q.channel-q.nest.position.x,spots=b.spots,born=b.born,area={radius=q.nest.prototype.spawning_radius,
+  local cursor=b.spots[q.nest.unit_number]
+  check(cursor and cursor.at>b.born,'no found position across the water or beyond the area was refused',
+    {at=cursor and cursor.at,born=b.born})
+  pass{hatched=rows,channel=q.channel-q.nest.position.x,spot_cursor=cursor.at,born=b.born,area={radius=q.nest.prototype.spawning_radius,
     spacing=q.nest.prototype.spawning_spacing,nest_radius=q.nest.prototype.radius},ticks=tick-q.start}
 end
 

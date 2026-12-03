@@ -220,6 +220,7 @@ do
   local last=records[#records]
   assert(last and last.outcome=='failure' and last.note:find('End: lost.',1,true),
     'a defense whose units all died did not end lost: '..tostring(last and last.note))
+  dofile('qa/lua/host_contract.lua').note(last.note,'the outcome note of a lost defense')
   for i=1,3 do idle[i].valid=true end
   -- A defense keeps the guards it is given at the nest, and one attacker is
   -- engaged by one defense at a time.
@@ -327,3 +328,35 @@ do
   assert(s.proposed==defense,'migration dropped a menu without a retired option')
 end
 print('PASS a 0.20 menu or draft holding a brood purchase for a lead is dropped in migration')
+
+-- A 0.20 plan request still open after migration: its answer names an
+-- intent the planner no longer offers. The planner installs no plan from
+-- it, so a chosen probe can still start a route test, and the request's
+-- sector and purchases go with the answer.
+do
+  for _,answer in ipairs{'research-stagger','save:4','pressure'} do
+    reset()
+    local link=storage.fed_link
+    link.plan_sector='nauvis/0,0'
+    link.plan_purchases={[answer]={area='nauvis/0,0',source='brood'}}
+    local take=session.take
+    session.take=function(role)
+      if role=='plan' then return answer end
+    end
+    planner.model_operation(offer,180,{brain='off',difficulty='medium'})
+    session.take=take
+    assert(link.plan==nil,'the 0.20 plan answer '..answer..' installed a plan')
+    assert(link.plan_sector==nil and link.plan_purchases==nil,'the 0.20 plan request kept its sector or purchases')
+  end
+  -- The planner's own reserve intent still installs its plan.
+  reset()
+  local link=storage.fed_link
+  link.plan_sector,link.plan_purchases='nauvis/0,0',{}
+  local take=session.take
+  session.take=function(role) if role=='plan' then return 'reserve' end end
+  storage.fed_director.credits=20
+  planner.model_operation(offer,180,{brain='off',difficulty='medium'})
+  session.take=take
+  assert(link.plan and link.plan.id=='reserve','the reserve answer installed no plan')
+end
+print('PASS a 0.20 plan answer naming a retired intent installs no plan')

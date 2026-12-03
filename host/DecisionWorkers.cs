@@ -57,7 +57,7 @@ internal sealed class WorkerJob : IDisposable
     public void Dispose() => handle.Dispose();
 }
 
-internal sealed class DecisionWorkers : IAsyncDisposable
+internal sealed class DecisionWorkers : IDecisionModels
 {
     private readonly CancellationTokenSource lifetime = new();
     private readonly Task[] tasks;
@@ -74,8 +74,8 @@ internal sealed class DecisionWorkers : IAsyncDisposable
         tasks = workers.Values.Distinct().Select(w => Task.Run(() => w.SuperviseAsync(lifetime.Token))).ToArray();
     }
     public string Status(string role) => workers[role].Status;
-    public Task<string?> ChooseAsync(string role, string state, SortedDictionary<string, string> options, CancellationToken token)
-        => workers[role].ChooseAsync(role == "tactic", state, options, token);
+    public Task<string?> ChooseAsync(string role, string state, SortedDictionary<string, string> options, DecisionStages stages,
+        CancellationToken token) => workers[role].ChooseAsync(role == "tactic", state, options, stages, token);
     public async ValueTask DisposeAsync()
     {
         await lifetime.CancelAsync();
@@ -243,18 +243,22 @@ internal sealed class DecisionWorkers : IAsyncDisposable
             }
         }
 
-        public async Task<string?> ChooseAsync(bool tactical, string state, SortedDictionary<string, string> options, CancellationToken token)
+        public async Task<string?> ChooseAsync(bool tactical, string state, SortedDictionary<string, string> options,
+            DecisionStages stages, CancellationToken token)
         {
             var active = client;
             if (active == null) return null;
+            stages.Queued();
             await queue.EnterAsync(tactical,token);
             try
             {
                 if (active != client || status != "ready") return null;
+                stages.Started();
                 var started = Stopwatch.StartNew();
                 try
                 {
                     string? result = await QueryAsync(active.Http, state, options, token, tactical);
+                    stages.Ended();
                     if (result == null) active.Watchdog.FailedDecision();
                     else active.Watchdog.SuccessfulDecision();
                     return result;
