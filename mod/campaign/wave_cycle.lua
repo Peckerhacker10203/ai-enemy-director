@@ -26,7 +26,8 @@
 --   the nests' mix), as many as the main bank pays at their fed-roles prices,
 --   at most the slot gap between the base's last wave (the wave just adopted
 --   in the first cycle, the wave dispatched after that) and its target size,
---   within each nest's brood room, which always leaves the next scout clutch
+--   but never less than half the target size (ruling N-4: a base whose groups
+--   are already large still adds the units it chose), within each nest's brood room, which always leaves the next scout clutch
 --   its room (R85). It hatches through brood.start_assault at the base's
 --   living member nests, nearest the buying wave's staging point first
 --   (nearest the base anchor in the first cycle, whose wave has no staging
@@ -151,8 +152,8 @@ end
 
 -- The base buys the next cycle's clutch of the chosen preset for the
 -- purchase its cycle ordered ({buyer, from, last, front, tick}): the slot
--- gap between the last wave's slots and the target size, as far as the
--- bank pays. A base that left the registry, a map without a bank and the
+-- gap between the last wave's slots and the target size, at least half the
+-- target size, as far as the bank pays. A base that left the registry, a map without a bank and the
 -- budget's hold to defense buy nothing.
 local function buy(s,base_id,row,purchase,chosen,tick,rules)
   local base=bases.get(s,base_id)
@@ -164,7 +165,8 @@ local function buy(s,base_id,row,purchase,chosen,tick,rules)
   local root=state()
   local mix=composition.clutch(chosen)
   budget.advance(director,rules,tick,s)
-  local gap=services.target_slots(rules,game.forces.enemy.get_evolution_factor(game.surfaces.nauvis))-purchase.last
+  local target=services.target_slots(rules,game.forces.enemy.get_evolution_factor(game.surfaces.nauvis))
+  local gap=math.max(target-purchase.last,math.ceil(target/2))
   local from=purchase.from
   local nests=living(s,base)
   table.sort(nests,function(a,b)

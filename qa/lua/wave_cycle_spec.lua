@@ -231,21 +231,55 @@ do
   gathered(vanilla(5,0,5),0)
   assert(eggs()==14,'the brood room did not bound the clutch: '..eggs())
   -- With no fair role unit the base takes its nests' mix. At evolution 0.9
-  -- the nest hatches only 2-slot big biters: a gap of 4 slots takes 2 of
-  -- them, at 3 credits each.
+  -- the nest hatches only 2-slot big biters: a gap of 4 slots of a target of 7
+  -- takes 2 of them, at 3 credits each.
+  local group=game.map_settings.unit_group
+  group.max_unit_group_size=7
   fielded['swarm-1'],fielded['runner-1']=nil,nil
   reset{evolution=.9}
-  gathered(vanilla(5,0,40),0)
+  gathered(vanilla(5,0,3),0)
   assert(storage.fed_cycle.bases[base.id].clutch.preset=='nests',"the clutch did not take its nests' own spawn")
   assert(eggs()==2 and storage.fed_director.credits==14,'the clutch overran the slot gap: '..eggs())
   fielded['swarm-1'],fielded['runner-1']=true,true
   -- A flood takes the gap by its own 1-slot units, not the nest's 2-slot
   -- spawn: 4 of them.
   reset{evolution=.9}
-  gathered(vanilla(5,0,40),0)
+  gathered(vanilla(5,0,3),0)
   assert(eggs()==4,"the flood was sized by the nests' spawn: "..eggs())
+  group.max_unit_group_size=200
 end
 print('PASS the bank, the brood room and the slot gap bound a clutch')
+
+-- A clutch is never smaller than half the target size (ruling N-4), so a base
+-- whose groups are larger than the target still adds the units it chose: 6 of a
+-- target of 12 after a wave of 40 and after one of 10, 4 of 7 (half is 3.5). The
+-- bank and the brood room bound it as before.
+do
+  local group=game.map_settings.unit_group
+  for _,case in ipairs{{last=40,size=6},{last=10,size=6},{last=5,size=7},{last=40,max=7,size=4},{last=40,credits=2,size=2}} do
+    reset{credits=case.credits}
+    group.max_unit_group_size=case.max or 200
+    gathered(vanilla(5,0,case.last),0)
+    assert(eggs()==case.size,'after a wave of '..case.last..' the clutch holds '..eggs()..' units')
+  end
+  group.max_unit_group_size=200
+  -- The clutch waits at the staging point, where the next large group takes it
+  -- in and goes with it.
+  reset()
+  local first=vanilla(5,0,40)
+  local a=gathered(first,0)
+  arrive(first,100)
+  assert(a.phase=='dispatched','a wave above its target size did not go at once')
+  for tick=120,2400,60 do minute(tick) end
+  local clutch=assert(clutch_waves()[1],'the clutch did not hatch beside a large group')
+  arrive(clutch.group,2430)
+  local second=vanilla(5,0,40)
+  local b=gathered(second,2460)
+  arrive(second,2500)
+  assert(b.phase=='dispatched' and b.slots==46 and #second.members==46 and b.mix=='flood' and clutch.phase=='merged',
+    'a large wave did not go with its clutch')
+end
+print('PASS a clutch is at least half the target size, also after a larger wave')
 
 -- The composition question (5.5.3, 5.2.13): with the operation model ready
 -- the base asks its menu once per cycle and buys the clutch of the answer,
@@ -576,7 +610,7 @@ do
   -- (T10 M3): the wave keeps its own default target, now in another sector,
   -- and the clutch walks to the wave's staging point. The merged wave keeps
   -- the clutch's earlier hold deadline and goes with 10 of its 12 slots, so
-  -- its dispatch buys a clutch of the 2-slot gap, once.
+  -- its dispatch buys a clutch of half the target size, once.
   base.book.cards[2]=card(66,0,-200)
   local bg=vanilla(5,0,3)
   local b=gathered(bg,3700)
@@ -594,7 +628,7 @@ do
   assert(clutch.phase=='holding' and asked==1,'the merged wave went before the hold deadline of the clutch')
   minute(clutch.adopted+3600)
   assert(clutch.phase=='dispatched' and clutch.dispatch_slots==10,'the merged wave did not go at its deadline')
-  assert(asked==2 and eggs()==2 and storage.fed_cycle.bought==2,'the second dispatch did not buy the next clutch')
+  assert(asked==2 and eggs()==6 and storage.fed_cycle.bought==2,'the second dispatch did not buy the next clutch')
   for tick=clutch.adopted+3660,clutch.adopted+4200,60 do minute(tick) end
   assert(asked==2 and storage.fed_cycle.bought==2,'the next clutch was bought more than once')
   assert(waves.status().cycle.alone==0,'a merged clutch counted as going alone')
@@ -711,7 +745,7 @@ do
   assert(trail.funded and not a.funded,'a wave is funded exactly when it carries units of a clutch')
   assert(trail.mix_front==contacts.sector({x=200,y=0}),'the wave did not take the front the clutch was chosen for')
   for _,u in ipairs(tg.members) do assert(u.commandable.parent_group==tg) end
-  assert(asked==2 and eggs()==2,'the trail wave\'s dispatch did not buy the next clutch')
+  assert(asked==2 and eggs()==6,'the trail wave\'s dispatch did not buy the next clutch')
 end
 print('PASS a clutch without a target joins the next adopted wave, trail marches included')
 
