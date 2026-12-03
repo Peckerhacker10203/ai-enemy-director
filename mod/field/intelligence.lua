@@ -778,7 +778,7 @@ end
 -- A party looks around as it leaves: turrets of the book whose spot lies in
 -- its sight and that the scan does not show are unconfirmed at once, because
 -- it still stands at its base (spec 5.7.2). A full scan shows no spot empty.
--- Returns the set of the turrets it sees standing.
+-- Returns the scan.
 local function look_around(book,unit,tick)
   local defenses=turret_scan(unit,tick)
   for _,d in ipairs(defenses.blind and {} or book.defenses) do
@@ -786,7 +786,7 @@ local function look_around(book,unit,tick)
       intel.mark_gone(book,d.id,'unconfirmed',tick)
     end
   end
-  return defenses.standing
+  return defenses
 end
 
 function intel.begin(s,op,tick)
@@ -804,7 +804,7 @@ function intel.begin(s,op,tick)
     -- goal inside it from outside.
     local scout=op.scout
     if book and kinds.is_recon(op.spec.kind) and scout and scout.valid then
-      local caution=trail.caution(book.defenses,book.lost_routes,tick,scout,op.spec.position,look_around(book,scout,tick))
+      local caution=trail.caution(book.defenses,book.lost_routes,tick,scout,op.spec.position,look_around(book,scout,tick).standing)
       op.field_notes.caution=caution
       local p=trail.stand_off(caution,scout.position,op.spec.position)
       if dist(p,op.spec.position)>0 then

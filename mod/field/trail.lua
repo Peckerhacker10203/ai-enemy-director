@@ -360,8 +360,9 @@ end
 -- along its lost route; with no ground near it, it chooses like a trail.
 -- length, 32 tiles by default, is the probe distance and the leg length.
 --
--- The base's book, when given, tells the trip its turrets and its filed gaps;
--- standing names the turrets the scout sees as it leaves. A trail with a filed
+-- The base's book, when given, tells the trip its turrets and its filed gaps.
+-- The trip also knows the turrets the scout sees as it leaves, the scan seen,
+-- when given: its first leg could lead into their reach. A trail with a filed
 -- gap near its heading heads there instead. Either way the first leg turns as
 -- later ones do to keep clear of the known turrets. With no such leg a scout
 -- in the reach of one it sees stays at home, one inside a margin leads away
@@ -369,7 +370,7 @@ end
 -- clear and judges the line from there. A turret whose margin covers the nest
 -- or the scout's place would leave no clear way home: after the first leg the
 -- trip comes no nearer to it than the nearer of the two lies.
-function trail.begin(op,routes,tick,length,book,standing)
+function trail.begin(op,routes,tick,length,book,seen)
   length=length or leg
   local unit=op.scout
   local recent=trail.recent_losses(routes,tick)
@@ -393,7 +394,13 @@ function trail.begin(op,routes,tick,length,book,standing)
   local here=unit.position
   local home=op.nest and op.nest.position or here
   local t={legs={},flat=0,out=1,walk={kind='leg',flat=0},mean={x=0,y=0},margin=open and margin or wide_margin}
+  local standing=seen and seen.standing or {}
   t.turrets=known(book and book.defenses,tick,unit,t.margin,standing)
+  local told={}
+  for _,turret in ipairs(t.turrets) do told[turret.id]=true end
+  for _,d in ipairs(seen or {}) do
+    if not told[d.id] then t.turrets[#t.turrets+1]={id=d.id,position=point(d.position),reach=d.reach} end
+  end
   local function allowed(heading) return escort or not (open and lost(recent,heading)) end
   local retreat=inside(t,here)
   local w=not escort and filed_gap(t,book and book.weak_points,here,best.heading,tick,allowed)

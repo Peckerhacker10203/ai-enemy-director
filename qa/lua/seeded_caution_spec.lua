@@ -250,6 +250,24 @@ do
     safe_trip(op,u,label)
     equal((filed(book,first.unit_number) or {}).reach,weapons[list[1][1]][3],label..": the reach its base learned")
   end
+  -- The first leg already respects the turrets the scout sees as it leaves, with
+  -- a reach that begins 1 to 5 tiles from its start. Nobody was told of them yet.
+  for _,x in ipairs{22,24,26} do
+    local book=scene()
+    turret('gun',x,0)
+    local op,u,start=leave('trail')
+    assert(start.position,"An unknown turret out of reach kept the scout at home")
+    equal(#book.defenses+#op.field_notes.defenses,0,"turrets filed before the scout left")
+    safe_trip(op,u,"the trip past an unknown turret "..x.." tiles from the nest")
+  end
+  -- With the start in the reach of one and no way out it stays at home, as it
+  -- does for one its base knows.
+  for _,row in ipairs{{19,false},{21,true}} do
+    scene()
+    for _,r in ipairs(ring('gun',row[1])) do turret(r[1],r[2],r[3]) end
+    local _,_,start=leave('trail')
+    equal(start.position~=nil,row[2],"a trail out of a ring of "..row[1].." tiles of unknown turrets")
+  end
   -- A trip keeps reach + 4 from a turret 36 tiles from its nest and reach + 8 from
   -- one farther off; with the nest nearer than that, as far off as the nest.
   for _,row in ipairs{{36,0,22},{36.1,0,26},{20,0,20}} do
