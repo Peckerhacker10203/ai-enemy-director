@@ -369,6 +369,38 @@ do
   report(wave,140)
   assert(#book.lures==1 and near(book.lures[1].position,point(300,200)),"The second card's spot was not judged")
 end
+-- A lure the base was not told of outlives the next target and a merge.
+do
+  local book=scene()
+  local first,second,third=plant(300,0),plant(300,200),plant(300,400)
+  local function found(e)
+    local wave,u=wave_at(290,e.position.y,card_of(e))
+    look(wave,u,290,e.position.y,100+e.position.y)
+    return wave,u
+  end
+  local function told()
+    local list={}
+    for i,row in ipairs(book.lures or {}) do list[i]=row.position.y..'@'..row.seen end
+    return table.concat(list,' ')
+  end
+  local wave,u=found(first)
+  wave.target={kind='sector',card=card_of(second),sector='x'}
+  look(wave,u,290,200,300)
+  local host=found(third)
+  notes.absorb(s,host,wave)
+  report(host,600)
+  equal(told(),'400@500 200@300 0@100',"lures of a wave with two targets and the wave that took it over")
+  book.lures=nil
+  report(host,610)
+  equal(told(),'',"lures told twice")
+  -- It is news also when the wave has nothing else to tell.
+  wave,u=found(first)
+  wave.target={kind='sector',card=card_of(second),sector='x'}
+  look(wave,u,290,-200,620)
+  wave.notes.cards={}
+  assert(report(wave,630),"A lure of an earlier target was no news")
+  equal(told(),'0@100',"lures of a wave without cards")
+end
 -- A wave that takes over another's notes tells of its lure.
 do
   local book=scene()
