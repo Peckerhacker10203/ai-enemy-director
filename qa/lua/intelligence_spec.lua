@@ -7,7 +7,7 @@ game = {forces={enemy=enemy,neutral={}}}
 storage = {}
 prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
 defines = {entity_status={working=1},command={attack=1,go_to_location=2}}
-local surface = {name='nauvis',index=1,peaceful_mode=false,no_enemies_mode=false}
+local surface = {name='nauvis',index=1,count_tiles_filtered=function() return 0 end,peaceful_mode=false,no_enemies_mode=false}
 local entities, pollution = {}, {}
 local function point(x,y) return {x=x,y=y or 0} end
 local function distance(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end

@@ -6,7 +6,8 @@
 -- it cannot pass is probed for weak points. A base remembers the headings of
 -- its lost routes: a new trail avoids them, and two losses close together send
 -- the next scout with an escort. It also remembers its filed gaps: a new trail
--- first looks again through one near its heading.
+-- first looks again through one near its heading. Where water blocks the way
+-- the trail follows the shore for a few legs.
 local bases=require('field.bases')
 local deadlines=require('field.deadlines')
 local funnel=require('field.funnel')
@@ -24,6 +25,10 @@ local lost_window,lost_gap=18000,45
 trail.escorts=4
 local probes={-60,-30,0,30,60}
 local turns={0,-30,30,-60,60,-90,90}
+-- Along a shore a leg turns by 60, 90 or 120 degrees from the mean outbound
+-- heading, for at most four legs of the trip. The ends 30 degrees beside a leg
+-- of 32 tiles lie 16 tiles beside its end.
+local shore_turns,max_shores,shore_width={60,90,120},4,16
 local scout_speed=0.30 -- movement speed of every fed-scout-biter tier (roles.lua)
 local reserve,return_slack,return_margin=600,1.25,300
 -- Once per trip a clear look walk through a filed gap that the budget would
@@ -66,6 +71,12 @@ local function ground(unit,p)
   local surface=unit.surface
   return surface.is_chunk_generated{x=math.floor(p.x/32),y=math.floor(p.y/32)}
     and not surface.entity_prototype_collides(unit.name,p,false)
+end
+
+-- Water the unit cannot stand in.
+local function water(unit,p)
+  return unit.surface.is_chunk_generated{x=math.floor(p.x/32),y=math.floor(p.y/32)} and not ground(unit,p)
+    and unit.surface.get_tile(math.floor(p.x),math.floor(p.y)).collides_with('water_tile')
 end
 
 -- A point the scout sees from where it stands and can stand on.
@@ -475,6 +486,53 @@ local function hearsay_leg(t,unit,heading,length)
   if dist2(here,p)>=step^2 and ground(unit,p) then return p end
 end
 
+-- The leg along the heading and the ones 30 degrees beside it end in water.
+local function at_shore(unit,heading,length)
+  for turn=-30,30,30 do
+    if not water(unit,toward(unit.position,heading+turn,length)) then return false end
+  end
+  return true
+end
+
+-- A detour leg (spec 5.7.4): the first of 60, 90 and 120 degrees from the mean
+-- heading that has ground and stays clear, on the side whose ground reads the
+-- higher pollution (tie: the left one), then on the other. The side is chosen
+-- where the detour begins: the scout would turn back and forth otherwise. A
+-- leg only heard-of turrets block goes to see, as any other. Without a leg the
+-- way is blocked when there was ground, else it ends at the water.
+local function shore_leg(t,unit,length)
+  if (t.shores or 0)>=max_shores then return nil,'water' end
+  local legs,best,reading={[-1]={},[1]={}}
+  for _,side in ipairs{-1,1} do
+    for _,turn in ipairs(shore_turns) do
+      local heading=(course(t)+side*turn)%360
+      local p,value=probe(unit,heading,length)
+      if p then
+        table.insert(legs[side],{position=p,heading=heading})
+        if not best or value>reading then best,reading=side,value end
+      end
+    end
+  end
+  if not best then return nil,'water' end
+  local first=t.side or best
+  for _,way in ipairs{function(row) return clear(t,unit.position,row.position) and row.position end,
+      function(row) return hearsay_leg(t,unit,row.heading,length) end} do
+    for _,side in ipairs{first,-first} do
+      for _,row in ipairs(legs[side]) do
+        local p=way(row)
+        if p then return p,side end
+      end
+    end
+  end
+  return nil,'blocked'
+end
+
+-- The straight way from one point to the other meets the water that ended the
+-- trail.
+function trail.meets_water(t,from,to)
+  return segment_gap2(from,to,t.water.position)<=shore_width^2
+end
+
 -- The next leg from the scout's position. The highest probe within 90 degrees
 -- of the mean outbound heading sets the heading when it gains on the reading
 -- here (ties: the smaller turn, then the left one); two legs without a gain
@@ -484,7 +542,10 @@ end
 -- Only a planned leg counts as a leg and as one without a gain. length, 32
 -- tiles by default, is the probe distance and the leg length. A trail on its
 -- way to a filed gap walks there first; with no leg that leads nearer it
--- follows the pollution from where it stands.
+-- follows the pollution from where it stands. Without a gain, where the leg
+-- would end in water, the trail follows the shore: a detour leg is judged by
+-- no gain and leaves the heading as it is, so the trail goes on as before once
+-- land leads on. At its end the third result is the water ahead.
 function trail.plan_leg(notes,unit,length)
   length=length or leg
   local t=notes.trail
@@ -494,7 +555,7 @@ function trail.plan_leg(notes,unit,length)
   local function depart(p,heading,flat)
     steer(t,heading)
     t.walk={kind='leg',flat=t.flat}
-    t.flat,t.out=flat,t.out+1
+    t.flat,t.out,t.side=flat,t.out+1,nil
     return p
   end
   if t.revisit then
@@ -516,6 +577,12 @@ function trail.plan_leg(notes,unit,length)
   local heading,flat=t.heading,0
   if best and best.reading>=here+math.max(0.5,0.01*here) then
     heading=best.heading
+  elseif at_shore(unit,t.heading,length) then
+    local p,way=shore_leg(t,unit,length)
+    if not p then return nil,way,way=='water' and toward(unit.position,t.heading,length) or nil end
+    t.walk={kind='leg',flat=t.flat,shores=t.shores or 0}
+    t.flat,t.out,t.side,t.shores=0,t.out+1,way,(t.shores or 0)+1
+    return p
   else
     flat=t.flat+1
     if flat>=2 then return nil,'no_gain' end
@@ -1018,7 +1085,7 @@ local function settle(t,arrived,position,reached)
         probe.back,probe.dir,probe.at=nil,{x=-probe.start_dir.x,y=-probe.start_dir.y},nil
       end
     end
-  elseif walk.kind=='leg' then t.flat,t.out=walk.flat,t.out-1
+  elseif walk.kind=='leg' then t.flat,t.out,t.shores=walk.flat,t.out-1,walk.shores or t.shores
   elseif walk.kind=='step' then probe.steps,probe.dir=probe.steps-1,walk.dir
   elseif walk.kind=='align' and walk.counted then probe.steps=probe.steps-1 end
 end
@@ -1131,10 +1198,11 @@ function trail.step(s,op,unit,tick,arrived,rules)
   local over=spent(op,t,unit,tick)
   if #t.turrets==0 then t.perimeter=nil end
   if over and not t.perimeter then return trail.return_home(op,unit,'budget') end
-  local p,reason
+  local p,reason,ahead
   if not t.perimeter or t.reopened and not over then
-    p,reason=trail.plan_leg(notes,unit)
+    p,reason,ahead=trail.plan_leg(notes,unit)
     if p then t.perimeter=nil end
+    if ahead then t.water={position=ahead,seen=tick} end
   end
   t.reopened=nil
   if not p and (t.perimeter or reason=='blocked') then p,reason=trail.perimeter_step(notes,unit,tick,over) end

@@ -18,7 +18,7 @@ local player={index=1}
 local function watched(p)
   if observer then assert(math.sqrt(dist(p,observer.position))<=40+1e-9,"Scout read beyond its vision") end
 end
-local surface={name="nauvis",index=1,is_chunk_generated=function() return true end,
+local surface={name="nauvis",index=1,count_tiles_filtered=function() return 0 end,is_chunk_generated=function() return true end,
   get_tile=function() return {collides_with=function() return false end} end}
 surface.get_pollution=function(p) watched(p) return air(p) end
 surface.entity_prototype_collides=function(_,p) watched(p) return false end

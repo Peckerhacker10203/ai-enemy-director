@@ -9,7 +9,8 @@ local contacts=require('field.contact_map')
 -- A notebook card stays current for report_ticks after it was seen. What is
 -- older, up to memory_ticks, still stands for what rarely moves: the direction
 -- of a wave, a turret to keep clear of, a gap in a line.
-local bases={anchor_radius=32,member_limit=16,cell_size=64,report_ticks=9600,memory_ticks=36000}
+local bases={anchor_radius=32,member_limit=16,cell_size=64,report_ticks=9600,memory_ticks=36000,
+  water_sectors=32}
 local RADIUS,MEMBERS,CELL=bases.anchor_radius,bases.member_limit,bases.cell_size
 
 local function distance(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
@@ -196,6 +197,22 @@ function bases.migrate(s)
       op.base=base and base.id
     end
   end
+end
+
+-- Water a unit saw across the approach to a target sector (spec 5.5.1), in a
+-- party's notes and in its base's book: water={[sector]={seen=tick}}, the 32
+-- newest sectors (ties: the lower name).
+function bases.note_water(holder,sector,seen)
+  local water=holder.water or {}
+  holder.water=water
+  if water[sector] and water[sector].seen>=seen then return end
+  water[sector]={seen=seen}
+  local count,last=0
+  for name,row in pairs(water) do
+    count=count+1
+    if not last or row.seen<water[last].seen or row.seen==water[last].seen and name>last then last=name end
+  end
+  if count>bases.water_sectors then water[last]=nil end
 end
 
 -- Merge two dated lists newest first, within the limit. Rows with the same

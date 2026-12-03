@@ -13,6 +13,7 @@ local trail=require('field.trail')
 local brood=require('campaign.brood')
 local budget=require('campaign.wave_budget')
 local kinds=require('campaign.mission_kinds')
+local ordered=require('field.ordered')
 local intel = {}
 local fresh_ticks, report_ticks, search_ticks, memory_ticks = 1800, bases.report_ticks, 3600, bases.memory_ticks
 -- Trip guards are technical bounds, never a reason to turn home. book_cards
@@ -258,6 +259,20 @@ local function file_defense(book,sighting)
   for _,mark in ipairs{'destroyed','unconfirmed'} do
     if old[mark] then intel.mark_gone(book,sighting.id,mark,math.max(old[mark],sighting[mark] or 0)) end
   end
+end
+
+-- The unit sees water: one tile in its view is enough (spec 5.5.1).
+local function sees_water(unit)
+  return unit.surface.count_tiles_filtered{position=unit.position,radius=units.sight(unit),collision_mask='water_tile',limit=1}>0
+end
+
+-- Water in the view lies across the approach to the sector of every objective
+-- of the scan, and to the party's goal sector when it has one. Only a scan
+-- with such a sector counts tiles.
+local function note_water(notes,unit,tick,cards,goal)
+  if #cards==0 and not goal or not sees_water(unit) then return end
+  for _,card in ipairs(cards) do bases.note_water(notes,contacts.sector(card.position),tick) end
+  if goal then bases.note_water(notes,goal,tick) end
 end
 
 -- A scout keeps every distinct sighting of its trip, the goal of the trip
@@ -810,23 +825,32 @@ local function deliver_sightings(s,member,book,cards,defenses,from,tick,learn,ki
   for i=#defenses,1,-1 do file_defense(book,defenses[i]) end
 end
 
--- A trip's field report: its sightings, then the turrets it found gone and
--- the breaches it saw. Turrets seen at a filed gap and still standing close it.
+-- A party's water notes join the book's.
+function intel.file_water(book,water)
+  for _,sector in ipairs(ordered.keys(water)) do bases.note_water(book,sector,water[sector].seen) end
+end
+
+-- A trip's field report: its sightings, then the turrets it found gone, the
+-- breaches and the water it saw. Turrets seen at a filed gap and still standing
+-- close it.
 local function deliver_field(s,op,book,cards,from,tick,learn)
   local notes=op.field_notes
   deliver_sightings(s,op.nest,book,cards,notes.defenses,from,tick,learn,op.spec.kind)
   for _,row in ipairs(notes.gone or {}) do intel.mark_gone(book,row.id,row.mark,row.tick) end
   trail.close_gaps(book)
   if notes.breaches then intel.file_breaches(book,notes.breaches) end
+  intel.file_water(book,notes.water)
 end
 
 -- A commanded wave's scan (spec 5.7.1): the scout's card and defense rules
 -- from the observing member's own position, carried in the wave's notes as a
--- trip carries them, best cards ranked from home. Returns the scan's defense
--- sightings (with blind set when the scan was full).
-function intel.wave_scan(notes,unit,tick,home)
+-- trip carries them, best cards ranked from home, and water for what it sees
+-- and for the goal sector, if the wave is on its way to one. Returns the
+-- scan's defense sightings (with blind set when the scan was full).
+function intel.wave_scan(notes,unit,tick,home,goal)
   local cards,_,defenses=inspect(unit,tick,nil,nil,false,nil)
   carry(notes,cards,defenses,home)
+  note_water(notes,unit,tick,cards,goal)
   return defenses
 end
 
@@ -882,6 +906,15 @@ local function deliver_home(s,book,anchor,notes,op,tick,learn)
   end
   local reason=#notes.cards>0 and "Observed contacts delivered by returning scout" or "Searched ground and delivered field survey"
   local route=notes.trail
+  -- The water that ended a trail lies across the approach to the sector ahead
+  -- and to every card whose straight way from the base meets it.
+  if route and route.water then
+    local water=route.water
+    bases.note_water(book,contacts.sector(water.position),water.seen)
+    for _,card in ipairs(book.cards) do
+      if trail.meets_water(route,anchor,card.position) then bases.note_water(book,contacts.sector(card.position),water.seen) end
+    end
+  end
   if route then reason=string.format("Trail of %d legs ended (%s). %s",#route.legs,route.ended,reason) end
   return {outcome="success",reason=reason}
 end
@@ -971,6 +1004,7 @@ local function follow_trail(s,op,unit,tick,arrived,rules)
     local cards,_,defenses=inspect(unit,tick,op.nest.unit_number,nil,false,op.nest.position)
     if #cards>0 or #defenses>0 then
       carry(notes,cards,defenses,op.nest.position)
+      note_water(notes,unit,tick,cards)
       notes.bearer=unit.unit_number
     end
     watch(notes,unit,defenses,tick)
@@ -1010,6 +1044,7 @@ function intel.step(s,op,unit,tick,arrived,rules)
     local cards,_,defenses=inspect(unit,tick,op.nest.unit_number,nil,false,op.nest.position)
     if #cards>0 or #defenses>0 then
       carry(notes,cards,defenses,op.nest.position)
+      note_water(notes,unit,tick,cards)
       notes.bearer=unit.unit_number
     end
     -- Only news can end the walk. A known, unchanged target was reported already.
@@ -1080,6 +1115,7 @@ function intel.step(s,op,unit,tick,arrived,rules)
   if v.kind=='survey' then
     notes.verdict=survey.verdict(v.subject,entities[v.contact_id])
     carry(notes,cards,defenses,op.nest.position,goal)
+    note_water(notes,unit,tick,cards)
     notes.stage='home'
     return {position=point(op.nest.position)}
   end
@@ -1088,6 +1124,7 @@ function intel.step(s,op,unit,tick,arrived,rules)
     notes.missing=v.contact_id
   end
   carry(notes,cards,defenses,op.nest.position,goal)
+  note_water(notes,unit,tick,cards)
   local pollution=unit.surface.get_pollution and unit.surface.get_pollution(here)
   notes.visits[#notes.visits+1]={id=key(here),position=point(here),seen=tick,pollution=pollution}
   if v.kind=="scout" and notes.rising and #notes.cards==0 and #notes.visits==1 and pollution and notes.pollution

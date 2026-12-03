@@ -16,6 +16,7 @@
 --     repair={[class]={rate, tick}},            -- Task 20 writes it
 --     fire={[class]={damage, ticks, tick}}|nil, -- what seen turrets dealt the
 --                                 -- wave, over the ticks they fired (notes.hit)
+--     water={[sector]={seen=tick}}|nil, -- as in the book, below
 --     firing={[turret id]={from, last, till}}|nil, -- the turrets firing on it now
 --     scanned=tick}               -- the last scan (one scan per tick)
 --   book.defenses[i].destroyed = tick  -- a survivor saw the turret gone;
@@ -33,8 +34,10 @@
 --                                         -- victims' resistances, that one
 --                                         -- turret of the class deals while it
 --                                         -- fires; target_order reads it
---   book.water = {[sector]={seen=tick}}   -- water seen across an approach;
---                                         -- Task 28 fills it
+--   book.water = {[sector]={seen=tick}}   -- keyed by the target sector whose
+--                                         -- approach witnesses saw cross water
+--                                         -- (bases.note_water), the 32 newest;
+--                                         -- composition reads it
 --   book.deaths                           -- death_memory.lua
 -- Books are reached through bases.book (bases.get for a base id).
 local intel=require('field.intelligence')
@@ -156,7 +159,9 @@ function notes.observe(s,wave,tick)
   local known={}
   for _,d in ipairs(own.defenses) do known[d.id]=true end
   local base=bases.get(s,wave.base)
-  local defenses=intel.wave_scan(own,unit,tick,base and base.anchor or wave.group.position)
+  -- From staging on, the wave walks the approach to its target sector.
+  local goal=wave.phase=='dispatched' and wave.target and wave.target.sector
+  local defenses=intel.wave_scan(own,unit,tick,base and base.anchor or wave.group.position,goal)
   confirm(own,base and base.book,unit,tick)
   local seen,fresh={},{}
   for _,d in ipairs(defenses) do
@@ -215,8 +220,11 @@ local function file_rate(rates,class,rate,tick)
   if not old or old.tick<=tick then rates[class]={rate=rate,tick=tick} end
 end
 
--- Something the base has not been told yet.
-local function pending(own)
+-- Something the base has not been told yet. Water its book knows is no news.
+local function pending(own,book)
+  for sector in pairs(own.water or {}) do
+    if not (book.water and book.water[sector]) then return true end
+  end
   return own.sightings_changed or own.missing or #own.cards>0 or next(own.deaths)~=nil or #own.breaches>0
     or next(own.repair)~=nil or #fired(own)>0
 end
@@ -226,10 +234,11 @@ end
 -- with nothing new deliver nothing, and the nest witnesses nothing.
 function notes.deliver(s,wave,tick)
   local own=notes.of(wave)
-  if not pending(own) then return false end
+  local base=bases.get(s,wave.base)
+  if not (base and pending(own,base.book)) then return false end
   local nest=receiver(s,wave)
   if not nest then return false end
-  local book=bases.book(s,nest)
+  local book=base.book
   -- The book gets copies: the wave keeps scanning its own sightings.
   local filed={}
   for i,d in ipairs(own.defenses) do filed[i]=copy(d) end
@@ -239,10 +248,10 @@ function notes.deliver(s,wave,tick)
   end
   intel.drop_cards(book.cards,own.missing)
   intel.file_breaches(book,own.breaches)
-  local base_id=bases.of(s,nest).id
+  intel.file_water(book,own.water)
   for _,sector in ipairs(ordered.keys(own.deaths)) do
     local row=own.deaths[sector]
-    for _,kind in ipairs(ordered.keys(row)) do deaths.record(s,base_id,sector,kind,row[kind],tick) end
+    for _,kind in ipairs(ordered.keys(row)) do deaths.record(s,base.id,sector,kind,row[kind],tick) end
   end
   book.repair=book.repair or {}
   for _,class in ipairs(ordered.keys(own.repair)) do
@@ -256,7 +265,7 @@ function notes.deliver(s,wave,tick)
   end
   registry.witness(s,nest.unit_number,tick)
   own.cards,own.breaches,own.deaths,own.repair={},{},{},{}
-  own.sightings_changed,own.missing=nil,nil
+  own.sightings_changed,own.missing,own.water=nil,nil,nil
   return true
 end
 
@@ -276,8 +285,9 @@ end
 -- best-ranked from the base anchor within the trip bound, as a trip keeps
 -- them. Defense sightings: the newer copy per id within the trip bound, and a
 -- destroyed mark from either wave stands unless the kept sighting saw the
--- turret standing after it. Deaths and fire are summed, breaches joined within the
--- book's bounds, the newer repair rate per class kept.
+-- turret standing after it. Deaths and fire are summed, breaches joined within
+-- the book's bounds, the newer water note per sector and repair rate per class
+-- kept.
 function notes.absorb(s,into,from)
   local a,b=notes.of(into),notes.of(from)
   local function id(row) return row.id end
@@ -307,6 +317,7 @@ function notes.absorb(s,into,from)
     local rep,old=b.repair[class],a.repair[class]
     if not old or old.tick<rep.tick then a.repair[class]=rep end
   end
+  intel.file_water(a,b.water)
   for _,class in ipairs(ordered.keys(b.fire)) do
     a.fire=a.fire or {}
     local row,more=a.fire[class],b.fire[class]

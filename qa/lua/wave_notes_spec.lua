@@ -17,7 +17,7 @@ table_size=function(t) local n=0 for _ in pairs(t) do n=n+1 end return n end
 script.register_on_object_destroyed=function(object) return object.unique_id end
 storage={}
 local world,observer={},nil
-local surface={name='nauvis',index=1,peaceful_mode=false,is_chunk_generated=function() return true end,
+local surface={name='nauvis',index=1,count_tiles_filtered=function() return 0 end,peaceful_mode=false,is_chunk_generated=function() return true end,
   get_tile=function() return {collides_with=function() return false end} end}
 surface.find_non_colliding_position=function(_,p) return {x=p.x+3,y=p.y} end
 -- Every read lies inside the observing member's own sight: a circle within

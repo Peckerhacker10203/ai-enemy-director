@@ -27,7 +27,7 @@ local enemy={name='enemy',index=2,get_friend=function() return false end,get_cea
   get_evolution_factor=function() return 0 end,technologies={},recipes={}}
 local player_force={name='player',index=1}
 local entities={}
-local surface={name='nauvis',index=1,peaceful_mode=false,no_enemies_mode=false,
+local surface={name='nauvis',index=1,count_tiles_filtered=function() return 0 end,peaceful_mode=false,no_enemies_mode=false,
   is_chunk_generated=function() return true end,get_random_chunk=function() end,get_pollution=function() return 0 end,
   get_tile=function() return {collides_with=function() return false end} end,
   entity_prototype_collides=function() return false end,

@@ -19,7 +19,7 @@ settings={global={}}
 data={extend=function(_,entries) for _,v in ipairs(entries) do settings.global[v.name]={value=v.default_value} end end}
 dofile('mod/settings.lua')
 local enemy = {get_friend=function() return false end,get_cease_fire=function() return false end}
-local surface = {name='nauvis',index=1,get_random_chunk=function() end,peaceful_mode=false,
+local surface = {name='nauvis',index=1,count_tiles_filtered=function() return 0 end,get_random_chunk=function() end,peaceful_mode=false,
   get_tile=function() return {collides_with=function() return false end} end,
   find_non_colliding_position=function(_,p) return {x=p.x,y=p.y} end}
 prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
