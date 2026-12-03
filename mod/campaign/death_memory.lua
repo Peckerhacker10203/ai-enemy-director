@@ -9,7 +9,8 @@
 -- holds each sector's values as of its tick; reads decay them to the asked tick.
 local bases=require('field.bases')
 local ordered=require('field.ordered')
-local deaths={half_life=18000,limit=64}
+-- A decayed rest below least counts as no recent loss.
+local deaths={half_life=18000,limit=64,least=0.5}
 
 local HALF,LIMIT=deaths.half_life,deaths.limit
 

@@ -176,18 +176,49 @@ do
 end
 print('PASS ties go to purpose rank, then the nearer goal, then the lower card id')
 
--- Commit: every candidate above twice its seen turret count; the least-bad
--- sector is still chosen.
+-- Commit: every candidate has recent losses and scores above twice its seen
+-- turret count; the least-bad sector is still chosen. A remembered loss that
+-- decayed below half a loss is none: an unguarded sector does not stay a
+-- killing ground for ever. An outpost that would keep first place for the
+-- wave's slots is none either.
 do
   local east,south=card(1,100,0,10),card(2,0,100,10)
   reset_book({east,south},{gun(11,40,5),gun(12,60,5),gun(13,80,5),gun(14,5,50)})
-  assert(targets.commit(s,base.id,20)==false)
+  assert(not targets.commit(s,base.id,20))
   deaths.record(s,base.id,contacts.sector(east.position),'physical',8,20)
   deaths.record(s,base.id,contacts.sector(south.position),'physical',6,20)
-  assert(targets.commit(s,base.id,20)==true,'heavy deaths everywhere did not switch to commit')
+  local ground=targets.commit(s,base.id,20)
+  assert(ground and ground.outpost==nil and targets.bound(ground,1),'heavy deaths everywhere did not switch to commit')
   assert(targets.choose(s,{base=base.id,group={position={x=0,y=0}}},20,rules()).card==south,'commit did not go at the least-bad sector')
   reset_book({})
-  assert(targets.commit(s,base.id,20)==false,'a base without candidates committed')
+  assert(not targets.commit(s,base.id,20),'a base without candidates committed')
+  reset_book({card(2,0,100,10)})
+  deaths.record(s,base.id,contacts.sector({x=0,y=100}),'physical',1,20)
+  assert(targets.commit(s,base.id,18000),'a fresh loss at an unguarded sector counted as none')
+  assert(not targets.commit(s,base.id,18100),'a decayed rest of a loss kept the base in commit mode')
+  -- The only card is an outpost: its losses weigh against the wave's slots.
+  deaths.record(s,base.id,contacts.sector({x=0,y=100}),'physical',6,20)
+  base.book.deaths[contacts.sector({x=0,y=100})].count=6
+  ground=targets.commit(s,base.id,20)
+  assert(ground.outpost==6,'the losses at the outpost')
+  assert(targets.bound(ground,12) and not targets.bound(ground,13),'an outpost with few losses for the wave did not free it')
+  for _,slots in ipairs{12,13} do
+    base.book.cards[2]=card(3,200,0,10,9)
+    base.book.defenses={gun(15,200,40,100)}
+    local first=targets.candidates(s,base.id,20,slots)[1]
+    assert((first.card.id==2)==(slots==13),'the commit and the order disagree on the outpost')
+    base.book.cards[2],base.book.defenses=nil,{}
+  end
+  -- The outpost with the fewest losses counts, wherever it ranks.
+  base.book.cards[2]=card(3,200,0,10)
+  deaths.record(s,base.id,contacts.sector({x=200,y=0}),'physical',9,20)
+  assert(targets.commit(s,base.id,20).outpost==6)
+  base.book.deaths[contacts.sector({x=200,y=0})].count=4
+  assert(targets.commit(s,base.id,20).outpost==4,'the outposts were not compared')
+  -- Recent losses that the turrets seen there account for are not heavy.
+  reset_book({card(1,100,0,10)},{gun(11,40,5),gun(12,60,5),gun(13,80,5)})
+  deaths.record(s,base.id,contacts.sector({x=100,y=0}),'physical',6,20)
+  assert(not targets.commit(s,base.id,20),'few losses at a defended sector switched to commit')
 end
 print('PASS commit when every candidate scores above twice its seen turrets, still at the least-bad sector')
 
@@ -206,10 +237,13 @@ do
   assert(list[1].card==east and not list[1].lured and list[2].card==decoy and list[2].lured,'a lured card was not ranked last')
   deaths.record(s,base.id,contacts.sector(east.position),'physical',8,20)
   assert(targets.choose(s,wave,20,rules()).card==east,'a lured card beat a sector with many deaths')
-  assert(targets.commit(s,base.id,20)==true,'the empty sector of a decoy held back the commit')
+  assert(targets.commit(s,base.id,20),'the empty sector of a decoy held back the commit')
   base.book.cards={decoy}
   assert(targets.choose(s,wave,20,rules()).card==decoy,'a base with nothing else left had no target')
-  assert(targets.commit(s,base.id,20)==false,'a base with a lured card alone committed')
+  assert(not targets.commit(s,base.id,20),'a base with a lured card alone committed')
+  -- A lured card keeps no first place as an outpost, so it frees no wave.
+  deaths.record(s,base.id,contacts.sector(decoy.position),'physical',2,20)
+  assert(targets.bound(targets.commit(s,base.id,20),34),'a decoy passed as an open outpost')
   -- A lure older than 36,000 ticks is forgotten.
   base.book.cards={decoy,east}
   decoy.seen,east.seen=36000,36000

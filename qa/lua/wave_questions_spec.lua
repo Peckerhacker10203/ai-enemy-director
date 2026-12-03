@@ -634,6 +634,102 @@ do
 end
 print('PASS the default option names an outpost target as an outpost')
 
+-- Commit (5.2.7): a wave of a base whose every candidate is a killing ground
+-- holds to its full size or its hold deadline, whatever the model says. Its
+-- question would offer no go, so it is not asked; an answer that came before
+-- is spent. At full size it goes, or is asked as any wave.
+do
+  local function ground()
+    for _,sector in ipairs{EAST,NORTH} do deaths.record(s,3,sector,'physical',20,tick) end
+  end
+  world()
+  ground()
+  local w=wave(990,10)
+  wave(991,6,nil,{phase='staging',staging={x=45,y=3}})
+  equal(decisions.at_staging(s,w,tick).hold,true,'below its size')
+  assert(not link.pending['operation:wave:990'],'a wave in commit mode was asked to go')
+  equal(decisions.status().defaulted.wave,1,'it is decided by default')
+  equal(decisions.hold(s,w,w.hold_deadline-1),true,'before its deadline')
+  equal(decisions.hold(s,w,w.hold_deadline),false,'at its deadline')
+  -- At its full size the hold is over: the wave has its question.
+  world()
+  ground()
+  w=wave(992,40)
+  decisions.at_staging(s,w,tick)
+  equal(ids(sent('wave:992').options),'wave:992:go:'..EAST..',wave:992:go:'..NORTH,'the menu of a full wave')
+  reply(asked('wave',992),'wave:992:go:'..EAST,tick+20)
+  equal(decisions.hold(s,w,tick+60),false,'a full wave on its go answer')
+  -- The losses came after the question: neither a go at its own sector nor a
+  -- turn sends it before that point, and it does not come back after it.
+  for _,sector in ipairs{EAST,NORTH} do
+    world()
+    w=wave(993,10)
+    decisions.at_staging(s,w,tick)
+    ground()
+    reply(asked('wave',993),'wave:993:go:'..sector,tick+20)
+    equal(decisions.hold(s,w,tick+60),true,'an early go')
+    assert(not decisions.turn(w),'an early turn')
+    base.book.deaths={}
+    equal(decisions.hold(s,w,tick+120),true,'the spent answer')
+  end
+  -- A hold answer stands: the wave that gets full in the meantime waits for
+  -- the one on its way.
+  world()
+  w=wave(998,10)
+  wave(999,6,nil,{phase='staging',staging={x=45,y=3}})
+  decisions.at_staging(s,w,tick)
+  ground()
+  reply(asked('wave',998),'wave:998:hold',tick+20)
+  equal(decisions.hold(s,w,tick+60),true,'the hold answer')
+  w.slots=40
+  equal(decisions.hold(s,w,tick+120),true,'the hold answer of a full wave')
+  -- A turn the wave walked for is spent too, and one it waited to take.
+  world()
+  w=wave(994,10)
+  decisions.at_staging(s,w,tick)
+  reply(asked('wave',994),'wave:994:go:'..NORTH,tick+20)
+  equal(decisions.hold(s,w,tick+60),false,'the turn')
+  w.target=decisions.turn(w)
+  ground()
+  equal(decisions.at_staging(s,w,tick+900).hold,true,'the turned wave at a killing ground')
+  world()
+  w=wave(995,10)
+  decisions.at_staging(s,w,tick)
+  reply(asked('wave',995),'wave:995:go:'..NORTH,tick+20)
+  equal(decisions.hold(s,w,tick+60),false,'the turn')
+  ground()
+  equal(decisions.hold(s,w,tick+120),true,'the turn not taken yet')
+  assert(not decisions.turn(w),'the turn outlived the commit')
+  -- An outpost with few losses for the wave is no killing ground.
+  world()
+  ground()
+  outposts[61]=true
+  decisions.at_staging(s,wave(996,40,nil,{target_slots=60}),tick)
+  assert(not link.pending['operation:wave:996'],'an outpost with half the wave in losses freed it')
+  world()
+  ground()
+  outposts[61]=true
+  decisions.at_staging(s,wave(997,41,nil,{target_slots=60}),tick)
+  assert(link.pending['operation:wave:997'],'a wave with an open outpost was not asked')
+  -- One look at the candidates per base and pass, none when size or deadline
+  -- decide.
+  local candidates,looks=targets.candidates,0
+  targets.candidates=function(...) looks=looks+1 return candidates(...) end
+  world()
+  ground()
+  link.median_ms={operation=100}
+  for id=1001,1004 do decisions.at_staging(s,wave(id,10),tick) end
+  equal(looks,1,'looks of four waves')
+  for id=1001,1004 do equal(decisions.hold(s,storage.fed_waves.records[id],tick+60),true,'a wave of four') end
+  equal(looks,1,'looks of waves the default holds')
+  -- The commit is judged anew at the next tick.
+  base.book.deaths={}
+  decisions.at_staging(s,wave(1005,10),tick+61)
+  assert(link.pending['operation:wave:1005'],'the commit outlived its tick')
+  targets.candidates=candidates
+end
+print('PASS in commit mode a wave holds to its full size or deadline, whatever it was answered')
+
 
 -- The status: per question kind the asked, answered, late and defaulted
 -- counts, and per role the reply latency at the 50th and 95th percentile

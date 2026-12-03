@@ -466,6 +466,47 @@ do
   assert(called.phase=='holding','the clutch went alone on the answer from its old staging point')
   print('PASS an answer ends with what it was asked about: a breach call, a card that went, a clutch called to a wave')
 
+  -- Commit (5.2.7): both sectors are killing grounds, the north the less bad
+  -- one. A wave holds there to its deadline, or goes as a merge fills it, and
+  -- a go answer asked for before the losses sends it no earlier. The attacks
+  -- never stop: every wave goes.
+  local function grounds(at)
+    for sector,n in pairs{[contacts.sector({x=200,y=0})]=40,[contacts.sector({x=0,y=-200})]=30} do
+      base.book.deaths[sector]={count=n,tick=at,by_type={}}
+    end
+  end
+  for _,case in ipairs{'deadline','merge','answer'} do
+    ask_model()
+    if case~='answer' then grounds(1900) end
+    g=vanilla(5,0,7)
+    wave=gathered(g,2000)
+    arrive(g,2100)
+    assert(wave.phase=='holding' and wave.target.card.id==61,case..': the wave does not hold at the least-bad sector')
+    assert((storage.fed_link.pending['operation:wave:'..wave.id]~=nil)==(case=='answer'),case..': the question')
+    if case=='answer' then
+      grounds(2110)
+      answer('wave:'..wave.id,'wave:'..wave.id..':go:'..wave.target.sector,2120)
+    end
+    minute(2180)
+    complete(g,2190)
+    assert(wave.phase=='holding','an early go sent a small wave into a killing ground')
+    if case=='merge' then
+      local second=vanilla(5,0,5)
+      gathered(second,2200)
+      arrive(second,2300)
+      assert(wave.slots==12,'the waves did not merge')
+      minute(2360)
+      answer('wave:'..wave.id,'wave:'..wave.id..':go:'..wave.target.sector,2370)
+      minute(2420)
+    else
+      for tick=2240,wave.hold_deadline-60,60 do minute(tick) end
+      assert(wave.phase=='holding',case..': the wave went before its full size and its deadline')
+      minute(wave.hold_deadline)
+    end
+    assert(wave.phase=='dispatched' and wave.target.card.id==61,case..': the wave did not go at the least-bad sector')
+  end
+  print('PASS in commit mode a wave goes at its full size or deadline to the least-bad sector, not on an early answer')
+
   -- A lone clutch in the budget's pause renews its hold and goes on its answer
   -- when the pause ends within the reply's window: the one it got where it
   -- holds, and the one it follows to another sector.
