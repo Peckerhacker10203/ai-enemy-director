@@ -312,7 +312,7 @@ local function departed(way,kind,rows,ground)
     local wave=gathered(g,0)
     local trail=require('campaign.wave_trail')
     local step=trail.step
-    trail.step=function() return {target={kind='sector',card={id=9},goal={x=500+way,y=0}}} end
+    trail.step=function() return {target={kind='sector',card={id=9,position={x=500+way,y=0}},goal={x=500+way,y=0}}} end
     complete(g,10)
     trail.step=step
     return wave,g,{x=500+way,y=0}
@@ -1286,7 +1286,7 @@ do
   assert(wave.base==nil and wave.march and not wave.support)
   local trail=require('campaign.wave_trail')
   local step=trail.step
-  trail.step=function() return {target={kind='sector',card={id=9},goal={x=560,y=0}}} end
+  trail.step=function() return {target={kind='sector',card={id=9,position={x=560,y=0}},goal={x=560,y=0}}} end
   arrive(g,100)
   trail.step=step
   assert(g.command.type==C.attack_area and wave.support and #made[1].members==4,'a wave without a base did not attack as a chain')

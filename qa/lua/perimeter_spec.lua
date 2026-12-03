@@ -21,7 +21,7 @@ local function watched(p)
     assert(math.sqrt(dist(p,observer.position))<=40+1e-9,"Scout read beyond its vision")
   end
 end
-local surface={name="nauvis",index=1,is_chunk_generated=function() return true end,
+local surface={name="nauvis",index=1,count_tiles_filtered=function() return 0 end,is_chunk_generated=function() return true end,
   get_tile=function() return {collides_with=function() return false end} end}
 surface.get_pollution=function(p) watched(p) return air(p) end
 surface.entity_prototype_collides=function(name,p)
@@ -59,13 +59,19 @@ local function turret(kind,x,y)
   local w=weapons[kind]
   return building(w[1],w[2],x,y,{is_building=true,attack_parameters={range=w[3]}})
 end
-local function assembler(x,y) return building("assembling-machine","assembling-machine-1",x,y) end
+-- It makes ammunition, so it is worth the way home even when it stands alone.
+local function assembler(x,y)
+  local e=building('assembling-machine','assembling-machine-1',x,y)
+  e.get_recipe=function() return {products={{type='item',name='firearm-magazine'}}} end
+  return e
+end
 
 -- A scout waits three tiles east of the nest; pollution rises toward +x unless a scene says otherwise.
 -- The base's recent lost routes, when given, are filed before the trip begins.
 local function fixture(field,routes)
   game={forces={enemy=enemy,player=player,neutral={}}}
-  prototypes=dofile('qa/lua/roles_fixture.lua').install{entity={['small-biter']={collision_mask={layers={player=true}}}}}
+  prototypes=dofile('qa/lua/roles_fixture.lua').install{entity={['small-biter']={collision_mask={layers={player=true}}}},
+    item={['firearm-magazine']={type='ammo'}}}
   defines={entity_status={working=1},command={attack=1,go_to_location=2}}
   storage={}
   units={}
@@ -235,6 +241,7 @@ do
   assert(result.outcome=="success","The scout did not deliver its probe")
   local book=bases.book(s,n)
   assert(book.weak_points[1] and book.weak_points[1].span>=24,"The weak point did not reach the notebook")
+  assert(near(book.weak_points[1].far,point(1)),"The weak point does not say which side lies beyond it")
   assert(book.cards[1].id==behind.unit_number and book.cards[1].weak_point and near(book.cards[1].weak_point.position,w.position),
     "The assembler behind the gap was not delivered as seen through the weak point")
 
@@ -291,6 +298,17 @@ do
   assert(through_gap(s,behind.unit_number,300),"The wave target of the tied card does not go through the gap")
 end
 print("PASS a card seen before the scout reaches the gap is tied to the gap at delivery")
+
+-- A look walk that was given up still was the look: the probe ends with what the
+-- scout saw from where it stands, and no leg of the trail has failed.
+do
+  local s,u,op=gap_scene()
+  op.field_notes.stop=point(u.position.x,u.position.y)
+  step(s,op,u,209,true)
+  local t=op.field_notes.trail
+  assert(t.perimeter.looked and t.ended=="weak_point" and not t.failed,"A look walk that was given up did not end the probe")
+end
+print("PASS a look walk that was given up ends the probe")
 
 -- Seen from the gap: a pole on the scout's own side of the line and a pole
 -- beyond it whose straight way from the gap passes within a turret's reach +
@@ -404,7 +422,7 @@ end
 print("PASS a gap filed on one side of the probe is looked through from the other side")
 
 -- R59: a budget that ends just when a clear look walk opens is extended once
--- by 1,800 ticks, on the budget and the mission deadline alike.
+-- by 900 ticks on Medium, on the budget and the mission deadline alike.
 local funnel=require("field.funnel")
 local function extensions()
   local row=funnel.status().by_kind.look_extensions
@@ -440,7 +458,7 @@ do
   local result=arrive(80,12)
   assert(near(result.position,w.position),"The spent budget turned the scout home instead of extending it for the look walk")
   equal(t.extended,clock.tick,"tick of the extension")
-  equal(op.deadline,before+1800,"deadline after the extension")
+  equal(op.deadline,before+900,"deadline after the extension")
   local total,trails=extensions()
   assert(total==1 and trails==1,"The extension was not counted for the trail")
   reach(s,op,u,clock.tick+1)
@@ -912,7 +930,7 @@ do
   local s,u,op=fixture()
   local t=op.field_notes.trail
   for leg=1,3 do reach(s,op,u,leg) end
-  op.destination=trail.return_home(op,u,'budget').position
+  op.destination=trail.return_home(s,op,u,'budget').position
   assert(near(op.destination,point(67)),"The way home does not start toward x=67")
   local gun=turret("gun",62,24)
   local tick,result=15
@@ -952,7 +970,10 @@ do
   assert(not step(s,op,u,60,false) and #t.turrets==0,"The scout saw the guns from x=40")
   u.position=point(44.5)
   local result=step(s,op,u,75,false)
+  local legs=#t.legs
+  local again=step(s,op,u,90,false)
   surface.find_entities_filtered=find
+  assert(not again and #t.legs==legs,"A blind read on the way home turned the scout again")
   assert(op.field_notes.stage=="back" and t.ended=="blind","A blind 15-tick read did not turn the scout home")
   assert(result and result.position and not t.perimeter and #(op.field_notes.weak_points or {})==0,
     "A blind 15-tick read planned a walk out")
@@ -975,7 +996,7 @@ do
   assert(#notes.defenses==1 and row.id==gun.unit_number and row.seen==75 and row.reach==18,
     "A turret seen by a 15-tick read was not filed as a dated defense sighting")
   assert(notes.bearer==u.unit_number,"The scout does not carry its defense sightings")
-  trail.return_home(op,u,'budget')
+  trail.return_home(s,op,u,'budget')
   local other=turret("laser",44.5,39)
   step(s,op,u,90,false)
   local filed
@@ -1224,7 +1245,7 @@ do
   turret("gun",67,30)
   for leg=1,3 do reach(s,op,u,leg) end
   equal(#t.turrets,1,"the gun seen on the way out")
-  op.destination=trail.return_home(op,u,'budget').position
+  op.destination=trail.return_home(s,op,u,'budget').position
   assert(near(op.destination,point(67)),"The way home does not start toward x=67")
   u.position=point(85,14)
   local result=step(s,op,u,101,false)
@@ -1241,7 +1262,7 @@ do
   local t=op.field_notes.trail
   for leg=1,3 do reach(s,op,u,leg) end
   t.turrets[#t.turrets+1]={id=999,name="gun-turret",position=point(50,8),reach=18}
-  local result=trail.return_home(op,u,'budget')
+  local result=trail.return_home(s,op,u,'budget')
   assert(result and result.position and not near(result.position,u.position),"The scout has no way home")
   assert(walk_clear(t,u.position,result.position),"The way home crosses a seen turret's reach + 8")
 end
@@ -1278,7 +1299,7 @@ do
     "The go-around does not turn from the heading to the next point home: "..off_heading(u,result.position,t.legs[2]))
   -- Turning home where it stands on its newest trail point.
   s,u,op,t=bent_trail()
-  result=trail.return_home(op,u,'budget')
+  result=trail.return_home(s,op,u,'budget')
   assert(result and result.position and not near(result.position,u.position),"The scout has no way home")
   assert(off_heading(u,result.position,t.legs[2])<=30+1e-6,
     "The go-around after turning home does not head for the next point home: "..off_heading(u,result.position,t.legs[2]))
@@ -1295,7 +1316,7 @@ do
   turret("gun",30,27)
   reach(s,op,u,1)
   equal(#t.turrets,1,"the gun seen on the way out")
-  op.destination=trail.return_home(op,u,'budget').position
+  op.destination=trail.return_home(s,op,u,'budget').position
   equal(op.field_notes.stage,"home","stage of the walk to the nest")
   u.position=point(40,10)
   local result=step(s,op,u,101,false)

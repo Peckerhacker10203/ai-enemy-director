@@ -12,6 +12,7 @@ local brood = require("campaign.brood")
 local planner = require("campaign.operation_planner")
 local cycle = require("campaign.wave_cycle")
 local waves = require("campaign.waves")
+local wave_notes = require("campaign.wave_notes")
 local engagements = require("field.engagements")
 local session = require("inference.map_session")
 local intelligence = require("field.intelligence")
@@ -231,7 +232,10 @@ script.on_event(defines.events.on_entity_damaged, function(event)
     observed = engagements.on_damage(event)
     if observed and not o.reference then intelligence.alarm(engagements.state(),event.entity,event.tick,o) end
   else
-    if event.entity.type=='unit' then missions.wounded(s,event.entity) end
+    if event.entity.type=='unit' then
+      missions.wounded(s,event.entity)
+      wave_notes.hit(event)
+    end
     local trip=missions.attacker(s,event.cause)
     if not trip then
       if not o.reference then engagements.report_contact(event) end
@@ -248,6 +252,7 @@ script.on_event(defines.events.on_entity_damaged, function(event)
 end, damage_filters)
 
 script.on_event(defines.events.on_entity_died,function(event)
+  missions.defense_died(storage.fed_combat,event)
   if event.entity.type=="unit-spawner" then
     bases.remove(storage.fed_combat,event.entity.unit_number)
     local o=map_rules.get()

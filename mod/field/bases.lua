@@ -6,11 +6,15 @@
 -- A registry entry names its base in entry.base; the base lists its members
 -- by unit number. Bases are indexed by the 64-tile cell of their anchor.
 local contacts=require('field.contact_map')
--- A notebook card stays current for report_ticks after it was seen.
-local bases={anchor_radius=32,member_limit=16,cell_size=64,report_ticks=9600}
+-- A notebook card stays current for report_ticks after it was seen. What is
+-- older, up to memory_ticks, still stands for what rarely moves: the direction
+-- of a wave, a turret to keep clear of, a gap in a line.
+local bases={anchor_radius=32,member_limit=16,cell_size=64,report_ticks=9600,memory_ticks=36000,
+  water_sectors=32,lure_spots=16}
 local RADIUS,MEMBERS,CELL=bases.anchor_radius,bases.member_limit,bases.cell_size
 
 local function distance(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
+local function spot(row) return string.format('%.17g,%.17g',row.position.x,row.position.y) end
 local function cell_of(p) return math.floor(p.x/CELL),math.floor(p.y/CELL) end
 local function cell_key(surface,x,y) return surface..':'..x..':'..y end
 
@@ -55,17 +59,27 @@ end
 
 local function living(n) return contacts.is_nest(n) and n.active end
 
--- The living member nearest to the unit; equal distances go to the lower unit number.
-function bases.home(s,base,unit)
-  local best,nearest
+-- The living members on the unit's surface with their positions, nearest first;
+-- equal distances go to the lower unit number.
+function bases.homes(s,base,unit)
+  local here,surface,list=unit.position,unit.surface,{}
   for _,e in ipairs(bases.members(s,base)) do
     local n=e.nest
-    if living(n) and n.surface==unit.surface then
-      local d=distance(n.position,unit.position)
-      if not best or d<nearest then best,nearest=n,d end
+    if living(n) and n.surface==surface then
+      local p=n.position
+      list[#list+1]={nest=n,id=n.unit_number,position=p,distance=distance(p,here)}
     end
   end
-  return best
+  table.sort(list,function(a,b)
+    if a.distance~=b.distance then return a.distance<b.distance end
+    return a.id<b.id
+  end)
+  return list
+end
+
+function bases.home(s,base,unit)
+  local nearest=bases.homes(s,base,unit)[1]
+  return nearest and nearest.nest
 end
 
 -- Other bases with a living member within the radius of the nest, each
@@ -196,6 +210,22 @@ function bases.migrate(s)
   end
 end
 
+-- Water a unit saw across the approach to a target sector (spec 5.5.1), in a
+-- party's notes and in its base's book: water={[sector]={seen=tick}}, the 32
+-- newest sectors (ties: the lower name).
+function bases.note_water(holder,sector,seen)
+  local water=holder.water or {}
+  holder.water=water
+  if water[sector] and water[sector].seen>=seen then return end
+  water[sector]={seen=seen}
+  local count,last=0
+  for name,row in pairs(water) do
+    count=count+1
+    if not last or row.seen<water[last].seen or row.seen==water[last].seen and name>last then last=name end
+  end
+  if count>bases.water_sectors then water[last]=nil end
+end
+
 -- Merge two dated lists newest first, within the limit. Rows with the same
 -- identity keep the newer copy; equal dates keep the order of arrival.
 function bases.merge(into,from,limit,date,identity)
@@ -220,6 +250,20 @@ function bases.merge(into,from,limit,date,identity)
   local result={}
   for i=1,math.min(limit,#rows) do result[i]=rows[i].row end
   return result
+end
+
+-- The spots where a wave found only the single building it was sent to (spec
+-- 5.7.6): book.lures={{position, seen}}, newest first, one row per spot and 16
+-- in all. Each is a lure for 36,000 ticks.
+function bases.note_lure(book,position,seen)
+  book.lures=bases.merge(book.lures,{{position={x=position.x,y=position.y},seen=seen}},bases.lure_spots,'seen',spot)
+end
+function bases.lures(book,tick)
+  local list={}
+  for _,row in ipairs(book.lures or {}) do
+    if tick-row.seen<=bases.memory_ticks then list[#list+1]=row end
+  end
+  return list
 end
 
 return bases

@@ -18,7 +18,7 @@ local function watched(p)
     assert(math.sqrt(dist(p,observer.position))<=40+1e-9,"Scout read pollution beyond its vision")
   end
 end
-local surface={name="nauvis",index=1,is_chunk_generated=function() return true end,
+local surface={name="nauvis",index=1,count_tiles_filtered=function() return 0 end,is_chunk_generated=function() return true end,
   get_tile=function() return {name='grass-1',collides_with=function() return false end} end}
 surface.get_pollution=function(p) watched(p) return air(p) end
 surface.entity_prototype_collides=function(name,p)
@@ -833,6 +833,8 @@ do
   local gap=math.sqrt((stand.x-100)^2+(stand.y-4)^2)
   assert(gap>=26-0.01 and stand.x<110,'the search walks into the seen turret\'s reach + 8: '..stand.x..','..stand.y)
   assert(math.abs(stand.y)<1e-6 and gap<26.6,'the stand-off is not the farthest clear point on the line: '..gap)
+  -- Its time covers the way to the goal: the turret may turn out to be gone.
+  equal(op.deadline,missions.deadline(220,deadlines.pace(op.group.members),4000),'the deadline of a search that stands off')
   -- At the stand-off the scout sees the goal 36 tiles away and turns home with it.
   op.group.position,u.position=point(stand.x,stand.y),point(stand.x,stand.y)
   missions.update(w.s,4600,w.rules)

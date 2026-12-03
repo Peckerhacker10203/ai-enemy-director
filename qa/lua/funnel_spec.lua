@@ -7,7 +7,9 @@ local keys={"recon_launched","recon_returned","recon_lost","recon_timeout","reco
   "waves_adopted","waves_dispatched","waves_merged","waves_released","clutches_bought","clutch_waves",
   "raids_launched","raids_ended","paid_objective_hits",
   "command_failures","command_reissues","lost_routes","escorts_offered","escorts_launched",
-  "scouts_hatched_auto","scouts_hatched_model","bookings_refused","look_extensions"}
+  "scouts_hatched_auto","scouts_hatched_model","bookings_refused","look_extensions",
+  "trail_end_budget","trail_end_no_gain","trail_end_blocked","trail_end_perimeter_done","trail_end_unguarded_target","trail_end_hit",
+  "trail_end_water","trail_end_lure_continue","trail_end_lost","trail_end_timeout"}
 local kinds={"scout","trail","escort","relay","search","probe","survey","defend","front","wave"}
 
 local fresh=funnel.status()

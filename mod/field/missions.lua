@@ -100,10 +100,10 @@ local function stalled(op,unit)
   return false
 end
 
--- A carrier reports to its base at the living member nearest to it, which
+-- A carrier reports to its base at the living member its trip chooses, which
 -- becomes the nest the trip answers to.
 local function walk_home(s,op,unit)
-  op.nest=bases.home(s,bases.get(s,op.base),unit) or op.nest
+  trail.answer(s,op,unit)
   walk(op,arrival.home_point(op.nest,unit))
 end
 
@@ -153,10 +153,10 @@ local function release(op,tick)
 end
 
 -- The deadline covers the planned walk in straight legs: from the given
--- point out through the departure, then home.
-local function schedule(op,from,departure,tick)
+-- point out to the goal, then home.
+local function schedule(op,from,goal,tick)
   local path={from}
-  if departure then path[#path+1]=departure end
+  if goal then path[#path+1]=goal end
   path[#path+1]=op.origin
   op.deadline=missions.deadline(deadlines.length(path),deadlines.pace(op.group.members),tick)
 end
@@ -242,9 +242,11 @@ function missions.launch(s,spec,rules,tick)
     op.leave_after,op.first_leg=tick+180,departure
     walk(op,op.origin)
   else walk(op,departure) end
-  -- A trail plans its whole route: twelve legs out and the trail back.
+  -- A trail plans its whole route: twelve legs out and the trail back. Any
+  -- other party plans the way to its goal, also when it stands off from it: a
+  -- turret its base told it of may be gone (spec 5.7.2).
   if kinds.follows_trail(spec.kind) then op.deadline=missions.deadline(trail.route,deadlines.pace(group.members),tick)
-  else schedule(op,op.origin,departure,tick) end
+  else schedule(op,op.origin,spec.position,tick) end
   s.missions[op.id]=op
   return op.id,count
 end
@@ -351,6 +353,7 @@ function missions.update(s,tick,rules)
       -- walk home; only a second deadline away ends it (R83).
       if op.field_notes and not homeward(op) and not op.overtime then
         op.overtime=true
+        if op.field_notes.trail then trail.finish(op,'timeout') end
         op.field_notes.stage='home'
         walk_home(s,op,unit)
         schedule(op,unit.position,nil,tick)
@@ -454,6 +457,32 @@ function missions.wounded(s,unit)
   local group=ai and ai.parent_group
   local op=group and s and s.missions and s.missions[group.unique_id]
   if op and op.group==group and op.scout==unit and op.field_notes then op.field_notes.hit=true end
+end
+
+-- The party's living member nearest the entity (ties to the lower unit
+-- number) that has it in its own sight.
+local function witness(op,e)
+  local best,nearest
+  for _,unit in ipairs(op.group.members) do
+    local p=unit.valid and unit.surface==e.surface and unit.position
+    local d=p and (p.x-e.position.x)^2+(p.y-e.position.y)^2
+    if d and d<=units.sight(unit)^2 and (not best or d<nearest or d==nearest and unit.unit_number<best.unit_number) then
+      best,nearest=unit,d
+    end
+  end
+  return best
+end
+
+-- A player defense died (on_entity_died): every party with a living carrier
+-- and a member that saw it takes it into its field notes (spec 5.2.6).
+function missions.defense_died(s,event)
+  local e=event.entity
+  if not (s and s.missions and next(s.missions) and contacts.player_defense(e)) then return end
+  for _,id in ipairs(ordered.keys(s.missions)) do
+    local op=s.missions[id]
+    local unit=op.field_notes and op.scout.valid and op.group.valid and witness(op,e)
+    if unit then intelligence.defense_died(op,unit,e,event.tick) end
+  end
 end
 
 function missions.suspend(s,tick)

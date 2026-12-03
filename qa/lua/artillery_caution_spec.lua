@@ -14,7 +14,7 @@ game={forces={enemy=enemy,player=player,neutral={}}}
 prototypes=dofile('qa/lua/roles_fixture.lua').install{entity={['small-biter']={collision_mask={layers={player=true}}},
   ['fed-scout-biter-1']={collision_mask={layers={player=true}}}}}
 defines={entity_status={working=1,no_power=2},command={attack=1,go_to_location=2}}
-local surface={name="nauvis",index=1,is_chunk_generated=function() return true end,get_pollution=function() return 10 end,
+local surface={name="nauvis",index=1,count_tiles_filtered=function() return 0 end,is_chunk_generated=function() return true end,get_pollution=function() return 10 end,
   get_tile=function() return {collides_with=function() return false end} end}
 surface.find_entities_filtered=function(q)
   -- Every read lies inside the living scout's own view.
@@ -124,3 +124,24 @@ do
     "An unguarded machine in artillery range should turn the scout home")
 end
 print("PASS an unguarded objective in artillery range turns the scout home")
+
+-- A sighting names the turret's quality: its health depends on it, as its
+-- reach does.
+do
+  local s,u,op=fixture()
+  local rare,plain=gun(60,10),gun(60,-10)
+  rare.quality={name="rare",range_multiplier=1.2}
+  u.position=point(48)
+  step(s,op,u,60,true)
+  local rows={}
+  for _,row in ipairs(op.field_notes.defenses) do rows[row.id]=row end
+  assert(rows[rare.unit_number].quality=="rare" and math.abs(rows[rare.unit_number].reach-21.6)<1e-9,
+    "A rare gun's sighting lost its quality")
+  assert(rows[plain.unit_number].quality==nil and rows[plain.unit_number].reach==18)
+  u.position=point(0)
+  assert(step(s,op,u,120,true).outcome=="success")
+  for _,row in ipairs(require("field.bases").book(s,n).defenses) do
+    assert(row.quality==rows[row.id].quality,"The base book lost a turret's quality")
+  end
+end
+print("PASS a defense sighting keeps the turret's quality")

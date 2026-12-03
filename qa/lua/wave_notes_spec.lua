@@ -17,7 +17,7 @@ table_size=function(t) local n=0 for _ in pairs(t) do n=n+1 end return n end
 script.register_on_object_destroyed=function(object) return object.unique_id end
 storage={}
 local world,observer={},nil
-local surface={name='nauvis',index=1,peaceful_mode=false,is_chunk_generated=function() return true end,
+local surface={name='nauvis',index=1,count_tiles_filtered=function() return 0 end,peaceful_mode=false,is_chunk_generated=function() return true end,
   get_tile=function() return {collides_with=function() return false end} end}
 surface.find_non_colliding_position=function(_,p) return {x=p.x+3,y=p.y} end
 -- Every read lies inside the observing member's own sight: a circle within
@@ -44,7 +44,7 @@ surface.find_entities_filtered=function(q)
     if q.area then
       inside=e.position.x>=q.area[1][1] and e.position.x<=q.area[2][1] and e.position.y>=q.area[1][2] and e.position.y<=q.area[2][2]
     else inside=dist(e.position,q.position)<=q.radius^2 end
-    if e.valid and kinds[e.type] and inside then
+    if e.valid and (not q.type or kinds[e.type]) and inside then
       found[#found+1]=e
       if #found==q.limit then break end
     end
@@ -265,3 +265,179 @@ do
   observer=nil
 end
 print('PASS a delivery with nothing new files and witnesses nothing')
+
+-- Confirm on sight (T18 M3): a wave that sees the spot of a card without its
+-- building drops the card, its own at once and the base's when it delivers.
+do
+  local wave,g,list=wave_at(7,400)
+  local function plant(x) return entity('assembling-machine',x,player,{prototype={is_building=true},status=1}) end
+  local razed,standing,unseen,edge=plant(410),plant(412),plant(460),plant(428)
+  local function card(e,seen)
+    return {id=e.unit_number,kind=e.type,name=e.name,position={x=e.position.x,y=0},seen=seen,hops=0,trail={},origin=nest.unit_number}
+  end
+  -- A hit an older save reported has no entity type.
+  local reported=card(plant(414),5)
+  reported.kind='unknown'
+  base.book.cards={card(razed,5),card(standing,5),card(unseen,5),reported,card(edge,5)}
+  local function ids(cards)
+    local names={[razed.unit_number]='razed',[standing.unit_number]='standing',[unseen.unit_number]='unseen',
+      [reported.id]='reported',[edge.unit_number]='edge'}
+    local set={}
+    for i,c in ipairs(cards) do set[i]=names[c.id] or c.id end
+    table.sort(set)
+    return table.concat(set,' ')
+  end
+  observer=list[1]
+  notes.observe(s,wave,700)
+  assert(ids(wave.notes.cards)=='edge razed reported standing','the wave did not see the plants: '..ids(wave.notes.cards))
+  assert(not wave.notes.missing,'a standing building was missing')
+  razed.valid,unseen.valid,edge.valid=false,false,false
+  for _,e in ipairs(world) do if e.unit_number==reported.id then e.valid=false end end
+  notes.observe(s,wave,710)
+  assert(ids(wave.notes.cards)=='edge standing','the wave kept a card whose spot it saw empty: '..ids(wave.notes.cards))
+  assert(wave.notes.missing[razed.unit_number]==710 and wave.notes.missing[reported.id]==710
+    and not wave.notes.missing[unseen.unit_number],'the missing buildings are not in the notes')
+  assert(ids(base.book.cards)=='edge razed reported standing unseen','the base learned of the loss before delivery')
+  -- The first look dates the loss, and a look at no card of the book forgets none.
+  notes.observe(s,wave,720)
+  move(g,600)
+  notes.observe(s,wave,730)
+  assert(wave.notes.missing[razed.unit_number]==710,'the notes lost a missing building')
+  -- Another base member saw the spot later than the wave did: that stands.
+  for _,c in ipairs(base.book.cards) do if c.id==reported.id then c.seen=715 end end
+  assert(notes.deliver(s,wave,740)==false,'a wave out of reach delivered')
+  move(g,100)
+  wave.notes.cards={}
+  assert(notes.deliver(s,wave,750),'a missing building alone is no news')
+  assert(ids(base.book.cards)=='edge reported standing unseen','the base kept a razed building: '..ids(base.book.cards))
+  assert(not wave.notes.missing and not notes.deliver(s,wave,751),'the loss was delivered twice')
+  observer=nil
+  -- A saturated view shows fewer buildings than stand there: the spot decides.
+  move(g,400)
+  -- A new building on the spot of a razed one is not the old one.
+  local function crowd() return entity('assembling-machine',401,player,{prototype={is_building=true}}) end
+  local replaced=crowd()
+  for _=1,60 do crowd() end
+  local hidden=crowd()
+  base.book.cards={card(hidden,5),card({unit_number=9001,position=replaced.position},5)}
+  wave.notes.cards={}
+  observer=list[1]
+  notes.observe(s,wave,760)
+  for _,c in ipairs(wave.notes.cards) do assert(c.id~=hidden.unit_number,'the view is not crowded') end
+  assert(not wave.notes.missing[hidden.unit_number],'a crowded view made a standing building missing')
+  assert(wave.notes.missing[9001]==760,'a new building passed for the razed one')
+  observer=nil
+  -- A wave that takes over another's notes drops the cards that one saw gone.
+  local other=wave_at(8,400)
+  notes.of(wave).missing,notes.of(wave).cards={[1]=90,[2]=95},{{id=3,seen=50,position={x=0,y=0}},{id=4,seen=70,position={x=0,y=0}}}
+  notes.of(other).missing={[1]=80,[3]=60,[4]=60}
+  notes.of(other).cards={{id=2,seen=95,position={x=0,y=0}},{id=5,seen=50,position={x=0,y=0}}}
+  notes.absorb(s,wave,other)
+  local kept={}
+  for _,c in ipairs(wave.notes.cards) do kept[c.id]=true end
+  assert(kept[4] and kept[5] and not kept[2] and not kept[3],'a merge kept a card the other wave saw gone')
+  assert(wave.notes.missing[1]==90 and wave.notes.missing[2]==95 and wave.notes.missing[3]==60,'a merge lost a missing building')
+  base.book.cards={}
+end
+print('PASS a wave drops the cards whose spot it sees without their building, the base on delivery')
+
+-- The observed fire rate (T19 c1): the damage per second, before the victims'
+-- resistances, that a seen turret of a class deals the wave while it fires.
+-- target_order (lane D) reads it as book.fire[class].rate.
+do
+  local wave,g,list=wave_at(9,800)
+  local unit,mate=list[1],list[2]
+  local function turret(kind,name,x,cooldown,force)
+    return entity(kind,x,force or player,{name=name,prototype={is_building=true,attack_parameters={range=18,cooldown=cooldown}}})
+  end
+  local function hit(cause,tick,damage,victim)
+    notes.hit{entity=victim or unit,cause=cause,tick=tick,original_damage_amount=damage,final_damage_amount=damage/2}
+  end
+  local left,right=turret('ammo-turret','gun-turret',810,6),turret('ammo-turret','gun-turret',812,6)
+  -- Two guns fire 5 raw damage every 6 ticks: 50 per second each, whoever of
+  -- the wave is hit. The first hit only starts the clock.
+  for tick=1000,1144,6 do
+    hit(left,tick,5)
+    hit(right,tick,5,mate)
+  end
+  assert(next(base.book.fire or {})==nil,'the base learned the rate before delivery')
+  observer=unit
+  move(g,100)
+  assert(not notes.deliver(s,wave,1150),'288 turret ticks of fire were filed as a rate')
+  -- A pause longer than the cooldown and a second is no fire; a shorter one is.
+  move(g,800)
+  hit(left,1144+67,5)
+  hit(left,1211+6,5)
+  move(g,100)
+  assert(not notes.deliver(s,wave,1218),'a pause counted as fire')
+  move(g,800)
+  hit(left,1217+6,5)
+  move(g,100)
+  assert(notes.deliver(s,wave,1230),'a rate alone is no news')
+  local row=base.book.fire.gun
+  assert(math.abs(row.rate-50)<1e-9 and row.tick==1223,'the gun rate is '..tostring(row.rate)..' of tick '..tostring(row.tick))
+  assert(not notes.deliver(s,wave,1231),'the rate was filed twice')
+  -- Splash on many units in one tick counts in full, the first volley not at all.
+  local flame=turret('fluid-turret','flamethrower-turret',110,4)
+  for tick=2000,2300,60 do
+    hit(flame,tick,30)
+    hit(flame,tick,30,mate)
+  end
+  -- A slow weapon fires on through its own cooldown.
+  local slow=turret('electric-turret','laser-turret',112,120)
+  for tick=2000,2480,120 do hit(slow,tick,40) end
+  -- Nothing else is a turret's fire: no cause, a player, a friend, a turret
+  -- beyond the victim's sight, a unit of no wave, a member lost since.
+  local other=turret('ammo-turret','other-turret',114,6)
+  local man=entity('character',105,player)
+  local worm=turret('turret','worm',105,6,enemy)
+  local far=turret('ammo-turret','far-turret',129,6)
+  local stray=member(100)
+  local dead=turret('ammo-turret','dead-turret',105,6)
+  dead.valid=false
+  for tick=2000,2600,6 do
+    hit(nil,tick,9)
+    hit(man,tick,9)
+    hit(worm,tick,9)
+    hit(far,tick,9)
+    hit(dead,tick,9)
+    hit(other,tick,9,stray)
+    hit(other,tick,9,nest)
+  end
+  wave.members[mate.unit_number]=nil
+  for tick=2000,2600,6 do hit(other,tick,9,mate) end
+  wave.members[mate.unit_number]=true
+  assert(notes.deliver(s,wave,2700))
+  local classes={}
+  for class in pairs(base.book.fire) do classes[#classes+1]=class end
+  table.sort(classes)
+  assert(table.concat(classes,' ')=='flame gun laser','the base holds rates of '..table.concat(classes,' '))
+  assert(math.abs(base.book.fire.flame.rate-60)<1e-9,'the flame rate is '..base.book.fire.flame.rate)
+  assert(math.abs(base.book.fire.laser.rate-20)<1e-9,'the laser rate is '..base.book.fire.laser.rate)
+  -- The newer rate replaces the older, never the other way round.
+  notes.of(wave).fire={gun={damage=100,ticks=300,tick=900},laser={damage=100,ticks=300,tick=2800}}
+  assert(notes.deliver(s,wave,2900))
+  assert(math.abs(base.book.fire.gun.rate-50)<1e-9 and base.book.fire.laser.rate==20 and base.book.fire.laser.tick==2800)
+  -- At a merge the fire of both counts.
+  local host=wave_at(10,100)
+  notes.of(host).fire={gun={damage=100,ticks=200,tick=3000}}
+  notes.of(wave).fire={gun={damage=300,ticks=200,tick=2950},flame={damage=10,ticks=20,tick=2960}}
+  notes.absorb(s,host,wave)
+  local fire=notes.of(host).fire
+  assert(fire.gun.damage==400 and fire.gun.ticks==400 and fire.gun.tick==3000 and fire.flame.ticks==20,'the merge lost fire')
+  assert(notes.deliver(s,host,3100) and base.book.fire.gun.rate==60,'the merged rate')
+  assert(fire==notes.of(host).fire and not fire.gun and fire.flame.ticks==20,'too little fire was not kept for later')
+  -- The notes follow at most 64 turrets at once and forget those that rest.
+  local crowd={}
+  for i=1,70 do crowd[i]=turret('ammo-turret','gun-turret',110,6) end
+  for i=1,70 do hit(crowd[i],4000,5) end
+  assert(table_size(wave.notes.firing)==64,'the notes follow '..table_size(wave.notes.firing)..' turrets')
+  hit(crowd[70],4067,5)
+  assert(table_size(wave.notes.firing)==1 and wave.notes.firing[crowd[70].unit_number],'resting turrets stay in the notes')
+  base.book.fire=nil
+  storage.fed_waves,crowd=nil,storage.fed_waves
+  hit(left,5000,5)
+  storage.fed_waves=crowd
+  observer=nil
+end
+print('PASS a wave files the observed fire rate of each turret class')

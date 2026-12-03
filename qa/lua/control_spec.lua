@@ -19,7 +19,7 @@ settings={global={}}
 data={extend=function(_,entries) for _,v in ipairs(entries) do settings.global[v.name]={value=v.default_value} end end}
 dofile('mod/settings.lua')
 local enemy = {get_friend=function() return false end,get_cease_fire=function() return false end}
-local surface = {name='nauvis',index=1,get_random_chunk=function() end,peaceful_mode=false,
+local surface = {name='nauvis',index=1,count_tiles_filtered=function() return 0 end,get_random_chunk=function() end,peaceful_mode=false,
   get_tile=function() return {collides_with=function() return false end} end,
   find_non_colliding_position=function(_,p) return {x=p.x,y=p.y} end}
 prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
@@ -213,6 +213,33 @@ assert(group and group.command.target==attacker and iface.status().credits==6,'d
 deliver(choose(req,selected))
 assert(iface.status().operation_count==1)
 handlers.on_entity_died{tick=game.tick,entity=units[2]}
+-- Every player defense that dies reaches the reconnaissance parties.
+do
+  local missions=require('field.missions')
+  local defense_died,seen=missions.defense_died,{}
+  missions.defense_died=function(s,event)
+    assert(s==storage.fed_combat)
+    seen[event.entity.type]=true
+  end
+  local passes={}
+  for _,row in ipairs(filters.on_entity_died) do passes[row.type]=row.filter=='type' end
+  for _,kind in ipairs{'turret','ammo-turret','electric-turret','fluid-turret','wall','gate'} do
+    assert(passes[kind],kind..' deaths are filtered out')
+    handlers.on_entity_died{tick=game.tick,entity={type=kind,valid=true,force=player.force,surface=surface,position={x=900,y=900}}}
+    assert(seen[kind],'the death of a '..kind..' did not reach the parties')
+  end
+  missions.defense_died=defense_died
+end
+-- Every hit on a unit reaches the waves' notes.
+do
+  local wave_notes=require('campaign.wave_notes')
+  local hit,seen=wave_notes.hit,nil
+  wave_notes.hit=function(event) seen=event end
+  local event={tick=game.tick,entity=units[1],final_damage_amount=1,original_damage_amount=2,final_health=9}
+  handlers.on_entity_damaged(event)
+  assert(seen==event,'a hit on a unit did not reach the waves')
+  wave_notes.hit=hit
+end
 handlers.on_entity_damaged{tick=game.tick,cause=units[1],entity=attacker,final_damage_amount=7,final_health=243}
 assert(iface.status().combat.paid_objective_hits==1,'confirmed paid hit missing from campaign ledger')
 assert(iface.status().funnel.paid_objective_hits==1,'confirmed paid hit missing from the funnel')
