@@ -389,12 +389,13 @@ end
 -- Another wave of the base in one of the phases with a staging point for
 -- the same target sector, or for any sector with any_sector (the lowest
 -- unique_id); with near, only one whose staging point lies within that many
--- tiles of the wave's.
+-- tiles of the wave's. A wave whose group the engine took apart keeps its
+-- record until the next check and is none.
 local function fellow(wave,phases,near,any_sector)
   local s=waves.state()
   for _,id in ipairs(ordered.keys(s.records)) do
     local other=s.records[id]
-    if other~=wave and other.base==wave.base and other.staging and phases[other.phase]
+    if other~=wave and other.group.valid and other.base==wave.base and other.staging and phases[other.phase]
         and other.target and (any_sector or other.target.sector==wave.target.sector) and joins(wave,other)
         and (not near or (other.staging.x-wave.staging.x)^2+(other.staging.y-wave.staging.y)^2<=near^2) then
       return other
@@ -442,6 +443,7 @@ end
 local function summon(wave,tick)
   local clutch=clutch_for(wave)
   if not clutch or shares_staging(clutch,wave) then return end
+  decisions.leave(clutch)
   clutch.target,clutch.staging=wave.target,wave.staging
   clutch.phase,clutch.arrival='staging','staging'
   clutch.steps,clutch.step=orders.walk(clutch,wave.staging,'by_damage'),1
@@ -450,6 +452,7 @@ end
 
 -- The wave leaves its own order for a breach order.
 local function take_breach(wave,order)
+  decisions.leave(wave)
   wave.march,wave.arrival,wave.phase=nil,nil,'breach'
   wave.steps,wave.step=breach_steps(wave,order),1
 end
@@ -464,11 +467,7 @@ local function to_breach(wave,order,tick,rules)
   local entry=breach.entry(wave.breach.entry)
   local clutch=STAGED[wave.phase] and entry.waves<breach.waves_per_entry and clutch_for(wave)
   if clutch and not shares_staging(clutch,wave) then clutch=nil end
-  if clutch then
-    clutch.clutch,clutch.buyer=nil,nil
-    decisions.called_away(clutch)
-  end
-  decisions.called_away(wave)
+  if clutch then clutch.clutch,clutch.buyer=nil,nil end
   take_breach(wave,order)
   if wave.sent then leave(wave,tick) else launch(wave,tick,rules) end
   if not clutch then return end
@@ -561,13 +560,22 @@ local function at_staging(wave,tick)
   go(wave,tick,rules,true)
 end
 
+-- A wave with the front its mix was chosen for (mix_front) records that
+-- purchase's outcome, so a donor's front goes with its mix to a host without
+-- one. When both carry a front the host keeps its own, and the donor's
+-- purchase ends without a trial: the merged wave's result cannot be
+-- separated. A host that was a clutch, or took one in, is none any more.
+local function take_mix(host,donor)
+  if donor.mix_front and not host.mix_front then host.mix,host.mix_front=donor.mix,donor.mix_front end
+  host.clutch,host.buyer=nil,nil
+end
+
 -- Arrived at the staging point, or back at it to regroup as a reserve. A
 -- wave of the base holding there for the same sector merges with it: the
 -- smaller into the larger (ties into the older), and the donor's notes go to
 -- the host. If a group turns invalid mid-merge, the other wave keeps what it
--- holds, its own notes included. A wave that took in a clutch carries the
--- clutch's mix. The wave that stays takes the staging decision, which
--- replaces any hold it had.
+-- holds, its own notes included. The wave that stays takes the staging
+-- decision, which replaces any hold it had.
 local function arrive(wave,tick)
   if wave.arrival=='reserve' then wave.reserve,wave.hold_from,wave.target_slots=true,tick,nil end
   wave.arrival=nil
@@ -576,12 +584,11 @@ local function arrive(wave,tick)
   if other then
     local host,donor=other,wave
     if wave.slots>other.slots or (wave.slots==other.slots and wave.id<other.id) then host,donor=wave,other end
-    local clutch=host.clutch and host or donor.clutch and donor
     orders.merge(host,donor,tick)
     if host.group.valid then
       if not donor.group.valid or next(donor.members)==nil then
         notes.absorb(storage.fed_combat,host,donor)
-        if clutch then host.mix,host.mix_front,host.clutch,host.buyer=clutch.mix,clutch.mix_front,nil,nil end
+        take_mix(host,donor)
         donor.phase='merged'
         funnel.count('waves_merged',1)
         remove(donor)
@@ -612,8 +619,8 @@ local function finish(wave,tick)
   wave.group.destroy()
 end
 
--- A holding wave waits while the budget's pause keeps a lone clutch back,
--- which leaves its answer for the end of the pause, or while wave_decisions
+-- A holding wave waits while the budget's pause keeps a lone clutch back, in
+-- which no reply is read (wave_decisions.at_staging), or while wave_decisions
 -- holds it (a reply that may come, its answer, or the default).
 local function waits(wave,tick,rules)
   return paused(wave,tick,rules) or decisions.hold(storage.fed_combat,wave,tick,base_slots(rules))
@@ -997,13 +1004,13 @@ end
 
 -- Decisions due every 60 ticks: each holding wave's target size and hold
 -- deadline follow the current difficulty and evolution, and a holding wave
--- that no longer waits goes.
+-- that no longer waits goes. One whose group is gone waits for its check.
 function waves.decide(tick,rules)
   local s=waves.state()
   local evo
   for _,id in ipairs(ordered.keys(s.records)) do
     local wave=s.records[id]
-    if wave and wave.phase=='holding' then
+    if wave and wave.phase=='holding' and wave.group.valid then
       if wave.hold_from then
         evo=evo or evolution()
         refresh(wave,rules,evo)

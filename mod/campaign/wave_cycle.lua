@@ -33,7 +33,8 @@
 --   clutch belong to it: stocked units of the same name standing at the nest
 --   at purchase stay out.
 -- * Trials (5.5.5): the clutch keeps the front its composition was chosen
---   for (the menu's front), and so does the wave that takes it (mix_front).
+--   for (the menu's front), and so does the wave that takes it (mix_front),
+--   unless that wave carries a front of its own.
 --   Such a wave records its composition's outcome there once: a failure
 --   when it is destroyed or regroups without a destroyed target, a success
 --   when it comes home after destroying one. A destroyed target is a turret
@@ -360,6 +361,7 @@ function cycle.retarget(s,wave,tick)
   if fresh then
     wave.target={kind='sector',card=fresh,sector=target.sector,goal=point(fresh.position)}
   else
+    decisions.leave(wave)
     wave.target=targets.candidates(s,wave.base,tick,wave.slots)[1]
     if not wave.target then return end
   end

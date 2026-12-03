@@ -473,6 +473,24 @@ do
 end
 print('PASS an answer decides only the staging decision it was asked for')
 
+-- A wave that leaves its staging point before its question was asked is
+-- asked where it stages next; one that was asked is not asked again.
+do
+  world()
+  local first,second=wave(947,20),wave(948,10)
+  decisions.at_staging(s,first,tick)
+  decisions.at_staging(s,second,tick)
+  assert(asked('wave',947) and not asked('wave',948),'one place asked both waves')
+  decisions.leave(first)
+  decisions.leave(second)
+  assert(not asked('wave',947),'the question of a wave that left stayed open')
+  decisions.at_staging(s,first,tick+60)
+  assert(not asked('wave',947),'a wave was asked twice')
+  decisions.at_staging(s,second,tick+60)
+  assert(asked('wave',948),'the wave that left unasked was not asked at its next staging point')
+end
+print('PASS a wave that left its staging point unasked is asked at the next, an asked one is not asked again')
+
 -- A turned wave that stands at the sector it chose goes, also when its plan
 -- strikes a peripheral target from there. Its answer is spent with that, or
 -- when it is called away: later it holds by the default.

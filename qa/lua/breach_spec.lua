@@ -51,7 +51,7 @@ end
 local next_group=700
 local function group_of(members,x,y)
   next_group=next_group+1
-  local g={unique_id=next_group,valid=true,is_unit_group=true,is_script_driven=false,force=f.enemy,surface=f.map,
+  local g=f.group{unique_id=next_group,valid=true,is_unit_group=true,is_script_driven=false,force=f.enemy,surface=f.map,
     position={x=x,y=y},command={type=defines.command.attack_area},state=defines.group_state.moving,members=members,log={}}
   g.set_command=function(c) assert(g.valid,'a command for an invalid group') g.command=c g.log[#g.log+1]=c end
   g.destroy=function()
@@ -271,7 +271,7 @@ end
 print('PASS a wave is redirected once per 1,800 ticks and an entry redirects at most 4 waves, nearest first')
 
 -- A Director clutch, a regrouped reserve, a regrouping wave, a wave walking
--- home and a wave due for release are not called. An entry whose spot the
+-- home, a wave due for release and one whose group is gone are not called. An entry whose spot the
 -- witness's base book shows rebuilt calls nobody.
 do
   reset()
@@ -284,9 +284,11 @@ do
   local homing=wave_at(-16,0,2,base.id,{phase='home'})
   local due=wave_at(-18,0,2,base.id)
   due.release_due='bound'
+  local lost=wave_at(-20,0,2,base.id)
+  lost.group.valid=false
   local entry=kill(turret(5,0),0,w.group.members[1])
   waves.field(60,rules())
-  for _,other in ipairs{clutch,reserve,back,homing,due} do assert(not other.breach,other.phase..' wave was called') end
+  for _,other in ipairs{clutch,reserve,back,homing,due,lost} do assert(not other.breach,other.phase..' wave was called') end
   assert(entry.waves==0)
   reset()
   local v=wave_at(0,0,3,base.id)

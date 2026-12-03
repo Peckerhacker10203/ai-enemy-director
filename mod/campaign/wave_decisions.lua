@@ -36,8 +36,9 @@
 --   hold deadline. An answer no longer valid (the wave it held for
 --   arrived, the sector or outpost left the base's knowledge) gives way to
 --   the default. An answer decides only the staging decision it was asked
---   for: once the wave goes (except to walk to its turn) or leaves its
---   staging point, the answer and its turn are spent, so a wave that
+--   for: once the wave goes (except to walk to its turn), is called away (to
+--   a breach, or a clutch to a wave) or its sector left the book, the
+--   question closes and the answer and its turn are spent, so a wave that
 --   regroups later holds by the default rules (a reserve to its deadline).
 -- * Plans (5.2.14 point 7): each time a wave stands at its staging point
 --   with its plan to choose, it is on the default plan of its menu
@@ -267,18 +268,23 @@ local function end_plan(q,id)
   q.aim,q.plan,q.menu=nil,nil,nil
 end
 
--- The wave left its staging point: its questions close, its answer and turn
--- are spent.
-local function leave(q,id)
+-- The wave's questions close, and its answer and turn are spent.
+local function spend(q,id)
   if q.asked then decisions.close('wave',id) end
   end_plan(q,id)
   q.asked,q.queued,q.choice,q.turn,q.turned,q.go=nil,nil,nil,nil,nil,nil
 end
 
--- The wave is called away from its staging point.
-function decisions.called_away(wave)
-  local q=state().waves[wave.id]
-  if q then leave(q,wave.id) end
+-- What the wave's questions were asked about ends before the wave went: it
+-- is called away, or turns because its sector left the book. A wave whose
+-- wave question was not asked yet may still be asked where it stages next.
+function decisions.leave(wave)
+  local waiting=state().waves
+  local q=waiting[wave.id]
+  if not q then return end
+  local queued=q.queued
+  spend(q,wave.id)
+  if queued then waiting[wave.id]=nil end
 end
 
 -- Closes the questions of waves that left their staging point (merged,
@@ -295,7 +301,7 @@ local function ask_waiting(s,tick)
   for _,id in ipairs(ordered.keys(root.waves)) do
     local q,wave=root.waves[id],records[id]
     if not (wave and STAGED[wave.phase]) then
-      leave(q,id)
+      spend(q,id)
       if not wave then root.waves[id]=nil end
     else
       if wave.phase~='holding' then end_plan(q,id) end
@@ -510,8 +516,10 @@ end
 -- closes. Then the hold decision, with a hold while a turn waits for the
 -- wave's next decision, and staged: false when no corridor leads to the
 -- target. A wave that took its turn goes when this is the target it chose,
--- read before the plan may choose a peripheral one. A paused wave holds and
--- keeps its questions and its answer. least is the base's B slots.
+-- read before the plan may choose a peripheral one. A paused wave holds
+-- whatever it was answered, and no reply is read. An answer read before the
+-- pause decides after it; a reply whose window ends in the pause is dropped,
+-- and the default decides. least is the base's B slots.
 function decisions.at_staging(s,wave,tick,least,paused)
   local root=state()
   local turned=root.waves[wave.id]
