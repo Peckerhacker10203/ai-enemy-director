@@ -138,11 +138,15 @@ end
 
 -- What the base tells a party as it leaves (spec 5.7.2): its defense
 -- sightings of the last 36,000 ticks that no unit saw destroyed or gone,
--- because turrets rarely move. They are seeded until the trip sees them.
-local function known(defenses,tick)
-  local list={}
+-- because turrets rarely move. They are seeded until the trip sees them. One
+-- the party does not see standing as it leaves counts only while its reach +
+-- the margin lies below the carrier's sight: kept off farther than it sees,
+-- the party could never find it gone.
+local function known(defenses,tick,unit,margin,standing)
+  local list,sight={},units.sight(unit)
   for _,d in ipairs(defenses or {}) do
-    if not d.destroyed and not d.unconfirmed and d.seen<=tick and tick-d.seen<=bases.memory_ticks then
+    if not d.destroyed and not d.unconfirmed and d.seen<=tick and tick-d.seen<=bases.memory_ticks
+        and (standing[d.id] or d.reach+margin<sight) then
       list[#list+1]={id=d.id,position=point(d.position),reach=d.reach,seeded=true}
     end
   end
@@ -255,6 +259,36 @@ local function toward_gap(t,unit,w,length,allowed,retreat)
   end,retreat)
 end
 
+-- A scout inside a seen turret's reach + 8 tiles backs out: along the
+-- first of the turns from straight away from the turrets that cover it, to
+-- the first tile outside every margin it can stand on, by a walk that never
+-- comes closer to any seen turret than where it stands. The walk runs a
+-- perimeter step at least (R96): the engine finishes a group's walk up to 7
+-- tiles short of its point (2.1.25 and 2.0.77: a back-out walk of 6 tiles
+-- completed at once and left the scout where it stood), and a walk counts as
+-- arrived up to 14 tiles short. Nil when no turn leads out within a leg.
+local function back_out(t,unit)
+  local here=unit.position
+  local away={x=0,y=0}
+  for _,turret in ipairs(t.turrets) do
+    local d={x=here.x-turret.position.x,y=here.y-turret.position.y}
+    local r=math.sqrt(dot(d,d))
+    local over=turret.reach+t.margin-r
+    if over>0 and r>0 then away.x,away.y=away.x+d.x/r*over,away.y+d.y/r*over end
+  end
+  if away.x==0 and away.y==0 then return end
+  local heading=math.deg(math.atan2(away.y,away.x))
+  for _,turn in ipairs(turns) do
+    for length=1,leg do
+      if not inside(t,toward(here,heading+turn,length)) then
+        local p=toward(here,heading+turn,math.max(length,step))
+        if not inside(t,p) and ground(unit,p) and clear(t,here,p,true) then return p end
+        break
+      end
+    end
+  end
+end
+
 -- The first leg leaves toward the most polluted of twelve probes around the
 -- scout, every 30 degrees from east (ties: the first), avoiding headings
 -- within 45 degrees of a recent lost route of the base. Only headings with
@@ -263,15 +297,16 @@ end
 -- along its lost route; with no ground near it, it chooses like a trail.
 -- length, 32 tiles by default, is the probe distance and the leg length.
 --
--- The base's book, when given, tells the trip its turrets and its filed gaps.
--- A trail with a filed gap near its heading heads there instead. Either way
--- the first leg turns as later ones do to keep clear of the known turrets.
--- With no such leg the scout walks as far toward the pollution as stays clear
--- and judges the line from there; one that stands, or whose nest stands,
--- inside a margin stays at home. A turret whose margin covers the nest or the
--- scout's place only turns the first leg away: kept on the trip, it would
--- leave no clear way home.
-function trail.begin(op,routes,tick,length,book)
+-- The base's book, when given, tells the trip its turrets and its filed gaps;
+-- standing names the turrets the scout sees as it leaves. A trail with a filed
+-- gap near its heading heads there instead. Either way the first leg turns as
+-- later ones do to keep clear of the known turrets. With no such leg a scout
+-- in the reach of one it sees stays at home, one inside a margin leads away
+-- from the turrets, and any other walks as far toward the pollution as stays
+-- clear and judges the line from there. A turret whose margin covers the nest
+-- or the scout's place would leave no clear way home: after the first leg the
+-- trip comes no nearer to it than the nearer of the two lies.
+function trail.begin(op,routes,tick,length,book,standing)
   length=length or leg
   local unit=op.scout
   local recent=trail.recent_losses(routes,tick)
@@ -294,8 +329,8 @@ function trail.begin(op,routes,tick,length,book)
   if not best then return {outcome='failure',reason='No ground around the nest to follow a trail'} end
   local here=unit.position
   local home=op.nest and op.nest.position or here
-  local t={legs={},turrets=known(book and book.defenses,tick),flat=0,out=1,walk={kind='leg',flat=0},mean={x=0,y=0},
-    margin=open and margin or wide_margin}
+  local t={legs={},flat=0,out=1,walk={kind='leg',flat=0},mean={x=0,y=0},margin=open and margin or wide_margin}
+  t.turrets=known(book and book.defenses,tick,unit,t.margin,standing)
   local function allowed(heading) return escort or not (open and lost(recent,heading)) end
   local retreat=inside(t,here)
   local w=not escort and filed_gap(t,book and book.weak_points,here,best.heading,tick,allowed)
@@ -310,14 +345,19 @@ function trail.begin(op,routes,tick,length,book)
     t.filed={[w.id]={ground=true,far=point(far)}}
   else p,heading=turned(t,unit,best.heading,length,allowed,retreat) end
   if not p then
-    if retreat or inside(t,home) then return {outcome='failure',reason='Known turrets leave no way out of the nest'} end
-    p,heading=trail.stand_off(t,here,best.position),best.heading
+    for _,turret in ipairs(t.turrets) do
+      if standing[turret.id] and covers({turret},here,0) then
+        return {outcome='failure',reason='Standing turrets leave no way out of the nest'}
+      end
+    end
+    p=retreat and back_out(t,unit)
+    if p then heading=bearing(here,p) else p,heading=trail.stand_off(t,here,best.position),best.heading end
   end
-  local carried={}
   for _,turret in ipairs(t.turrets) do
-    if not covers({turret},home,t.margin) and not covers({turret},here,t.margin) then carried[#carried+1]=turret end
+    local off=math.sqrt(math.min(dist2(turret.position,home),dist2(turret.position,here)))
+    turret.reach=math.min(turret.reach,off-t.margin)
   end
-  t.turrets=along(carried,here,toward(here,heading,max_legs*leg))
+  t.turrets=along(t.turrets,here,toward(here,heading,max_legs*leg))
   -- The trip remembers where it was sent: the heading and the first leg's end.
   t.goal,t.sent=p,{heading=heading,position=point(p)}
   steer(t,heading)
@@ -374,11 +414,13 @@ end
 -- trail's margin and segment clearance against the turrets it has seen on
 -- the trip and those its base knows, the 64 nearest the straight route
 -- (spec 5.7.2). The margin widens to 16 when every heading has a recent lost
--- route.
-function trail.caution(defenses,routes,tick,from,to)
+-- route. standing names the turrets the carrier sees as it leaves.
+function trail.caution(defenses,routes,tick,unit,to,standing)
   local recent,open=trail.recent_losses(routes,tick),false
   for i=0,11 do open=open or not lost(recent,i*30) end
-  return {turrets=along(known(defenses,tick),from,to),margin=open and margin or wide_margin}
+  local t={margin=open and margin or wide_margin}
+  t.turrets=along(known(defenses,tick,unit,t.margin,standing),unit.position,to)
+  return t
 end
 function trail.caution_sight(t,defenses) return note_turrets(t.turrets,defenses) end
 -- A party that stands inside a margin may walk out of it.
@@ -974,36 +1016,6 @@ local function settle(t,arrived,position,reached)
   elseif walk.kind=='leg' then t.flat,t.out=walk.flat,t.out-1
   elseif walk.kind=='step' then probe.steps,probe.dir=probe.steps-1,walk.dir
   elseif walk.kind=='align' and walk.counted then probe.steps=probe.steps-1 end
-end
-
--- A scout inside a seen turret's reach + 8 tiles backs out: along the
--- first of the turns from straight away from the turrets that cover it, to
--- the first tile outside every margin it can stand on, by a walk that never
--- comes closer to any seen turret than where it stands. The walk runs a
--- perimeter step at least (R96): the engine finishes a group's walk up to 7
--- tiles short of its point (2.1.25 and 2.0.77: a back-out walk of 6 tiles
--- completed at once and left the scout where it stood), and a walk counts as
--- arrived up to 14 tiles short. Nil when no turn leads out within a leg.
-local function back_out(t,unit)
-  local here=unit.position
-  local away={x=0,y=0}
-  for _,turret in ipairs(t.turrets) do
-    local d={x=here.x-turret.position.x,y=here.y-turret.position.y}
-    local r=math.sqrt(dot(d,d))
-    local over=turret.reach+t.margin-r
-    if over>0 and r>0 then away.x,away.y=away.x+d.x/r*over,away.y+d.y/r*over end
-  end
-  if away.x==0 and away.y==0 then return end
-  local heading=math.deg(math.atan2(away.y,away.x))
-  for _,turn in ipairs(turns) do
-    for length=1,leg do
-      if not inside(t,toward(here,heading+turn,length)) then
-        local p=toward(here,heading+turn,math.max(length,step))
-        if not inside(t,p) and ground(unit,p) and clear(t,here,p,true) then return p end
-        break
-      end
-    end
-  end
 end
 
 -- The next point on the way home: the newest trail point, then the nest,

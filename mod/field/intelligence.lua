@@ -695,6 +695,20 @@ function intel.eligible(s,v,tick,rules,memo)
   return false
 end
 
+-- A party looks around as it leaves: turrets of the book whose spot lies in
+-- its sight and that the scan does not show are unconfirmed at once, because
+-- it still stands at its base (spec 5.7.2). A full scan shows no spot empty.
+-- Returns the set of the turrets it sees standing.
+local function look_around(book,unit,tick)
+  local defenses=turret_scan(unit,tick)
+  for _,d in ipairs(defenses.blind and {} or book.defenses) do
+    if not defenses.standing[d.id] and dist(unit.position,d.position)<=units.sight(unit)^2 then
+      intel.mark_gone(book,d.id,'unconfirmed',tick)
+    end
+  end
+  return defenses.standing
+end
+
 function intel.begin(s,op,tick)
   local book=bases.book(s,op.nest)
   local own=readings(s,op.nest)
@@ -710,7 +724,7 @@ function intel.begin(s,op,tick)
     -- goal inside it from outside.
     local scout=op.scout
     if book and kinds.is_recon(op.spec.kind) and scout and scout.valid then
-      local caution=trail.caution(book.defenses,book.lost_routes,tick,scout.position,op.spec.position)
+      local caution=trail.caution(book.defenses,book.lost_routes,tick,scout,op.spec.position,look_around(book,scout,tick))
       op.field_notes.caution=caution
       local p=trail.stand_off(caution,scout.position,op.spec.position)
       if dist(p,op.spec.position)>0 then
@@ -724,7 +738,7 @@ function intel.begin(s,op,tick)
   -- The pair an escort leaves for is escorted once; it is marked as it leaves.
   local first,second
   if op.spec.kind=='escort' then first,second=trail.lost_pair(routes,tick) end
-  local start=trail.begin(op,routes,tick,nil,book)
+  local start=trail.begin(op,routes,tick,nil,book,book and look_around(book,op.scout,tick))
   if first and not start.outcome then first.escorted,second.escorted=true,true end
   return start
 end

@@ -76,6 +76,7 @@ local function assembler(x,y) return building("assembling-machine","assembling-m
 
 local NOW=45000
 local s
+local carried_by -- an ordinary unit's name and vision, in place of the scout
 local function scene(field)
   game={forces={enemy=enemy,player=player,neutral={}},tick=NOW}
   prototypes=dofile('qa/lua/roles_fixture.lua').install{entity={['small-biter']={collision_mask={layers={player=true}}}}}
@@ -89,8 +90,8 @@ local function scene(field)
 end
 -- A scout three tiles east of the nest leaves on a trip of the kind.
 local function leave(kind,spec,tick)
-  local u={type="unit",name="fed-scout-biter-1",surface=surface,force=enemy,unit_number=60,position=point(3),
-    valid=true,active=true,prototype={vision_distance=40,speed=.3},health=15}
+  local u={type="unit",name=carried_by and carried_by.name or "fed-scout-biter-1",surface=surface,force=enemy,unit_number=60,
+    position=point(3),valid=true,active=true,prototype={vision_distance=carried_by and carried_by.vision_distance or 40,speed=.3},health=15}
   local v={source="intel",kind=kind,nest=n,position=point(0),id=kind..":40:test",pursuit=kind..":40",limit=1}
   for k,x in pairs(spec or {}) do v[k]=x end
   tick=tick or NOW
@@ -196,38 +197,102 @@ do
   assert(near(start.position,{x=3+16,y=-32*math.sin(math.rad(60))}) and near(t.sent.position,start.position) and t.sent.heading==300,
     "The first leg ignores the known turret")
 end
--- With no clear leg the scout walks as far as it can toward the pollution and
--- probes the line from there; from inside the margins it does not leave.
-do
-  local function ring(radius)
-    local book=scene()
-    for i=0,17 do
-      local r=math.rad(20*i)
-      book.defenses[#book.defenses+1]=sighting('gun',3+radius*math.cos(r),radius*math.sin(r),NOW-30000)
-    end
-    return book
+-- A book whose turrets all stand, and the walk of a trip through them: never
+-- in the reach of one, and home with success. Without the check the scout may
+-- pass the turrets that reach its nest.
+local function stand(list)
+  local book=scene()
+  for _,row in ipairs(list) do book.defenses[#book.defenses+1]=(standing(row[1],row[2],row[3],NOW-30000)) end
+  return book
+end
+local function ring(kind,radius)
+  local list={}
+  for i=0,17 do
+    local r=math.rad(20*i)
+    list[#list+1]={kind,1.5+radius*math.cos(r),radius*math.sin(r)}
   end
-  local book=ring(36)
+  return list
+end
+local function safe_trip(op,u,label)
+  local function check()
+    for _,e in ipairs(units) do
+      assert(dist(u.position,e.position)>=e.prototype.attack_parameters.range^2-1e-6,label.." led into a turret's reach")
+    end
+  end
+  local tick=walk_out(op,u,NOW,check)
+  for _=1,400 do
+    tick=tick+15
+    local d=math.sqrt(dist(u.position,op.destination))
+    local f=d>4.5 and 4.5/d or 1
+    u.position=point(u.position.x+(op.destination.x-u.position.x)*f,u.position.y+(op.destination.y-u.position.y)*f)
+    check()
+    local result=step(op,u,tick,f==1)
+    if result and result.outcome then equal(result.outcome,'success',label) return end
+  end
+  error(label.." did not get home")
+end
+-- With no clear leg the scout walks as far as it can toward the pollution and
+-- probes the line from there.
+do
+  local book=stand(ring('gun',36))
   local op,u,start=leave('trail')
-  assert(start.position and start.position.x>12 and start.position.y==0,"The scout did not walk toward the known line")
+  assert(start.position and start.position.x>11 and start.position.y==0,"The scout did not walk toward the known line")
   for _,d in ipairs(book.defenses) do
     assert(dist(start.position,d.position)>=26^2-1e-6,"The first walk ends inside a known turret's reach + 8")
   end
-  ring(20)
-  op,u,start=leave('trail')
-  assert(start.outcome=='failure' and start.reason:find('no way out',1,true),"A scout left through known turrets")
+  safe_trip(op,u,"the trip in the ring")
 end
--- It stays also when a turret covers only the nest, where it could not come
--- home, or only the scout.
-for _,x in ipairs{-23.2,28.5} do
-  local book=scene()
-  for i=0,17 do
-    local r=math.rad(20*i)
-    book.defenses[#book.defenses+1]=sighting('gun',3+36*math.cos(r),36*math.sin(r),NOW-30000)
+-- Inside margins, but in no turret's reach, it leaves: away from the turrets,
+-- and never nearer to them than its nest and its start lie.
+do
+  stand{{'gun',20,17},{'gun',20,-17}}
+  local op,u,start=leave('trail')
+  assert(start.position and start.position.x<-10 and op.field_notes.trail.sent.heading==180,"The first leg does not lead away from the turrets")
+  safe_trip(op,u,"the trip from two margins")
+  for _,kind in ipairs{'gun','laser'} do
+    stand(ring(kind,kind=='gun' and 21 or 27))
+    op,u,start=leave('trail')
+    assert(start.position,"A margin kept the trail at home")
+    safe_trip(op,u,"the trip in margins all around")
   end
-  book.defenses[#book.defenses+1]=sighting('gun',x,0,NOW-100)
+end
+-- Only the reach of a turret it sees standing keeps it at home.
+do
+  local book=stand(ring('gun',17))
   local _,_,start=leave('trail')
-  equal(start.outcome,'failure',"a closed line with a turret at "..x)
+  assert(start.outcome=='failure' and start.reason:find('no way out',1,true),"A scout left through the turrets that reach it")
+  assert(not book.defenses[1].unconfirmed,"A standing turret was reported gone")
+end
+-- Turrets that vanished, in view as the scout leaves, neither stop nor turn
+-- it, and the base knows at once: two guns 24 tiles off, a ring around it.
+for _,list in ipairs{{{'gun',20,17},{'gun',20,-17}},ring('gun',17)} do
+  local book=stand(list)
+  for _,e in ipairs(units) do e.valid=false end
+  local op=leave('trail')
+  assert(near(op.destination,point(35)) and #op.field_notes.trail.turrets==0,"Vanished turrets turned the trail")
+  for _,d in ipairs(book.defenses) do equal(d.unconfirmed,NOW,"the mark of a vanished turret") end
+end
+-- Only what the scout sees: not a spot past its 40 tiles, not from a full scan.
+do
+  local book=scene()
+  book.defenses={sighting('gun',43,0,NOW-100),sighting('gun',43.5,0,NOW-100)}
+  leave('trail')
+  assert(book.defenses[1].unconfirmed==NOW and not book.defenses[2].unconfirmed,"The look around does not end at the scout's sight")
+  book=scene()
+  book.defenses={sighting('gun',20,17,NOW-100)}
+  for i=0,63 do turret('gun',-30+i%8,-4+math.floor(i/8)) end
+  leave('trail')
+  assert(not book.defenses[1].unconfirmed,"A full scan reported a turret gone")
+  for _,row in ipairs(ring('gun',17)) do book.defenses[#book.defenses+1]=sighting(row[1],row[2],row[3],NOW-100) end
+  local _,_,start=leave('trail')
+  assert(start.position,"Turrets the full scan did not show kept the scout at home")
+end
+-- Every cautious party looks around as it leaves.
+do
+  local book=scene()
+  book.defenses={sighting('gun',30,0,NOW-100)}
+  local op=leave('search',{position=point(100),contact_id=7,seen=NOW-5000})
+  assert(near(op.destination,point(100)) and book.defenses[1].unconfirmed==NOW,"A vanished turret in view held the search")
 end
 -- The turned first leg keeps off a recent lost route; an escort follows its own.
 do
@@ -242,18 +307,16 @@ do
   book.defenses,book.weak_points,book.lost_routes={},nil,routes
   equal(leave('escort',{heading=0}).field_notes.trail.heading,0,"an escort's heading")
 end
--- A turret that covers the nest itself would leave no clear way home: the
--- first leg leads away from it and the trip does not carry it.
+-- A turret that covers the nest or the start is kept on the trip at the reach
+-- that leaves both outside its margin, so the way home stays open.
 do
-  local book=scene()
-  book.defenses={sighting('gun',-20,0,NOW-100),sighting('gun',28,0,NOW-100)}
+  stand{{'gun',-20,0},{'gun',27,0}}
   local op=leave('trail')
   local t=op.field_notes.trail
-  assert(t.goal.x<28 and dist(t.goal,point(28))>=25^2,"The first leg approaches the turret the scout stands at")
-  equal(#t.turrets,0,"turrets that cover the nest or the start")
-  book.defenses={sighting('gun',-23.2,0,NOW-100)}
-  equal(#leave('trail').field_notes.trail.turrets,0,"turrets that cover only the nest")
-  book.defenses={sighting('gun',-20,0,NOW-100)}
+  assert(t.goal.x<27 and dist(t.goal,point(27))>=24^2,"The first leg approaches the turret the scout stands at")
+  equal(#t.turrets,2,"turrets that cover the nest or the start")
+  for _,row in ipairs(t.turrets) do equal(row.reach,row.position.x<0 and 12 or 16,"the reach kept clear of at "..row.position.x) end
+  stand{{'gun',-20,0}}
   local u
   op,u=leave('trail')
   assert(near(op.destination,point(35)),"The trip did not leave away from the turret at the nest")
@@ -261,7 +324,52 @@ do
   op.field_notes.hit=true
   equal(home(op,u,NOW+10).outcome,'success',"a trip from a covered nest")
 end
-print("PASS the first leg keeps clear of known turrets, or the scout stays")
+print("PASS the first leg keeps clear of known turrets, and only the reach of a standing one keeps the scout at home")
+
+-- A known turret counts only where the party can come to see it: while its
+-- reach + margin lies below the carrier's sight, or it stands in view.
+do
+  local function go(kind,list,carrier,losses)
+    local book=scene()
+    book.defenses,book.lost_routes=list,losses
+    carried_by=carrier
+    local op,u=leave(kind,kind~='trail' and {position=point(140),contact_id=7,seen=NOW-5000,receiver=n} or nil)
+    carried_by=nil
+    return op,u,book
+  end
+  local biter={name='small-biter',vision_distance=30}
+  for _,kind in ipairs{'search','relay','probe'} do
+    for _,ghost in ipairs{'laser','flame'} do
+      local op=go(kind,{sighting(ghost,100,0,NOW-20000)},biter)
+      assert(near(op.destination,point(140)) and not op.field_notes.standoff,"A "..ghost.." ghost holds the "..kind.." of an ordinary unit")
+    end
+    local op=go(kind,{sighting('gun',100,0,NOW-20000)},biter)
+    assert(op.destination.x<75,"The "..kind.." of an ordinary unit walks at a known gun")
+    op=go(kind,{sighting('flame',100,0,NOW-20000)})
+    assert(op.destination.x<63,"The "..kind.." of a scout walks at a known flamethrower turret")
+  end
+  -- The margin of 8 + reach 32 is the scout's sight; one tile less counts.
+  local edge,below=sighting('laser',45,0,NOW-100),sighting('laser',45,1,NOW-100)
+  edge.reach,below.reach=32,31.9
+  equal(ids(go('trail',{edge,below}).field_notes.trail.turrets),tostring(below.id),"turrets at the edge of the scout's sight")
+  -- Two lasers of reach 36 just out of view do not stop a trail.
+  local a,b=sighting('laser',34,29,NOW-100),sighting('laser',34,-29,NOW-100)
+  a.reach,b.reach=36,36
+  local op=go('trail',{a,b})
+  assert(near(op.destination,point(35)),"Ghosts out of view turned the trail")
+  -- With every heading lost the margin is 16: a laser counts no more, a gun does.
+  local all={}
+  for i=0,7 do all[i+1]={heading=i*45,sector='nauvis/1,0',seen=NOW-10} end
+  local gun=sighting('gun',200,30,NOW-100)
+  equal(ids(go('trail',{gun,sighting('laser',200,0,NOW-100)},nil,all).field_notes.trail.turrets),tostring(gun.id),"turrets with the wide margin")
+  -- One that stands in view counts whatever its reach.
+  local book=scene()
+  local seen=standing('flame',37,18,NOW-100)
+  seen.reach=36
+  book.defenses={seen}
+  equal(ids(leave('trail').field_notes.trail.turrets),tostring(seen.id),"a turret of reach 36 in view")
+end
+print("PASS a known turret counts only where the party can come to see whether it stands")
 
 -- A ghost in view of a full scan leaves the trip, and the leg runs on past
 -- its spot. The base learns of it when the scout is back, and the next trip
@@ -501,7 +609,7 @@ end
 -- A party that stands in a known turret's margin walks out of it.
 do
   local book=scene()
-  book.defenses={sighting('gun',-20,0,NOW-100)}
+  book.defenses={(standing('gun',-20,0,NOW-100))}
   local op=leave('search',{position=point(100),contact_id=7,seen=NOW-5000})
   assert(near(op.destination,point(100)) and not op.field_notes.standoff,"The search is held by the turret behind it")
 end
