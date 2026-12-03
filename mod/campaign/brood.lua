@@ -9,6 +9,7 @@ local arrival=require("field.arrival")
 local limits=require("field.command_limits")
 local bases=require("field.bases")
 local ordered=require("field.ordered")
+local recruitment=require("field.recruitment")
 local brood={role=units.role,is_siege=units.is_siege,siege_limit=units.siege_limit,origin=units.origin}
 
 -- Whether the fairness rule (tech.allowed to hatch, tech.kept to stay) fields
@@ -187,38 +188,71 @@ function brood.release(u,tick)
   walk_home(u,record.homing)
 end
 
--- What the stock of a save from before the wave Director holds for its next
--- waves, by home nest: the names of the living fighters in no group and of the
--- queued assault eggs, and the tick by which the fighters are home. Each waits
--- at its nest, or walks there from where its ended raid left it.
-function brood.take_over(tick)
+-- The base a stocked animal belongs to: its home's, also once the home is gone.
+local function base_of(record)
+  local combat,home=storage.fed_combat,record.home
+  if home.valid then return bases.of(combat,home) end
+  return bases.get(combat,record.base)
+end
+
+-- The fighters of a save from before the wave Director are inherited: each
+-- waits at its nest, or walks there from where its ended raid left it, until a
+-- wave of its base takes it. The queued assault eggs hatch inherited fighters.
+-- A fighter in a group or pledged to a trip stays with it, and a record from
+-- before 0.7.3 names no home. Returns the ids of the bases with a living nest
+-- that have inherited fighters or eggs, in order.
+function brood.inherit(tick)
   local s=storage.fed_brood
-  local parts={}
-  if not s then return parts end
-  local function part(nest)
-    local p=parts[nest.unit_number] or {nest=nest,units={},due=tick}
-    parts[nest.unit_number]=p
-    return p
-  end
+  local found={}
+  if not s then return found end
   for _,id in ipairs(ordered.keys(s.stock)) do
     local record=s.stock[id]
-    local u,home=record.unit,record.home
-    if u.valid and u.force==game.forces.enemy and not units.is_scout(u.name) and not u.commandable.parent_group
-        and home and home.valid then
-      local p=part(home)
-      p.units[#p.units+1]=u.name
+    local u=record.unit
+    if record.home and u.valid and u.force==game.forces.enemy and not units.is_scout(u.name)
+        and not u.commandable.parent_group and not recruitment.pledged(id) then
+      record.inherited=true
       brood.release(u,tick)
-      if record.homing then p.due=tick+homeward_ticks end
+      local base=base_of(record)
+      if bases.home(storage.fed_combat,base,u) then found[base.id]=true end
     end
   end
-  for _,id in ipairs(ordered.keys(s.assault_jobs)) do
-    local job=s.assault_jobs[id]
-    if job.nest.valid then
-      local p=part(job.nest)
-      for i=1,job.remaining do p.units[#p.units+1]=job.units[i] end
+  for _,job in pairs(s.assault_jobs) do
+    job.inherited=true
+    local base=bases.of(storage.fed_combat,job.nest)
+    if base then found[base.id]=true end
+  end
+  return ordered.keys(found)
+end
+
+-- An inherited fighter of the base still walks home, or lost its home and has
+-- not been sent to another one yet (rehome).
+function brood.heirs_away(base_id)
+  for _,record in pairs(storage.fed_brood and storage.fed_brood.stock or {}) do
+    local u=record.unit
+    if record.inherited and u.valid and u.force==game.forces.enemy and (record.homing or not record.home.valid) then
+      local base=base_of(record)
+      if base and base.id==base_id then return true end
     end
   end
-  return parts
+  return false
+end
+
+-- Hands a wave the base's inherited fighters that are free at their nests, by
+-- unit number. One of a tier that is not fielded now waits for a later wave.
+function brood.take_heirs(base_id)
+  local s=storage.fed_brood
+  local list={}
+  for _,id in ipairs(ordered.keys(s and s.stock or {})) do
+    local record=s.stock[id]
+    if record.inherited and record.home.valid and recruitment.eligible(record.unit,record.home) then
+      local base=base_of(record)
+      if base and base.id==base_id then
+        record.inherited=nil
+        list[#list+1]=record.unit
+      end
+    end
+  end
+  return list
 end
 
 -- The home walk of a released scout reports its own command result. The
@@ -607,7 +641,7 @@ local function hatch(s,jobs,id,tick,rules,fair)
     local u=surface.create_entity{name=name,position=pos,force=j.nest.force,raise_built=true}
     if not u or not u.valid then break end
     local base=bases.of(storage.fed_combat,j.nest)
-    s.stock[u.unit_number]={unit=u,origin=id,home=j.nest,base=base and base.id}
+    s.stock[u.unit_number]={unit=u,origin=id,home=j.nest,base=base and base.id,inherited=j.inherited}
     units.wait_at_nest(u)
     s.stock_size=s.stock_size+1;s.local_count[id]=(s.local_count[id] or 0)+1
     s.born=s.born+1;j.remaining=j.remaining-1

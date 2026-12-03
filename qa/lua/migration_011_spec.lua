@@ -205,11 +205,13 @@ assert(next(storage.fed_waves.records)==nil and #storage.fed_breaches.queue==0,'
 local brood_state=storage.fed_brood
 assert(not (brood_state.research or brood_state.research_spent or brood_state.unlocked or brood_state.active or brood_state.jobs)
   and not storage.fed_brood_trials and type(brood_state.spots)=='table','the 0.11 research or trials stayed')
-local clutch=storage.fed_cycle.bases[base.id].clutch
-assert(table.concat(clutch.nests[40].units,',')=='fed-runner-biter-3,fed-runner-biter-3' and not clutch.nests[41],
+local waiting={}
+for _,record in pairs(brood_state.stock) do
+  if record.inherited then waiting[#waiting+1]=record.unit.name..' '..record.origin end
+end
+assert(table.concat(waiting,',')=='fed-runner-biter-3 40,fed-runner-biter-3 40' and storage.fed_cycle.bases[base.id].clutch,
   'the stocked runners are not the clutch of their base')
-assert(away.commandable.command.type==defines.command.go_to_location and clutch.due==TICK+3600,
-  'the runner in the field does not walk home')
+assert(away.commandable.command.type==defines.command.go_to_location,'the runner in the field does not walk home')
 assert(next(storage.fed_cycle.ended)==nil,'a save without assaults ended one')
 -- A second configuration change finds nothing left to do.
 local before=canonical(storage)

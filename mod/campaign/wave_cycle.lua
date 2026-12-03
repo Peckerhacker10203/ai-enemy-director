@@ -34,7 +34,10 @@
 --   window. The bank pays at purchase, so the clutches of all bases share one
 --   account and no credit is spent twice. Only the units hatched for the
 --   clutch belong to it: stocked units of the same name standing at the nest
---   at purchase stay out.
+--   at purchase stay out. The fighters inherited from a save from before the
+--   wave Director (brood.inherit) are their base's first clutch, at whichever
+--   of its nests they stand. One that missed it goes with the base's next
+--   clutch or adopted wave that can take it.
 -- * Trials (5.5.5): the clutch keeps the front its composition was chosen
 --   for (the menu's front), and so does the wave that takes it (mix_front),
 --   unless that wave carries a front of its own.
@@ -218,8 +221,9 @@ end
 -- The clutch's units: at each of its nests, the free units hatched there for
 -- it under the names that nest hatched, none that stood stocked at purchase.
 -- Newest first: a stocked unit that came home after the purchase (a survivor
--- of an earlier clutch) is older than the clutch's own hatchlings.
-local function hatched(clutch)
+-- of an earlier clutch) is older than the clutch's own hatchlings. The base's
+-- inherited fighters go with them.
+local function hatched(clutch,base_id)
   local list={}
   for _,number in ipairs(ordered.keys(clutch.nests)) do
     local part=clutch.nests[number]
@@ -237,18 +241,21 @@ local function hatched(clutch)
       end
     end
   end
+  for _,unit in ipairs(brood.take_heirs(base_id)) do list[#list+1]=unit end
   return list
 end
 
--- The clutch has hatched: past its due tick with no egg left.
+-- The clutch has hatched: past its due tick with no egg left, and no inherited
+-- fighter that will go with it still on its way home.
 local function ready(clutch,base_id,tick)
-  return tick>=clutch.due and brood.assault_eggs(base_id)==0
+  return tick>=clutch.due and brood.assault_eggs(base_id)==0 and not brood.heirs_away(base_id)
 end
 
 -- A base's first adopted wave goes with its nests' mix and starts the
 -- base's first cycle: the clutch it buys serves the base's second wave. A
 -- hatched clutch still waiting at its nests (its base knew no target) joins
 -- the adopted wave whatever that wave's order, and the wave takes its mix.
+-- Inherited fighters join it too, unless they wait for the base's first clutch.
 -- Called before the wave's first order.
 function cycle.on_adopted(s,wave,tick,rules)
   wave.mix,wave.mix_front=NESTS,nil
@@ -256,13 +263,17 @@ function cycle.on_adopted(s,wave,tick,rules)
   local row=state().bases[wave.base]
   if not row then return order(s,wave,tick,rules,wave.slots) end
   local clutch=row.clutch
+  local list
   if clutch and ready(clutch,wave.base,tick) then
     row.clutch=nil
-    local list=hatched(clutch)
-    if #list>0 then
-      wave_services().take(wave,list)
-      wave.mix,wave.mix_front,wave.funded=clutch.preset,clutch.front,true
-    end
+    list=hatched(clutch,wave.base)
+    if #list>0 then wave.mix,wave.mix_front=clutch.preset,clutch.front end
+  elseif not clutch or clutch.buyer then
+    list=brood.take_heirs(wave.base)
+  end
+  if list and #list>0 then
+    wave_services().take(wave,list)
+    wave.funded=true
   end
 end
 
@@ -335,7 +346,7 @@ function cycle.update(s,tick,rules)
       end
     elseif clutch and ready(clutch,id,tick) and targets.candidates(s,id,tick)[1] then
       row.clutch=nil
-      local list=hatched(clutch)
+      local list=hatched(clutch,id)
       if #list>0 then form(row,id,clutch,list,tick,rules) end
     end
   end
@@ -410,9 +421,9 @@ end
 -- Saves from before the wave Director have no cycle yet: every in-flight 0.20
 -- assault ends with reason migrated and the card windows they held open close.
 -- An assault booked no credit of its own, so nothing is refunded or left
--- booked. The fighters stocked at a base's nests and its queued eggs are its
--- first clutch, the nests' mix nobody chose and no wave bought: it joins the
--- base's next wave.
+-- booked. The fighters a base inherits and its queued eggs are its first
+-- clutch, the nests' mix nobody chose and no wave bought: it joins the base's
+-- next wave.
 function cycle.migrate()
   if storage.fed_cycle then return end
   local root,s=state(),storage.fed_combat
@@ -423,16 +434,8 @@ function cycle.migrate()
   for _,book in ipairs(bases.books(s)) do
     for _,card in ipairs(book.cards or {}) do card.assault_until=nil end
   end
-  local parts=brood.take_over(game.tick)
-  for _,number in ipairs(ordered.keys(parts)) do
-    local part=parts[number]
-    local base=bases.of(s,part.nest)
-    if base then
-      local row=root.bases[base.id] or {clutch={preset=NESTS,bought=game.tick,due=game.tick,nests={}}}
-      root.bases[base.id]=row
-      row.clutch.due=math.max(row.clutch.due,part.due)
-      row.clutch.nests[number]={nest=part.nest,units=part.units,older={}}
-    end
+  for _,id in ipairs(brood.inherit(game.tick)) do
+    root.bases[id]={clutch={preset=NESTS,bought=game.tick,due=game.tick,nests={}}}
   end
 end
 
