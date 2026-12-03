@@ -93,7 +93,14 @@
 --   stands. A wave already attacking keeps the corridor it chose: its
 --   re-plan (point 6, order.refresh) works out only that corridor's
 --   protection, set and estimate again.
--- * The plan menu (point 7, order.options) and its default: see there.
+-- * The plan menu (point 7, order.options) and its default: see there. Two
+--   readings shape the default. The destroyed value counts the targets at
+--   the objective, the same for every way to it, so among a target's
+--   options with a medium or high win chance it never differs, and the
+--   default is the one with the least time under fire. The direct strike
+--   has the same time under fire as the suppression on its approach: it
+--   kills the same set in the same time, only unfocused, so it takes more
+--   damage, and a tie goes to the suppression, first in the menu.
 --
 -- A corridor is {kind="direct"|"left"|"right"|"weak"|"peripheral",
 -- staging=, path=, exposure=, weak_point={position, radius}, section=,
