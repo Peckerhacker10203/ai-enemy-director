@@ -8,6 +8,7 @@
 --   fight   a commanded wave with its support group against walls and turrets
 --   repair  waves that give up on a turret repaired as fast as they hit it
 --   walled  a wave whose turret stands behind walls that take it long to tear down
+--   joined  a Director clutch that joins its base's next wave, over the unit limit
 --   ends    waves whose group something else destroys, and one that dies
 --
 -- Every variant logs its measured values as ENGINE-CALLS <variant> <json> and
@@ -24,6 +25,7 @@ local order=require('campaign.target_order')
 local orders=require('campaign.wave_orders')
 local notes=require('campaign.wave_notes')
 local losses=require('campaign.death_memory')
+local adoption=require('campaign.wave_adoption')
 local roster=require('campaign.wave_roster')
 local chain=require('campaign.wave_chain')
 local waves=require('campaign.waves')
@@ -837,6 +839,69 @@ function walled.update(q,tick)
   expect(q,not q.turret.valid,'the wave gave up on a turret behind walls')
   expect(q,q.m.hit and q.m.hit-q.m.attacks>300,'the walls held the wave up too short a time to test it')
   expect(q,not q.m.filed,'the wave filed a repair of '..tostring(q.m.filed))
+  finish(q)
+end
+
+-- joined --------------------------------------------------------------------
+
+-- A clutch holds at its staging point, its base's next wave comes, and the two
+-- become one of more units than max_unit_group_size, which goes as two. All
+-- orders are the product's own.
+local joined={limit=6000}
+variants.joined=joined
+local CLUTCH,NATIVE=20,190
+
+function joined.setup(q)
+  local o={x=4000,y=4000}
+  local s=prepare(o,-64,-64,224,64)
+  q.o,q.s=o,s
+  local nest=build(s,'biter-spawner',o,'enemy')
+  engagements.on_spawned{entity=nest,tick=game.tick}
+  local base=assert(bases.of(storage.fed_combat,nest),'the nest has no base')
+  local target=build(s,'assembling-machine-1',at(o,192,0))
+  base.book.cards={{id=target.unit_number,name=target.name,kind=target.type,position={x=target.position.x,y=target.position.y},
+    seen=game.tick,purpose_rank=1}}
+  q.base=base.id
+  q.clutch=joined.adopt(q,CLUTCH,game.tick)
+  q.clutch.clutch,q.clutch.buyer=q.clutch.adopted,0
+  storage.fed_cycle={bases={[q.base]={wave=q.clutch.id}},bought=1,alone=0,ended={},outcomes={}}
+end
+
+-- A group of swarm biters beside the nest that the product adopts: it takes the
+-- engine's own groups alone, so this one passes for such a group.
+function joined.adopt(q,count,tick)
+  local list={}
+  for i=1,count do list[i]='fed-swarm-biter-1' end
+  local group=group_at(q.s,at(q.o,24,0),list)
+  local eligible=adoption.eligible
+  adoption.eligible=function() return true end
+  waves.on_gathered{group=group,tick=tick}
+  adoption.eligible=eligible
+  return assert(waves.state().records[group.unique_id],'the product did not adopt the group')
+end
+
+function joined.update(q,tick)
+  local clutch,native=q.clutch,q.native
+  if not native then
+    if clutch.phase~='holding' then return end
+    q.m.clutch_holds=tick-q.start
+    q.native=joined.adopt(q,NATIVE,tick)
+    expect(q,q.native.phase=='staging' and q.native.staging.x==clutch.staging.x,'the wave does not come to its clutch')
+    return
+  end
+  if clutch.phase~='merged' and native.phase~='merged' and tick-q.start<5900 then return end
+  local rows,units={},0
+  for id,wave in pairs(waves.state().records) do
+    rows[#rows+1]={id=id,phase=wave.phase,members=table_size(wave.members),group=#wave.group.members,slots=wave.slots}
+    units=units+#wave.group.members
+    expect(q,wave.phase=='dispatched','a half of the joined wave does not go')
+    expect(q,table_size(wave.members)==#wave.group.members,'a half counts other units than its group has')
+    expect(q,#wave.group.members<=game.map_settings.unit_group.max_unit_group_size,'a half has '..#wave.group.members..' units')
+  end
+  q.m.joined,q.m.waves,q.m.limit=tick-q.start,rows,game.map_settings.unit_group.max_unit_group_size
+  expect(q,clutch.phase=='merged','the clutch did not join the wave')
+  expect(q,not clutch.group.valid,'the clutch left its empty group')
+  expect(q,#rows==2 and units==CLUTCH+NATIVE,units..' units go in '..#rows..' waves')
   finish(q)
 end
 
