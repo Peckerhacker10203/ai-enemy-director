@@ -41,6 +41,7 @@ local limits=require('field.command_limits')
 local ordered=require('field.ordered')
 local bases=require('field.bases')
 local arrival=require('field.arrival')
+local trail=require('field.trail')
 local orders=require('campaign.wave_orders')
 local map_rules=require('campaign.map_rules')
 local budget=require('campaign.wave_budget')
@@ -72,8 +73,9 @@ local HOLD_TICKS={easy=1800,medium=3600,hard=5400,nightmare=7200}
 local REGROUP_TICKS=1200
 -- No completed order for 18,000 ticks makes a wave stale even while it fights.
 local STALE_CEILING=18000
--- A wave tries at most three targets for a staging point (5.2.5).
-local STAGING_TARGETS=3
+-- A wave tries at most three targets for a staging point (5.2.5), and stages
+-- again at most twice for one target.
+local STAGING_TARGETS,RESTAGES=3,2
 -- Repair abort (5.2.14): a focused turret's health has not fallen over
 -- 300 ticks of attack.
 local REPAIR_TICKS=300
@@ -375,6 +377,8 @@ end
 
 local STAGED={staging=true,holding=true,regrouping=true}
 local HOLDING={holding=true}
+-- Waves on their way to a staging point.
+local COMING={staging=true,regrouping=true}
 -- Waves merge only when they hold at staging points within 16 tiles.
 local MERGE_NEAR=16
 
@@ -446,7 +450,7 @@ local function summon(wave,tick)
   local clutch=clutch_for(wave)
   if not clutch or shares_staging(clutch,wave) then return end
   decisions.leave(clutch)
-  clutch.target,clutch.staging=wave.target,wave.staging
+  clutch.target,clutch.staging,clutch.restaged=wave.target,wave.staging,nil
   clutch.phase,clutch.arrival='staging','staging'
   clutch.steps,clutch.step=orders.walk(clutch,wave.staging,'by_damage'),1
   waves.advance(clutch,tick)
@@ -484,7 +488,7 @@ end
 -- candidate. With no standable staging point for any of three targets the
 -- wave is released.
 local function stage(wave,target,tick,rules)
-  wave.target,wave.march,wave.first_casualty=target,nil,nil
+  wave.target,wave.march,wave.first_casualty,wave.restaged=target,nil,nil,nil
   local other=fellow(wave,STAGED) or (wave.clutch and fellow(wave,STAGED,nil,true))
   if other then wave.target,wave.staging=other.target,other.staging
   else wave.staging=own_staging(wave,target,tick) end
@@ -546,6 +550,52 @@ local function start(wave,tick,rules)
   march(wave,wave_trail.begin(storage.fed_combat,wave,tick),tick)
 end
 
+-- The wave leaves its staging point for another, chosen by the same rule, and
+-- goes there without fighting. What else of its base is on its way to the old
+-- point comes to the new one. The hold runs on. False when there is no other
+-- staging point.
+local function restage(wave,tick)
+  local old,target=wave.staging,wave.target
+  local point=own_staging(wave,target,tick)
+  if not point then
+    wave.target=target
+    return false
+  end
+  local kept=wave.target==target
+  local s=waves.state()
+  for _,id in ipairs(ordered.keys(s.records)) do
+    local other=s.records[id]
+    if other~=wave and other.group.valid and other.base==wave.base and COMING[other.phase]
+        and other.staging.x==old.x and other.staging.y==old.y then
+      if not kept then decisions.leave(other) end
+      other.target,other.staging=wave.target,point
+      other.steps,other.step=other.arrival=='reserve' and orders.withdraw(other,point) or orders.walk(other,point,'by_damage'),1
+      waves.advance(other,tick)
+    end
+  end
+  if not kept then decisions.leave(wave) end
+  wave.restaged=kept and (wave.restaged or 0)+1 or nil
+  wave.staging,wave.phase,wave.arrival=point,'staging','staging'
+  wave.steps,wave.step=orders.withdraw(wave,point),1
+  waves.advance(wave,tick)
+  return true
+end
+
+-- The wave holds on, unless a turret it has learned of reaches its staging
+-- point (ruling N-3): then it stages again, at most twice for its target, and
+-- after that it goes. A lone clutch in the budget's pause stays. With renew its
+-- stop is given again.
+local function stay(wave,tick,rules,renew)
+  if trail.in_reach(order.seen(storage.fed_combat,wave),wave.staging) then
+    if (wave.restaged or 0)<RESTAGES and restage(wave,tick) then return end
+    if not paused(wave,tick,rules) then
+      decisions.leave(wave)
+      return go(wave,tick,rules)
+    end
+  end
+  if renew then waves.advance(wave,tick) end
+end
+
 -- At the staging point (5.2.9, 5.2.14 point 7): a wave whose card left the
 -- book turns first (R90); it holds on its plan while wave_decisions says so
 -- (its wave and plan questions, else the default: below target size before
@@ -558,7 +608,7 @@ local function at_staging(wave,tick)
   if not rest and not on_target(wave,tick) then return end
   local d=decisions.at_staging(storage.fed_combat,wave,tick,base_slots(rules),rules.defense_only)
   if not d.staged then return waves.release(wave,'no_staging') end
-  if d.hold then return waves.advance(wave,tick) end
+  if d.hold then return stay(wave,tick,rules,true) end
   go(wave,tick,rules,true)
 end
 
@@ -604,10 +654,11 @@ local function arrive(wave,tick)
     recount(stays)
     stays.reserve=nil
   end
-  refresh(stays,rules_now(tick),evolution())
+  local rules=rules_now(tick)
+  refresh(stays,rules,evolution())
   if stays.reserve then
     orders.hold(stays,{})
-    return waves.advance(stays,tick)
+    return stay(stays,tick,rules,true)
   end
   at_staging(stays,tick)
 end
@@ -637,7 +688,7 @@ local function proceed(wave,tick)
   if wave.march then return march(wave,wave_trail.step(storage.fed_combat,wave,tick),tick) end
   if wave.phase=='holding' and wave.hold_deadline then
     local rules=rules_now(tick)
-    if waits(wave,tick,rules) then return waves.advance(wave,tick) end
+    if waits(wave,tick,rules) then return stay(wave,tick,rules,true) end
     return go(wave,tick,rules)
   end
   if wave.steps[wave.step+1] then return next_step(wave,tick) end
@@ -1028,7 +1079,8 @@ end
 
 -- Decisions due every 60 ticks: each holding wave's target size and hold
 -- deadline follow the current difficulty and evolution, and a holding wave
--- that no longer waits goes. One whose group is gone waits for its check.
+-- that no longer waits goes, and one under a turret moves off. One whose group
+-- is gone waits for its check.
 function waves.decide(tick,rules)
   local s=waves.state()
   local evo
@@ -1039,7 +1091,9 @@ function waves.decide(tick,rules)
         evo=evo or evolution()
         refresh(wave,rules,evo)
       end
-      if wave.hold_deadline and not waits(wave,tick,rules) then go(wave,tick,rules) end
+      if wave.hold_deadline then
+        if waits(wave,tick,rules) then stay(wave,tick,rules) else go(wave,tick,rules) end
+      end
     end
   end
 end
@@ -1096,7 +1150,6 @@ end
 
 -- Another wave of the base walks to a staging point within 16 tiles of
 -- the wave's for its sector, where they would merge (5.2.14 merge).
-local COMING={staging=true,regrouping=true}
 local function coming(wave) return fellow(wave,COMING,MERGE_NEAR)~=nil end
 
 cycle.bind{register=waves.register,start=start,take=take,target_slots=waves.target_slots,

@@ -429,7 +429,7 @@ do
     for i=1,2 do
       g=vanilla(5,0,12)
       pair[i]=gathered(g,0)
-      pair[i].staging={x=100+30*i,y=0}
+      pair[i].staging={x=10+30*i,y=0}
       g.command.destination=pair[i].staging
       arrive(g,300)
     end
@@ -886,6 +886,42 @@ do
 end
 print('PASS a clutch called to another staging point has no plan question on its way')
 
+-- A wave that stages again for its target keeps the wave question open about
+-- it. One that turns to another candidate, or goes as it moved twice, closes
+-- it at once, and so does a wave on its way that turns with it.
+do
+  local find=f.map.find_non_colliding_position
+  for _,way in ipairs{'stays','turns','goes'} do
+    reset{operation='ready'}
+    link.median_ms={operation=500}
+    outpost()
+    north()
+    local g,w={},{}
+    for i=1,2 do
+      g[i]=vanilla(5,0,3)
+      w[i]=gathered(g[i],0)
+      w[i].staging={x=160-60*i,y=0}
+      g[i].command.destination=w[i].staging
+      arrive(g[i],300+i)
+      assert(open('wave',w[i]),way..': the wave was not asked its target')
+    end
+    w[2].phase,w[2].arrival,w[2].staging='staging','staging',w[1].staging
+    base.book.defenses[4]=turret(40,'gun-turret',100,5)
+    if way=='turns' then f.map.find_non_colliding_position=function(_,p) return p.x<50 and p.y<-50 and {x=p.x,y=p.y} or nil end end
+    if way=='goes' then w[1].restaged=2 end
+    decide(360)
+    f.map.find_non_colliding_position=find
+    equal(w[1].phase,way=='goes' and 'dispatched' or 'staging',way..': the phase')
+    equal(w[1].target.card.id,way=='turns' and 60 or 50,way..': the target')
+    equal(open('wave',w[1])~=nil,way=='stays',way..': the question of the wave')
+    if way~='goes' then
+      equal(w[2].staging,w[1].staging,way..': the staging point of the wave on its way')
+      equal(open('wave',w[2])~=nil,way=='stays',way..': the question of the wave on its way')
+    end
+  end
+end
+print('PASS a wave that leaves its staging point for another target closes its question')
+
 -- A clutch that waited for a place before the pause began is not asked in it
 -- either, about its plan or its target: the place goes to another wave.
 do
@@ -909,7 +945,7 @@ do
       for i,size in ipairs{12,14,12} do
         g[i]=vanilla(5,0,size)
         w[i]=gathered(g[i],0)
-        w[i].staging={x=100+30*i,y=0}
+        w[i].staging={x=10+30*i,y=0}
         g[i].command.destination=w[i].staging
       end
       w[2].clutch=0
@@ -948,7 +984,7 @@ do
       for i,size in ipairs{12,14,12} do
         g[i]=vanilla(5,0,size)
         w[i]=gathered(g[i],0)
-        w[i].staging={x=100+30*i,y=0}
+        w[i].staging={x=10+30*i,y=0}
         g[i].command.destination=w[i].staging
       end
       arrive(g[1],300)
@@ -973,7 +1009,7 @@ do
   for i,size in ipairs{12,14,12} do
     g[i]=vanilla(5,0,size)
     w[i]=gathered(g[i],0)
-    w[i].staging={x=100+30*i,y=0}
+    w[i].staging={x=10+30*i,y=0}
     g[i].command.destination=w[i].staging
   end
   local mate=gathered(vanilla(5,0,3),10)
@@ -1469,7 +1505,7 @@ do
     for i,size in ipairs(sizes) do
       g[i]=vanilla(5,0,size)
       w[i]=gathered(g[i],0)
-      w[i].staging={x=100+30*i,y=0}
+      w[i].staging={x=10+30*i,y=0}
       g[i].command.destination=w[i].staging
     end
     return g,w
@@ -1620,7 +1656,7 @@ do
     for i=1,4 do
       groups[i]=vanilla(5,0,11+i)
       list[i]=gathered(groups[i],0)
-      list[i].staging={x=100+30*i,y=0}
+      list[i].staging={x=10+30*i,y=0}
       groups[i].command.destination=list[i].staging
     end
     if reversed then

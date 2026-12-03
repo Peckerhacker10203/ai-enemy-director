@@ -309,6 +309,149 @@ do
 end
 print('PASS a wave of more units than max_unit_group_size splits')
 
+-- A wave that learns at its staging point of a standing turret whose reach
+-- covers the point stages again by the same rule, without fighting, at most
+-- twice per target; then it goes (ruling N-3). Its hold is not renewed.
+do
+  local function staged(count)
+    reset()
+    book({card(38,200,0)},{gun(1,180,0)})
+    local g=vanilla(5,0,count or 3)
+    local wave=gathered(g,0)
+    arrive(g,100)
+    assert(wave.phase=='holding' and wave.staging.x==150)
+    return wave,g
+  end
+  -- The new staging point is the nearest to the goal 30 tiles from both guns.
+  local function moved(wave,g,x,what)
+    local c=g.command
+    assert(wave.phase=='staging' and wave.staging.x==x and c.type==defines.command.go_to_location
+      and c.distraction==defines.distraction.none,what..': the wave did not stage again')
+  end
+  local function learn(id,x) base.book.defenses[#base.book.defenses+1]=gun(id,x,10) end
+  local wave,g=staged()
+  learn(2,123)
+  waves.decide(160,rules())
+  assert(wave.phase=='holding','a turret that does not reach the staging point moved the wave')
+  base.book.defenses[2]=nil
+  learn(2,150)
+  base.book.defenses[2].destroyed=150
+  waves.decide(220,rules())
+  assert(wave.phase=='holding','a turret that fell moved the wave')
+  -- From its base's book, at the minute.
+  base.book.defenses[2].destroyed=nil
+  local before=#g.log
+  waves.decide(280,rules())
+  moved(wave,g,121,'book')
+  assert(#g.log==before+1,'staging again gave more than one order')
+  arrive(g,400)
+  assert(wave.phase=='holding' and wave.hold_deadline==3600 and g.command.type==defines.command.stop,'the wave does not hold again')
+  -- As its hold is renewed, in that completion.
+  learn(3,121)
+  complete(g,1000)
+  moved(wave,g,92,'completion')
+  arrive(g,1100)
+  assert(wave.phase=='holding')
+  -- The third time it goes with what it has.
+  learn(4,92)
+  complete(g,1700)
+  assert(wave.phase=='dispatched' and wave.dispatch_slots==3,'the wave staged a third time for its target')
+  -- What its own members see counts as well, as it arrives there.
+  wave,g=staged()
+  local tower=f.entity('ammo-turret','gun-turret',150,10,f.player)
+  tower.prototype={is_building=true,attack_parameters={range=18}}
+  waves.poll(150,{})
+  assert(#notes.of(wave).defenses>0,'the wave does not see the turret')
+  complete(g,700)
+  assert(wave.phase=='staging' and wave.staging.x<130,'a turret its members saw did not move the wave')
+  tower.valid=false
+  -- Another target counts anew.
+  wave,g=staged()
+  learn(2,150)
+  waves.decide(160,rules())
+  arrive(g,300)
+  learn(3,121)
+  waves.decide(360,rules())
+  base.book.cards={card(39,0,200)}
+  arrive(g,500)
+  assert(wave.target.card.id==39 and wave.staging.y==200)
+  arrive(g,700)
+  base.book.defenses[4]=gun(4,10,200)
+  waves.decide(780,rules())
+  assert(wave.phase=='staging' and wave.staging.y<200,'the wave did not stage again for its new target')
+  -- Past its deadline a wave goes; it does not move first.
+  wave,g=staged()
+  learn(2,150)
+  complete(g,3600)
+  assert(wave.phase=='dispatched','a wave at its deadline staged again')
+  -- No ground for another staging point: the wave goes.
+  wave,g=staged()
+  learn(2,150)
+  base.book.cards[2]=card(37,0,-200)
+  water=function(p) return dist(p,{x=150,y=0})>2 end
+  waves.decide(160,rules())
+  assert(wave.phase=='dispatched' and wave.target.card.id==38,'a wave without another staging point stays under fire')
+  -- Ground only at the next candidate: the wave goes there, with no claim on
+  -- its turns for the target it left.
+  wave,g=staged()
+  learn(2,150)
+  base.book.cards[2]=card(37,0,-200)
+  water=function(p) return (p.y>-40 or p.x>50) and dist(p,{x=150,y=0})>2 end
+  waves.decide(160,rules())
+  assert(wave.phase=='staging' and wave.target.card.id==37 and wave.staging.y==-200 and not wave.restaged,
+    'the wave did not turn to the target it can stage for')
+  -- A reserve moves as a reserve: it holds to its own deadline, then walks home.
+  wave,g=staged()
+  wave.reserve,wave.hold_from,wave.target_slots=true,2000,nil
+  orders.hold(wave,{})
+  learn(2,150)
+  waves.decide(2060,rules())
+  moved(wave,g,121,'reserve')
+  arrive(g,2200)
+  assert(wave.phase=='holding' and wave.reserve and not wave.target_slots and wave.hold_from==2000 and wave.hold_deadline==5600,
+    'the reserve lost its hold')
+  learn(3,121)
+  waves.decide(2280,rules())
+  arrive(g,2400)
+  learn(4,92)
+  waves.decide(2460,rules())
+  assert(wave.phase=='home','the reserve did not go home')
+  -- A wave on its way to the point comes to the new one, and the two merge.
+  local lg
+  wave,g=staged()
+  lg=vanilla(5,0,2)
+  local late=gathered(lg,150)
+  assert(late.staging.x==150 and late.phase=='staging')
+  learn(2,150)
+  waves.decide(160,rules())
+  moved(wave,g,121,'first')
+  assert(late.staging.x==121 and late.phase=='staging' and lg.command.destination.x==121
+    and lg.command.distraction==defines.distraction.by_damage,'the wave on its way was not sent to the new point')
+  arrive(g,300)
+  arrive(lg,400)
+  assert(late.phase=='merged' and wave.slots==5 and wave.phase=='holding','the two did not merge at the new point')
+  -- One on its way to another point keeps it, and a reserve on its way back
+  -- comes without fighting.
+  local from={x=160,y=0}
+  wave,g=staged()
+  lg=vanilla(5,0,2)
+  late=gathered(lg,150)
+  late.staging=from
+  local orders_before=#lg.log
+  learn(2,150)
+  waves.decide(160,rules())
+  assert(late.staging==from and #lg.log==orders_before,'a wave on its way to another point was sent elsewhere')
+  wave,g=staged()
+  lg=vanilla(5,0,2)
+  late=gathered(lg,150)
+  late.phase,late.arrival='regrouping','reserve'
+  learn(2,150)
+  waves.decide(160,rules())
+  assert(late.staging.x==121 and late.phase=='regrouping' and late.arrival=='reserve'
+    and lg.command.distraction==defines.distraction.none,'the reserve on its way back fights on the way to the new point')
+end
+print('PASS a wave under a turret it learned of stages again, at most twice, then goes')
+
 -- Regroup: half the dispatch slots lost within 1,200 ticks of the first
 -- casualty sends the wave back to its staging point without fighting; it
 -- holds there as a reserve and, with nobody holding there by its deadline,

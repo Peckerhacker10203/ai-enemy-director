@@ -861,6 +861,46 @@ do
 end
 print('PASS a clutch at its staging point holds in the pause whatever its card')
 
+-- A turret over its staging point moves a clutch in the pause twice as it
+-- moves any wave (ruling N-3); after that the clutch stays until the pause ends.
+for _,called in ipairs{false,true} do
+  reset()
+  gathered(vanilla(5,0,5),0)
+  local due=storage.fed_brood.assault_jobs[home.unit_number].due
+  local ready
+  for tick=60,due+60,60 do
+    minute(tick)
+    if not ready and clutch_waves()[1] then ready=tick end
+  end
+  local clutch=clutch_waves()[1]
+  storage.fed_director.grace_until=ready+5000
+  arrive(clutch.group,ready+60)
+  for i=1,3 do
+    assert(clutch.phase=='holding')
+    local from=clutch.staging.x
+    base.book.defenses[#base.book.defenses+1]=gun(10+i,from,10)
+    minute(ready+i*240)
+    if i<3 then
+      assert(clutch.phase=='staging' and clutch.staging.x<from,'the paused clutch did not stage again')
+      arrive(clutch.group,ready+i*240+120)
+    end
+  end
+  assert(clutch.phase=='holding','the clutch under a turret went alone in the pause')
+  -- Called to another wave's staging point it counts anew.
+  if called then
+    base.book.cards={card(61,0,200)}
+    gathered(vanilla(5,0,3),ready+960)
+    assert(clutch.phase=='staging' and clutch.staging.y==200 and not clutch.restaged,'the called clutch keeps its count')
+    goto next
+  end
+  complete(clutch.group,ready+1200)
+  assert(clutch.phase=='holding' and clutch.group.command.type==defines.command.stop,'the paused clutch did not renew its hold')
+  minute(ready+5040)
+  assert(clutch.phase=='dispatched','the clutch did not go once the pause ended')
+  ::next::
+end
+print('PASS a clutch under a turret in the pause moves twice, then stays')
+
 -- A wave that carries units of a clutch is funded, so its hits start the
 -- budget's rest (control_spec): the clutch itself, the larger wave that takes it
 -- in, and both halves of one that splits. Its buyer is not.
