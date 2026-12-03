@@ -36,14 +36,6 @@ local function state(tick)
   return s
 end
 
--- The hatch-spot cursors of the nests, by unit number. A 0.20 brood counted
--- spots in one number for every nest; a nest starts its own cursor at its
--- area's first spot, and an older save has none.
-local function cursors(s)
-  if type(s.spots)~="table" then s.spots={} end
-  return s.spots
-end
-
 -- The branches of the 0.20 brood, retired with their research and clutches.
 local retired={"ranged","runner","armored","siege","siege-ii"}
 
@@ -57,7 +49,6 @@ function brood.migrate()
   local s=storage.fed_brood
   if not s then return end
   s.scout_jobs,s.assault_jobs,s.lost=s.scout_jobs or {},s.assault_jobs or {},s.lost or 0
-  cursors(s)
   for _,job in pairs(s.assault_jobs) do
     if not job.prices then
       job.prices={}
@@ -546,7 +537,7 @@ end
 -- cycle is blocked, and a blocked hatchery keeps its clutch until the clutch
 -- expires.
 local function hatch_position(s,surface,name,nest,area)
-  local cursor=cursors(s)[nest.unit_number]
+  local cursor=s.spots[nest.unit_number]
   if not cursor then
     cursor={nest=nest,at=0}
     s.spots[nest.unit_number]=cursor
@@ -558,10 +549,13 @@ local function hatch_position(s,surface,name,nest,area)
   end
 end
 
--- A nest that stands no more takes its cursor with it, so the store holds
--- the living nests' cursors only.
-local function drop_dead_cursors(s)
-  for id,cursor in pairs(cursors(s)) do
+-- The hatch-spot cursors, by nest unit number. A 0.20 brood counted spots in
+-- one number for every nest, and an older save has none: a nest starts its
+-- own cursor at its area's first spot. A nest that stands no more takes its
+-- cursor with it, so the store holds the living nests' cursors only.
+local function tidy_cursors(s)
+  if type(s.spots)~="table" then s.spots={} end
+  for id,cursor in pairs(s.spots) do
     if not cursor.nest.valid then s.spots[id]=nil end
   end
 end
@@ -653,7 +647,7 @@ function brood.update(tick,rules,nursery)
   end
   s=state(tick)
   s.assault_jobs=s.assault_jobs or {}
-  drop_dead_cursors(s)
+  tidy_cursors(s)
   hatch_all(s,s.scout_jobs,tick,rules,fair)
   hatch_all(s,s.assault_jobs,tick,rules,fair)
   brood.ensure_scouts(tick,rules,nursery)
@@ -684,6 +678,7 @@ function brood.status(base,sector,tick,compact)
     if s.unlocked and s.unlocked[branch] then unlocked[#unlocked+1]=branch end
   end
   return {research=s.research or 0,active=s.active or "none",maneuver=s.maneuver or "none",unlocked=unlocked,queued=queued,
+    -- scout_stock reads the stock and jobs a brood not yet born lacks (unborn).
     scouts=scout_stock(storage.fed_brood or unborn),
     born=s.born or 0,stock=s.stock_size or 0,spent=s.spent or 0,research_spent=s.research_spent or 0,
     failed=s.failed or 0,lost=s.lost or 0,retired=s.retired or 0,samples=e.samples,fronts=e.fronts,successes=e.successes,

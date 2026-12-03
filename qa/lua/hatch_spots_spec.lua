@@ -210,12 +210,11 @@ for _,old in ipairs{{label="a 0.20 counter",spots=9},{label="no field",spots=fal
   storage.fed_brood={research=4,research_tick=0,unlocked={},scout_jobs={},assault_jobs={},stock={},stock_size=0,
     local_count={},born=9,spots=old.spots or nil,spent=0,research_spent=0,failed=0,lost=0}
   brood.migrate()
-  equal(type(storage.fed_brood.spots),"table",old.label..": migrated to cursors")
-  equal(size(storage.fed_brood.spots),0,old.label..": no cursor yet")
   local a=nest(0,2,1,3.11)
   assert(brood.ensure_scouts(0,rules,a),old.label..": the scout clutch starts")
   brood.update(600,rules,a)
   equal(#births,2,old.label..": hatched")
+  equal(size(storage.fed_brood.spots),1,old.label..": the update made the store, with the nest's cursor only")
   assert(storage.fed_brood.spots[a.unit_number],old.label..": the nest has a cursor")
   -- Without a migration the update reads the old shapes just the same.
   reset()
