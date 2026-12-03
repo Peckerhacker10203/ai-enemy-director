@@ -62,6 +62,7 @@
 local notes=require('campaign.wave_notes')
 local exposure=require('field.walk_exposure')
 local units=require('campaign.brood_units')
+local roster=require('campaign.wave_roster')
 local intel=require('field.intelligence')
 local bases=require('field.bases')
 local ordered=require('field.ordered')
@@ -108,10 +109,9 @@ end
 
 -- The commanded wave that tracks the unit, or nil.
 local function wave_of(unit)
-  local s=storage.fed_waves
-  local commandable=s and unit.valid and unit.type=='unit' and unit.commandable
+  local commandable=unit.valid and unit.type=='unit' and unit.commandable
   local group=commandable and commandable.parent_group
-  local wave=group and group.valid and s.records[group.unique_id]
+  local wave=group and group.valid and roster.wave(group.unique_id)
   return wave and wave.members[unit.unit_number] and wave or nil
 end
 

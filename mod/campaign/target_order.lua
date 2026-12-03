@@ -22,8 +22,8 @@
 --   a smaller cover (decision 40). It is ordered by time to kill, the focus
 --   order below; the list itself comes most covered samples first, ties to
 --   the higher protection value, then the lower unit number.
--- * Wave damage (point 4). Each member deals its prototype's attack per
---   cooldown: the damage of its attack's instant effects and projectiles
+-- * Wave damage (point 4). Each member, a chain's support group included
+--   (wave_roster), deals its prototype's attack per cooldown: the damage of its attack's instant effects and projectiles
 --   times the damage modifier. A spitter of fed-roles (units.role ranged)
 --   spits a stream, whose damage the runtime does not expose: its damage is
 --   its damage modifier as acid, as the role table defines it. A unit of
@@ -117,6 +117,7 @@ local deadlines=require('field.deadlines')
 local breach=require('field.breach')
 local weapons=require('compat.weapons')
 local units=require('campaign.brood_units')
+local roster=require('campaign.wave_roster')
 local staging=require('campaign.wave_staging')
 local targets=require('campaign.wave_targets')
 local order={sample=4,objective_area=8,attack_radius=16,replan_ticks=120,high=0.6,medium=0.3,weak_corridors=4,
@@ -149,12 +150,10 @@ end
 -- number): the unit a staging point must have room for.
 function order.largest(wave)
   local best,area
-  for _,unit in ipairs(wave.group.members) do
-    if unit.valid and wave.members[unit.unit_number] then
-      local box=unit.prototype.collision_box
-      local a=(box.right_bottom.x-box.left_top.x)*(box.right_bottom.y-box.left_top.y)
-      if not best or a>area or (a==area and unit.unit_number<best.unit_number) then best,area=unit,a end
-    end
+  for _,unit in ipairs(roster.units(wave)) do
+    local box=unit.prototype.collision_box
+    local a=(box.right_bottom.x-box.left_top.x)*(box.right_bottom.y-box.left_top.y)
+    if not best or a>area then best,area=unit,a end
   end
   return best and best.name
 end
@@ -381,16 +380,6 @@ local function rate(held,field,class)
   return row and row.rate
 end
 
--- The wave's tracked members, by unit number.
-local function tracked(wave)
-  local list={}
-  for _,unit in ipairs(wave.group.members) do
-    if unit.valid and wave.members[unit.unit_number] then list[#list+1]=unit end
-  end
-  table.sort(list,function(a,b) return a.unit_number<b.unit_number end)
-  return list
-end
-
 -- The turret's health as seen: the entity's while a member sees it, else
 -- its prototype's maximum.
 local function health(t,proto,members)
@@ -493,7 +482,7 @@ function order.estimate(s,wave,corridor,set,tick,unfocused)
   local base=bases.get(s,wave.base)
   local book,own=base and base.book or {},wave.notes or {}
   local seen=order.seen(s,wave)
-  local members=tracked(wave)
+  local members=roster.units(wave)
   local protection=corridor.protection or {}
   local attacks_of=attacks(members)
   local ttk,killable={},true
@@ -700,7 +689,7 @@ end
 -- the ticks. Returns the turret's class and the rate.
 function order.repair(wave,entity,before,ticks)
   local proto=entity.prototype
-  local rate=dps_of(attacks(tracked(wave)),proto)+(entity.health-before)*60/ticks
+  local rate=dps_of(attacks(roster.units(wave)),proto)+(entity.health-before)*60/ticks
   return weapons.profile(proto,entity.name,entity.type).class,rate
 end
 
