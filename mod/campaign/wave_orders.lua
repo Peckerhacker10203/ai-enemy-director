@@ -225,16 +225,17 @@ local function past_staging(wave,corridor)
 end
 
 -- A re-plan (5.2.14 point 6) of a wave on an attack plan, whatever its
--- kind: its own corridor worked out again as it counts the turrets now.
--- Returns the focus steps that replace its plan from the given step on, or
--- nil when no standing turret joined the corridor's set: then the plan
--- stands. In place of the compound dispatch (a direct strike, or a breach
--- without a set) the wave first walks to the corridor's staging point
--- unless that lies behind it.
+-- kind: it takes its own corridor worked out again as it counts the turrets
+-- now. Returns the focus steps that replace its plan from the given step
+-- on, or nil when no standing turret joined the corridor's set: then the
+-- plan stands. In place of the compound dispatch (a direct strike, or a
+-- breach without a set) the wave first walks to the corridor's staging
+-- point unless that lies behind it.
 function orders.replan(s,wave,step,tick)
   local known={}
   for _,t in ipairs(wave.corridor.set) do known[t.id]=true end
   local corridor=order.refresh(s,wave,wave.corridor,tick)
+  wave.corridor=corridor
   local steps,joined={},false
   if step.type=='compound' and not past_staging(wave,corridor) then steps[1]=to_staging(corridor) end
   for _,focus in ipairs(orders.focus_steps(s,wave,corridor,tick)) do

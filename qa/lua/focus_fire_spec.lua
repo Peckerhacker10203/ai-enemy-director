@@ -396,7 +396,7 @@ do
   arrive(g,300)
   complete(g,3600)
   arrive(g,3700)
-  local corridor,staging_x=wave.corridor,wave.corridor.staging.x
+  local corridor=wave.corridor
   sightings[wave.id]={turret(40,'light-turret',196,-14,240)}
   local before=#g.log
   waves.poll(3715,{})
@@ -405,7 +405,8 @@ do
     if wave.steps[i].type=='attack' then focus[#focus+1]=wave.steps[i].target_id end
   end
   assert(table.concat(focus,',')=='30,40,20,10','the re-plan focus is '..table.concat(focus,','))
-  assert(wave.corridor==corridor and corridor.staging.x==staging_x,'the suppressing wave changed its corridor')
+  assert(wave.corridor.kind==corridor.kind and wave.corridor.path==corridor.path and #wave.corridor.set==4,
+    'the suppressing wave changed its corridor')
   assert(#g.log==before and g.command.target==live[30],'the re-plan gave the running attack again')
   sightings[wave.id]={turret(41,'light-turret',196,14,240)}
   waves.poll(3730,{})
@@ -508,6 +509,27 @@ do
     'the holding wave did not re-plan its strike: '..ahead(wave))
 end
 print('PASS a newly seen turret turns a direct strike into focus fire')
+
+-- The two halves of a split and the plan cache start from one corridor; a
+-- re-plan changes only the corridor of the wave that saw the turret.
+do
+  local _,wave=open_outpost(160)
+  local second
+  for _,id in ipairs(require('field.ordered').keys(waves.state().records)) do
+    if id~=wave.id then second=waves.state().records[id] end
+  end
+  local cached=wave.planned.corridors[1]
+  assert(second and second.corridor==wave.corridor and cached==wave.corridor,'the halves do not start from the planned corridor')
+  local estimate=cached.estimate
+  sightings[wave.id]={turret(40,'light-turret',205,10,240)}
+  waves.poll(400,{})
+  assert(#wave.corridor.set==1 and wave.corridor.staging.x==cached.staging.x
+    and wave.corridor.cost==wave.corridor.estimate.time_under_fire,'the wave did not re-plan on its corridor')
+  assert(#cached.set==0 and cached.estimate==estimate,'the re-plan rewrote the planned corridor')
+  assert(#second.corridor.set==0 and second.corridor.estimate==estimate and ahead(second)=='stop; compound',
+    'the re-plan rewrote the other half\'s corridor')
+end
+print('PASS a re-plan leaves the plan cache and the other half of a split as they are')
 
 -- Only a standing turret new to the corridor's set re-plans. A turret the
 -- plan already counts, first seen by the wave's own eyes, leaves the focus

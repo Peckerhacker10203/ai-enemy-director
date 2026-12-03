@@ -662,19 +662,22 @@ function order.corridors(s,wave,tick)
 end
 
 
--- Point 6: the wave's own corridor worked out again for the turrets it
--- counts as standing now: protection values against that corridor alone,
--- its suppression set and estimate. A wave that suppresses keeps its
--- corridor; only what it must kill on it changes. Returns the corridor.
+-- Point 6: the corridor worked out again for the turrets the wave counts
+-- as standing now: protection values against that corridor alone, its
+-- suppression set and estimate. Returns a new corridor on the same way; the
+-- given one, which the plan cache and the other half of a split may share,
+-- stays as it is.
 function order.refresh(s,wave,corridor,tick)
   local base=bases.get(s,wave.base)
   local seen=order.seen(s,wave)
-  corridor.protection=order.protection(seen,base and current(base.book,tick) or {},{corridor},
+  local fresh={}
+  for k,v in pairs(corridor) do fresh[k]=v end
+  fresh.protection=order.protection(seen,base and current(base.book,tick) or {},{corridor},
     corridor.objective or (wave.target and wave.target.card))
-  corridor.set=order.suppression_set(seen,corridor)
-  corridor.estimate=order.estimate(s,wave,corridor,corridor.set,tick)
-  corridor.cost=corridor.estimate.time_under_fire
-  return corridor
+  fresh.set=order.suppression_set(seen,fresh)
+  fresh.estimate=order.estimate(s,wave,fresh,fresh.set,tick)
+  fresh.cost=fresh.estimate.time_under_fire
+  return fresh
 end
 
 -- The repair a focused turret shows (5.2.14 repair abort): the wave's
@@ -702,8 +705,7 @@ function order.peripheral(s,wave,tick)
     if not (own and t.card.id==own.id) then
       tried=tried+1
       if tried>PERIPHERAL then break end
-      local c={kind='peripheral',staging=from,path={from,from,point(t.goal)},objective=t.card}
-      order.refresh(s,wave,c,tick)
+      local c=order.refresh(s,wave,{kind='peripheral',staging=from,path={from,from,point(t.goal)},objective=t.card},tick)
       if not trail.in_reach(seen,t.goal) then return {target=t,corridor=c} end
       if not beaten and c.estimate.band~='low' then beaten={target=t,corridor=c} end
     end
