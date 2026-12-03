@@ -381,6 +381,81 @@ do
 end
 print("PASS a cut detour leg does not count, and each shore is judged anew")
 
+-- A leg the scout cannot walk is not offered again on the trip: from the same
+-- spot it takes the next way, and the trail ends at the water once none is left.
+-- A leg across land counts as well as a detour.
+do
+  -- The walk fails twice, is given up and the scout stands where it was.
+  local function fail(op,u,tick)
+    op.field_notes.stop=point(u.position.x,u.position.y)
+    step(op,u,tick,true)
+    op.field_notes.stop=nil
+  end
+  -- Islands at 60, 90 and -90 degrees; the far bank reads higher.
+  scene(nil,function(p) return p.x<=99.5 and math.max(0,p.x) or 50 end)
+  local op,u=leave()
+  reach(op,u,1)
+  reach(op,u,2)
+  wet=function(p)
+    if dist(p,point(99))<=20^2 or p.x<=80 and p.y^2<100 then return false end
+    local a=math.floor(math.deg(math.atan2(p.y+.5,p.x+.5-99))/30+.5)*30
+    return not ({[60]=true,[90]=true,[-90]=true})[a]
+  end
+  solid=wet
+  reach(op,u,3)
+  local taken={walk(op,u)}
+  for i=1,2 do
+    fail(op,u,3+i)
+    taken[i+1]=walk(op,u)
+  end
+  equal(table.concat(taken,' '),'32@270 32@60 32@90',"the detours after each failed one")
+  fail(op,u,6)
+  equal(op.field_notes.trail.ended,'water',"the end once every detour failed")
+  equal(#op.field_notes.trail.failed,3,"failed legs the trip remembers")
+  -- Over land: the best reading first, then the next one, then a turn.
+  scene(nil,function(p) return math.max(0,p.x+p.y/100) end)
+  op,u=leave()
+  reach(op,u,1)
+  equal(walk(op,u),'32@0',"the leg over land")
+  fail(op,u,2)
+  equal(walk(op,u),'32@30',"the leg after it failed")
+  fail(op,u,3)
+  equal(walk(op,u),'32@330',"the leg after two failed")
+  -- One walked to its end is none, and one that ends 8 tiles off is another.
+  reach(op,u,4)
+  equal(#op.field_notes.trail.failed,2,"failed legs after one that was walked")
+  scene(nil,function() return 100 end)
+  op,u=leave()
+  local t=op.field_notes.trail
+  for _,row in ipairs{{8,'32@330'},{8.1,'32@0'}} do
+    t.failed={point(u.position.x+32+row[1])}
+    t.flat=0
+    local p=trail.plan_leg(op.field_notes,u)
+    op.destination=p
+    equal(walk(op,u),row[2],"the leg with a failed end "..row[1].." tiles on")
+    t.out,t.heading,t.mean=1,0,point(1)
+  end
+  -- Nor is a leg toward a filed gap.
+  scene()
+  bases.book(s,n).weak_points={{id='131,0',position=point(131),span=30,seen=0}}
+  op,u=leave()
+  assert(walk(op,u)=='32@0' and op.field_notes.trail.revisit,"The trail does not head for the gap")
+  fail(op,u,1)
+  assert(op.field_notes.trail.revisit and walk(op,u)=='32@330',"The leg to the gap was walked again")
+  -- A leg only a heard-of turret blocks is not walked again either.
+  scene(function(p) return p.x>=110 end)
+  local book=bases.book(s,n)
+  for i,y in ipairs{46,-46} do
+    book.defenses[i]={id=900+i,name='gun-turret',type='ammo-turret',position=point(90,y),reach=18,seen=0}
+  end
+  op,u=leave()
+  for i=1,3 do reach(op,u,i) end
+  local first=op.destination
+  fail(op,u,4)
+  assert(op.field_notes.stage~='out' or dist(op.destination,first)>8^2,"The scout went to see again where it could not walk")
+end
+print("PASS a leg the scout cannot walk is not offered again on the trip")
+
 -- Shallow water is ground, and what is solid without water is no shore.
 do
   scene(function(p) return p.x>=110 end,function(p) return math.max(0,math.min(p.x,99)) end)

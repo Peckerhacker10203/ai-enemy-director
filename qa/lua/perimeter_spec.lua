@@ -299,6 +299,17 @@ do
 end
 print("PASS a card seen before the scout reaches the gap is tied to the gap at delivery")
 
+-- A look walk that was given up still was the look: the probe ends with what the
+-- scout saw from where it stands, and no leg of the trail has failed.
+do
+  local s,u,op=gap_scene()
+  op.field_notes.stop=point(u.position.x,u.position.y)
+  step(s,op,u,209,true)
+  local t=op.field_notes.trail
+  assert(t.perimeter.looked and t.ended=="weak_point" and not t.failed,"A look walk that was given up did not end the probe")
+end
+print("PASS a look walk that was given up ends the probe")
+
 -- Seen from the gap: a pole on the scout's own side of the line and a pole
 -- beyond it whose straight way from the gap passes within a turret's reach +
 -- 8 stay untied; the assembler behind the gap is tied.

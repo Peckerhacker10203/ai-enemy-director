@@ -29,6 +29,8 @@ local turns={0,-30,30,-60,60,-90,90}
 -- heading, for at most four legs of the trip. The ends 30 degrees beside a leg
 -- of 32 tiles lie 16 tiles beside its end.
 local shore_turns,max_shores,shore_width={60,90,120},4,16
+-- Legs that end within 8 tiles of each other lead to the same place.
+local same_end=8
 local scout_speed=0.30 -- movement speed of every fed-scout-biter tier (roles.lua)
 local reserve,return_slack,return_margin=600,1.25,300
 -- A clear look walk through a filed gap that the budget would end gets more
@@ -91,6 +93,15 @@ end
 local function probe(unit,heading,length)
   local p=toward(unit.position,heading,length)
   if ground(unit,p) then return p,unit.surface.get_pollution(p) end
+end
+
+-- The scout could not walk a leg to there on this trip: across water its end is
+-- an island, and from the same spot it would be chosen again.
+local function failed(t,p)
+  for _,q in ipairs(t.failed or {}) do
+    if dist2(p,q)<=same_end^2 then return true end
+  end
+  return false
 end
 
 -- The mean outbound heading: the direction of the sum of the legs' headings.
@@ -279,7 +290,7 @@ end
 local function toward_gap(t,unit,w,length,allowed,retreat)
   local d2=dist2(unit.position,w.position)
   return turned(t,unit,bearing(unit.position,w.position),math.min(length,math.sqrt(d2)),function(h,p)
-    return allowed(h) and dist2(p,w.position)<d2
+    return allowed(h,p) and dist2(p,w.position)<d2
   end,retreat)
 end
 
@@ -491,7 +502,7 @@ local function hearsay_leg(t,unit,heading,length)
   local to=toward(here,heading,length)
   if not clear({turrets=seen,margin=t.margin},here,to) then return end
   local p=trail.stand_off(t,here,to)
-  if dist2(here,p)>=step^2 and ground(unit,p) then return p end
+  if dist2(here,p)>=step^2 and ground(unit,p) and not failed(t,p) then return p end
 end
 
 -- The leg along the heading and the ones 30 degrees beside it end in water.
@@ -515,7 +526,7 @@ local function shore_leg(t,unit,length)
     for _,turn in ipairs(shore_turns) do
       local heading=(course(t)+side*turn)%360
       local p,value=probe(unit,heading,length)
-      if p then
+      if p and not failed(t,p) then
         table.insert(legs[side],{position=p,heading=heading})
         if not best or value>reading then best,reading=side,value end
       end
@@ -553,13 +564,14 @@ end
 -- follows the pollution from where it stands. Without a gain, where the leg
 -- would end in water, the trail follows the shore: a detour leg is judged by
 -- no gain and leaves the heading as it is, so the trail goes on as before once
--- land leads on. At its end the third result is the water ahead.
+-- land leads on. A leg the scout could not walk is not offered again on the
+-- trip. At its end the third result is the water ahead.
 function trail.plan_leg(notes,unit,length)
   length=length or leg
   local t=notes.trail
   if t.out>=max_legs then return nil,'budget' end
   local mean=course(t)
-  local function ahead(heading) return gap(heading,mean)<=90 end
+  local function ahead(heading,p) return gap(heading,mean)<=90 and not failed(t,p) end
   local function depart(p,heading,flat)
     steer(t,heading)
     t.walk={kind='leg',flat=t.flat}
@@ -575,9 +587,9 @@ function trail.plan_leg(notes,unit,length)
   local best
   for _,angle in ipairs(probes) do
     local heading=(t.heading+angle)%360
-    if ahead(heading) then
+    if gap(heading,mean)<=90 then
       local p,reading=probe(unit,heading,length)
-      if p and (not best or reading>best.reading or reading==best.reading and math.abs(angle)<math.abs(best.angle)) then
+      if p and not failed(t,p) and (not best or reading>best.reading or reading==best.reading and math.abs(angle)<math.abs(best.angle)) then
         best={heading=heading,angle=angle,reading=reading}
       end
     end
@@ -1078,15 +1090,19 @@ end
 -- side joins the way back, and back where the probe began the scout's trail
 -- forgets the first side, so the return does not walk it again; the other
 -- side starts from where the scout stands. A walk that reached its point
--- leaves its station as the start of the next one. A walk cancelled by the
--- re-check counts for nothing.
+-- leaves its station as the start of the next one. A leg that was given up
+-- leaves its end among the failed ones, at most one per leg of the trip. A walk
+-- cancelled by the re-check counts for nothing.
 local function settle(t,arrived,position,reached)
   local walk,probe=t.walk,t.perimeter
   t.walk=nil
   if not walk then return end
   if probe then probe.at=reached and point(t.goal) or nil end
   if arrived then
-    if walk.kind=='look' then probe.looked=true
+    if walk.kind=='leg' and not reached then
+      t.failed=t.failed or {}
+      t.failed[#t.failed+1]=point(t.goal)
+    elseif walk.kind=='look' then probe.looked=true
     elseif walk.kind=='step' and not probe.switched then probe.path[#probe.path+1]=point(probe.at or position)
     elseif walk.kind=='back' then
       probe.back=walk.index
