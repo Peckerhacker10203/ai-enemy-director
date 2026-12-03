@@ -7,7 +7,7 @@
 --   wave.notes = {
 --     cards={card},               -- the scout's card shape (intelligence); a
 --                                 -- wave card names no origin nest
---     defenses={sighting},        -- {id, name, type, position, reach, seen, destroyed=tick|nil}
+--     defenses={sighting},        -- {id, name, type, position, reach, quality=name, seen, destroyed=tick|nil}
 --     sightings_changed=true|nil, -- defenses changed since the last delivery
 --     breaches={{position, tick, type}},
 --     deaths={[sector]={[damage_type]=slots}},  -- sector from contacts.sector

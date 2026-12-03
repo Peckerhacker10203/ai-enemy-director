@@ -124,3 +124,24 @@ do
     "An unguarded machine in artillery range should turn the scout home")
 end
 print("PASS an unguarded objective in artillery range turns the scout home")
+
+-- A sighting names the turret's quality: its health depends on it, as its
+-- reach does.
+do
+  local s,u,op=fixture()
+  local rare,plain=gun(60,10),gun(60,-10)
+  rare.quality={name="rare",range_multiplier=1.2}
+  u.position=point(48)
+  step(s,op,u,60,true)
+  local rows={}
+  for _,row in ipairs(op.field_notes.defenses) do rows[row.id]=row end
+  assert(rows[rare.unit_number].quality=="rare" and math.abs(rows[rare.unit_number].reach-21.6)<1e-9,
+    "A rare gun's sighting lost its quality")
+  assert(rows[plain.unit_number].quality==nil and rows[plain.unit_number].reach==18)
+  u.position=point(0)
+  assert(step(s,op,u,120,true).outcome=="success")
+  for _,row in ipairs(require("field.bases").book(s,n).defenses) do
+    assert(row.quality==rows[row.id].quality,"The base book lost a turret's quality")
+  end
+end
+print("PASS a defense sighting keeps the turret's quality")
