@@ -37,8 +37,8 @@ local function home(op,phase,label)
 end
 
 -- Knowledge on a distant front stays with the witnesses. A nearby nest can
--- receive its own direct observation. Otherwise only a surviving bearer
--- arriving home delivers it. Keys are limited to the known kinds of evidence.
+-- receive its own direct observation. Keys are limited to the known kinds of
+-- evidence.
 local function evidence(op,kind,tick,witness,position)
   local b=state(op)
   b.last_effect={kind=kind,seen=tick}
@@ -56,20 +56,6 @@ local function evidence(op,kind,tick,witness,position)
     trial.effects=trial.effects or {}
     trial.effects[kind]=true
     if trials.note then trials.note(trial.sector,trial.front,kind,tick) end
-  end
-end
-
-function battle.deliver_effects(op,tick)
-  local b,trial,nest=op.battle,op.trial,op.nest
-  if op.legacy_profile or not b or not trial or not b.field_effects or not observations.is_nest(nest) then return end
-  for kind,row in pairs(b.field_effects) do
-    local u=row.bearer
-    if not row.direct and tick>=row.seen and tick-row.seen<=1800 and u and u.valid and (u.health or 0)>0 and
-        u.force==nest.force and u.surface==nest.surface and distance(u.position,nest.position)<=8^2 then
-      trial.effects=trial.effects or {}
-      trial.effects[kind]=true
-      if trials.note then trials.note(trial.sector,trial.front,kind,tick) end
-    end
   end
 end
 
