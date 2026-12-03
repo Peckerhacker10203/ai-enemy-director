@@ -405,7 +405,7 @@ end
 print("PASS a gap filed on one side of the probe is looked through from the other side")
 
 -- R59: a budget that ends just when a clear look walk opens is extended once
--- by 1,800 ticks, on the budget and the mission deadline alike.
+-- by 900 ticks on Medium, on the budget and the mission deadline alike.
 local funnel=require("field.funnel")
 local function extensions()
   local row=funnel.status().by_kind.look_extensions
@@ -441,7 +441,7 @@ do
   local result=arrive(80,12)
   assert(near(result.position,w.position),"The spent budget turned the scout home instead of extending it for the look walk")
   equal(t.extended,clock.tick,"tick of the extension")
-  equal(op.deadline,before+1800,"deadline after the extension")
+  equal(op.deadline,before+900,"deadline after the extension")
   local total,trails=extensions()
   assert(total==1 and trails==1,"The extension was not counted for the trail")
   reach(s,op,u,clock.tick+1)

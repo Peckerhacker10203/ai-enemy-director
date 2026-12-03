@@ -31,9 +31,10 @@ local turns={0,-30,30,-60,60,-90,90}
 local shore_turns,max_shores,shore_width={60,90,120},4,16
 local scout_speed=0.30 -- movement speed of every fed-scout-biter tier (roles.lua)
 local reserve,return_slack,return_margin=600,1.25,300
--- Once per trip a clear look walk through a filed gap that the budget would
--- end gets 1,800 more ticks, on the budget and the mission deadline alike.
-local look_extension=1800
+-- A clear look walk through a filed gap that the budget would end gets more
+-- ticks, on the budget and the mission deadline alike: so many times per trip,
+-- so many ticks each (spec 5.7.5). Easy has no trails.
+local look_extensions={medium={times=1,ticks=900},hard={times=1,ticks=1800},nightmare={times=2,ticks=1800}}
 local turret_guard=64
 -- A new trail looks again through a filed gap within 45 degrees of its
 -- heading. It has looked once it stands within 14 tiles of the gap's middle,
@@ -999,9 +1000,10 @@ end
 -- line: at most 8 walks to a side, then back past its start to the other
 -- side. Nil when the probe is over; the reason says whether it found a weak
 -- point. With the budget spent the probe is over, unless a look walk is open
--- and the trip has not had its one extension yet: the reason is then
--- 'look_extension', and the trip notes record the tick it was granted.
-function trail.perimeter_step(notes,unit,tick,over)
+-- and the trip has had fewer than its extensions: the reason is then
+-- 'look_extension', and the trip notes record how many were granted and the
+-- tick of the last. A trip of a 0.20 save holds the tick of its only one.
+function trail.perimeter_step(notes,unit,tick,over,extensions)
   local t=notes.trail
   prune(t)
   local probe=t.perimeter
@@ -1019,11 +1021,12 @@ function trail.perimeter_step(notes,unit,tick,over)
   local result=#notes.weak_points>0 and 'weak_point' or 'perimeter'
   if probe.looked then return nil,over and 'budget' or result end
   local w=look_target(notes,t,unit,from)
-  if over and (not w or t.extended) then return nil,'budget' end
+  local granted=t.extensions or t.extended and 1 or 0
+  if over and (not w or granted>=extensions) then return nil,'budget' end
   if w then
     t.walk={kind='look'}
     if not over then return point(w.position),result end
-    t.extended=tick
+    t.extensions,t.extended=granted+1,tick
     return point(w.position),'look_extension'
   end
   return advance(t,probe,unit) or nil,result
@@ -1194,7 +1197,7 @@ function trail.step(s,op,unit,tick,arrived,rules)
   settle(t,arrived,unit.position,arrived and not notes.stop)
   t.legs[#t.legs+1]=point(unit.position)
   -- A spent budget turns the scout home, but a perimeter probe first checks
-  -- for the one look walk the trip may extend its budget for.
+  -- for a look walk the trip may extend its budget for.
   local over=spent(op,t,unit,tick)
   if #t.turrets==0 then t.perimeter=nil end
   if over and not t.perimeter then return trail.return_home(op,unit,'budget') end
@@ -1205,10 +1208,13 @@ function trail.step(s,op,unit,tick,arrived,rules)
     if ahead then t.water={position=ahead,seen=tick} end
   end
   t.reopened=nil
-  if not p and (t.perimeter or reason=='blocked') then p,reason=trail.perimeter_step(notes,unit,tick,over) end
+  local look=look_extensions[rules.difficulty]
+  if not p and (t.perimeter or reason=='blocked') then
+    p,reason=trail.perimeter_step(notes,unit,tick,over,look and look.times or 0)
+  end
   if not p then return trail.return_home(op,unit,reason) end
   if reason=='look_extension' then
-    op.deadline=op.deadline+look_extension
+    op.deadline=op.deadline+look.ticks
     funnel.count('look_extensions',1,op.spec.kind)
   end
   t.goal=p
