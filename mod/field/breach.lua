@@ -16,9 +16,10 @@
 --   (96 / 128 / 160 / 192 tiles by difficulty) that are on their way to or at
 --   a staging point or out at a target, at most 4 per entry, nearest first,
 --   each wave at most once per 1,800 ticks. Director clutches (they serve
---   their base's next wave) and regrouped reserves are not called. A called
---   wave learns only the breach point and the seen turrets the witness held
---   within 24 tiles of it.
+--   their base's next wave) and regrouped reserves are not called; a clutch
+--   that waits for a called wave goes with it (waves). A called wave learns
+--   only the breach point and the seen turrets the witness held within 24
+--   tiles of it.
 -- * Widen and push. One called wave per neighbouring seen turret attacks
 --   the area at that turret (radius 12, by_damage); a wave beyond the
 --   assigned turrets attacks the area at the breach (radius 12, by_damage)

@@ -357,16 +357,6 @@ local function go(wave,tick,rules,checked)
   launch(wave,tick,rules)
 end
 
--- The wave takes a breach order (5.2.6) in place of its own: a wave not
--- sent yet (on its way to or holding at its staging point, or just adopted)
--- leaves with it as its dispatch.
-local function to_breach(wave,order,tick,rules)
-  wave.march,wave.arrival,wave.phase=nil,nil,'breach'
-  wave.steps,wave.step=breach_steps(wave,order),1
-  if wave.sent then return leave(wave,tick) end
-  launch(wave,tick,rules)
-end
-
 -- The wave goes at its target's goal with what it has: an attack_area there.
 -- Only a wave without a base, which has no line to stage on, attacks so.
 local function attack(wave,target,tick)
@@ -426,19 +416,54 @@ local function own_staging(wave,target,tick)
   end
 end
 
+-- The base's hatched clutch that waits for a wave and may join this one.
+local function clutch_for(wave)
+  local clutch=cycle.clutch_wave(storage.fed_combat,wave.base)
+  return clutch and clutch.group.valid and joins(wave,clutch) and clutch or nil
+end
+
+-- True when the clutch's staging point is the wave's.
+local function shares_staging(clutch,wave)
+  return clutch.staging.x==wave.staging.x and clutch.staging.y==wave.staging.y
+end
+
 -- A Director clutch and its base's next wave meet whatever their sectors
 -- (5.2.11); the clutch joins the wave, never the other way round. A clutch
 -- walks to a staged wave of its base adopted in or after the tick it was
 -- bought (not its buyer). A wave that stages while its base's clutch waits
 -- keeps its own target and calls the clutch to its staging point.
 local function summon(wave,tick)
-  local clutch=cycle.clutch_wave(storage.fed_combat,wave.base)
-  if not (clutch and joins(wave,clutch)) then return end
-  if clutch.staging.x==wave.staging.x and clutch.staging.y==wave.staging.y then return end
+  local clutch=clutch_for(wave)
+  if not clutch or shares_staging(clutch,wave) then return end
   clutch.target,clutch.staging=wave.target,wave.staging
   clutch.phase,clutch.arrival='staging','staging'
   clutch.steps,clutch.step=orders.walk(clutch,wave.staging,'by_damage'),1
   waves.advance(clutch,tick)
+end
+
+-- The wave leaves its own order for a breach order.
+local function take_breach(wave,order)
+  wave.march,wave.arrival,wave.phase=nil,nil,'breach'
+  wave.steps,wave.step=breach_steps(wave,order),1
+end
+
+-- The wave takes a breach order (5.2.6) in place of its own: a wave not
+-- sent yet (on its way to or holding at its staging point, or just adopted)
+-- leaves with it as its dispatch. The base's clutch on its way to the
+-- wave's staging point, or waiting there, goes to the breach with it as its
+-- part, while the entry takes another wave: it serves the wave now and no
+-- longer waits for one.
+local function to_breach(wave,order,tick,rules)
+  local entry=breach.entry(wave.breach.entry)
+  local clutch=STAGED[wave.phase] and entry.waves<breach.waves_per_entry and clutch_for(wave)
+  if clutch and not shares_staging(clutch,wave) then clutch=nil end
+  if clutch then clutch.clutch,clutch.buyer=nil,nil end
+  take_breach(wave,order)
+  if wave.sent then leave(wave,tick) else launch(wave,tick,rules) end
+  if not clutch then return end
+  take_breach(clutch,breach.join(clutch,entry,tick))
+  clutch.dispatch_slots=clutch.slots
+  leave(clutch,tick)
 end
 
 -- The wave walks to the staging point of its target (5.2.5): the one a wave

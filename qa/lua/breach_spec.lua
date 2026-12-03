@@ -297,6 +297,52 @@ do
 end
 print('PASS clutches, reserves, waves going back or home are not called; a rebuilt breach calls nobody')
 
+-- T17 M7: a Director clutch on its way to, or waiting at, the staging point
+-- of a wave the breach takes goes to the breach with it, as that wave's part:
+-- it does not count as a clutch going alone, and the wave's dispatch starts
+-- the base's next cycle once. A clutch with another staging point, the
+-- clutch the wave itself bought, one whose wave left the staging point
+-- before, one whose group is gone, and one beyond the 4 waves of the entry
+-- stay as they are.
+do
+  local decisions=require('campaign.wave_decisions')
+  local composition,asked=decisions.composition,0
+  decisions.composition=function(...) asked=asked+1 return composition(...) end
+  local function scene(o)
+    reset()
+    asked=0
+    local witness=wave_at(0,0,3,nil)
+    local w=wave_at(-60,0,5,base.id,{phase='staging',staging={x=-40,y=0},tick=0})
+    w.sent=o.sent
+    if o.out then w.phase='dispatched' end
+    local clutch,g=wave_at(-190,0,4,base.id,{phase=o.phase or 'staging',staging=o.staging or {x=-40,y=0},tick=0})
+    clutch.clutch,clutch.buyer,clutch.target=0,o.buyer and w.id or 0,w.target
+    storage.fed_cycle={bases={[base.id]={wave=clutch.id}},bought=0,alone=0,ended={},outcomes={}}
+    local entry=kill(turret(5,0),0,witness.group.members[1])
+    entry.waves=o.waves or 0
+    if o.gone then g.valid=false end
+    waves.field(60,rules())
+    assert(w.phase=='breach' and w.breach.entry==entry.id,'the wave was not called')
+    return clutch,g,entry
+  end
+  for _,o in ipairs{{},{phase='holding'},{sent=true}} do
+    local clutch,g,entry=scene(o)
+    assert(clutch.phase=='breach' and clutch.breach and clutch.breach.entry==entry.id and clutch.sent and clutch.dispatch_slots==4,
+      'the clutch was left behind')
+    -- No turret is seen at the breach: the clutch pushes 32 tiles through it.
+    assert(entry.waves==2 and attack(g,16,'by_enemy',37,0),'the clutch has no breach order')
+    assert(clutch.clutch==nil and clutch.buyer==nil and storage.fed_cycle.alone==0,'the clutch went as a clutch alone')
+    assert(asked==(o.sent and 0 or 1),'the base started '..asked..' cycles')
+  end
+  for _,o in ipairs{{staging={x=-100,y=0}},{buyer=true},{out=true},{gone=true},{waves=3}} do
+    local clutch,_,entry=scene(o)
+    assert(clutch.phase=='staging' and not clutch.breach and clutch.clutch==0,'a clutch that does not wait for the wave went with it')
+    assert(entry.waves==(o.waves or 0)+1)
+  end
+  decisions.composition=composition
+end
+print('PASS a clutch waiting for a wave the breach takes goes there with it')
+
 -- Widen and push: one called wave per neighbouring seen turret, nearest the
 -- breach first, gets attack_area at it (radius 12, by_damage); a wave beyond
 -- them gets attack_area at the breach (12, by_damage) and waits. A wave
