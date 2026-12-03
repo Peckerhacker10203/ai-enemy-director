@@ -323,6 +323,9 @@ class ReplicaTest(unittest.TestCase):
             self.assertEqual(machine.lua.execute(ask)[0], 4)
         self.assertEqual(plain(host.g.storage), plain(guest.g.storage))
         self.assertFalse(guest.packets or guest.reads)
+        # A peer that joins after the report caps them alike.
+        late = Peer(False, host)
+        self.assertEqual(late.lua.execute("return require('campaign.wave_decisions').capacity('operation')"), 4)
 
     def test_phase_profiler_changes_no_peer(self):
         # The remote call runs on every peer; the flag is saved, so a peer that
@@ -352,18 +355,23 @@ class ReplicaTest(unittest.TestCase):
             state.pop("fed_work", None)
         self.assertEqual(states[0], states[1])
 
+    def machine(self, script, padding, setup=""):
+        # One machine of a scene; padding gives its VM another memory layout.
+        lua = LuaRuntime(unpack_returned_tuples=True)
+        g = lua.globals()
+        g.module_dir = (PROJECT / "mod").as_posix()
+        g.qa_dir = Path(__file__).parent.as_posix()
+        lua.execute(f"padding={{}} for i=1,{padding} do padding[i]={{tostring(i)}} end "
+                    f"script={{active_mods={{base='2.1.25'}}}} print=function() end {setup}")
+        lua.execute(Path(__file__).with_name(script).read_text(encoding="utf8"), name="@" + script)
+        return lua
+
     def test_scout_loop_state_matches_in_two_vms(self):
         # Separate VMs lay out memory and hash strings differently, so any
         # decision that depends on table iteration order makes the states differ.
-        scene = Path(__file__).with_name("scout_scene.lua").read_text(encoding="utf8")
         states = []
         for padding in (0, 5000):
-            lua = LuaRuntime(unpack_returned_tuples=True)
-            g = lua.globals()
-            g.module_dir = (PROJECT / "mod").as_posix()
-            g.qa_dir = Path(__file__).parent.as_posix()
-            lua.execute(f"padding={{}} for i=1,{padding} do padding[i]={{tostring(i)}} end")
-            lua.execute(scene)
+            g = self.machine("scout_scene.lua", padding).globals()
             combat = g.storage.fed_combat
             base = combat.bases[combat.nests[1].base]
             self.assertEqual(len(base.book.lost_routes), 2)
@@ -372,6 +380,34 @@ class ReplicaTest(unittest.TestCase):
             self.assertEqual(g.storage.fed_brood.stock_size, 3)
             states.append(g.snapshot())
         self.assertEqual(states[0], states[1])
+
+    def test_wave_state_matches_in_two_vms_and_after_every_load(self):
+        # The second machine runs the same game. The third loads the save again
+        # and again, twice each time, as a client that joins or a game that goes
+        # on from its save: nothing may live outside storage. Every checkpoint is
+        # the whole storage: waves, breaches, bank, brood, cycle, questions and
+        # the book of each base.
+        machines = [self.machine("wave_scene.lua", padding, f"function loads(tick) return {loads} end")
+                    for padding, loads in ((0, "0"), (5000, "0"), (5000, "tick%225==0 and 2 or 0"))]
+        reached = {key for key, value in machines[0].globals().reached.items() if value}
+        self.assertLessEqual({"staging", "holding", "merged", "dispatched", "chain", "split", "called", "regrouping", "home",
+                              "breach answered", "breach late", "plan answered", "plan late", "wave answered",
+                              "mix answered", "clutch wave", "pause", "commit", "trip probe", "probe home"}, reached)
+        runs = [list(m.globals().checkpoints.values()) for m in machines]
+        self.assertEqual(len(runs[0]), 24)
+        for name in ("fed_waves", "fed_breaches", "fed_director", "fed_brood", "fed_combat", "fed_cycle", "fed_questions"):
+            self.assertIn(f'"{name}"={{', runs[0][-1])
+        for other in runs[1:]:
+            for mine, theirs in zip(runs[0], other, strict=True):
+                # The states are long: name the tick, not the difference.
+                self.assertTrue(mine == theirs, "the machines differ at tick " + mine.split(" ", 1)[0])
+
+    def test_old_saves_migrate_alike_in_two_vms(self):
+        for spec in ("migration_011_spec.lua", "migration_020_spec.lua"):
+            with self.subTest(spec=spec):
+                states = [self.machine(spec, padding).execute(
+                    "return dofile(qa_dir..'/canonical.lua')(storage)") for padding in (0, 5000)]
+                self.assertTrue(states[0] == states[1], "the migrated saves differ")
 
 
 if __name__ == "__main__":
