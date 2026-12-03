@@ -335,6 +335,23 @@ do
   assert(#book.lost_routes==1 and book.lost_routes[1].heading==0,'the timed-out route was not recorded')
   assert(not book.overdue_scouts,'a living scout marked its cell overdue')
 end
+-- A trail already on its way home has ended: it keeps its reason.
+do
+  local w=world()
+  local scout=w.scout()
+  local offer=w.offer(200)
+  local id=missions.launch(w.s,assert(w.offered('trail',200,offer)),offer,200)
+  local op=w.s.missions[id]
+  scout.position=point(60)
+  op.field_notes.trail.legs={point(30)}
+  op.field_notes.hit=true
+  missions.update(w.s,225,offer)
+  equal(op.field_notes.stage,'back','stage after the first damage')
+  assert(missions.update(w.s,op.deadline,offer)[id] and op.overtime,'a trail out of time did not walk home')
+  equal(op.field_notes.trail.ended,'hit','end of a trail out of time on its way home')
+  equal(counted('trail_end_hit','trail'),1,'trail_end_hit')
+  equal(counted('trail_end_timeout','trail'),0,'trail_end_timeout of a trail that had ended')
+end
 print('PASS a living scout timed out away from home counts as recon_timeout')
 
 -- The member a trip chose stays its goal through every order home, also when

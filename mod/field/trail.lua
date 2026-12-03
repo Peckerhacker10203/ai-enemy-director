@@ -1270,14 +1270,16 @@ local function home_clear(t,unit,goal,home)
   return clear(t,unit.position,goal,inside(t,unit.position),home)
 end
 
--- A trail ends once: turned home for a reason of its own, out of time or with
--- its carrier lost on the way out. The funnel counts the ends (spec 5.9.5). A
--- line it probed to the end is a perimeter done, whether or not it found a weak
--- point, and a scan too full to judge a way from blocks it.
+-- A trail ends once, for its first reason: turned home for one of its own, out
+-- of time or with its carrier lost on the way out. The funnel counts the ends
+-- (spec 5.9.5). A line it probed to the end is a perimeter done, whether or not
+-- it found a weak point, and a scan too full to judge a way from blocks it.
 local ends={budget='budget',no_gain='no_gain',blocked='blocked',blind='blocked',perimeter='perimeter_done',weak_point='perimeter_done',
   objective='unguarded_target',hit='hit',water='water',lost='lost',timeout='timeout'}
 function trail.finish(op,reason)
-  op.field_notes.trail.ended=reason
+  local t=op.field_notes.trail
+  if t.ended then return end
+  t.ended=reason
   funnel.count('trail_end_'..ends[reason],1,op.spec.kind)
 end
 

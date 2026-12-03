@@ -520,7 +520,7 @@ function intel.record_loss(s,op,tick)
   local alive=unit.valid and op.group.valid and unit.commandable and unit.commandable.parent_group==op.group
   funnel.count(alive and "recon_timeout" or "recon_lost",1,v.kind)
   local t=op.field_notes and op.field_notes.trail
-  if t and not t.ended then trail.finish(op,alive and 'timeout' or 'lost') end
+  if t then trail.finish(op,alive and 'timeout' or 'lost') end
   local base=bases.get(s,op.base)
   local book=base and base.book
   if not book then return end
