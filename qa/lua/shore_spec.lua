@@ -66,7 +66,12 @@ local function building(kind,name,x,y,prototype)
   return e
 end
 local function gun(x,y) return building('ammo-turret','gun-turret',x,y,{is_building=true,attack_parameters={range=18}}) end
-local function plant(x,y) return building('assembling-machine','assembling-machine-1',x,y) end
+-- It makes ammunition, so it is worth the way home even when it stands alone.
+local function plant(x,y)
+  local e=building('assembling-machine','assembling-machine-1',x,y)
+  e.get_recipe=function() return {products={{type='item',name='firearm-magazine'}}} end
+  return e
+end
 local function sector(x,y) return string.format('nauvis/%d,%d',math.floor(x/32),math.floor(y/32)) end
 local function sectors(water)
   local list={}
@@ -79,7 +84,8 @@ local s
 -- A scout three tiles east of the nest leaves on a trail over land and water.
 local function scene(water,field)
   game={forces={enemy=enemy,player=player,neutral={}},tick=0}
-  prototypes=dofile('qa/lua/roles_fixture.lua').install{entity={['small-biter']={collision_mask={layers={player=true}}}}}
+  prototypes=dofile('qa/lua/roles_fixture.lua').install{entity={['small-biter']={collision_mask={layers={player=true}}}},
+    item={['firearm-magazine']={type='ammo'}}}
   defines={entity_status={working=1},command={attack=1,go_to_location=2}}
   settings={global={['fed-difficulty']={value='medium'},['fed-experience']={value=false}}}
   storage={}

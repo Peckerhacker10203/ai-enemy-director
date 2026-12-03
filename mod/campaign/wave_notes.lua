@@ -18,6 +18,8 @@
 --                                 -- wave, over the ticks they fired (notes.hit)
 --     water={[sector]={seen=tick}}|nil, -- as in the book, below
 --     firing={[turret id]={from, last, till}}|nil, -- the turrets firing on it now
+--     spot={id, position, found, company, single=tick, told}|nil, -- what it found
+--                                 -- where its target's card sent it (judge)
 --     scanned=tick}               -- the last scan (one scan per tick)
 --   book.defenses[i].destroyed = tick  -- a survivor saw the turret gone;
 --                                      -- a later sighting replaces the record
@@ -38,6 +40,9 @@
 --                                         -- approach witnesses saw cross water
 --                                         -- (bases.note_water), the 32 newest;
 --                                         -- composition reads it
+--   book.lures = {{position, seen}}       -- spots where a wave found only the
+--                                         -- single building it was sent to
+--                                         -- (bases.note_lure), the 16 newest
 --   book.deaths                           -- death_memory.lua
 -- Books are reached through bases.book (bases.get for a base id).
 local intel=require('field.intelligence')
@@ -148,6 +153,33 @@ local function confirm(own,book,unit,tick)
   own.missing=next(missing) and missing
 end
 
+-- The decoy lure (spec 5.7.6): a wave on its way from staging to its target's
+-- card judges the spot. It is a lure when the wave saw a building there, stood
+-- within half its sight of it, and saw no other objective and no turret within
+-- 24 tiles of it on the whole way. An objective on the spot itself is that
+-- building: a decoy may have been built again. A crowded scan proves nothing.
+local function judge(wave,own,unit,cards,defenses,tick)
+  local card=wave.phase=='dispatched' and wave.target and wave.target.card
+  if not card then return end
+  if not own.spot or own.spot.id~=card.id then
+    own.spot={id=card.id,position={x=card.position.x,y=card.position.y}}
+  end
+  local spot=own.spot
+  for _,e in ipairs(cards) do
+    if distance(e.position,spot.position)<=SPOT^2 then spot.found=true
+    elseif contacts.together(e.position,spot.position) then spot.company=true end
+  end
+  for _,d in ipairs(defenses) do spot.company=spot.company or contacts.together(d.position,spot.position) end
+  if spot.found and not defenses.crowded
+      and distance(unit.position,spot.position)<=(units.sight(unit)/2)^2 then spot.single=tick end
+end
+
+-- The wave's spot is a lure its base was not told of.
+local function lure(own)
+  local spot=own.spot
+  return spot and spot.single and not spot.company and not spot.told and spot or nil
+end
+
 -- One scan per poll visit from the observing member, within its own sight.
 -- A turret the notes hold inside that sight which a full scan no longer shows
 -- is marked destroyed. Returns the defense sightings new to the notes.
@@ -161,8 +193,10 @@ function notes.observe(s,wave,tick)
   local base=bases.get(s,wave.base)
   -- From staging on, the wave walks the approach to its target sector.
   local goal=wave.phase=='dispatched' and wave.target and wave.target.sector
-  local defenses=intel.wave_scan(own,unit,tick,base and base.anchor or wave.group.position,goal)
+  local defenses,cards=intel.wave_scan(own,unit,tick,base and base.anchor or wave.group.position,goal,
+    base and bases.lures(base.book,tick) or {})
   confirm(own,base and base.book,unit,tick)
+  judge(wave,own,unit,cards,defenses,tick)
   local seen,fresh={},{}
   for _,d in ipairs(defenses) do
     seen[d.id]=true
@@ -225,7 +259,7 @@ local function pending(own,book)
   for sector in pairs(own.water or {}) do
     if not (book.water and book.water[sector]) then return true end
   end
-  return own.sightings_changed or own.missing or #own.cards>0 or next(own.deaths)~=nil or #own.breaches>0
+  return own.sightings_changed or own.missing or lure(own) or #own.cards>0 or next(own.deaths)~=nil or #own.breaches>0
     or next(own.repair)~=nil or #fired(own)>0
 end
 
@@ -263,6 +297,11 @@ function notes.deliver(s,wave,tick)
     file_rate(book.fire,class,row.damage*60/row.ticks,row.tick)
     own.fire[class]=nil
   end
+  local spot=lure(own)
+  if spot then
+    bases.note_lure(book,spot.position,spot.single)
+    spot.told=true
+  end
   registry.witness(s,nest.unit_number,tick)
   own.cards,own.breaches,own.deaths,own.repair={},{},{},{}
   own.sightings_changed,own.missing,own.water=nil,nil,nil
@@ -287,12 +326,13 @@ end
 -- destroyed mark from either wave stands unless the kept sighting saw the
 -- turret standing after it. Deaths and fire are summed, breaches joined within
 -- the book's bounds, the newer water note per sector and repair rate per class
--- kept.
+-- kept. A lure its base was not told of goes along.
 function notes.absorb(s,into,from)
   local a,b=notes.of(into),notes.of(from)
   local function id(row) return row.id end
   local base=bases.get(s,into.base)
-  local cards=intel.rank_cards(bases.merge(a.cards,b.cards,math.huge,'seen',id),base and base.anchor or into.group.position)
+  local cards=intel.rank_cards(bases.merge(a.cards,b.cards,math.huge,'seen',id),base and base.anchor or into.group.position,
+    base and bases.lures(base.book,math.max(a.scanned or 0,b.scanned or 0)) or {})
   for _,id in ipairs(ordered.keys(b.missing)) do
     a.missing=a.missing or {}
     a.missing[id]=math.max(a.missing[id] or 0,b.missing[id])
@@ -317,6 +357,7 @@ function notes.absorb(s,into,from)
     local rep,old=b.repair[class],a.repair[class]
     if not old or old.tick<rep.tick then a.repair[class]=rep end
   end
+  a.spot=lure(b) or a.spot
   intel.file_water(a,b.water)
   for _,class in ipairs(ordered.keys(b.fire)) do
     a.fire=a.fire or {}

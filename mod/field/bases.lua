@@ -10,10 +10,11 @@ local contacts=require('field.contact_map')
 -- older, up to memory_ticks, still stands for what rarely moves: the direction
 -- of a wave, a turret to keep clear of, a gap in a line.
 local bases={anchor_radius=32,member_limit=16,cell_size=64,report_ticks=9600,memory_ticks=36000,
-  water_sectors=32}
+  water_sectors=32,lure_spots=16}
 local RADIUS,MEMBERS,CELL=bases.anchor_radius,bases.member_limit,bases.cell_size
 
 local function distance(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
+local function spot(row) return string.format('%.17g,%.17g',row.position.x,row.position.y) end
 local function cell_of(p) return math.floor(p.x/CELL),math.floor(p.y/CELL) end
 local function cell_key(surface,x,y) return surface..':'..x..':'..y end
 
@@ -239,6 +240,20 @@ function bases.merge(into,from,limit,date,identity)
   local result={}
   for i=1,math.min(limit,#rows) do result[i]=rows[i].row end
   return result
+end
+
+-- The spots where a wave found only the single building it was sent to (spec
+-- 5.7.6): book.lures={{position, seen}}, newest first, one row per spot and 16
+-- in all. Each is a lure for 36,000 ticks.
+function bases.note_lure(book,position,seen)
+  book.lures=bases.merge(book.lures,{{position={x=position.x,y=position.y},seen=seen}},bases.lure_spots,'seen',spot)
+end
+function bases.lures(book,tick)
+  local list={}
+  for _,row in ipairs(book.lures or {}) do
+    if tick-row.seen<=bases.memory_ticks then list[#list+1]=row end
+  end
+  return list
 end
 
 return bases

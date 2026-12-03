@@ -82,12 +82,13 @@ local function generated(surface,p)
   return not surface.is_chunk_generated or surface.is_chunk_generated(chunk(p))
 end
 
--- Order dated cards as seen from one point. The card a trip was sent for leads.
-local function ranked(cards,from,wanted)
+-- Order dated cards as seen from one point. The card a trip was sent for leads;
+-- those in the set of lured cards come last.
+local function ranked(cards,from,wanted,lured)
   local rows={}
   for _,card in ipairs(cards) do
     rows[#rows+1]={card=card,id=card.id,risk=card.risk,purpose_rank=card.purpose_rank or 0,
-      distance=dist(from,card.position)}
+      distance=dist(from,card.position),lure=lured and lured[card.id]}
   end
   table.sort(rows,function(a,b)
     if wanted and (a.id==wanted)~=(b.id==wanted) then return a.id==wanted end
@@ -98,13 +99,14 @@ local function ranked(cards,from,wanted)
   return result
 end
 
--- Dated cards in the order a trip keeps them, as seen from the point.
-function intel.rank_cards(cards,from) return ranked(cards,from) end
+-- Dated cards in the order a trip keeps them, as seen from the point, with the
+-- lures its base knows.
+function intel.rank_cards(cards,from,lures) return ranked(cards,from,nil,contacts.lured(cards,lures)) end
 
 -- Drop the lowest-ranked cards beyond the limit. The rest keep their order.
-local function keep_best(cards,from,limit)
+local function keep_best(cards,from,limit,lured)
   while #cards>limit do
-    local worst=ranked(cards,from)[#cards]
+    local worst=ranked(cards,from,nil,lured)[#cards]
     for i,card in ipairs(cards) do
       if card==worst then table.remove(cards,i) break end
     end
@@ -138,7 +140,7 @@ end
 -- One scan from the scout's own position. Each card keeps the defenses seen
 -- covering its objective in the same scan. Defenses are no cards: every seen
 -- weapon becomes a dated defense sighting of the turret scan. Entities stay
--- out of the notes.
+-- out of the notes. A scan too full to show every building is crowded.
 local function inspect(unit,tick,origin,wanted,observe_shift,outside_home)
   local sight=units.sight(unit)
   local seen=contacts.scout_contacts(unit,sight)
@@ -172,6 +174,7 @@ local function inspect(unit,tick,origin,wanted,observe_shift,outside_home)
     cards[#cards+1]=card
     entities[card.id]=e
   end
+  defenses.crowded=cover.saturated
   return ranked(cards,unit.position),entities,defenses,observe_shift and survey.shift_note(unit,seen,tick,wanted) or nil
 end
 
@@ -276,28 +279,45 @@ local function note_water(notes,unit,tick,cards,goal)
 end
 
 -- A scout keeps every distinct sighting of its trip, the goal of the trip
--- first, then the best. The newer sighting of an entity replaces the older.
-local function carry(notes,cards,defenses,home,wanted)
+-- first, then the best under the lures its base knows. The newer sighting of an
+-- entity replaces the older. Returns all of them, also those beyond the limit.
+local function carry(notes,cards,defenses,home,wanted,lures)
   local merged={}
   for _,card in ipairs(cards) do merged[#merged+1]=card end
   for _,card in ipairs(notes.cards) do
     if not get(cards,card.id) then merged[#merged+1]=card end
   end
   notes.cards={}
-  for i,card in ipairs(ranked(merged,home,wanted)) do
+  for i,card in ipairs(ranked(merged,home,wanted,contacts.lured(merged,lures))) do
     if i>trip_cards then break end
     notes.cards[i]=card
   end
   file_defenses(notes,defenses)
+  return merged
 end
 
--- Content alone turns a scout home: one unguarded worthwhile objective. A
+-- Content alone turns a scout home: an unguarded worthwhile objective. A
 -- blind scan cannot show that an objective is unguarded, and a turret the
 -- trip saw earlier still covers what lies in its reach.
-local function enough(cards,defenses,turrets)
-  if defenses.blind then return false end
-  for _,card in ipairs(cards) do
-    if card.guns==0 and card.purpose_rank>=3 and not (turrets and trail.in_reach(turrets,card.position)) then return true end
+local function worthwhile(cards,defenses,turrets)
+  local list={}
+  for _,card in ipairs(defenses.blind and {} or cards) do
+    if card.guns==0 and card.purpose_rank>=3 and not (turrets and trail.in_reach(turrets,card.position)) then list[#list+1]=card end
+  end
+  return list
+end
+
+-- In the first half of its legs a trail scout turns home only for one of them
+-- that is no decoy (spec 5.7.6): of rank 4 or more, or one of three objectives
+-- the trip saw within 24 tiles of it, itself included.
+local function no_decoy(list,seen)
+  for _,card in ipairs(list) do
+    if card.purpose_rank>=4 then return true end
+    local count=0
+    for _,other in ipairs(seen) do
+      if contacts.together(card.position,other.position) then count=count+1 end
+    end
+    if count>=3 then return true end
   end
   return false
 end
@@ -326,8 +346,9 @@ end
 -- anchor, and beside them the best 12 older ones up to memory_ticks, which
 -- still give a wave its direction (spec 5.2.3). An old card never takes a
 -- current one's place, so a fresh card always finds room.
-local function bound_cards(cards,from,tick)
-  local current,older={},{}
+local function bound_cards(book,from,tick)
+  local cards,current,older=book.cards,{},{}
+  local lured=contacts.lured(cards,bases.lures(book,tick))
   for _,card in ipairs(cards) do
     local age=tick-card.seen
     if age<=report_ticks then current[#current+1]=card
@@ -335,7 +356,7 @@ local function bound_cards(cards,from,tick)
   end
   local kept={}
   for _,set in ipairs{current,older} do
-    keep_best(set,from,book_cards)
+    keep_best(set,from,book_cards,lured)
     for _,card in ipairs(set) do kept[card.id]=true end
   end
   for i=#cards,1,-1 do
@@ -354,7 +375,7 @@ end
 
 local function file_card(book,card,from,tick)
   if not record(book.cards,card,math.huge) then return false end
-  bound_cards(book.cards,from,tick)
+  bound_cards(book,from,tick)
   return get(book.cards,card.id)==card
 end
 
@@ -668,7 +689,7 @@ function intel.propose(s,n,tick,rules,memo)
   end
   local offered=0
   if rules.alternate_route then
-    for _,card in ipairs(ranked(book.cards,base.anchor)) do
+    for _,card in ipairs(intel.rank_cards(book.cards,base.anchor,bases.lures(book,tick))) do
       local age=tick-card.seen
       local bias=learn and get(book.radars,key(card.position))
       if age>=0 and age<=report_ticks and searchable(card,tick)
@@ -846,12 +867,13 @@ end
 -- from the observing member's own position, carried in the wave's notes as a
 -- trip carries them, best cards ranked from home, and water for what it sees
 -- and for the goal sector, if the wave is on its way to one. Returns the
--- scan's defense sightings (with blind set when the scan was full).
-function intel.wave_scan(notes,unit,tick,home,goal)
+-- scan's defense sightings, with blind set when its turret scan was full and
+-- crowded when it cannot show every building, and its cards.
+function intel.wave_scan(notes,unit,tick,home,goal,lures)
   local cards,_,defenses=inspect(unit,tick,nil,nil,false,nil)
-  carry(notes,cards,defenses,home)
+  carry(notes,cards,defenses,home,nil,lures)
   note_water(notes,unit,tick,cards,goal)
-  return defenses
+  return defenses,cards
 end
 
 -- Files a wave's cards and defense sightings at the member nest of its base,
@@ -992,7 +1014,9 @@ end
 
 -- A trail scout scans from where it stands at each leg end and every 60 ticks
 -- on the way out. News of an unguarded worthwhile objective turns it back
--- along its trail; the trail decides its legs from what it has seen.
+-- along its trail, once half its legs lie behind it or when the objective is no
+-- decoy; else it files the card and goes on, and the trip counts as one that
+-- did. The trail decides its legs from what it has seen.
 -- Between those scans, on the way out and back, it reads the turrets in view
 -- every 15 ticks: at 0.30 tiles per tick a turret is seen at most 4.5 tiles
 -- inside the 40-tile view, outside the reach of any turret up to 35 tiles.
@@ -1001,9 +1025,11 @@ end
 local function follow_trail(s,op,unit,tick,arrived,rules)
   local notes=op.field_notes
   if notes.stage=='out' and (arrived or tick%60==0) then
+    local book,t=bases.book(s,op.nest),notes.trail
     local cards,_,defenses=inspect(unit,tick,op.nest.unit_number,nil,false,op.nest.position)
+    local seen
     if #cards>0 or #defenses>0 then
-      carry(notes,cards,defenses,op.nest.position)
+      seen=carry(notes,cards,defenses,op.nest.position,nil,bases.lures(book,tick))
       note_water(notes,unit,tick,cards)
       notes.bearer=unit.unit_number
     end
@@ -1011,7 +1037,14 @@ local function follow_trail(s,op,unit,tick,arrived,rules)
     -- A full turret scan leaves the caution list incomplete: no leg, step or
     -- weak point can be judged from it.
     if defenses.blind then return trail.return_home(op,unit,'blind') end
-    if enough(news(bases.book(s,op.nest),cards,tick),defenses,notes.trail.turrets) then return trail.return_home(op,unit,'objective') end
+    local worth=worthwhile(news(book,cards,tick),defenses,t.turrets)
+    if #worth>0 then
+      if trail.halfway(t,arrived) or no_decoy(worth,seen) then return trail.return_home(op,unit,'objective') end
+      if not t.passed_decoy then
+        t.passed_decoy=true
+        funnel.count('trail_end_lure_continue',1,op.spec.kind)
+      end
+    end
   elseif tick%15==0 then
     local defenses=turret_scan(unit,tick,op.nest.position)
     if #defenses>0 then
@@ -1028,9 +1061,11 @@ end
 
 function intel.step(s,op,unit,tick,arrived,rules)
   local v,notes=op.spec,op.field_notes
-  if not notes or not live(op.nest) or not unit or not unit.valid or not bases.book(s,op.nest) then
+  local book,base=bases.book(s,op.nest)
+  if not notes or not live(op.nest) or not unit or not unit.valid or not book then
     return {outcome="failure",reason="Scout or reporting nest lost"}
   end
+  local lures=bases.lures(book,tick)
   if notes.bearer and notes.bearer~=unit.unit_number then return {outcome="failure",reason="Field report carrier lost"} end
   if kinds.follows_trail(v.kind) then
     if notes.stage~='home' then return follow_trail(s,op,unit,tick,arrived,rules) end
@@ -1043,12 +1078,12 @@ function intel.step(s,op,unit,tick,arrived,rules)
       v.kind=="scout" and notes.stage=="out" and not v.shift_goal and not v.prediction then
     local cards,_,defenses=inspect(unit,tick,op.nest.unit_number,nil,false,op.nest.position)
     if #cards>0 or #defenses>0 then
-      carry(notes,cards,defenses,op.nest.position)
+      carry(notes,cards,defenses,op.nest.position,nil,lures)
       note_water(notes,unit,tick,cards)
       notes.bearer=unit.unit_number
     end
     -- Only news can end the walk. A known, unchanged target was reported already.
-    if enough(news(bases.book(s,op.nest),cards,tick),defenses) then
+    if #worthwhile(news(book,cards,tick),defenses)>0 then
       notes.stage="home"
       return {position=point(op.nest.position)}
     end
@@ -1087,10 +1122,7 @@ function intel.step(s,op,unit,tick,arrived,rules)
   if not (arrival.reached(op,expected,home or v.kind=="relay")
       or not home and notes.standoff and arrival.reached(op,notes.next_position or v.position,v.kind=="relay")) then return end
   local learn=learning(rules)
-  if notes.stage=="home" then
-    local book,base=bases.book(s,op.nest)
-    return deliver_home(s,book,base.anchor,notes,op,tick,learn)
-  end
+  if notes.stage=="home" then return deliver_home(s,book,base.anchor,notes,op,tick,learn) end
   if v.kind=="relay" then
     -- A relay stopped short of its receiver delivers nothing from afar.
     if notes.standoff and not arrival.reached(op,v.position,true) then
@@ -1109,12 +1141,12 @@ function intel.step(s,op,unit,tick,arrived,rules)
     notes.approach=experience.witness_approach(unit,card,v.route_side)
   end
   if learn then
-    notes.changes=experience.resight(bases.book(s,op.nest),unit,tick)
+    notes.changes=experience.resight(book,unit,tick)
     if v.kind=='scout' then notes.landmark,notes.landmark_tick=survey.landmark(unit),tick end
   end
   if v.kind=='survey' then
     notes.verdict=survey.verdict(v.subject,entities[v.contact_id])
-    carry(notes,cards,defenses,op.nest.position,goal)
+    carry(notes,cards,defenses,op.nest.position,goal,lures)
     note_water(notes,unit,tick,cards)
     notes.stage='home'
     return {position=point(op.nest.position)}
@@ -1123,7 +1155,7 @@ function intel.step(s,op,unit,tick,arrived,rules)
   if v.kind~="probe" and v.contact_id and not card and dist(here,v.position)<=units.sight(unit)^2 then
     notes.missing=v.contact_id
   end
-  carry(notes,cards,defenses,op.nest.position,goal)
+  carry(notes,cards,defenses,op.nest.position,goal,lures)
   note_water(notes,unit,tick,cards)
   local pollution=unit.surface.get_pollution and unit.surface.get_pollution(here)
   notes.visits[#notes.visits+1]={id=key(here),position=point(here),seen=tick,pollution=pollution}

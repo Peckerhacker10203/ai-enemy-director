@@ -318,10 +318,36 @@ function observations.can_strike(unit,target)
   return reach>0 and d<=reach^2 and d>=p.min_range^2
 end
 
--- Every sighting is ordered the same way: observed risk, then purpose, then
--- squared distance from the viewpoint, then id. A card without observed risk
--- (a reported hit, an old save, a changed ruleset) follows the observed ones.
+-- Objectives within 24 tiles of each other stand together. A lone building may
+-- be a decoy (spec 5.7.6): a spot where a wave found nothing else is a lure.
+local together,lure_radius=24,32
+function observations.together(a,b) return distance2(a,b)<=together^2 end
+
+-- The cards, by id, that stand alone and unguarded within 32 tiles of a lure.
+function observations.lured(cards,lures)
+  local function lone(card)
+    for _,other in ipairs(cards) do
+      if other~=card and observations.together(card.position,other.position) then return false end
+    end
+    return true
+  end
+  local set={}
+  for _,lure in ipairs(lures) do
+    for _,card in ipairs(cards) do
+      if not set[card.id] and card.guns==0 and distance2(card.position,lure.position)<=lure_radius^2 and lone(card) then
+        set[card.id]=true
+      end
+    end
+  end
+  return set
+end
+
+-- Every sighting is ordered the same way: lures last, then observed risk, then
+-- purpose, then squared distance from the viewpoint, then id. A card without
+-- observed risk (a reported hit, an old save, a changed ruleset) follows the
+-- observed ones.
 function observations.rank_sighting(a,b)
+  if a.lure~=b.lure then return b.lure~=nil end
   if (a.risk==nil)~=(b.risk==nil) then return b.risk==nil end
   if a.risk~=b.risk then return a.risk<b.risk end
   if a.purpose_rank~=b.purpose_rank then return a.purpose_rank>b.purpose_rank end

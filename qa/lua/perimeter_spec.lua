@@ -59,13 +59,19 @@ local function turret(kind,x,y)
   local w=weapons[kind]
   return building(w[1],w[2],x,y,{is_building=true,attack_parameters={range=w[3]}})
 end
-local function assembler(x,y) return building("assembling-machine","assembling-machine-1",x,y) end
+-- It makes ammunition, so it is worth the way home even when it stands alone.
+local function assembler(x,y)
+  local e=building('assembling-machine','assembling-machine-1',x,y)
+  e.get_recipe=function() return {products={{type='item',name='firearm-magazine'}}} end
+  return e
+end
 
 -- A scout waits three tiles east of the nest; pollution rises toward +x unless a scene says otherwise.
 -- The base's recent lost routes, when given, are filed before the trip begins.
 local function fixture(field,routes)
   game={forces={enemy=enemy,player=player,neutral={}}}
-  prototypes=dofile('qa/lua/roles_fixture.lua').install{entity={['small-biter']={collision_mask={layers={player=true}}}}}
+  prototypes=dofile('qa/lua/roles_fixture.lua').install{entity={['small-biter']={collision_mask={layers={player=true}}}},
+    item={['firearm-magazine']={type='ammo'}}}
   defines={entity_status={working=1},command={attack=1,go_to_location=2}}
   storage={}
   units={}

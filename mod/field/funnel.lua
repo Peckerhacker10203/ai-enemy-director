@@ -10,7 +10,7 @@ local KEYS={"recon_launched","recon_returned","recon_lost","recon_timeout","reco
   "waves_adopted","waves_dispatched","waves_merged","waves_released","clutches_bought","clutch_waves",
   "raids_launched","raids_ended","paid_objective_hits",
   "command_failures","command_reissues","lost_routes","escorts_offered","escorts_launched",
-  "scouts_hatched_auto","scouts_hatched_model","bookings_refused","look_extensions"}
+  "scouts_hatched_auto","scouts_hatched_model","bookings_refused","look_extensions","trail_end_lure_continue"}
 -- Defenses and their paid hits count by their kind. A front the ledger
 -- refuses to book after its launch counts by its class. A commanded wave's
 -- failed and re-issued orders count as wave.

@@ -102,6 +102,13 @@ local function steer(t,heading)
   t.mean.x,t.mean.y=t.mean.x+math.cos(r),t.mean.y+math.sin(r)
 end
 
+-- Half of the trip's legs lie behind the scout; one it is still on does not
+-- count.
+function trail.halfway(t,arrived)
+  local underway=t.walk and t.walk.kind=='leg' and not arrived
+  return t.out-(underway and 1 or 0)>=max_legs/2
+end
+
 -- Squared distance from q to the segment a-b.
 local function segment_gap2(a,b,q)
   local dx,dy=b.x-a.x,b.y-a.y

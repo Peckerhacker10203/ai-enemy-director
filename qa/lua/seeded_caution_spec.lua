@@ -72,14 +72,20 @@ local function standing(kind,x,y,seen)
   local e=turret(kind,x,y)
   return sighting(kind,x,y,seen,e.unit_number),e
 end
-local function assembler(x,y) return building("assembling-machine","assembling-machine-1",x,y) end
+-- It makes ammunition, so it is worth the way home even when it stands alone.
+local function assembler(x,y)
+  local e=building('assembling-machine','assembling-machine-1',x,y)
+  e.get_recipe=function() return {products={{type='item',name='firearm-magazine'}}} end
+  return e
+end
 
 local NOW=45000
 local s
 local carried_by -- an ordinary unit's name and vision, in place of the scout
 local function scene(field)
   game={forces={enemy=enemy,player=player,neutral={}},tick=NOW}
-  prototypes=dofile('qa/lua/roles_fixture.lua').install{entity={['small-biter']={collision_mask={layers={player=true}}}}}
+  prototypes=dofile('qa/lua/roles_fixture.lua').install{entity={['small-biter']={collision_mask={layers={player=true}}}},
+    item={['firearm-magazine']={type='ammo'}}}
   defines={entity_status={working=1},command={attack=1,go_to_location=2}}
   storage={}
   units={}
