@@ -1521,6 +1521,27 @@ do
   move(g[3],g[3].command.destination)
   finish(g[3],420)
   assert(w[1].slots==17 and open('plan',w[1]),'the merged wave was not asked')
+  -- A merge reads the answer that turns the first wave, which turns at its next
+  -- decision. The wave that arrives before that has the place to itself.
+  reset{operation='ready'}
+  evolution=.5
+  outpost()
+  north()
+  base.book.defenses[4]=turret(40,'gun-turret',8,-195)
+  g,w=stand{12,14,5}
+  w[3].staging=w[1].staging
+  g[3].command.destination=w[3].staging
+  arrive(g[1],300)
+  reply('wave',w[1],'wave:'..w[1].id..':'..north_sector,310)
+  move(g[3],g[3].command.destination)
+  finish(g[3],320)
+  assert(w[1].slots==17 and w[1].phase=='holding' and not open('plan',w[1]),'the merged wave does not stand with its turn')
+  link.roles.operation='off'
+  arrive(g[2],330)
+  assert(not open('plan',w[1]),'a wave with a turn to take was asked its plan')
+  assert(open('plan',w[2]),'the arriving wave had no place')
+  decide(360)
+  assert(w[1].phase=='staging','the wave did not turn')
 end
 print('PASS a pass asks only waves that stand with their plan to choose')
 

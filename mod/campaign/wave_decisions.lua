@@ -430,10 +430,12 @@ local function ask_plan(s,wave,q,tick)
   end
 end
 
--- The wave waits for its plan question: it holds with its plan to choose and
--- its target fixed, with at least the given slots.
+-- The wave waits for its plan question: it holds with its plan to choose, its
+-- target fixed and no turn to another one to take, with at least the given
+-- slots.
 local function due(q,wave,tick,least,resting)
-  return q.aim~=nil and not q.menu and wave.phase=='holding' and fixed(q) and wave.slots>=least and askable(wave,tick,resting)
+  return q.aim~=nil and not q.menu and not q.turn and wave.phase=='holding' and fixed(q) and wave.slots>=least
+    and askable(wave,tick,resting)
 end
 
 -- Asks the waves whose plan question is due by rank while the tactic role
