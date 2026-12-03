@@ -482,6 +482,16 @@ function trail.forget(t,id)
   end
 end
 
+-- The rules changed under the trip: no turret it knows and nothing it judged by
+-- one holds any more. A trail with a leg behind it is on that leg still; a
+-- perimeter or look walk belongs to a line it no longer knows and ends as a
+-- plain walk. From there the trip plans its way anew, by what it sees.
+function trail.forget_reaches(t)
+  t.turrets,t.reopened={},true
+  t.perimeter,t.revisit,t.filed=nil,nil,nil
+  if t.walk and t.walk.kind~='leg' then t.walk=nil end
+end
+
 -- The seeded turrets whose spot lies in the observer's sight and that its
 -- turret scan does not show leave the trip (spec 5.7.2); returns their ids. A
 -- full scan shows no spot empty.

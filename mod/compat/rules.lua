@@ -1,5 +1,6 @@
 -- Profile keys isolate observations and host lessons across mod/setting changes.
 local bases=require('field.bases')
+local trail=require('field.trail')
 local rules={}
 -- The Director's part of the profile in combat and Mother Brain memory keys.
 -- Advance it when Director changes the rules that interpret those observations.
@@ -41,7 +42,7 @@ end
 local function retained_card(card)
   if not card or card.alarm then return card end
   if card.name and card.kind~='unknown' and prototypes and prototypes.entity and not prototypes.entity[card.name] then return end
-  card.front,card.risk,card.guns=nil,nil,nil
+  card.front,card.risk,card.guns,card.weak_point=nil,nil,nil,nil
   return card
 end
 
@@ -78,6 +79,9 @@ function rules.install(next_profile,existing)
           for _,card in ipairs(notes.cards) do kept[#kept+1]=retained_card(card) end
           notes.cards=kept
           notes.approach,notes.changes=nil,nil
+          notes.defenses,notes.weak_points={},nil
+          local way=notes.trail or notes.caution
+          if way then trail.forget_reaches(way) end
         end
         if spec then
           spec.payload=retained_card(spec.payload)
