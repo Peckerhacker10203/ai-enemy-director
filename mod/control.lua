@@ -35,11 +35,6 @@ local function mode(world_options)
   return world_options.reference and "reference" or (storage.fed_link and storage.fed_link.status or "waiting")
 end
 
-local function refresh_reference_mode()
-  local options = map_rules.get()
-  storage.fed_reference_active = options.enabled and options.reference and options.recruitment == "free-units"
-end
-
 local function sync_players()
   local status = mode(map_rules.get())
   for _, player in pairs(game.connected_players) do panel.sync(player, status) end
@@ -70,7 +65,6 @@ local function initialize()
   local profile=compatibility.describe(script.active_mods,settings.startup)
   profile.profiles=weapons.summary()
   if compatibility.install(profile,existing) then session.reset(false) end
-  refresh_reference_mode()
   if not storage.fed_sensor_unlocked then
     for _,force in pairs(game.forces or {}) do
       local tech=force.technologies and force.technologies['circuit-network']
@@ -173,7 +167,6 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
     colonies.suspend()
     engagements.suspend()
     budget.release_missing(storage.fed_director, {})
-    refresh_reference_mode()
     session.reset(true)
   elseif event.setting=="fed-host-port" or event.setting=="fed-game-port" then
     session.reset(true)
@@ -242,9 +235,6 @@ script.on_event(defines.events.on_entity_damaged, function(event)
     if not trip then
       if not o.reference then engagements.report_contact(event) end
       observed=engagements.hit(event.cause,event.entity,event.final_damage_amount,event.final_health)
-    end
-    if observed and not o.reference and o.dynamic_pauses and event.final_health and event.final_health<=0 then
-      recovery.loss(engagements.state(),event.entity,event.tick,budget.rules(o).recovery_ticks)
     end
   end
   if observed then

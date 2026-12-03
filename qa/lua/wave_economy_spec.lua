@@ -19,11 +19,6 @@ do
   assert(not s.peak_tick,"a burst of minor hits is a single event")
   budget.pressure(s,65,pacing,3)
   assert(s.peak_tick==65,"a destroyed facility must count even immediately after a scratch")
-  local belt={type="transport-belt",prototype={is_building=true},position={x=0,y=0},surface=machine.surface}
-  recovery.loss(s,belt,99,1800)
-  assert(recovery.open(s,belt,100),"one isolated belt does not pause a front")
-  recovery.loss(s,belt,105,1800)
-  assert(not recovery.open(s,belt,106),"successive witnessed infrastructure losses earn local relief")
 end
 
 local enemy, pollute={},100

@@ -144,9 +144,8 @@ do
   for name,ticks in pairs{easy=1800,medium=3600,hard=5400,nightmare=7200} do
     assert(waves.hold_deadline({difficulty=name},100)==100+ticks,name..' hold deadline')
   end
-  assert(staging.HOLD_STRATEGY['2.0']=='long' and staging.HOLD_STRATEGY['2.1']=='long')
 end
-print('PASS target size and hold deadline by difficulty; the hold strategy is long on both engines')
+print('PASS target size and hold deadline by difficulty')
 
 -- Staging lies outside reach + 12 of every seen turret, nearest the goal.
 -- Flanks are rotated 60 degrees around the goal and exist only on standable
@@ -291,7 +290,7 @@ do
   second.group.command=nil
   game.tick=160
   waves.on_command_completed{unit_number=second.id,result=defines.behavior_result.success,tick=160}
-  assert(second.group.command.type==defines.command.compound and second.order_tick==160)
+  assert(second.group.command.type==defines.command.compound)
 end
 print('PASS a wave above 150 slots splits; the second group follows 60 ticks later')
 

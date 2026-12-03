@@ -305,12 +305,6 @@ local function split(mix,count)
   return list
 end
 
--- The role a nest's assault clutch would hatch now: the role of its heaviest spawn.
-function brood.assault_role(nest)
-  local list=local_nest(nest) and split(spawn_mix(nest),1)
-  return list and units.role(list[1])
-end
-
 -- The largest assault clutch the nest could start now. An assault always
 -- leaves the next scout clutch its room (R85): one clutch slot, one scout
 -- batch of the stock and, at the nursery, one scout batch of the nest's own

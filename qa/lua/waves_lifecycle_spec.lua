@@ -192,7 +192,7 @@ for _,how in ipairs{'died','removed','vanished'} do
   local s=fresh()
   local losses=0
   wave_notes.file_loss=function(...) losses=losses+1 return file_loss(...) end
-  for i=1,10 do waves.register(group(i),1,0).order_tick=0 end
+  for i=1,10 do waves.register(group(i),1,0) end
   local last=unit()
   local g=group(50,{last})
   local wave=waves.register(g,1,0)

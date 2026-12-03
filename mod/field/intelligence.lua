@@ -174,7 +174,7 @@ local function inspect(unit,tick,origin,wanted,observe_shift,outside_home)
     local card={id=e.unit_number,kind=e.type,name=e.name,position=point(e.position),origin=origin,
       seen=tick,hops=0,trail={origin},productive=productive,health=e.health,max_health=e.max_health,
       force_index=e.force.index,purpose_rank=rank,purpose=evidence}
-    card.front,card.risk,card.guns,card.approach_guns=contacts.front_key(unit,e,cover)
+    card.front,card.risk,card.guns=contacts.front_key(unit,e,cover)
     -- A full scan has room for the complete eight-tile patch around this radar.
     card.isolated=e.type=="radar" and not seen.saturated and #seen<48 and not productive and dist(unit.position,e.position)<=(sight-8)^2
     cards[#cards+1]=card

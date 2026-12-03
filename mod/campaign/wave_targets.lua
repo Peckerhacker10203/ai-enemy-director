@@ -164,15 +164,6 @@ local function score(s,base,row,turrets,tick)
   row.score=seen+DEATH_WEIGHT*dead-(weak and WEAK_POINT or 0)
 end
 
--- The sector's score, or nil when the base holds no current card in it.
-function targets.sector_score(s,base_id,sector,tick)
-  local base=bases.get(s,base_id)
-  local row=base and representatives(base,tick)[sector]
-  if not row then return end
-  score(s,base,row,standing(base.book),tick)
-  return row.score
-end
-
 -- The base's targets in the default order for a wave of the given slots:
 -- an outpost keeps first place while the decayed deaths in its sector are
 -- fewer than half the slots. Without slots no wave chooses, and the order

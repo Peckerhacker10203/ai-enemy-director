@@ -113,6 +113,11 @@ local function kill(e,tick,cause)
   e.valid=false
   return #breach.state().queue>queued and breach.state().queue[#breach.state().queue] or nil
 end
+local function sector_score(sector,tick)
+  for _,t in ipairs(targets.candidates(s,base.id,tick)) do
+    if t.sector==sector then return t.score end
+  end
+end
 local function rules(difficulty) return {difficulty=difficulty or 'medium'} end
 local function difficulty(name) settings.global['fed-difficulty'].value=name end
 local function attack(g,radius,distraction,x,y)
@@ -577,9 +582,9 @@ do
   base.book.cards={{id=31,name='assembling-machine-1',position={x=0,y=0},seen=2000,purpose_rank=1}}
   local sector=require('field.contact_map').sector({x=0,y=0})
   base.book.defenses={{id=beside.unit_number,name='gun-turret',type='ammo-turret',position={x=-100,y=2},reach=1,seen=2500}}
-  assert(targets.sector_score(s,base.id,sector,3000)==-2,'a turret that stood beside the wall closed the breach')
+  assert(sector_score(sector,3000)==-2,'a turret that stood beside the wall closed the breach')
   base.book.defenses[2]={id=999,name='gun-turret',type='ammo-turret',position={x=-99,y=2},reach=1,seen=2500}
-  assert(targets.sector_score(s,base.id,sector,3000)==0,'a turret standing at the breach again did not close it')
+  assert(sector_score(sector,3000)==0,'a turret standing at the breach again did not close it')
   -- A turret beyond the witness's sight when the wall fell was not seen
   -- standing there: seen later, it closes the breach.
   reset()
@@ -589,7 +594,7 @@ do
   assert(notes.deliver(s,u,2000))
   base.book.cards={{id=31,name='assembling-machine-1',position={x=0,y=0},seen=2000,purpose_rank=1}}
   base.book.defenses={{id=unseen.unit_number,name='gun-turret',type='ammo-turret',position={x=-98,y=2},reach=1,seen=2500}}
-  assert(targets.sector_score(s,base.id,sector,3000)==0,'a turret the witness could not see counted as standing at the breach')
+  assert(sector_score(sector,3000)==0,'a turret the witness could not see counted as standing at the breach')
 end
 print('PASS only a turret new at the breach spot closes it')
 
@@ -606,15 +611,15 @@ do
     'survivors did not file the breach')
   base.book.cards={{id=31,name='assembling-machine-1',position={x=0,y=0},seen=1000,purpose_rank=1}}
   local sector=require('field.contact_map').sector({x=0,y=0})
-  assert(targets.sector_score(s,base.id,sector,1000)==-2,'a delivered breach did not count as a weak point')
-  assert(targets.sector_score(s,base.id,sector,4599)==-2)
-  assert(targets.sector_score(s,base.id,sector,4600)==0,'a breach counted as a weak point past 3,600 ticks')
+  assert(sector_score(sector,1000)==-2,'a delivered breach did not count as a weak point')
+  assert(sector_score(sector,4599)==-2)
+  assert(sector_score(sector,4600)==0,'a breach counted as a weak point past 3,600 ticks')
   base.book.defenses={{id=77,name='gun-turret',type='ammo-turret',position={x=-99,y=12},reach=1,seen=999}}
-  assert(targets.sector_score(s,base.id,sector,2000)==-2,'a turret seen before the breach closed it')
+  assert(sector_score(sector,2000)==-2,'a turret seen before the breach closed it')
   base.book.defenses[1].seen=1500
-  assert(targets.sector_score(s,base.id,sector,2000)==0,'a turret seen standing at the breach again did not close it')
+  assert(sector_score(sector,2000)==0,'a turret seen standing at the breach again did not close it')
   base.book.defenses[1].destroyed=1600
-  assert(targets.sector_score(s,base.id,sector,2000)==-2)
+  assert(sector_score(sector,2000)==-2)
 end
 print('PASS a delivered breach is a weak point for 3,600 ticks or until a turret stands there again')
 

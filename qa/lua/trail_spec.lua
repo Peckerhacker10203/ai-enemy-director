@@ -314,9 +314,9 @@ do
   for _,e in ipairs(units) do
     if e.type=="assembling-machine" then
       observer=u
-      local front,risk,count,approach=contacts.front_key(u,e,seen)
+      local front,risk,count=contacts.front_key(u,e,seen)
       observer=nil
-      before[e.unit_number]={front=front,risk=risk,guns=count,approach_guns=approach}
+      before[e.unit_number]={front=front,risk=risk,guns=count}
     end
   end
   step(s,op,u,90,false)
@@ -324,7 +324,7 @@ do
   assert(#cards==24,"The scan did not fill the trip's cards")
   for _,card in ipairs(cards) do
     local old=assert(before[card.id],"A card has no full-scan reading")
-    assert(card.front==old.front and card.risk==old.risk and card.guns==old.guns and card.approach_guns==old.approach_guns,
+    assert(card.front==old.front and card.risk==old.risk and card.guns==old.guns,
       "Card "..card.id.." changed: "..tostring(card.front).." vs "..tostring(old.front))
     if card.guns>0 then guarded=guarded+1 end
   end

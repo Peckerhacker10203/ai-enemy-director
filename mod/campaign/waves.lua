@@ -166,7 +166,7 @@ function waves.register(group,base,tick)
   end
   local wave={id=group.unique_id,group=group,registration=script.register_on_object_destroyed(group),base=base,
     adopted=tick,origin={x=group.position.x,y=group.position.y},slots=slots,members=members,phase='adopted',steps={},
-    step=1,order_tick=tick,completed=tick,stale=0}
+    step=1,completed=tick,stale=0}
   s.records[wave.id]=wave
   s.registrations[wave.registration]=wave.id
   return wave
@@ -185,7 +185,7 @@ local function give(wave,step,tick)
   wave.waiting=nil
   wave.command_point,wave.target_id=order_key(step)
   wave.focus=step.type=='attack' and {id=step.target_id,name=step.name,position=step.position,surface=step.surface,tick=tick} or nil
-  orders.issue(wave,step,tick)
+  orders.issue(wave,step)
 end
 
 -- The wave's lowest-numbered tracked member still in its group.
@@ -655,7 +655,7 @@ local function recover(wave,tick)
   if outcome=='exhausted' then return next_step(wave,tick) end
   if outcome=='reissued' then return end
   wave.waiting=true
-  orders.issue(wave,{type='stop',ticks=SPACING-(tick-wave.retry.failed_at)},tick)
+  orders.issue(wave,{type='stop',ticks=SPACING-(tick-wave.retry.failed_at)})
 end
 
 -- A failed order is retried; a failed attack on a turret that no longer

@@ -134,10 +134,9 @@ do
   assert(deaths.count(s,base.id,'nauvis/9,9',18000)==6 and deaths.by_type(s,base.id,'nauvis/9,9',36000).fire==1)
   base.book.deaths={}
   for i=1,64 do deaths.record(s,base.id,'nauvis/'..i..',0','acid',1,i) end
-  assert(#deaths.sectors(s,base.id,100)==64)
+  assert(table_size(base.book.deaths)==64)
   deaths.record(s,base.id,'nauvis/65,0','acid',1,65)
-  local list=deaths.sectors(s,base.id,100)
-  assert(#list==64 and deaths.count(s,base.id,'nauvis/1,0',100)==0 and deaths.count(s,base.id,'nauvis/65,0',65)==1,
+  assert(table_size(base.book.deaths)==64 and deaths.count(s,base.id,'nauvis/1,0',100)==0 and deaths.count(s,base.id,'nauvis/65,0',65)==1,
     'the 65th sector did not drop the oldest')
   base.book.deaths={}
 end
@@ -158,7 +157,7 @@ do
   waves.poll(60,{})
   assert(wave.phase=='dead','the lost wave was not dead')
   assert(deaths.count(s,base.id,'nauvis/20,0',60)==12,'the loss record missed its target sector')
-  assert(#deaths.sectors(s,base.id,60)==1,'a lost wave told the base where it died')
+  assert(table_size(base.book.deaths)==1,'a lost wave told the base where it died')
   assert(#base.book.cards==cards and #base.book.defenses==defenses,'a lost wave delivered its notes')
   base.book.deaths={}
 end

@@ -86,7 +86,7 @@ function battle.worm_hit(op,event)
   end
 end
 
-local function stats(op,scout,tick)
+local function stats(op,scout)
   local b=state(op)
   if visible(scout,op.objective) then
     local health=op.objective.health
@@ -94,7 +94,7 @@ local function stats(op,scout,tick)
       b.repairs=b.repairs+1
       b.repaired=(b.repaired or 0)+health-b.last_health
     end
-    b.last_health,b.observed_tick=health,tick
+    b.last_health=health
   else
     b.last_health=nil
   end
@@ -104,7 +104,7 @@ end
 function battle.note_hit(op,tick,remaining)
   local b=state(op)
   b.last_progress=tick
-  if remaining then b.last_health,b.observed_tick=remaining,tick end
+  if remaining then b.last_health=remaining end
 end
 
 local function severely_hurt(member)
@@ -339,7 +339,7 @@ end
 -- their own safe fallback, even if the old attack target has disappeared.
 function battle.candidates(op,scout,tick,rules)
   if not op.model or not op.group then return {},false end
-  local b=stats(op,scout,tick)
+  local b=stats(op,scout)
   if b.finished then return {},true end
   if b.recall or op.phase=="evacuate" or op.phase=="retreat" or op.phase=="probe_retreat" then
     local has_nest=observations.is_nest(op.nest)

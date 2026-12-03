@@ -144,7 +144,6 @@ local function owned(op)
     and near(command.destination,op.command_point or op.destination,0.01)
 end
 
-missions.owned=owned
 missions.deadline=deadlines.at
 
 -- A scout that leaves its party alive goes back to its nest's stock.

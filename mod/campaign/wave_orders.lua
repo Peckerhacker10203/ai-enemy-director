@@ -45,13 +45,12 @@ local function command(step)
   return c
 end
 
--- One set_command per step; the wave's order clock starts at the tick. The
--- wave remembers the type it gave, so a command of another type found on
--- its group later is the engine's.
-function orders.issue(wave,step,tick)
+-- One set_command per step. The wave remembers the type it gave, so a command
+-- of another type found on its group later is the engine's.
+function orders.issue(wave,step)
   local c=command(step)
   wave.group.set_command(c)
-  wave.order_tick,wave.issued=tick,c.type
+  wave.issued=c.type
 end
 
 -- The go_to legs of a walk from the group's position to the point.

@@ -47,7 +47,7 @@
 -- Shapes: wave.support={id=unique_id, group=, slots=the wave's slots when it
 -- split, from=where the front last left for an attack, step=the last order
 -- given (a wave_orders step with aim=the point it was worked out for; nil
--- once it failed), issued=its command's type, order_tick=, followed=the last
+-- once it failed), issued=its command's type, followed=the last
 -- follow step's tick, failed=the tick an order last failed, or nil}. A step
 -- of the wave with head=true is a stop of the head start.
 local roster=require('campaign.wave_roster')
@@ -262,9 +262,9 @@ local function transfer(wave,list,group)
   end
 end
 
-local function give(support,step,tick)
+local function give(support,step)
   support.step=step
-  orders.issue(support,step,tick)
+  orders.issue(support,step)
 end
 
 -- A dispatched wave's ranged members become its support group, which starts
@@ -343,7 +343,7 @@ function chain.follow(s,wave,tick)
   if not step then return end
   local command=support.group.command
   if command and command.type==support.issued and same(support.step,step) then return end
-  give(support,step,tick)
+  give(support,step)
 end
 
 -- True when the support group, which has the front's attack on the turret,
@@ -366,12 +366,12 @@ function chain.completed(wave,event)
   if current and current.type==support.issued then return false end
   local tick,step,opens=event.tick,following(wave)
   if step and (current or not same(support.step,step)) then
-    give(support,step,tick)
+    give(support,step)
     return true
   end
   if event.result~=defines.behavior_result.success then support.step,support.failed=nil,tick end
   local ticks=opens and math.max(GATE_TICKS,math.min(WAIT,math.ceil(opens))) or WAIT
-  orders.issue(support,{type='stop',ticks=ticks,distraction=step and step.type=='go_to' and 'by_damage' or 'by_enemy'},tick)
+  orders.issue(support,{type='stop',ticks=ticks,distraction=step and step.type=='go_to' and 'by_damage' or 'by_enemy'})
   return true
 end
 

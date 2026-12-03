@@ -67,10 +67,4 @@ function deaths.by_type(s,base_id,sector,tick)
   return result
 end
 
--- The base's remembered sectors, by sector key.
-function deaths.sectors(s,base_id,tick)
-  local base=bases.get(s,base_id)
-  return ordered.keys(base and base.book.deaths)
-end
-
 return deaths

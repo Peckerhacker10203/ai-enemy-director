@@ -1,5 +1,5 @@
 -- Staging points and approach corridors (spec 5.2.5). Seen turrets are the
--- base book's defense sightings that no survivor saw destroyed; a wave
+-- base book's defense sightings that count as standing; a wave
 -- stages out of their reach + 12 tiles and attacks from there.
 --
 -- * Direct: on the straight line from the base anchor to the goal, the point
@@ -19,9 +19,7 @@
 -- * A corridor is {staging=, path=, exposure=}.
 local bases=require('field.bases')
 local trail=require('field.trail')
--- P0 (2026-11-30): a hold renewed in stops of at most 600 ticks keeps every
--- member on both engines, so both engines hold long; no fallback is built.
-local staging={HOLD_STRATEGY={['2.0']='long',['2.1']='long'},stand_off=12,search=8,flank=60,step_back=8,steps=16}
+local staging={stand_off=12,search=8,flank=60,step_back=8,steps=16}
 staging.searches=1+staging.steps+2
 
 local STAND_OFF,SEARCH,FLANK,STEP_BACK,STEPS=staging.stand_off,staging.search,staging.flank,staging.step_back,staging.steps

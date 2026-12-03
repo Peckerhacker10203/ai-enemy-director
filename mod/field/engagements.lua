@@ -46,9 +46,10 @@ end
 -- model questions are withdrawn and its booking leaves the front ledger, so
 -- no front slot or unit count stays committed; its credits were spent at
 -- launch. The joint order, the raid donor cursors, the raids' wall
--- crossing requests and the rally of raid fronts go with them, and so do a
--- menu awaiting its answer and a draft awaiting its plan that offer a
--- retired option, so no answer reaches one.
+-- crossing requests, the rally of raid fronts and the pauses of raids near
+-- fresh losses (repair_windows) go with them, and so do a menu awaiting its
+-- answer and a draft awaiting its plan that offer a retired option, so no
+-- answer reaches one.
 function engagements.retire(s,director)
   if not s then return end
   local function dissolve(part)
@@ -79,7 +80,7 @@ function engagements.retire(s,director)
   end
   for _,entry in ipairs(s.nests) do entry.donor_cursor=nil end
   bridge.cancel("operation","rally")
-  s.joint,s.corridors,s.rally=nil,nil,nil
+  s.joint,s.corridors,s.rally,s.repair_windows=nil,nil,nil,nil
   if offers_retired(s.proposed) then
     s.proposed,s.proposed_order,s.proposed_wait_key,s.proposed_alarm=nil,nil,nil,nil
   end

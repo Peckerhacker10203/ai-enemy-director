@@ -122,6 +122,11 @@ local function rules()
   return budget.wave_rules(storage.fed_director,budget.rules(require('campaign.map_rules').get()),game.tick)
 end
 
+local function sector_score(sector,tick)
+  for _,t in ipairs(targets.candidates(s,base.id,tick)) do
+    if t.sector==sector then return t.score end
+  end
+end
 -- Cards older than 36,000 ticks are ignored. The lowest sector score wins:
 -- 1 seen turret beats 3; 6 recent deaths in the 1-turret sector (score
 -- 1 + 0.5 x 6 = 4) flip the choice; a filed weak point subtracts 2.
@@ -134,8 +139,8 @@ do
   assert(target.kind=='sector' and target.card==south and target.score==1 and target.seen_turrets==1,
     'the 1-turret sector did not beat the 3-turret sector')
   assert(target.sector==contacts.sector(south.position) and target.goal.x==0 and target.goal.y==100 and target.deaths==0)
-  assert(targets.sector_score(s,base.id,contacts.sector(east.position),36001)==3)
-  assert(targets.sector_score(s,base.id,contacts.sector(north.position),36001)==nil,'a sector of stale cards scored')
+  assert(sector_score(contacts.sector(east.position),36001)==3)
+  assert(sector_score(contacts.sector(north.position),36001)==nil,'a sector of stale cards scored')
   deaths.record(s,base.id,target.sector,'physical',6,36001)
   target=targets.choose(s,wave,36001,rules())
   assert(target.card==east and target.score==3,'six recent deaths did not flip the choice')
@@ -143,15 +148,15 @@ do
   assert(#list==2 and list[2].card==south and list[2].score==4 and list[2].deaths==6 and list[2].seen_turrets==1)
   -- A weak point leads to the east card only while the book holds it.
   east.weak_point={id='70,0',position={x=70,y=0},seen=5}
-  assert(targets.sector_score(s,base.id,contacts.sector(east.position),36001)==3,'a weak point the book lacks counted')
+  assert(sector_score(contacts.sector(east.position),36001)==3,'a weak point the book lacks counted')
   base.book.weak_points={{id='70,0',position={x=70,y=0},span=30,seen=5}}
-  assert(targets.sector_score(s,base.id,contacts.sector(east.position),36001)==1,'a filed weak point did not subtract 2')
+  assert(sector_score(contacts.sector(east.position),36001)==1,'a filed weak point did not subtract 2')
   -- Destroyed turrets no longer count.
   base.book.defenses[4].destroyed=20
-  assert(targets.sector_score(s,base.id,contacts.sector(south.position),36001)==3)
+  assert(sector_score(contacts.sector(south.position),36001)==3)
   -- Nor does a turret whose spot a scout saw empty.
   base.book.defenses[1].unconfirmed=20
-  assert(targets.sector_score(s,base.id,contacts.sector(east.position),36001)==0,'an unconfirmed turret counted as standing')
+  assert(sector_score(contacts.sector(east.position),36001)==0,'an unconfirmed turret counted as standing')
 end
 print('PASS the weakest witnessed sector wins: turrets, recent deaths, weak points, 36,000-tick cards')
 
