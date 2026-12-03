@@ -227,8 +227,8 @@ do
     recruits={[member.unit_number]='melee'},cost=1,started=3000,hits=0,damage=0,deaths=0,kind='defend',
     generation=0,objective=factory,objective_id=factory.unit_number,destination=factory.position}
   s.operations[op.id]=op
-  local base={phase='objective',entity=factory,id='objective/'..factory.unit_number}
-  local side={phase='detour',entity=factory,id='detour/'..factory.unit_number,point={x=5,y=5}}
+  local base={phase='defend',entity=factory,id='defend/'..factory.unit_number}
+  local side={phase='fire_wait',entity=factory,id='fire_wait/'..factory.unit_number,point={x=5,y=5}}
   assert(orders.apply_order(op,1,{base},base.id,3000))
   for _,tick in ipairs{3010,3080} do
     g.command=nil
