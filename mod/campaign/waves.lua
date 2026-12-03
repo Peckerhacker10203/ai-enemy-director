@@ -222,15 +222,16 @@ local function end_chain(wave,reason)
   recount(wave)
 end
 
--- The wave walks home in legs, or is dissolved in place when no home is in
--- reach. A trail march, a breach or a chain ends either way.
+-- The wave walks home in legs without fighting, so it leaves the fight it is
+-- in and its notes arrive (ruling N-2), or is dissolved in place when no home
+-- is in reach. A trail march, a breach or a chain ends either way.
 local function walk_home(wave,tick)
   wave.march,wave.breach=nil,nil
   end_chain(wave,'home')
   local tile=home_tile(wave)
   if not tile then return waves.dissolve(wave,'home_unreachable') end
   wave.phase='home'
-  wave.steps,wave.step=orders.walk(wave,tile,'by_damage'),1
+  wave.steps,wave.step=orders.walk(wave,tile,'none'),1
   waves.advance(wave,tick)
 end
 
@@ -503,7 +504,7 @@ local function march(wave,result,tick)
     -- The first leg of a trail march is the wave's dispatch for its cycle.
     local first=wave.phase~='dispatched'
     wave.phase='dispatched'
-    wave.steps,wave.step={orders.leg(wave,result.position)},1
+    wave.steps,wave.step={orders.leg(wave,result.position,'by_damage')},1
     if first then
       dispatched(wave)
       cycle.on_dispatch(storage.fed_combat,wave,tick,rules_now(tick))

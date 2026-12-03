@@ -323,8 +323,9 @@ do
   kill(wave,g,2,5100)
   waves.poll(5115,{})
   local c=g.command
-  assert(wave.phase=='regrouping' and c.type==defines.command.go_to_location and c.destination.x==150
-    and c.distraction==defines.distraction.none,'the wave did not regroup at its staging point')
+  -- Three members stop 8 + 1.4 x sqrt(3) tiles before the destination.
+  assert(wave.phase=='regrouping' and c.type==defines.command.go_to_location and c.distraction==defines.distraction.none
+    and math.abs(c.destination.x-(150-8-1.4*math.sqrt(3)))<.01,'the wave did not regroup at its staging point')
   arrive(g,5400)
   assert(wave.phase=='holding' and wave.reserve and g.command.type==defines.command.stop,'the reserve did not hold')
   local own=notes.of(wave)
@@ -348,6 +349,20 @@ do
   assert(wave.phase=='breach','a breach push regrouped')
 end
 print('PASS heavy losses regroup the wave at staging as a reserve, which walks home at its deadline')
+
+-- A wave falls back until its centre stands at the point, on a walk in legs too:
+-- 700 tiles at 300 tiles a leg are three legs, and the last goes on past the
+-- point by what the engine leaves out.
+do
+  reset()
+  local wave=waves.register(vanilla(800,0,4),base.id,0)
+  local steps=require('campaign.wave_orders').withdraw(wave,{x=100,y=0})
+  assert(#steps==3 and math.abs(steps[3].destination.x-(100-8-1.4*2))<.01,'the last leg stops short of the point')
+  for i,step in ipairs(steps) do
+    assert(step.distraction=='none' and (i==3 or step.destination.x>300),'leg '..i..' is none of a fall back')
+  end
+end
+print('PASS a wave falls back until its centre stands at the point')
 
 -- Merge partner vanishes (Review Focus 2): the host turns invalid after 3 of
 -- 7 units moved, so the donor keeps the other 4 and gets its next step; the

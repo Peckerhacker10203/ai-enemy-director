@@ -178,6 +178,12 @@ local function reset()
 end
 local function near(a,b) return math.abs(a-b)<1e-6 end
 local function at(c,x,y) return near(c.destination.x,x) and near(c.destination.y,y or 0) end
+-- The group falls back along y=0 toward lower x until its centre stands at x: a
+-- walk ends 8 + 1.4 x sqrt(members) tiles before its destination.
+local function reaches(g,x)
+  local c=g.command.destination
+  return math.abs(x-c.x-8-1.4*math.sqrt(#g.members))<.01 and near(c.y,0)
+end
 local function count(t) return table_size(t) end
 
 -- A wave of 12 that went at its target size from its staging point at 160,0
@@ -844,7 +850,7 @@ for _,late in ipairs{false,'both','added','removed'} do
   flush()
   assert(wave.phase=='regrouping' and not wave.support and not support.valid and #g.members==6,'the chain did not regroup as one wave')
   assert(wave.slots==6 and count(wave.members)==6 and next(waves.state().groups)==nil,'the wave lost units as it regrouped')
-  assert(g.command.type==C.go_to_location and at(g.command,160) and g.command.distraction==D.none)
+  assert(g.command.type==C.go_to_location and reaches(g,160) and g.command.distraction==D.none)
   assert(waves.status().cycle.outcomes.regrouped==outcomes+1,'the regroup did not report one outcome')
   waves.poll(435,{})
   assert(wave.slots==6 and wave.phase=='regrouping')
@@ -1050,7 +1056,7 @@ do
   assert(waves.state().records[wave.id]==wave and wave.group==support and not wave.support and wave.slots==4,
     'the support group did not take over')
   assert(not g.valid,'the empty front group was left')
-  assert(wave.phase=='regrouping' and support.command.type==C.go_to_location and at(support.command,160)
+  assert(wave.phase=='regrouping' and support.command.type==C.go_to_location and reaches(support,160)
     and support.command.distraction==D.none,'the support group did not regroup')
   outcomes=waves.status().cycle.outcomes
   assert(outcomes.regrouped==before+1 and not outcomes.destroyed,'the dead front was reported as the dead wave')

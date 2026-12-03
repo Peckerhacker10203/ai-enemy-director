@@ -341,6 +341,7 @@ do
   waves.release(wave,'stale')
   assert(wave.phase=='home' and g.command.type==defines.command.go_to_location)
   assert(g.command.destination.x==53 and g.command.destination.y==0,'the walk home missed the home tile')
+  assert(g.command.distraction==defines.distraction.none,'a released wave fights on its way home')
   complete(g,'success',500)
   assert(not g.valid and g.destroyed==1 and not s.records[40] and s.released.stale==1,'the arrival did not dissolve the wave')
   fresh()

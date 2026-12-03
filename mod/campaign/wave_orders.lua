@@ -74,12 +74,13 @@ function orders.walk(wave,to,distraction)
   return steps
 end
 
--- One leg of a trail march to its end point. The engine ends a group's walk
--- once its centre is the radius and 1.4 tiles times the root of its members
--- from the destination (both engines, 13 to 235 members, within a tile): 28
--- tiles for 220 units, nearly a whole leg. So the order goes that far past the
--- end point, or to the last spot before it where the largest member can stand.
-function orders.leg(wave,to)
+-- One leg that brings the group's centre to its end point. The engine ends a
+-- group's walk once its centre is the radius and 1.4 tiles times the root of its
+-- members from the destination (both engines, 13 to 235 members, within a tile):
+-- 28 tiles for 220 units, nearly a whole leg of a trail march. So the order goes
+-- that far past the end point, or to the last spot before it where the largest
+-- member can stand.
+function orders.leg(wave,to,distraction)
   local group=wave.group
   local from,surface=group.position,game.surfaces.nauvis
   local length=dist(from,to)
@@ -96,7 +97,16 @@ function orders.leg(wave,to)
     end
     past=past-2*LEG_SEARCH
   end
-  return {type='go_to',destination=destination,radius=WALK_RADIUS,distraction='by_damage'}
+  return {type='go_to',destination=destination,radius=WALK_RADIUS,distraction=distraction}
+end
+
+-- The walk of a wave that falls back to the point without fighting. Its centre
+-- comes all the way: a group that stops short of the point, as a walk ends,
+-- stands on the side it fell back from.
+function orders.withdraw(wave,to)
+  local steps=orders.walk(wave,to,'none')
+  steps[#steps]=orders.leg(wave,to,'none')
+  return steps
 end
 
 -- A walk that ends in an attack: the go_to legs of a walk to the point, the
@@ -356,7 +366,7 @@ end
 -- then hold there as a reserve.
 function orders.regroup(wave)
   wave.phase,wave.arrival='regrouping','reserve'
-  wave.steps,wave.step=orders.walk(wave,wave.staging,'none'),1
+  wave.steps,wave.step=orders.withdraw(wave,wave.staging),1
 end
 
 return orders
