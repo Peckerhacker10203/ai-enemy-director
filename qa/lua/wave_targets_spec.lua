@@ -329,6 +329,40 @@ do
 end
 print('PASS the first building a member sees becomes the wave\'s target')
 
+-- A building a member sees that may be a decoy (5.7.6) becomes the target
+-- only while the base has nothing better: its own sighting of another
+-- building, then a target of the base go first.
+do
+  for _,case in ipairs{'nothing else','a card of the base','another lure','seen too'} do
+    reset_book({})
+    pollution=rising
+    local g=vanilla(6,0,3,36)
+    local wave=gathered(g,10)
+    assert(wave.march and wave.base==base.id,'the wave does not march for its base')
+    local decoy=f.entity('assembling-machine','assembling-machine-1',60,0,f.player)
+    decoy.prototype={is_building=true}
+    base.book.lures={{position={x=60,y=0},seen=5}}
+    local expected,other=decoy.unit_number
+    if case=='a card of the base' then base.book.cards,expected={card(1,0,100,50)},1
+    elseif case=='another lure' then
+      base.book.cards={card(1,0,100,50)}
+      base.book.cards[1].guns=0
+      base.book.lures[2]={position={x=0,y=100},seen=5}
+    elseif case=='seen too' then
+      other=f.entity('lab','lab',38,28,f.player)
+      other.prototype={is_building=true}
+      base.book.cards,expected={card(1,0,100,50)},other.unit_number
+    end
+    arrive(g,100)
+    assert(wave.target.card and wave.target.card.id==expected,case..': the march chose '..tostring(wave.target.card and wave.target.card.id))
+    decoy.valid=false
+    if other then other.valid=false end
+    base.book.lures=nil
+    waves.dissolve_all('disabled')
+  end
+end
+print('PASS a march takes a building near a lure only when its base has nothing better')
+
 -- No gain: two legs without rising pollution end the trail and the wave walks
 -- home. Twelve legs are the most a march walks out, and the mission deadline
 -- ends it too.

@@ -17,6 +17,7 @@
 local trail=require('field.trail')
 local deadlines=require('field.deadlines')
 local contacts=require('field.contact_map')
+local bases=require('field.bases')
 local units=require('campaign.brood_units')
 local notes=require('campaign.wave_notes')
 local targets=require('campaign.wave_targets')
@@ -40,18 +41,23 @@ end
 -- The march's next step after a leg: {target=} for the best card the wave's
 -- notes hold, or, when a delivery already handed its cards to the base, the
 -- base's first candidate; {home=true} when the trail ends; else {position=}
--- of the next leg. A wave its poll visit scanned in this tick is not scanned
--- again.
+-- of the next leg. A card that may be a decoy (contacts.lured) comes after
+-- the base's first candidate, unless that one may be a decoy too. A wave its
+-- poll visit scanned in this tick is not scanned again.
 function wave_trail.step(s,wave,tick)
   local march=wave.march
   local own=notes.of(wave)
   if own.scanned~=tick then notes.observe(s,wave,tick) end
-  local card=own.cards[1]
+  local card,decoy=own.cards[1],false
+  if card then
+    local base=bases.get(s,wave.base)
+    decoy=base~=nil and contacts.lured(own.cards,bases.lures(base.book,tick))[card.id]==true
+  end
+  local witnessed=(not card or decoy) and targets.candidates(s,wave.base,tick,wave.slots)[1]
+  if witnessed and not (card and witnessed.lured) then return {target=witnessed} end
   if card then
     return {target={kind='trail',card=card,sector=contacts.sector(card.position),goal={x=card.position.x,y=card.position.y}}}
   end
-  local witnessed=targets.candidates(s,wave.base,tick,wave.slots)[1]
-  if witnessed then return {target=witnessed} end
   local unit=notes.observer(wave)
   if not unit or tick>=march.deadline then return {home=true} end
   local seen={}
