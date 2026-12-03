@@ -119,13 +119,14 @@ end
 local function in_view(unit,e)
   return contacts.hostile(unit,e) and dist(unit.position,e.position)<=units.sight(unit)^2
 end
-local function away(outside_home,e) return not outside_home or dist(outside_home,e.position)>36^2 end
+local function away(outside_home,e) return not outside_home or dist(outside_home,e.position)>trail.near_home^2 end
 
 -- The turret scan from the scout's own position: every offensive turret in
--- view and more than 36 tiles from home becomes a dated defense sighting with
--- the reach a walking unit meets (none for vanilla artillery) and the name of
--- its quality, which its health depends on. A full scan marks the sightings
--- blind. Standing names every turret the scan found, also those near home.
+-- view becomes a dated defense sighting with the reach a walking unit meets
+-- (none for vanilla artillery) and the name of its quality, which its health
+-- depends on. Given a home, the scan leaves out the turrets within 36 tiles of
+-- it. A full scan marks the sightings blind. Standing names every turret the
+-- scan found, also those near home.
 local function turret_scan(unit,tick,outside_home)
   local turrets=contacts.turrets(unit,units.sight(unit),trip_defenses)
   local defenses={blind=turrets.blind,standing={}}
@@ -143,11 +144,12 @@ end
 -- One scan from the scout's own position. Each card keeps the defenses seen
 -- covering its objective in the same scan. Defenses are no cards: every seen
 -- weapon becomes a dated defense sighting of the turret scan. Entities stay
--- out of the notes. A scan too full to show every building is crowded.
+-- out of the notes. A scan too full to show every building is crowded. A
+-- building within 36 tiles of home is no card.
 local function inspect(unit,tick,origin,wanted,observe_shift,outside_home)
   local sight=units.sight(unit)
   local seen=contacts.scout_contacts(unit,sight)
-  local defenses,turrets=turret_scan(unit,tick,outside_home)
+  local defenses,turrets=turret_scan(unit,tick)
   -- Every card of the scan is judged against one cover list: the walls and
   -- gates in view and the turrets of the turret scan.
   local found,entities,productive={},{},false
@@ -1015,9 +1017,9 @@ end
 
 -- A trail takes over what a turret scan shows: the turrets in view, those its
 -- base told it of that are gone, and the filed gap it is on its way to.
-local function watch(notes,unit,defenses,tick)
+local function watch(notes,unit,defenses,tick,home)
   local t=notes.trail
-  trail.sight(notes,defenses)
+  trail.sight(notes,defenses,home)
   drop_missing(notes,t,unit,defenses,tick)
   if not defenses.blind then trail.recheck(notes,unit,tick) end
   trail.viewed(notes,unit)
@@ -1044,7 +1046,7 @@ local function follow_trail(s,op,unit,tick,arrived,rules)
       note_water(notes,unit,tick,cards)
       notes.bearer=unit.unit_number
     end
-    watch(notes,unit,defenses,tick)
+    watch(notes,unit,defenses,tick,op.nest.position)
     -- A full turret scan leaves the caution list incomplete: no leg, step or
     -- weak point can be judged from it.
     if defenses.blind then return trail.return_home(op,unit,'blind') end
@@ -1057,12 +1059,12 @@ local function follow_trail(s,op,unit,tick,arrived,rules)
       end
     end
   elseif tick%15==0 then
-    local defenses=turret_scan(unit,tick,op.nest.position)
+    local defenses=turret_scan(unit,tick)
     if #defenses>0 then
       file_defenses(notes,defenses)
       notes.bearer=unit.unit_number
     end
-    watch(notes,unit,defenses,tick)
+    watch(notes,unit,defenses,tick,op.nest.position)
     -- On the way out a full read judges nothing either; on the way home the
     -- scout only chooses among its own trail points.
     if defenses.blind and notes.stage=='out' then return trail.return_home(op,unit,'blind') end
@@ -1103,7 +1105,9 @@ function intel.step(s,op,unit,tick,arrived,rules)
   -- out, as a trail does, and where it stands off from its goal; a turret
   -- that makes its walk unclear stops it at the farthest clear point toward
   -- its goal. One found gone that had stopped it lets it walk on (spec
-  -- 5.7.2), unless it already sees its goal from its stand-off.
+  -- 5.7.2), unless it already sees its goal from its stand-off. Unlike a trail
+  -- it goes around nothing, so a turret near home would stop it there for good:
+  -- it does not judge its way by those.
   local caution=notes.caution
   if caution and notes.stage=="out" and (arrived and notes.standoff or not arrived and tick%15==0) then
     local defenses=turret_scan(unit,tick,op.nest.position)

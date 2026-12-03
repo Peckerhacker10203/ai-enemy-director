@@ -237,6 +237,40 @@ local function safe_trip(op,u,label)
   end
   error(label.." did not get home")
 end
+-- A turret within 36 tiles of its nest that its base does not know: a trail
+-- that sees it keeps half the margin from it, or as far off as the nest stands,
+-- walks through no reach and tells the base.
+do
+  for _,list in ipairs{{{'gun',30,5}},{{'gun',28,12},{'gun',30,-16}},{{'laser',34,0}},{{'gun',30,0},{'gun',0,30},{'flame',-10,-34}}} do
+    local book=scene()
+    for _,row in ipairs(list) do turret(row[1],row[2],row[3]) end
+    local first=units[1]
+    local op,u=leave('trail')
+    local label="the trip past "..#list.." unknown "..list[1][1].." turret(s)"
+    safe_trip(op,u,label)
+    equal((filed(book,first.unit_number) or {}).reach,weapons[list[1][1]][3],label..": the reach its base learned")
+  end
+  -- A trip keeps reach + 4 from a turret 36 tiles from its nest and reach + 8 from
+  -- one farther off; with the nest nearer than that, as far off as the nest.
+  for _,row in ipairs{{36,0,22},{36.1,0,26},{20,0,20}} do
+    scene()
+    local e=turret('gun',row[1],row[2])
+    -- Both the read every 15 ticks and the full one.
+    for _,ticks in ipairs{15,60} do
+      local op,u=leave('trail')
+      step(op,u,NOW+ticks,false)
+      local t=op.field_notes.trail
+      equal(t.turrets[1].id,e.unit_number,"turret the trip sees")
+      equal(t.turrets[1].reach+t.margin,row[3],"distance a trip keeps from a turret "..row[1].." tiles from its nest")
+    end
+  end
+  -- A building that near is no card.
+  scene()
+  assembler(25,25)
+  local op,u=leave('trail')
+  step(op,u,NOW+60,false)
+  assert(op.field_notes.stage=='out' and #op.field_notes.cards==0,"A building near its own nest turned the scout home")
+end
 -- With no clear leg the scout walks as far as it can toward the pollution and
 -- probes the line from there.
 do
@@ -456,7 +490,7 @@ do
   for i=0,63 do turret('gun',8+i%8,-25+math.floor(i/8)) end
   reach(op,u,NOW+1)
   assert(op.field_notes.trail.ended=='blind' and not op.field_notes.gone,"A full scan reported a turret gone")
-  equal(ids(op.field_notes.trail.turrets),ids{ghost},"turrets after a full scan")
+  equal(#op.field_notes.trail.turrets,64,"turrets after a full scan")
   -- What the scout saw itself stays on its caution for the trip.
   book=scene()
   op,u=leave('trail')

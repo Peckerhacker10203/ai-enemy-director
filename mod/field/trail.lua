@@ -23,6 +23,8 @@ local margin,wide_margin,weak_margin=8,16,8
 -- are avoided. An escort takes up to four ordinary units.
 local lost_window,lost_gap=18000,45
 trail.escorts=4
+-- What stands within 36 tiles of the nest is near home.
+trail.near_home=36
 local probes={-60,-30,0,30,60}
 local turns={0,-30,30,-60,60,-90,90}
 -- Along a shore a leg turns by 60, 90 or 120 degrees from the mean outbound
@@ -133,6 +135,12 @@ end
 
 -- How often the way home has changed for want of progress (progress).
 local function changes(t) return t.homing and t.homing.changes or 0 end
+
+-- The trip counts with a shorter reach of a turret near its nest, and remembers
+-- the actual one.
+local function cut_reach(turret,reach)
+  if reach<turret.reach then turret.reach,turret.actual=reach,turret.reach end
+end
 
 -- How far the trip keeps from a turret it knows: reach + the trip's margin.
 -- After the third change of the way home it keeps half the margin from the
@@ -409,7 +417,7 @@ function trail.begin(op,routes,tick,length,book,standing)
   end
   for _,turret in ipairs(t.turrets) do
     local off=math.sqrt(math.min(dist2(turret.position,home),dist2(turret.position,here)))
-    if turret.reach>off-t.margin then turret.reach,turret.actual=off-t.margin,turret.reach end
+    cut_reach(turret,off-t.margin)
   end
   t.turrets=along(t.turrets,here,toward(here,heading,max_legs*leg))
   -- The trip remembers where it was sent: the heading and the first leg's end.
@@ -436,7 +444,20 @@ local function note_turrets(turrets,defenses)
   return joined
 end
 
-function trail.sight(notes,defenses) return note_turrets(notes.trail.turrets,defenses) end
+-- A trip that stayed as far off a turret near its own nest as off any other would
+-- find no way out or back: within 36 tiles of the nest it keeps half the margin,
+-- and from no turret more than the nest itself lies off. A wave on the march has
+-- no nest to return to.
+function trail.sight(notes,defenses,home)
+  local t=notes.trail
+  note_turrets(t.turrets,defenses)
+  if not home then return end
+  for i=1,#defenses do
+    local turret=t.turrets[i]
+    local off=math.sqrt(dist2(turret.position,home))
+    cut_reach(turret,math.min(off<=trail.near_home and turret.reach-t.margin/2 or turret.reach,off-t.margin))
+  end
+end
 
 -- The turret is gone: it leaves the trip, which plans its way anew.
 function trail.forget(t,id)
