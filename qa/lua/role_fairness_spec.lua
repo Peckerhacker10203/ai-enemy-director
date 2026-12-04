@@ -30,6 +30,14 @@ raw["electric-turret"]={["laser-turret"]={name="laser-turret",energy_source={typ
   attack_parameters={range=24,ammo_type={action=hit("laser")}}}}
 raw["fluid-turret"]={["flamethrower-turret"]={name="flamethrower-turret",
   attack_parameters={range=30,min_range=6,fluids={{type="crude-oil"}},ammo_type={action=hit("fire")}}}}
+-- Recipes name their categories as a list on 2.1: the laser turret is made in a
+-- machine or by hand, the flamethrower turret in a machine only, which needs its own
+-- recipe.
+raw["assembling-machine"]={["press"]={name="press",energy_source={type="void"},crafting_categories={"pressing"}}}
+raw.item.press={type="item",name="press",stack_size=50,place_result="press"}
+raw.recipe.press={type="recipe",name="press",ingredients={},results={{type="item",name="press",amount=1}}}
+raw.recipe["laser-turret"].categories={"pressing","crafting"}
+raw.recipe["flamethrower-turret"].categories={"pressing"}
 -- A worm, and a launcher whose rounds may only target worms.
 raw.turret={["small-worm-turret"]={name="small-worm-turret",attack_parameters={range=20}}}
 raw.item["worm-launcher"]={type="item",name="worm-launcher",stack_size=50,place_result="worm-launcher"}
@@ -150,16 +158,20 @@ a=allowed()
 for tier=1,4 do assert(a["artillery-"..tier],"lasers counter artillery tier "..tier) end
 player.recipes["laser-turret"]=nil
 
--- A flamethrower (30, minimum range 6) does as well; artillery stands beyond 6.
+-- A flamethrower (30, minimum range 6) does as well; artillery stands beyond 6. The
+-- force needs the machine that makes it.
 player.recipes["flamethrower-turret"],player.recipes["crude-oil"]={enabled=true},{enabled=true}
 a=allowed()
+for tier=2,4 do assert(not a["artillery-"..tier],"a flamethrower turret that no machine makes counters artillery tier "..tier) end
+player.recipes.press={enabled=true}
+a=allowed()
 for tier=2,4 do assert(a["artillery-"..tier],"a flamethrower counters artillery tier "..tier) end
-player.recipes["flamethrower-turret"],player.recipes["crude-oil"]=nil,nil
+player.recipes["flamethrower-turret"],player.recipes["crude-oil"],player.recipes.press=nil,nil,nil
 
 -- Melee closes in, so a turret's minimum range never shields a biter; a
 -- ranged unit must stand at or beyond it. Flamethrowers alone, made to start
 -- at 21: every melee tier-1 role is countered, artillery only at tier 4 (22).
-local flamers=human(1,"flamethrower-turret","crude-oil")
+local flamers=human(1,"flamethrower-turret","crude-oil","press")
 game.players={{force=flamers}}
 local minimum={}
 for key,c in pairs(graph.counters) do

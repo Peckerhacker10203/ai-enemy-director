@@ -176,9 +176,12 @@ function catalog.build(raw)
   for _,k in ipairs(character.mining_categories or {}) do add({},{'mining:'..k}) end
   for _,name in ipairs(keys(raw.recipe)) do
     local r=raw.recipe[name]
-    local ingredients={'craft:'..(r.category or 'crafting')}
-    for _,i in ipairs(r.ingredients or {}) do ingredients[#ingredients+1]=product(i) end
-    add(ingredients,yields(r),{recipe=name,conditions=r.surface_conditions})
+    -- 2.1 lists a recipe's categories; 2.0 names one.
+    for _,category in ipairs(r.categories or {r.category or 'crafting'}) do
+      local ingredients={'craft:'..category}
+      for _,i in ipairs(r.ingredients or {}) do ingredients[#ingredients+1]=product(i) end
+      add(ingredients,yields(r),{recipe=name,conditions=r.surface_conditions})
+    end
   end
   for _,kind in ipairs(keys(raw)) do
     for _,name in ipairs(keys(raw[kind])) do
