@@ -6,7 +6,7 @@
 --   priors  the damage of each turret's prior against the damage it deals
 --   groups  a vanilla attack group and its units: orders, members, spawner
 --   fight   a commanded wave with its support group against walls and turrets
---   repair  waves that give up on a turret repaired as fast as they hit it
+--   repair  waves that stop attacking a turret repaired as fast as they hit it, and go on
 --   walled  a wave whose turret stands behind walls that take it long to tear down
 --   holds   a wave below its target size that holds in sight of a turret
 --   moves   a holding wave that a new turret reaches
@@ -737,15 +737,33 @@ end
 -- repair --------------------------------------------------------------------
 
 -- Waves whose turret is repaired as fast as they hit it, each with its first
--- order a tick later than the one before: every one gives up and walks back.
+-- order a tick later than the one before. A wave whose members have hit a
+-- turret for 300 ticks without its health falling stops that attack
+-- (waves.poll, watch, abort): it files the repair rate it saw in its notes and
+-- takes its next step. With none left it goes on in the same tick and is not
+-- sent home (waves.onward): it looks around and takes the next target it knows,
+-- in the razing order, as a strike on the way there. Only a wave that knows none
+-- walks home, and one without a base, as here, is dissolved. While another wave
+-- looks in that tick, it first stands in a stop of a few ticks, so the abort
+-- gives each wave exactly one order. Here the turret, still seen, is the one
+-- target around, so each wave goes at it once more.
 local repair={limit=3000}
 variants.repair=repair
-local FRONTS,ABORT=15,900
+local FRONTS,ABORT,AFTER=15,900,30
 
+-- Every order a wave is given, with its tick.
 function repair.setup(q)
   q.o={x=2000,y=2000}
   q.s=prepare(q.o,-64,-48,448,248)
-  q.rows,q.by_turret={},{}
+  q.rows,q.by_turret,q.issued={},{},{}
+  local issue=orders.issue
+  q.restore=function() orders.issue=issue end
+  orders.issue=function(wave,step)
+    local list=q.issued[wave.id] or {}
+    q.issued[wave.id]=list
+    list[#list+1]={tick=game.tick,type=step.type}
+    return issue(wave,step)
+  end
 end
 
 local function open_front(q,i,tick)
@@ -796,24 +814,40 @@ function repair.update(q,tick)
     local wave=row.wave
     if not row.gave_up then
       open=open or not row.first or tick-row.first<=ABORT
-      if wave.phase=='regrouping' then
-        row.gave_up=tick
-        local own=notes.of(wave).repair.gun
-        row.rate=own and own.rate
+      local own=notes.of(wave).repair.gun
+      if own then
+        row.gave_up,row.rate=own.tick,own.rate
       elseif row.first and wave.group.valid then
         local state=state_names[wave.group.state]
         row.states[state]=(row.states[state] or 0)+1
       end
+    elseif not row.after then
+      open=true
+      if tick>=row.gave_up+AFTER then
+        row.after={alive=waves.state().records[wave.id]==wave,phase=wave.phase,valid=wave.group.valid}
+      end
     end
   end
   if open then return end
+  q.restore()
   q.m.fronts={}
   local filed,got=0,0
   for k,row in ipairs(q.rows) do
     local rate=row.gave_up and taken(row)
+    local given={}
+    for _,order in ipairs(q.issued[row.wave.id]) do
+      if row.gave_up and order.tick>=row.gave_up then given[#given+1]=order.type end
+    end
     q.m.fronts[k]={after=row.gave_up and row.gave_up-row.first,rate=row.rate and round(row.rate),taken=rate and round(rate),
-      states=row.states,completed=row.completed,phase=row.wave.phase}
-    expect(q,row.gave_up,'front '..k..' never gave up on a repaired turret')
+      states=row.states,completed=row.completed,orders=given,went_on=row.after}
+    expect(q,row.gave_up,'front '..k..' never stopped attacking a repaired turret')
+    if row.gave_up then
+      local now=0
+      for _,order in ipairs(q.issued[row.wave.id]) do now=now+(order.tick==row.gave_up and 1 or 0) end
+      expect(q,now==1,'front '..k..' was given '..now..' orders in the tick it stopped')
+      expect(q,row.after.alive and row.after.valid and row.after.phase=='dispatched',
+        'front '..k..' was '..(row.after.alive and row.after.phase or 'dissolved')..' '..AFTER..' ticks after it stopped, not on to its next target')
+    end
     if row.rate then filed,got=filed+row.rate,got+rate end
   end
   expect(q,math.abs(filed-got)<=0.05*got,'the fronts file a repair of '..filed/FRONTS..' a second, the turrets got '..got/FRONTS)
@@ -855,8 +889,9 @@ end
 function walled.update(q,tick)
   local wave=q.wave
   if wave.group.valid and wave.group.state==defines.group_state.attacking_target then q.m.attacks=q.m.attacks or tick-q.start end
-  if q.turret.valid and wave.phase~='regrouping' and wave.group.valid then return end
-  q.m.ended,q.m.phase,q.m.filed=tick-q.start,wave.phase,next(notes.of(wave).repair)
+  local filed=next(notes.of(wave).repair)
+  if q.turret.valid and wave.group.valid and not filed then return end
+  q.m.ended,q.m.phase,q.m.filed=tick-q.start,wave.phase,filed
   expect(q,not q.turret.valid,'the wave gave up on a turret behind walls')
   expect(q,q.m.hit and q.m.hit-q.m.attacks>300,'the walls held the wave up too short a time to test it')
   expect(q,not q.m.filed,'the wave filed a repair of '..tostring(q.m.filed))
@@ -1392,7 +1427,6 @@ function line.update(q,tick)
   expect(q,m.razed,'the wave does not know that it destroyed a building inside')
   expect(q,#standing==0 or living==0,'the wave went home with '..table.concat(standing,', ')..' standing')
   expect(q,wave.phase==(living>0 and 'done' or 'dead'),'the wave ended as '..wave.phase)
-  for _,phase in ipairs(m.phases) do expect(q,phase~='regrouping','the wave fell back from inside') end
   expect(q,#m.targets>=3,'the wave went for '..#m.targets..' targets')
   finish(q)
 end
@@ -1883,7 +1917,7 @@ function ends.update(q,tick)
     expect(q,living==SIZE-deaths,name..': '..living..' units live')
     if living>0 then expect(q,(q.far>80)==(name~='twice'),name..': the wave came to '..round(q.far)..' of 90') end
     q.before=q.before or {}
-    for _,kind in ipairs{'done','destroyed','regrouped'} do
+    for _,kind in ipairs{'done','destroyed'} do
       local n=(outcomes[kind] or 0)-(q.before[kind] or 0)
       expect(q,n==(kind==outcome and 1 or 0),name..': '..n..' waves ended as '..kind)
     end
