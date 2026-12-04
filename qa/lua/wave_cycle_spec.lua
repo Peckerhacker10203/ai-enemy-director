@@ -1060,6 +1060,111 @@ do
 end
 print('PASS a clutch that the pause held back is owed and bought once when the pause ends')
 
+-- An order the bank could not pay is owed as well (ruling N-11): the base asks and
+-- buys once the bank holds a credit for each slot of half its target size, here 6.
+do
+  local bank
+  local function credits(n) storage.fed_director.credits=n end
+  -- With an empty bank nothing is asked, whether the order is new or the pause held it.
+  for _,pause in ipairs{false,true} do
+    reset{credits=0}
+    bank=storage.fed_director
+    if pause then bank.grace_until=600 end
+    gathered(vanilla(5,0,5),0)
+    for tick=60,720,60 do minute(tick) end
+    assert(asked==0 and row().owed,'a base asked with an empty bank')
+    credits(5)
+    minute(780)
+    assert(asked==0 and eggs()==0,'a base asked with too little in the bank')
+    credits(6)
+    minute(840)
+    assert(asked==1 and eggs()==6 and row().clutch.bought==0 and not row().owed,'the owed clutch was not bought with enough in the bank: '..eggs())
+    credits(20)
+    for tick=900,1020,60 do minute(tick) end
+    assert(asked==1 and storage.fed_cycle.bought==1,'the owed clutch was bought again')
+  end
+  -- The pause holds it as any other.
+  reset{credits=0}
+  gathered(vanilla(5,0,5),0)
+  storage.fed_director.grace_until=600
+  credits(20)
+  minute(60)
+  assert(asked==0 and row().owed,'an owed clutch was bought in the pause')
+  minute(600)
+  assert(eggs()==7 and not row().waits,'the owed clutch was not bought after the pause')
+  -- The next dispatch buys what the bank pays.
+  reset{credits=0}
+  local ag=vanilla(5,0,5)
+  local a=gathered(ag,0)
+  arrive(ag,100)
+  credits(3)
+  a.hold_from=120-3600
+  minute(120)
+  assert(a.phase=='dispatched' and asked==1 and eggs()==3 and not row().owed and not row().waits,'the next dispatch did not buy what the bank pays')
+  -- A bank that can never hold half the target size pays what it holds: 12 credits of
+  -- a young colony, for 15 of 30 slots.
+  reset{credits=0,difficulty='hard',evolution=.3}
+  storage.fed_director.maturity=0
+  gathered(vanilla(5,0,40),0)
+  credits(11)
+  minute(60)
+  assert(eggs()==0)
+  credits(12)
+  minute(120)
+  assert(eggs()==12,'a base waits for more than the bank can hold')
+  -- A base without room for a clutch is not held back by the bank: it owes nothing.
+  reset()
+  brood.update(0,rules(),home)
+  storage.fed_brood.local_count[home.unit_number]=16
+  gathered(vanilla(5,0,5),0)
+  assert(asked==1 and eggs()==0 and not row().owed,'a base without room owes a clutch')
+  storage.fed_brood.local_count[home.unit_number]=nil
+
+  -- One question per order: the bank is empty again when the answer comes, and later
+  -- the base buys that answer without another question.
+  reset{model=true,credits=0}
+  gathered(vanilla(5,0,5),0)
+  minute(60)
+  assert(asked==0)
+  credits(6)
+  minute(120)
+  assert(asked==1 and storage.fed_link.pending['operation:mix:'..base.id],'the owed order did not ask')
+  credits(0)
+  answer('mix:'..base.id,'mix:'..base.id..':nests',130)
+  minute(180)
+  minute(240)
+  assert(eggs()==0 and row().owed,'the order was dropped')
+  credits(6)
+  minute(300)
+  assert(asked==1 and eggs()==6 and row().clutch.preset=='nests' and row().clutch.front,'the answered order was not bought as it was answered')
+end
+print('PASS an order the bank could not pay is asked and bought once the bank holds enough')
+
+-- Bases that share the bank buy what they owe in the order they began to wait for it,
+-- so none waits for ever behind another that orders more often.
+do
+  reset{credits=0}
+  local far,remove=another_nest(0,600)
+  local other=bases.of(s,far)
+  assert(other.id>base.id)
+  local function row_of(b) return storage.fed_cycle.bases[b.id] end
+  gathered(vanilla(0,605,5),0)
+  minute(60)
+  gathered(vanilla(5,0,5),70)
+  minute(120)
+  assert(row_of(other).owed and row().owed and asked==0)
+  -- It orders again, and keeps its place.
+  cycle.on_dispatch(s,{id=1,base=other.id,slots=5},130,rules())
+  storage.fed_director.credits=7
+  minute(180)
+  assert(row_of(other).clutch and row().owed and asked==1,'the base that has waited longest was passed over')
+  storage.fed_director.credits=7
+  minute(240)
+  assert(row().clutch and asked==2,'the second base did not buy next')
+  remove()
+end
+print('PASS the base that has waited longest for the bank buys first')
+
 -- Fix round 1 (M1): a ready clutch whose base knows no target joins the next
 -- adopted wave of its base whatever its order, here a pollution-trail
 -- march, and that wave's dispatch buys the next clutch.
@@ -1082,15 +1187,16 @@ end
 print('PASS a clutch without a target joins the next adopted wave, trail marches included')
 
 -- Only the first leg of a trail march is the wave's dispatch: later legs
--- ask nothing (no bank here, so every question would show).
+-- order nothing (the bank is empty here, so every order would stay owed).
 do
   reset{credits=0,cards={},defenses={}}
   local sent=require('field.funnel').status().waves_dispatched
   local g=vanilla(5,0,3)
   local w=gathered(g,0)
-  assert(w.march and asked==2,'the trail march did not start the next cycle at its first leg')
+  local ordered=row().owed
+  assert(w.march and ordered.last==3,'the trail march did not start the next cycle at its first leg')
   arrive(g,500)
-  assert(w.march and w.phase=='dispatched' and asked==2,'a later trail leg asked again')
+  assert(w.march and w.phase=='dispatched' and row().owed==ordered,'a later trail leg ordered again')
   -- The march finds a witnessed target, stages and goes at its deadline: the
   -- wave still counts as dispatched once.
   base.book.cards={card(60,200,0)}

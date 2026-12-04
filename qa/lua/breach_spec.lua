@@ -325,11 +325,12 @@ print('PASS clutches, reserves, waves going back or home are not called; a rebui
 -- stay as they are.
 do
   local decisions=require('campaign.wave_decisions')
-  -- Only a base with a bank asks its composition (wave_cycle): the question
+  -- Only a base with credits asks its composition (wave_cycle): the question
   -- stays open here, so each ask is one started cycle.
   local composition,asked=decisions.composition,0
   decisions.composition=function() asked=asked+1 end
-  storage.fed_director={credits=0}
+  local budget=require('campaign.wave_budget')
+  storage.fed_director=budget.new(0)
   local function scene(o)
     reset()
     asked=0
@@ -343,7 +344,7 @@ do
     local entry=kill(turret(5,0),0,witness.group.members[1])
     entry.waves=o.waves or 0
     if o.gone then g.valid=false end
-    waves.field(60,rules())
+    waves.field(60,budget.rules{difficulty='medium'})
     assert(w.phase=='breach' and w.breach.entry==entry.id,'the wave was not called')
     return clutch,g,entry
   end

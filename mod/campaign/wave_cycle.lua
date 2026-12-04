@@ -19,9 +19,12 @@
 --   and no ready clutch goes alone; it waits and may go once the pause ends. A
 --   clutch that could not be bought is owed (ruling N-9): the base asks its
 --   composition and buys when the pause ends, unless its next dispatch comes
---   first. It owes the last one ordered and no more. The hits of the units the
---   Director bought start that rest (cycle.strikes), whatever wave they go with.
---   Native units start none, else a map with many of them would never leave it.
+--   first. It owes the last one ordered and no more. So is one the bank could
+--   not pay (ruling N-11): the base asks, if it has not yet, and buys once the
+--   bank holds enough for a clutch of half the target size, the base that has
+--   waited longest first. The hits of the units the Director bought start that
+--   rest (cycle.strikes), whatever wave they go with. Native units start none,
+--   else a map with many of them would never leave it.
 -- * The clutch: the chosen composition's units (composition.clutch: the
 --   preset's roles at their fielded tiers, by share; the nests' own spawn for
 --   the nests' mix), as many as the main bank pays at their fed-roles prices,
@@ -134,27 +137,60 @@ local function heaviest(nest,base_id,mix)
   return heaviest_of(names)
 end
 
+local function target_slots(rules)
+  return wave_services().target_slots(rules,game.forces.enemy.get_evolution_factor(game.surfaces.nauvis))
+end
+
+-- The credits an order waits for that the bank could not pay (ruling N-11): half
+-- the base's target size at the tier-1 price of one credit, at most what the bank
+-- can hold.
+local function enough(director,rules)
+  return math.min(math.ceil(target_slots(rules)/2),budget.cap(director,rules))
+end
+
+-- The base owes the purchase until the bank holds enough. row.waits is the tick
+-- since when it waits for the bank, whatever it orders in the meantime.
+local function wait_for_bank(row,purchase,tick)
+  row.owed,row.waits=purchase,row.waits or tick
+end
+
+-- The base that has waited longest for the bank (ties to the lowest id), once the
+-- bank holds enough. The others wait until it has bought.
+local function paid_next(s,tick,rules)
+  local rows,director=state().bases,storage.fed_director
+  local first
+  for _,id in ipairs(ordered.keys(rows)) do
+    if rows[id].waits and (not first or rows[id].waits<rows[first].waits) then first=id end
+  end
+  if not first then return end
+  -- Without a host nothing else brings the bank up to date.
+  budget.advance(director,rules,tick,s)
+  return director.credits>=enough(director,rules) and first or nil
+end
+
 -- The base buys the next cycle's clutch of the chosen preset for the
--- purchase its cycle ordered ({buyer, from, last, front, tick}): the slot
+-- purchase its cycle ordered ({buyer, from, last, tick, chosen, front}): the slot
 -- gap between the last wave's slots and the target size, at least half the
--- target size, as far as the bank pays. A base that left the registry and a map
--- without a bank buy nothing; a pause that began since the order leaves the clutch
--- owed.
-local function buy(s,base_id,row,purchase,chosen,tick,rules)
+-- target size, as far as the bank pays. One that gets nothing while the bank holds
+-- too little waits for it. A base that left the registry and a map without a bank
+-- buy nothing; a pause that began since the order leaves the clutch owed, and the
+-- base asks again after it.
+local function buy(s,base_id,row,purchase,tick,rules)
   local base=bases.get(s,base_id)
   -- The bank as it stands after its due income and cap; a map without a
   -- bank pays nothing, as brood spending does.
   local director=storage.fed_director
   if not base or not director then return end
   if rules.defense_only then
+    purchase.chosen=nil
     row.owed=purchase
     return
   end
   local services=wave_services()
   local root=state()
-  local mix=composition.clutch(chosen)
+  local mix=composition.clutch(purchase.chosen)
   budget.advance(director,rules,tick,s)
-  local target=services.target_slots(rules,game.forces.enemy.get_evolution_factor(game.surfaces.nauvis))
+  local target=target_slots(rules)
   local gap=math.max(target-purchase.last,math.ceil(target/2))
   local from=purchase.from
   local nests=living(s,base)
@@ -164,7 +200,7 @@ local function buy(s,base_id,row,purchase,chosen,tick,rules)
   end)
   local nursery=budget.scout_nursery(director,s,tick)
   local by=services.hold_deadline(rules,tick)
-  local clutch={preset=chosen,front=purchase.front,bought=purchase.tick,buyer=purchase.buyer}
+  local clutch={preset=purchase.chosen,front=purchase.front,bought=purchase.tick,buyer=purchase.buyer}
   local hatching=false
   for _,n in ipairs(nests) do
     local each=heaviest(n,base_id,mix)
@@ -177,6 +213,8 @@ local function buy(s,base_id,row,purchase,chosen,tick,rules)
       end
     end
   end
+  if not hatching and director.credits<enough(director,rules) then return wait_for_bank(row,purchase,tick) end
+  row.waits=nil
   if hatching then
     row.clutch=clutch
     root.bought=root.bought+1
@@ -184,14 +222,16 @@ local function buy(s,base_id,row,purchase,chosen,tick,rules)
   end
 end
 
--- The base asks the composition of the purchase's clutch and buys it once the
+-- The base asks the composition of the purchase's clutch, once, and buys it once the
 -- answer or the default decides, or buys the default at once when nothing was
--- asked.
+-- asked. With an empty bank it asks nothing and waits.
 local function ask(s,base_id,row,purchase,tick,rules)
+  local director=storage.fed_director
+  budget.advance(director,rules,tick,s)
+  if director.credits<1 then return wait_for_bank(row,purchase,tick) end
   row.owed=nil
-  local chosen
-  chosen,purchase.front=decisions.composition(s,base_id,tick)
-  if chosen then return buy(s,base_id,row,purchase,chosen,tick,rules) end
+  if not purchase.chosen then purchase.chosen,purchase.front=decisions.composition(s,base_id,tick) end
+  if purchase.chosen then return buy(s,base_id,row,purchase,tick,rules) end
   row.order=purchase
 end
 
@@ -275,7 +315,7 @@ local function waited(clutch,list,tick,rules)
   local services=wave_services()
   local slots=0
   for _,unit in ipairs(list) do slots=slots+services.slots_of(unit.name) end
-  local full=slots>=services.target_slots(rules,game.forces.enemy.get_evolution_factor(game.surfaces.nauvis))
+  local full=slots>=target_slots(rules)
   return tick>=services.hold_deadline(rules,clutch.ready,full and FULL_WINDOWS or SMALL_WINDOWS)
 end
 
@@ -314,12 +354,13 @@ end
 
 -- Every 60 ticks, after the brood hatched: a base whose composition is
 -- decided (answered, or past its window) buys its clutch, one that owes a clutch
--- asks for it when the pause is over, and a ready clutch is called by a wave or
--- goes alone. A base that left the registry ends its cycle and its question; its
--- stocked units stay at their nests.
+-- asks for it when the pause is over and the bank pays it, and a ready clutch is
+-- called by a wave or goes alone. A base that left the registry ends its cycle and
+-- its question; its stocked units stay at their nests.
 function cycle.update(s,tick,rules)
   local root=storage.fed_cycle
   if not root then return end
+  local next_paid=not rules.defense_only and paid_next(s,tick,rules)
   for _,id in ipairs(ordered.keys(root.bases)) do
     local row=root.bases[id]
     if not bases.get(s,id) then
@@ -329,11 +370,11 @@ function cycle.update(s,tick,rules)
       local chosen=decisions.mix(id,tick)
       if chosen then
         local purchase=row.order
-        row.order=nil
-        buy(s,id,row,purchase,chosen,tick,rules)
+        row.order,purchase.chosen=nil,chosen
+        buy(s,id,row,purchase,tick,rules)
       end
     elseif row.owed then
-      if not rules.defense_only then ask(s,id,row,row.owed,tick,rules) end
+      if not rules.defense_only and (not row.waits or id==next_paid) then ask(s,id,row,row.owed,tick,rules) end
     elseif ready(row,id,tick) then send(s,id,row,tick,rules) end
   end
 end
