@@ -1,0 +1,4 @@
+[
+  {"name":"save-020","inMod":true,"phases":["old","new"],"previousPackage":"0.20","ticks":30000,"seconds":600,
+    "runtimeGlobalSettings":{"fed-difficulty":"nightmare","fed-dynamic-pauses":false}}
+]
