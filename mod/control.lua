@@ -317,6 +317,8 @@ local function update(event)
   elseif phase==1 then watch.tick(event.tick,{},false) end
   local rules = budget.rules(options)
   rules.model_missions=not options.reference
+  -- The bank earns whether or not a host is there to ask for an offer.
+  if phase==0 then budget.advance(state,rules,event.tick,storage.fed_combat) end
   -- The wave layer decides under the budget's pause (defense_only).
   local wave_rules=commanding and budget.wave_rules(state,rules,event.tick)
   if commanding then

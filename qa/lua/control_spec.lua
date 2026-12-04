@@ -451,6 +451,44 @@ do
 end
 print('PASS the budget pause reaches the clutches through the real wiring')
 
+-- The bank earns the same with the host on, off, or with a base waiting for it
+-- (ruling T37-8), here at a nest in the factory's pollution.
+do
+  local ground=require('field.open_ground')
+  local pollution,leaves=surface.get_pollution,ground.leaves
+  surface.get_pollution,ground.leaves=function() return 100 end,function() return true end
+  local function earned(case)
+    setup()
+    require('campaign.wave_budget').cap=function() return 100000 end
+    local director=storage.fed_director
+    director.credits,director.grace_until=0,100000
+    handlers.on_entity_spawned{tick=0,spawner=nest}
+    step(1)
+    local host=case=='host' and ready(prove(latest('hello')))
+    if case=='waiting' then
+      local base=require('field.bases').of(storage.fed_combat,nest)
+      storage.fed_cycle={bases={[base.id]={waits=0,owed={buyer=1,from={x=0,y=0},last=0,tick=0}}},bought=0,alone=0,ended={},outcomes={}}
+    end
+    for tick=300,18300,300 do
+      if host then
+        deliver(host)
+        host.world=host.worldId
+      end
+      step(tick)
+    end
+    assert((storage.fed_link.roles~=nil)==(case=='host'),'the host is not as the case wants it')
+    return director.credits
+  end
+  local off=earned('off')
+  assert(off>0,'the bank earned nothing without a host')
+  for _,case in ipairs{'host','waiting'} do
+    local got=earned(case)
+    assert(got==off,string.format('%s: the bank earned %d instead of %d',case,got,off))
+  end
+  surface.get_pollution,ground.leaves=pollution,leaves
+end
+print('PASS the bank earns the same with the host on, off and with a base waiting')
+
 -- The pause after a heavy attack (5.2.11) through the real damage event: the
 -- buildings hit by the units of a wave that the Director bought, its support
 -- group included, hold the budget to defense until the rest is over. A native

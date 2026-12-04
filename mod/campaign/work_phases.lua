@@ -3,7 +3,7 @@
 -- (tick / 15) % 4, so no slot carries all of it. The phase depends only on
 -- the tick: a loaded save and a joining peer go on in the same phase.
 --
---   0  the brood and the Director clutches; the native map pacing settings
+--   0  the bank, the brood and the Director clutches; the native map pacing settings
 --   1  the front watch and the nest observation
 --   2  the wave decisions due; the missions' wide scans and the planner's
 --      draft; reference play's defense
