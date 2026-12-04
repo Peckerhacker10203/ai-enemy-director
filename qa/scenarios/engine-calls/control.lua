@@ -17,7 +17,8 @@
 --   islet   a target on an island, and the base's next wave
 --   fort    the same with a turret on the island
 --   alone   the same for the clutches of a base to which no engine group comes
---   razed   a small wave at an outpost without a defense, until nothing stands
+--   razed   a small wave at an outpost without a defense, and what lies beyond it
+--   inside  a wave that breaks a wall line, and the buildings behind it
 --   joined  a Director clutch that joins its base's next wave, over the unit limit
 --   returned  a called clutch that loses its wave and waits at its nest again
 --   ends    waves whose group something else destroys, and one that dies
@@ -1274,25 +1275,31 @@ end
 
 -- razed ---------------------------------------------------------------------
 
--- The base knows the assembler of an outpost, and a solar panel 40 tiles off that
--- the wave razes after it. What else stands there the wave sees itself. A strike is
--- done when its targets are gone, not when the engine reports it as completed.
+-- The base knows the assembler of an outpost, and a solar panel 40 tiles off. What
+-- else stands there the wave sees itself, and 40 tiles on a second group that nobody
+-- reported, with one building in sight of the outpost. It razes all of them: a strike
+-- is done when its targets are gone, not when the engine reports it as completed, and
+-- a wave does not stop at its first target. A third group stands before turrets it
+-- cannot beat, which it sees on its way there: it turns away and comes home whole.
 local razed={limit=12000}
 variants.razed=razed
 local OUTPOST={{'assembling-machine-1',192,0},{'solar-panel',198,4},{'small-electric-pole',188,-6},{'iron-chest',197,-6},
-  {'transport-belt',190,7},{'solar-panel',192,40}}
+  {'transport-belt',190,7},{'solar-panel',192,40},{'iron-chest',216,-3},{'assembling-machine-1',232,0},{'stone-furnace',238,5}}
+local GUARDED={{'iron-chest',232,-26},{'stone-furnace',236,-27}}
 
 function razed.setup(q)
   q.o={x=4000,y=4000}
-  q.s=prepare(q.o,-64,-64,256,96)
+  q.s=prepare(q.o,-64,-96,288,96)
   local nest=build(q.s,'biter-spawner',q.o,'enemy')
   engagements.on_spawned{entity=nest,tick=game.tick}
   q.base=assert(bases.of(storage.fed_combat,nest),'the nest has no base')
-  q.base.book.cards,q.base.book.defenses,q.outpost={},{},{}
+  q.base.book.cards,q.base.book.defenses,q.outpost,q.guarded={},{},{},{}
   for i,row in ipairs(OUTPOST) do
-    local known=i==1 or i==#OUTPOST
+    local known=i==1 or i==6
     q.outpost[i]=known and card(q,row[2],row[3],i==1 and 5 or 1,0,row[1]) or build(q.s,row[1],at(q.o,row[2],row[3]))
   end
+  for i,row in ipairs(GUARDED) do q.guarded[i]=build(q.s,row[1],at(q.o,row[2],row[3])) end
+  for i=1,8 do build(q.s,'gun-turret',at(q.o,218+4*i,-36)).insert{name='firearm-magazine',count=50} end
   q.wave=adopted(q,'small-biter',12,game.tick)
   q.units=q.wave.group.members
 end
@@ -1308,8 +1315,74 @@ function razed.update(q,tick)
   end
   for _,u in ipairs(q.units) do living=living+(u.valid and 1 or 0) end
   q.m.ended,q.m.living=tick-q.start,living
+  q.m.went=wave.aside
   expect(q,#standing==0,'the wave went home with '..table.concat(standing,', ')..' standing')
+  for _,e in ipairs(q.guarded) do expect(q,e.valid and e.health==e.max_health,'the wave went at the guarded '..(e.valid and e.name or 'building')) end
   expect(q,wave.phase=='done' and living==#q.units,living..' of '..#q.units..' units live, the wave ended as '..wave.phase)
+  finish(q)
+end
+
+-- inside --------------------------------------------------------------------
+
+-- The target stands behind a closed wall with one turret at it. The wave kills the
+-- turret, breaks the wall and is inside. Two turrets guard one of the groups there. It
+-- razes group after group and never falls back, until nothing is left or it is dead.
+local line={limit=18000}
+variants.inside=line
+local TOWN={{'assembling-machine-1',192,0},{'iron-chest',197,5},{'solar-panel',208,-16},{'small-electric-pole',212,-18},
+  {'assembling-machine-1',212,19},{'stone-furnace',218,21},{'iron-chest',236,4},{'solar-panel',240,7}}
+
+function line.setup(q)
+  q.o={x=4000,y=4000}
+  q.s=prepare(q.o,-64,-96,320,96)
+  q.base=base_with_card(q,192)
+  q.town={q.s.find_entities_filtered{name='assembling-machine-1'}[1]}
+  for i=2,#TOWN do q.town[i]=build(q.s,TOWN[i][1],at(q.o,TOWN[i][2],TOWN[i][3])) end
+  for x=176,264 do
+    for _,y in ipairs{-40,40} do build(q.s,'stone-wall',at(q.o,x+0.5,y+0.5)) end
+  end
+  for y=-39,39 do
+    for _,x in ipairs{176,264} do build(q.s,'stone-wall',at(q.o,x+0.5,y+0.5)) end
+  end
+  q.base.book.defenses={}
+  for i,p in ipairs{{180,0},{222,17},{222,23}} do
+    local turret=build(q.s,'gun-turret',at(q.o,p[1],p[2]))
+    turret.insert{name='firearm-magazine',count=50}
+    if i==1 then
+      q.base.book.defenses[1]={id=turret.unit_number,name=turret.name,type=turret.type,
+        position={x=turret.position.x,y=turret.position.y},reach=18,seen=game.tick}
+    end
+  end
+  q.wave=adopted(q,'medium-biter',24,game.tick)
+  q.units,q.m.phases,q.m.targets=q.wave.group.members,{},{}
+end
+
+function line.update(q,tick)
+  local wave,m=q.wave,q.m
+  if m.phases[#m.phases]~=wave.phase then m.phases[#m.phases+1]=wave.phase end
+  local goal=wave.phase=='dispatched' and wave.target.card
+  if goal and goal.id~=q.goal then
+    q.goal=goal.id
+    m.targets[#m.targets+1]=string.format('%s %d,%d',goal.name,goal.position.x-q.o.x,goal.position.y-q.o.y)
+  end
+  if wave.inside and not m.inside then
+    m.inside={tick=tick-q.start,x=round(wave.inside.position.x-q.o.x),y=round(wave.inside.position.y-q.o.y),
+      at=round(wave.group.position.x-q.o.x),slots=wave.slots,sent=wave.dispatch_slots}
+  end
+  if waves.state().records[wave.id] then return end
+  local standing,living={},0
+  for i,e in ipairs(q.town) do
+    if e.valid then standing[#standing+1]=TOWN[i][1]..' '..round(e.health) end
+  end
+  for _,u in ipairs(q.units) do living=living+(u.valid and 1 or 0) end
+  m.ended,m.living,m.razed,m.standing=tick-q.start,living,wave.inside and wave.inside.razed,standing
+  expect(q,m.inside,'the wave is not inside behind its own hole')
+  expect(q,m.inside and math.abs(m.inside.x-176)<=8 and math.abs(m.inside.y)<=40,'it came in somewhere else')
+  expect(q,m.razed,'the wave does not know that it destroyed a building inside')
+  expect(q,#standing==0 or living==0,'the wave went home with '..table.concat(standing,', ')..' standing')
+  expect(q,wave.phase==(living>0 and 'done' or 'dead'),'the wave ended as '..wave.phase)
+  for _,phase in ipairs(m.phases) do expect(q,phase~='regrouping','the wave fell back from inside') end
+  expect(q,#m.targets>=3,'the wave went for '..#m.targets..' targets')
   finish(q)
 end
 
