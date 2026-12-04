@@ -1229,8 +1229,9 @@ end
 
 -- The base's clutches go alone. The first finds no way to the island and comes
 -- home before it was ever sent. The base buys the next ones all the same, and they
--- attack the target they can walk to, which is built again when it falls. Once the
--- island has been out of reach for long enough the base may try it again.
+-- attack the target they can walk to, which is built again once the wave that felled
+-- it has left: a wave goes on as long as something stands around it. Once the island
+-- has been out of reach for long enough the base may try it again.
 local alone={limit=60000}
 variants.alone=alone
 local FIRST,STRIKES=8,3
@@ -1244,11 +1245,9 @@ function alone.setup(q)
 end
 
 function alone.update(q,tick)
-  if not q.other.valid then
-    q.m.felled=q.m.felled+1
-    q.other=card(q,192,0,1,0)
-  end
+  local out=false
   for id,wave in pairs(waves.state().records) do
+    out=out or wave.phase=='dispatched'
     local row=q.seen[id]
     if not row then
       row={began=tick-q.start,alone=wave.waited==true,members=table_size(wave.members),
@@ -1259,6 +1258,10 @@ function alone.update(q,tick)
       row.sent=tick-q.start
       if row.east then q.strikes=q.strikes+1 end
     end
+  end
+  if not (out or q.other.valid) then
+    q.m.felled=q.m.felled+1
+    q.other=card(q,192,0,1,0)
   end
   if q.strikes<STRIKES then return end
   local first=q.m.waves[1]
