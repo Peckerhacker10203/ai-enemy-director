@@ -1,0 +1,2 @@
+# LLVM 22.1.8, SHA-256 as pinned in llama.cpp's ggml/src/CMakeLists.txt, which takes libomp from the same file
+16e5709785fef73c854646241c4a92c5cd574318d1b33c63330dd7721903e55c https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe
