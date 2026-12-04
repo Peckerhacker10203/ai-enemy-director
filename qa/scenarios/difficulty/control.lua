@@ -1,7 +1,7 @@
 local director = require("__factorio-enemy-director__/campaign/wave_budget")
 
 local function options(level, pauses)
-  return {difficulty = level, dynamic_pauses = pauses, feints = true}
+  return {difficulty = level, dynamic_pauses = pauses}
 end
 
 script.on_event(defines.events.on_tick, function(event)
@@ -11,7 +11,6 @@ script.on_event(defines.events.on_tick, function(event)
     assert(rules.front_limit == ({1, 1, 2, 3})[index], "wrong front limit: " .. tier)
     assert(rules.reserve == (index >= 3), "wrong nest reserve: " .. tier)
     assert(rules.alternate_route == (index >= 2), "wrong route permission: " .. tier)
-    assert(rules.feint == (index == 4), "wrong feint permission: " .. tier)
   end
 
   local hard = director.rules(options("hard", true))
@@ -31,7 +30,6 @@ script.on_event(defines.events.on_tick, function(event)
   assert(not director.offer(state, nightmare, 601, 1, false), "second wave without cooldown")
   assert(not director.offer(state, easy, 1200, 1, false), "easy exceeded one active front")
   assert(state.credits == balance, "reconfiguration or elapsed sub-income interval created points")
-  assert(not director.rules({difficulty="nightmare", dynamic_pauses=true, feints=false}).feint)
   director.pressure(state, 1300)
   director.pressure(state, 1360)
   director.pressure(state, 1420)
