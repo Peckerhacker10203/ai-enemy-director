@@ -9,6 +9,7 @@
 --   repair  waves that give up on a turret repaired as fast as they hit it
 --   walled  a wave whose turret stands behind walls that take it long to tear down
 --   holds   a wave below its target size that holds in sight of a turret
+--   moves   a holding wave that a new turret reaches
 --   joined  a Director clutch that joins its base's next wave, over the unit limit
 --   ends    waves whose group something else destroys, and one that dies
 --
@@ -913,6 +914,48 @@ function holds.update(q,tick)
   q.m.held,q.m.phase=tick-q.holding,wave.phase
   expect(q,wave.phase=='dispatched' and tick>=wave.hold_deadline,'the wave held '..q.m.held..' ticks and is '..wave.phase)
   expect(q,q.m.lost==0,q.m.lost..' units died while the wave held')
+  finish(q)
+end
+
+-- moves ---------------------------------------------------------------------
+
+-- A turret goes up beside a wave that holds. Its members see it, and the wave
+-- takes a staging point out of its reach, without a fight on the way.
+local moves={limit=3000}
+variants.moves=moves
+
+function moves.setup(q)
+  q.o={x=4000,y=4000}
+  q.s=prepare(q.o,-64,-64,224,64)
+  base_with_card(q,192)
+  q.wave=adopted(q,'medium-biter',8,game.tick)
+end
+
+function moves.update(q,tick)
+  local wave,turret=q.wave,q.turret
+  if not turret then
+    if wave.phase~='holding' then return end
+    q.from=wave.staging
+    local p=wave.group.position
+    turret=build(q.s,'gun-turret',{x=p.x+12,y=p.y+6})
+    turret.insert{name='firearm-magazine',count=100}
+    q.turret,q.begin=turret,tick
+    return
+  end
+  if not q.m.moved then
+    if wave.phase=='staging' then q.m.moved=tick-q.begin end
+    return
+  end
+  if wave.phase=='staging' then return end
+  local function away(a,b) return round(math.sqrt((a.x-b.x)^2+(a.y-b.y)^2)) end
+  q.m.again,q.m.phase,q.m.members=tick-q.begin,wave.phase,table_size(wave.members)
+  q.m.distance,q.m.off=away(wave.staging,turret.position),away(wave.staging,wave.group.position)
+  expect(q,wave.phase=='holding' and wave.restaged==1,'the wave is '..wave.phase..' after it moved')
+  expect(q,q.from.x~=wave.staging.x,'the wave kept its staging point')
+  expect(q,q.m.distance>=30,'the wave stages '..q.m.distance..' tiles from the turret')
+  -- The engine stops a group within a tile of where it should.
+  expect(q,q.m.off<=2,'the wave holds '..q.m.off..' tiles from its staging point')
+  expect(q,turret.valid,'the wave fought the turret')
   finish(q)
 end
 
