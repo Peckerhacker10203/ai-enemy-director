@@ -39,6 +39,7 @@
 --   the breach. After
 --   the push it goes on with the targets around it like any wave
 --   (wave_orders.further).
+--   A called wave whose straight way leads past the hole walks to the hole first.
 -- * Inside (ruling T37-11, breach.passed). A wave that crossed the line at a hole and
 --   stands behind it is inside: wave.inside={position=the hole, tick, slots=what it had
 --   then, beside=true when it came in through none of the holes known,
@@ -78,7 +79,7 @@
 -- done={[turret id]=true}, pushed, own=true for the witness};
 -- wave.breach_sector is the sector of the breach it was called to, none once it
 -- pushes at its own goal (wave_notes); an order is
--- {kind="widen"|"push", position}.
+-- {kind="widen"|"push", position, through=the hole it walks to first}.
 local notes=require('campaign.wave_notes')
 local exposure=require('field.walk_exposure')
 local crossing=require('field.line_crossing')
@@ -415,11 +416,16 @@ local function push_point(wave,b)
   return {x=b.point.x+dx/length*INWARD,y=b.point.y+dy/length*INWARD}
 end
 
+-- The push. A called wave that stands outside and more than 24 tiles from the hole walks
+-- to it first where its straight way leads past it: to the engine a wall on the way is
+-- hardly an obstacle, so it would not go round to the hole.
 local function push(wave)
-  wave.breach.pushed=true
-  local p,own=push_point(wave,wave.breach)
+  local b,from=wave.breach,wave.group.position
+  b.pushed=true
+  local p,own=push_point(wave,b)
   if own then wave.breach_sector=nil end
-  return {kind='push',position=p}
+  local past=not (b.own or wave.inside) and dist2(from,b.point)>NEAR^2 and exposure.dist2(b.point,from,p)>crossing.beside^2
+  return {kind='push',position=p,through=past and point(b.point) or nil}
 end
 
 -- The first standing turret in the wave's widen order not yet taken by

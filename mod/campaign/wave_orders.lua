@@ -135,10 +135,11 @@ function orders.left(wave,from)
   return deadlines.length(way)
 end
 
--- A walk that ends in an attack: the go_to legs of a walk to the point, the
--- last replaced by the attack_area there.
-function orders.strike(wave,attack)
-  local steps=orders.walk(wave,attack.destination,'by_damage')
+-- A walk that ends in an attack: the go_to legs of a walk to the point, over the given
+-- place if there is one, the last replaced by the attack_area there.
+function orders.strike(wave,attack,through)
+  local steps=through and orders.walk(wave,through,'by_damage') or {}
+  for _,step in ipairs(orders.walk(wave,attack.destination,'by_damage',through)) do steps[#steps+1]=step end
   steps[#steps]=attack
   return steps
 end
