@@ -400,18 +400,21 @@ local function joins(a,b)
   return not b.clutch or serves(b.clutch,a)
 end
 
--- Another wave of the base in one of the phases with a staging point for
--- the same target sector (the lowest unique_id); with near, only one whose staging
--- point lies within that many tiles of the wave's. A called clutch has any sector:
--- it looks for a wave whatever the sector, and a wave meets one near its point. A
--- wave whose group the engine took apart keeps its record until the next check and
--- is none.
+-- The target a wave came for and stages for, also while its plan strikes a
+-- peripheral one.
+local function stages_for(wave) return wave.aim or wave.target end
+
+-- Another wave of the base in one of the phases that stages for the same target
+-- sector (the lowest unique_id); with near, only one whose staging point lies within
+-- that many tiles of the wave's. A called clutch has any sector: it looks for a wave
+-- whatever the sector, and a wave meets one near its point. A wave whose group the
+-- engine took apart keeps its record until the next check and is none.
 local function fellow(wave,phases,near)
   local s=waves.state()
   for _,id in ipairs(ordered.keys(s.records)) do
     local other=s.records[id]
     if other~=wave and other.group.valid and other.base==wave.base and other.staging and phases[other.phase]
-        and other.target and (wave.clutch or near and other.clutch or other.target.sector==wave.target.sector) and joins(wave,other)
+        and other.target and (wave.clutch or near and other.clutch or stages_for(other).sector==stages_for(wave).sector) and joins(wave,other)
         and (not near or (other.staging.x-wave.staging.x)^2+(other.staging.y-wave.staging.y)^2<=near^2) then
       return other
     end
@@ -463,9 +466,6 @@ local function host(base,clutch,units,tick)
     end
   end
 end
-
--- The target a wave stages for, also while its plan strikes a peripheral one.
-local function stages_for(wave) return wave.phase=='holding' and wave.aim or wave.target end
 
 -- A Director clutch and its base's next wave meet whatever their sectors
 -- (5.2.11): the clutch takes the wave's target and walks to its staging point.
@@ -529,9 +529,9 @@ end
 -- gives way to the next candidate. With no standable staging point for any of
 -- three targets the wave is released.
 local function stage(wave,target,tick,rules)
-  wave.target,wave.march,wave.first_casualty,wave.restaged=target,nil,nil,nil
+  wave.target,wave.aim,wave.march,wave.first_casualty,wave.restaged=target,nil,nil,nil,nil
   local other=fellow(wave,STAGED)
-  if other then wave.target,wave.staging=other.target,other.staging
+  if other then wave.target,wave.staging=stages_for(other),other.staging
   else wave.staging=own_staging(wave,target,tick) end
   if not wave.staging then return waves.release(wave,'no_staging') end
   wave.hold_from=wave.adopted
@@ -598,7 +598,7 @@ end
 -- it is set once the wave's staging point is one it was moved to.
 local function restage(wave,tick)
   local old,struck=wave.staging,wave.target
-  local target=wave.aim or struck
+  local target=stages_for(wave)
   local point=own_staging(wave,target,tick)
   if not point then
     wave.target=struck
@@ -609,15 +609,15 @@ local function restage(wave,tick)
   for _,id in ipairs(ordered.keys(s.records)) do
     local other=s.records[id]
     if other~=wave and other.group.valid and other.base==wave.base and COMING[other.phase]
-        and other.staging.x==old.x and other.staging.y==old.y and other.target.sector==target.sector then
+        and other.staging.x==old.x and other.staging.y==old.y and stages_for(other).sector==target.sector then
       if not kept then decisions.leave(other) end
-      other.target,other.staging,other.restaged=wave.target,point,other.restaged or 0
+      other.target,other.aim,other.staging,other.restaged=wave.target,nil,point,other.restaged or 0
       other.steps,other.step=other.arrival=='reserve' and orders.withdraw(other,point) or orders.walk(other,point,'by_damage'),1
       waves.advance(other,tick)
     end
   end
   if not kept then decisions.leave(wave) end
-  wave.restaged=kept and (wave.restaged or 0)+1 or 0
+  wave.aim,wave.restaged=nil,kept and (wave.restaged or 0)+1 or 0
   wave.staging,wave.phase,wave.arrival=point,'staging','staging'
   wave.steps,wave.step=orders.withdraw(wave,point),1
   waves.advance(wave,tick)
@@ -709,7 +709,7 @@ local function arrive(wave,tick)
       stays=donor
     end
     recount(stays)
-    stays.reserve=nil
+    stays.reserve,stays.target=nil,stages_for(stays)
   end
   decide_here(stays,tick,rules)
 end
