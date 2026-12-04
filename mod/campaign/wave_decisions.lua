@@ -40,6 +40,9 @@
 --   or its sector left the book, the question closes and the answer and its
 --   turn are spent, so a wave that regroups later holds by the default rules
 --   (a reserve to its deadline).
+-- * A lone clutch (5.2.11) holds to its hold deadline whatever its size, so a
+--   wave of its base can take it along, and is asked its wave question in the
+--   last 300 ticks before it.
 -- * Commit (5.2.7): while every candidate of the base is a killing ground, a
 --   wave holds to its full size or its hold deadline, then goes at its
 --   target. Until then its menu would offer no go, so it is not asked and
@@ -196,10 +199,10 @@ end
 local function full(wave) return wave.target_slots~=nil and wave.slots>=wave.target_slots end
 
 -- The wave holds by default before its hold deadline while it is below its
--- target size, or its plan waits to merge and a wave to merge with is still
--- on its way.
+-- target size or a lone clutch, or its plan waits to merge and a wave to merge
+-- with is still on its way.
 local function by_default(wave,tick)
-  return tick<wave.hold_deadline and ((wave.merging and order.coming(wave)) or not full(wave))
+  return tick<wave.hold_deadline and (wave.clutch~=nil or (wave.merging and order.coming(wave)) or not full(wave))
 end
 
 -- The commit of its base keeps the wave at its staging point. A base is judged
@@ -318,6 +321,13 @@ local function askable(wave,tick,resting)
   return wave.group.valid and tick<wave.hold_deadline and not (resting and wave.clutch)
 end
 
+-- A lone clutch waits for the next wave of its base, so its wave question comes
+-- only when its hold ends within the reply window (ruling N-6): every answer but
+-- a hold sends it.
+local function early(wave,tick)
+  return wave.clutch~=nil and tick<wave.hold_deadline-WINDOW.operation
+end
+
 -- Closes the questions of waves that left their staging point (merged,
 -- released, dead) and asks waiting waves before their hold deadline by rank
 -- while the operation role has room, once per tick unless a wave arrived
@@ -336,7 +346,7 @@ local function ask_waiting(s,tick,resting)
       if not wave then root.waves[id]=nil end
     else
       if wave.phase~='holding' then end_plan(q,id) end
-      if q.queued and askable(wave,tick,resting) then queue[#queue+1]={wave=wave,value=value(wave,wave.target)} end
+      if q.queued and askable(wave,tick,resting) and not early(wave,tick) then queue[#queue+1]={wave=wave,value=value(wave,wave.target)} end
     end
   end
   if not session.ready('operation') then return end

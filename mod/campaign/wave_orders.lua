@@ -313,8 +313,7 @@ end
 
 -- Moves the donor's tracked units into the host, by unit number, while both
 -- groups stay valid; an emptied donor group is destroyed (it only unlinks).
--- The host keeps the earlier hold start and plans again with the units it
--- has now. Returns the units moved.
+-- The host plans again with the units it has now. Returns the units moved.
 function orders.merge(host,donor,tick)
   local units={}
   for _,unit in ipairs(donor.group.members) do
@@ -330,7 +329,6 @@ function orders.merge(host,donor,tick)
     moved=moved+1
   end
   host.planned=nil
-  if donor.hold_from and (not host.hold_from or donor.hold_from<host.hold_from) then host.hold_from=donor.hold_from end
   if donor.group.valid and host.group.valid and next(donor.members)==nil then donor.group.destroy() end
   return moved
 end

@@ -54,9 +54,11 @@
 --   buyer split off), or to its own, and holds there with renewed finite
 --   stops until the base's next adopted wave joins it (waves.lua). A hatched clutch whose base knows no witnessed
 --   target waits at its nests and joins the next adopted wave of its base,
---   whatever that wave's order. Its hold window counts from its formation:
---   with no vanilla group of the base by its hold deadline it goes alone,
---   through the same dispatch as any wave.
+--   whatever that wave's order. Its hold counts from its formation: with no
+--   vanilla group of the base it goes alone, through the same dispatch as any
+--   wave, after one hold window with the base's target size, and after three
+--   below it (ruling N-6: native waves of a base come further apart than one
+--   window, and a small clutch alone wastes what it cost).
 -- * Kept from the 0.20 assaults: the sector retarget (R90) and the pause.
 --   Their start rule, card filter, card-window arithmetic, march estimate,
 --   gathering timers and cooldown are gone.

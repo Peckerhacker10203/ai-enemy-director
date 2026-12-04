@@ -877,8 +877,10 @@ do
       complete(x,360)
       assert(open('plan',third) and not open('plan',clutch),'the clutch was asked on its way')
     end
-    -- Not asked its target yet, it still is where it stages next.
+    -- Not asked its target yet, it still is where it stages next, in the last
+    -- 300 ticks of its three hold windows.
     link.roles.operation,link.median_ms='ready',{tactic=500,operation=500}
+    clutch.hold_from=1200-3*3600
     move(g,g.command.destination)
     complete(g,900)
     assert(open('wave',clutch),'the clutch lost its wave question with its plan question')
@@ -948,7 +950,8 @@ do
         w[i].staging={x=10+30*i,y=0}
         g[i].command.destination=w[i].staging
       end
-      w[2].clutch=0
+      -- Its three hold windows end at tick 600.
+      w[2].clutch,w[2].hold_from=0,600-3*3600
       arrive(g[1],300)
       arrive(g[2],310)
       assert(open(kind,w[1]) and not open(kind,w[2]),kind..': the clutch does not wait for a place')
@@ -1480,7 +1483,8 @@ do
     pause=false
     local g=vanilla(5,0,12)
     local clutch=gathered(g,0)
-    clutch.clutch=0
+    -- It has the target size, and its hold window ends at tick 480.
+    clutch.clutch,clutch.hold_from=0,480-3600
     arrive(g,300)
     assert(open('plan',clutch),'the clutch was not asked')
     pause,RULES.defense_only=true,true

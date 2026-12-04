@@ -68,6 +68,9 @@ local SENT={dispatched=true,breach=true}
 -- Target size base B and hold window by difficulty (5.2.4).
 local BASE_SLOTS={easy=8,medium=12,hard=16,nightmare=20}
 local HOLD_TICKS={easy=1800,medium=3600,hard=5400,nightmare=7200}
+-- The hold windows a lone clutch below the target size waits for the next wave
+-- of its base (ruling N-6).
+local LONE_WINDOWS=3
 -- Regroup (5.2.7): half the dispatch slots lost within 1,200 ticks of the
 -- first casualty.
 local REGROUP_TICKS=1200
@@ -299,12 +302,19 @@ local function evolution() return game.forces.enemy.get_evolution_factor(game.su
 -- The map's rules with the budget's pause (defense_only) at the tick.
 local function rules_now(tick) return budget.wave_rules(storage.fed_director,budget.rules(map_rules.get()),tick) end
 
+-- The start of the last window the wave holds: a lone clutch with fewer living
+-- slots than the target size holds three, any other wave one.
+local function last_window(wave,rules)
+  local more=wave.clutch and wave.slots<wave.target_slots and LONE_WINDOWS-1 or 0
+  return wave.hold_from+more*HOLD_TICKS[rules.difficulty]
+end
+
 -- The wave's target size and hold deadline under the current rules; a
 -- reserve holds to its deadline whatever its size.
 local function refresh(wave,rules,evo)
   if not wave.hold_from then return end
-  wave.hold_deadline=waves.hold_deadline(rules,wave.hold_from)
   if not wave.reserve then wave.target_slots=waves.target_slots(rules,evo) end
+  wave.hold_deadline=waves.hold_deadline(rules,last_window(wave,rules))
 end
 
 local on_target
@@ -608,11 +618,10 @@ end
 -- book turns first (R90); it holds on its plan while wave_decisions says so
 -- (its wave and plan questions, else the default: below target size before
 -- the deadline, or while its plan waits to merge), then goes on it; with no
--- corridor left the wave is released. A lone clutch in the budget's pause
--- holds and checks its card when it goes.
-local function at_staging(wave,tick)
-  local rules=rules_now(tick)
-  local rest=paused(wave,tick,rules)
+-- corridor left the wave is released. A lone clutch in the budget's pause or
+-- before its hold deadline holds and checks its card when it goes.
+local function at_staging(wave,tick,rules)
+  local rest=wave.clutch and (rules.defense_only or tick<wave.hold_deadline)
   if not rest and not on_target(wave,tick) then return end
   local d=decisions.at_staging(storage.fed_combat,wave,tick,base_slots(rules),rules.defense_only)
   if not d.staged then return waves.release(wave,'no_staging') end
@@ -634,10 +643,11 @@ end
 -- Arrived at the staging point, or back at it to regroup as a reserve. A
 -- wave of the base holding there for the same sector merges with it: the
 -- smaller into the larger (ties into the older), and the donor's notes go to
--- the host. If a group turns invalid mid-merge, the other wave keeps what it
--- holds, its own notes included. The wave that stays takes the staging
--- decision, which replaces any hold it had.
+-- the host, which keeps the earlier hold deadline. If a group turns invalid
+-- mid-merge, the other wave keeps what it holds, its own notes included. The
+-- wave that stays takes the staging decision, which replaces any hold it had.
 local function arrive(wave,tick)
+  local rules=rules_now(tick)
   if wave.arrival=='reserve' then wave.reserve,wave.hold_from,wave.target_slots=true,tick,nil end
   wave.arrival=nil
   local other=fellow(wave,HOLDING,MERGE_NEAR)
@@ -645,9 +655,11 @@ local function arrive(wave,tick)
   if other then
     local host,donor=other,wave
     if wave.slots>other.slots or (wave.slots==other.slots and wave.id<other.id) then host,donor=wave,other end
+    local from=math.min(last_window(host,rules),last_window(donor,rules))
     orders.merge(host,donor,tick)
     if host.group.valid then
       if not donor.group.valid or next(donor.members)==nil then
+        host.hold_from=from
         notes.absorb(storage.fed_combat,host,donor)
         take_mix(host,donor)
         donor.phase='merged'
@@ -662,13 +674,12 @@ local function arrive(wave,tick)
     recount(stays)
     stays.reserve=nil
   end
-  local rules=rules_now(tick)
   refresh(stays,rules,evolution())
   if stays.reserve then
     orders.hold(stays,{})
     return stay(stays,tick,rules,true)
   end
-  at_staging(stays,tick)
+  at_staging(stays,tick,rules)
 end
 
 -- Arrived home: the wave delivers its notes, the group is unlinked and its
