@@ -155,7 +155,7 @@ def play_seed(engine, scratch, output, seed, names, places, inputs, package, tim
         partial.replace(target)
         run = result['run']
         print(f"{target.stem}: {run['destroyed']['total']} buildings, value {run['value']['total']:.0f}, "
-              f"{run['inside']['value']:.0f} of it inside, "
+              f"{run['inside']['main']['value']:.0f} of it inside the main place, {run['inside']['outposts']['value']:.0f} inside outposts, "
               f"{run['aliens']['lost']} units lost, {result['wall_seconds']:.0f} s", flush=True)
         played.append(target)
     shutil.rmtree(scratch / f'{seed}-start', ignore_errors=True)
