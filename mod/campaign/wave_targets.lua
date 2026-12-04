@@ -208,34 +208,6 @@ function targets.candidates(s,base_id,tick,slots)
   return list
 end
 
--- Commit (5.2.7): every candidate has recent deaths and scores above twice its
--- seen turret count, so every sector the base knows is a killing ground. Its
--- waves hold to their full size or deadline (wave_decisions), then go at the
--- least-bad one. Lured cards and sectors out of reach do not count while there is
--- another candidate.
--- Returns false, or {outpost=the fewest losses at an outpost, nil without one}.
-function targets.commit(s,base_id,tick)
-  local list=targets.candidates(s,base_id,tick)
-  if not list[1] then return false end
-  for _,target in ipairs(list) do
-    if (target.last~=nil)==(list[1].last~=nil) and (target.deaths<deaths.least or target.score<=2*target.seen_turrets) then return false end
-  end
-  local ground={}
-  local book=bases.get(s,base_id).book
-  for _,target in ipairs(list) do
-    if not target.last and targets.outpost(book,target.card,tick) then
-      ground.outpost=math.min(ground.outpost or target.loss,target.loss)
-    end
-  end
-  return ground
-end
-
--- Whether the commit binds a wave of the slots: an outpost it would go to
--- first is no killing ground.
-function targets.bound(ground,slots)
-  return ground~=false and not (ground.outpost and open(ground.outpost,slots))
-end
-
 -- The wave's target under the wave rules: a breach in reach, the first
 -- candidate of its base for the wave's slots, or the pollution trail.
 function targets.choose(s,wave,tick,rules)

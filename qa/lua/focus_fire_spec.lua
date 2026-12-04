@@ -102,11 +102,8 @@ local function move(g,p)
   g.position={x=p.x,y=p.y}
   for _,u in ipairs(g.members) do u.position={x=p.x,y=p.y} end
 end
-local function gathered(g,tick)
-  game.tick=tick
-  waves.on_gathered{group=g,tick=tick}
-  return waves.state().records[g.unique_id]
-end
+-- The group is adopted and sets out at once (mass: wave_cycle_spec).
+local function gathered(g,tick) return f.sets_out(waves,g,tick) end
 local function complete(g,tick,result,homeless)
   local before=#g.log
   g.command=nil
@@ -140,6 +137,7 @@ local function book(cards,defenses)
 end
 local function reset()
   waves.dissolve_all('disabled')
+  f.awaited(12)
   live={}
 end
 local function finite(value,path,seen)
@@ -188,6 +186,7 @@ do
   local wave=gathered(g,0)
   arrive(g,300)
   assert(wave.phase=='holding' and wave.plan=='suppress','the default plan is not the suppression: '..tostring(wave.plan))
+  f.awaited()
   local options,default,n=plans(wave,300)
   local suppress,direct=options.suppress,options.direct
   assert(n==2 and suppress and direct and default==suppress,'the options are not suppress and direct with suppress as the default')
@@ -691,6 +690,7 @@ do
   -- fire the suppression keeps a tenth of the wave, the unfocused strike
   -- none.
   reset()
+  f.awaited()
   book({card(50,200,0,3)},
     {turret(30,'light-turret',190,-12,240),turret(20,'gun-turret',215,8),turret(10,'gun-turret',188,10)})
   base.book.fire={[weapons.profile(prototypes.entity['gun-turret'],'gun-turret','ammo-turret').class]={rate=500,tick=0}}
@@ -711,7 +711,11 @@ for _,ground in ipairs{true,false} do
   base.book.deaths[contacts.sector(far.position)]={count=20,tick=0,by_type={}}
   local g=vanilla(5,0,8)
   local wave=gathered(g,0)
+  f.awaited()
+  -- It waits for the answer to its question.
+  storage.fed_link.roles.operation='ready'
   arrive(g,300)
+  storage.fed_link.roles.operation='off'
   local from=wave.staging
   assert(wave.phase=='holding' and wave.plan=='peripheral' and wave.target.card.id==70,'the wave does not hold on the strike')
   base.book.defenses[2]=turret(62,'gun-turret',from.x,from.y+10)
@@ -998,7 +1002,7 @@ do
     local targets=require('campaign.wave_targets')
     local function first(at) return targets.candidates(s,base.id,at,10)[1] end
     assert(first(learned+17999).card==reachable and first(learned+18000).card==far,'the island does not rank last for 18,000 ticks')
-    -- With nothing else known it stays a target, and the base may still commit.
+    -- With nothing else known it stays a target.
     base.book.cards={far}
     assert(first(learned+60).card==far and first(learned+60).last=='unreachable')
     local near=card(61,0,100,1)
@@ -1009,7 +1013,6 @@ do
     assert(list[1].card==reachable and list[2].card==near and list[3].card==far,'a lured card came after the island')
     base.book.cards,base.book.lures={far,reachable},nil
     base.book.deaths[contacts.sector(reachable.position)]={count=20,tick=learned,by_type={}}
-    assert(targets.commit(s,base.id,learned+60),'an island held back the commit')
     -- A wave that cannot win at the other target does not strike the island.
     base.book.defenses={turret(61,'heavy-turret',0,290)}
     local other=gathered(vanilla(5,0,12),learned+120)

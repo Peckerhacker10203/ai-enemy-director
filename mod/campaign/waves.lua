@@ -8,6 +8,10 @@
 --   every completion of a wave's order gives the next order in the same event:
 --   the next step, a renewed hold, a re-issue (waiting as a stop of at most 60
 --   ticks), the way home, or destroy(). The poll is only a safety net.
+-- * Mass (5.2.4, ruling WS-1): a wave below 0.8 of its target size waits at its base
+--   (phase gathering, since wave.gathers) for the next group or clutch of the base, which
+--   leaves with it, at most three hold windows. An open hole in reach ends the wait. In
+--   front of the defence a wave waits only while another of its base is on its way to it.
 -- * Death: the last tracked member dying or leaving marks the wave, and the
 --   next 15-tick check finds it dead outside the poll budget.
 --   on_object_destroyed arrives 43-56 ticks later and only cleans up.
@@ -87,9 +91,11 @@ local SPACING=limits.spacing
 local HOME_REISSUES=1
 -- Waves the Director has sent at a target; the oldest goes first above the bound.
 local SENT={dispatched=true,breach=true}
--- Target size base B and hold window by difficulty (5.2.4).
+-- Target size base B and hold window by difficulty (5.2.4). A wave below MASS of the
+-- target size waits at its base for at most GATHER_WINDOWS hold windows.
 local BASE_SLOTS={easy=8,medium=12,hard=16,nightmare=20}
 local HOLD_TICKS={easy=1800,medium=3600,hard=5400,nightmare=7200}
+local MASS,GATHER_WINDOWS=0.8,3
 -- No completed order for 18,000 ticks makes a wave stale even while it fights.
 local STALE_CEILING=18000
 -- A wave on its way home came nearer when it gained 16 tiles.
@@ -340,21 +346,16 @@ function waves.target_slots(rules,evolution)
   return math.min(game.map_settings.unit_group.max_unit_group_size,size)
 end
 
--- The end of a hold that counts from the tick: one window, or so many.
-function waves.hold_deadline(rules,from,windows)
-  return from+(windows or 1)*HOLD_TICKS[rules.difficulty]
-end
+-- The end of a hold that counts from the tick: one window.
+function waves.hold_deadline(rules,from) return from+HOLD_TICKS[rules.difficulty] end
 
 local function evolution() return game.forces.enemy.get_evolution_factor(game.surfaces.nauvis) end
 -- The map's rules with the budget's pause (defense_only) at the tick.
 local function rules_now(tick) return budget.wave_rules(storage.fed_director,budget.rules(map_rules.get()),tick) end
 
--- The wave's target size and hold deadline under the current rules; a clutch that
--- waited at its nests for a wave of its base (waited) needs no size more.
-local function refresh(wave,rules,evo)
-  if not wave.hold_from then return end
-  wave.target_slots=wave.waited and 0 or waves.target_slots(rules,evo)
-  wave.hold_deadline=waves.hold_deadline(rules,wave.hold_from)
+-- The wave's hold deadline under the current rules.
+local function refresh(wave,rules)
+  if wave.hold_from then wave.hold_deadline=waves.hold_deadline(rules,wave.hold_from) end
 end
 
 local on_target
@@ -555,22 +556,15 @@ end
 -- The ticks a group of the units takes from one point to another at its pace.
 local function walk_ticks(units,from,to) return deadlines.length{from,to}/deadlines.pace(units) end
 
--- The tick the wave leaves its staging point: as it arrives with its target size,
--- else at its hold deadline.
-local function leaves(wave,tick)
-  if not (wave.target_slots and wave.slots>=wave.target_slots) then return wave.hold_deadline end
-  return tick+(wave.phase=='staging' and walk_ticks(wave.group.members,wave.group.position,wave.staging) or 0)
-end
-
 -- The wave of the base that a clutch of the given units, which stand together
--- with the first of them, can join at its staging point before it leaves (the
+-- with the first of them, can join at its staging point before its hold deadline (the
 -- lowest unique_id).
 local function host(base,clutch,units,tick)
   local s=waves.state()
   for _,id in ipairs(ordered.keys(s.records)) do
     local wave=s.records[id]
     if wave.base==base and wave.group.valid and STAYING[wave.phase] and not wave.clutch and not wave.release_due
-        and serves(clutch,wave) and tick+walk_ticks(units,units[1].position,wave.staging)<=leaves(wave,tick) then
+        and serves(clutch,wave) and tick+walk_ticks(units,units[1].position,wave.staging)<=wave.hold_deadline then
       return wave
     end
   end
@@ -642,7 +636,8 @@ end
 -- The wave walks to the staging point of its target (5.2.5): the one a wave
 -- of its base already uses for that sector, else its own; a target without one
 -- gives way to the next candidate. With no standable staging point for any of
--- three targets the wave is released.
+-- three targets the wave is released. Its hold counts from the first time it sets out
+-- for one.
 local function stage(wave,target,tick,rules)
   wave.target,wave.aim,wave.march,wave.restaged=target,nil,nil,nil
   local other=fellow(wave,STAYING)
@@ -650,8 +645,8 @@ local function stage(wave,target,tick,rules)
   else wave.staging=own_staging(wave,target,tick) end
   if not wave.staging then return waves.release(wave,'no_staging') end
   send_staging(wave,tick)
-  wave.hold_from=wave.adopted
-  refresh(wave,rules,evolution())
+  wave.hold_from=wave.hold_from or tick
+  refresh(wave,rules)
   wave.phase,wave.arrival='staging','staging'
   wave.steps,wave.step=orders.walk(wave,wave.staging,'by_damage'),1
   waves.advance(wave,tick)
@@ -692,7 +687,7 @@ on_target=function(wave,tick)
   return false
 end
 
--- The default order (5.2.3) in the adoption tick: a breach in reach, which
+-- The default order (5.2.3) as the wave leaves its base: a breach in reach, which
 -- the wave joins at once, a new weaker outpost, the base's weakest
 -- witnessed sector, or the pollution trail.
 local function start(wave,tick,rules)
@@ -757,9 +752,9 @@ end
 
 -- At the staging point (5.2.9, 5.2.14 point 7): a wave whose card left the
 -- book turns first (R90); it holds on its plan while wave_decisions says so
--- (its wave question, else the default: below target size before
--- the deadline, or while its plan waits to merge), then goes on it; with no
--- corridor left the wave is released, or attacks when its base is gone.
+-- (its wave question, else the default: while another wave is on its way to it,
+-- before the deadline), then goes on it; with no corridor left the wave is released, or
+-- attacks when its base is gone.
 local function at_staging(wave,tick,rules)
   if not on_target(wave,tick) then return end
   wave.aim=wave.target
@@ -773,7 +768,7 @@ end
 -- other takes the staging decision.
 local function decide_here(wave,tick,rules)
   if wave.clutch then return follow(wave,tick,true) end
-  refresh(wave,rules,evolution())
+  refresh(wave,rules)
   at_staging(wave,tick,rules)
 end
 
@@ -782,45 +777,85 @@ end
 -- one. When both carry a front the host keeps its own, and the donor's
 -- purchase ends without a trial: the merged wave's result cannot be
 -- separated. A host that was a clutch is none any more: it takes the target of the
--- wave, and the size of any wave.
+-- wave.
 local function take_mix(host,donor)
   if donor.mix_front and not host.mix_front then host.mix,host.mix_front=donor.mix,donor.mix_front end
   if host.clutch then host.target=stages_for(donor) end
-  host.clutch,host.waited=nil,nil
+  host.clutch=nil
+end
+
+-- The earlier of two ticks, of which either may be missing.
+local function earlier(a,b) return a and b and math.min(a,b) or a or b end
+
+-- The two waves merge: the smaller into the larger (ties into the older), and the
+-- donor's notes go to the host, which keeps the earlier start of each wait and counts as
+-- sent only when both were. If a group turns invalid mid-merge, the other wave keeps
+-- what it holds, its own notes included. Returns the wave that stays.
+local function merge(wave,other,tick)
+  local host,donor=other,wave
+  if wave.slots>other.slots or (wave.slots==other.slots and wave.id<other.id) then host,donor=wave,other end
+  local holds,gathers=earlier(host.hold_from,donor.hold_from),earlier(host.gathers,donor.gathers)
+  orders.merge(host,donor,tick)
+  if not host.group.valid then
+    vanish(host,tick)
+    recount(donor)
+    return donor
+  end
+  if not donor.group.valid or next(donor.members)==nil then
+    host.hold_from,host.gathers,host.sent=holds,gathers,host.sent and donor.sent
+    notes.absorb(storage.fed_combat,host,donor)
+    take_mix(host,donor)
+    donor.phase='merged'
+    funnel.count('waves_merged',1)
+    remove(donor)
+  end
+  recount(host)
+  return host
+end
+
+-- The wave that waits at the base (the lowest unique_id), beside the given one. One
+-- whose group the engine took apart is none until its check.
+local function waiting(base,beside)
+  local s=waves.state()
+  for _,id in ipairs(ordered.keys(s.records)) do
+    local wave=s.records[id]
+    if wave~=beside and wave.phase=='gathering' and wave.base==base and wave.group.valid and not wave.release_due then return wave end
+  end
+end
+
+-- The wave waits on at its base: it is below 0.8 of its target size, its wait is not
+-- over, and no hole in reach is open.
+local function gathers(wave,tick,rules)
+  local s=storage.fed_combat
+  return bases.get(s,wave.base)~=nil and wave.slots<MASS*waves.target_slots(rules,evolution())
+    and tick<wave.gathers+GATHER_WINDOWS*HOLD_TICKS[rules.difficulty]
+    and not breach.open_near(s,wave.base,wave.group.position,tick,rules)
+end
+
+-- Mass: the wave joins with another that waits at its base. What stays goes, or waits
+-- in stops renewed in each completion. With renew the given wave needs its order.
+local function gather(wave,tick,rules,renew)
+  wave.gathers=wave.gathers or tick
+  local other=waiting(wave.base,wave)
+  local stays=other and merge(wave,other,tick) or wave
+  if not gathers(stays,tick,rules) then return start(stays,tick,rules) end
+  if not renew or stays~=wave then return end
+  wave.phase='gathering'
+  wave.steps,wave.step={{type='stop',ticks=orders.hold_ticks,distraction='by_enemy'}},1
+  waves.advance(wave,tick)
 end
 
 -- Arrived at the staging point. A wave of the base holding there for the same
 -- sector, or a called clutch and a wave it serves whatever their sectors, merges
--- with it: the smaller into the larger (ties into the older), and the donor's notes
--- go to the host, which keeps the earlier hold deadline and counts as sent only when
--- both were. If a group turns invalid mid-merge, the other wave keeps what it holds,
--- its own notes included. The wave that stays takes the staging decision, which
--- replaces any hold it had.
+-- with it. The wave that stays takes the staging decision, which replaces any hold it
+-- had.
 local function arrive(wave,tick)
   local rules=rules_now(tick)
   wave.arrival,wave.way=nil,nil
   local other=fellow(wave,HOLDING,MERGE_NEAR)
   local stays=wave
   if other then
-    local host,donor=other,wave
-    if wave.slots>other.slots or (wave.slots==other.slots and wave.id<other.id) then host,donor=wave,other end
-    local from=math.min(host.hold_from,donor.hold_from)
-    orders.merge(host,donor,tick)
-    if host.group.valid then
-      if not donor.group.valid or next(donor.members)==nil then
-        host.hold_from,host.sent=from,host.sent and donor.sent
-        notes.absorb(storage.fed_combat,host,donor)
-        take_mix(host,donor)
-        donor.phase='merged'
-        funnel.count('waves_merged',1)
-        remove(donor)
-      end
-      stays=host
-    else
-      vanish(host,tick)
-      stays=donor
-    end
-    recount(stays)
+    stays=merge(wave,other,tick)
     stays.target=stages_for(stays)
   end
   decide_here(stays,tick,rules)
@@ -845,11 +880,12 @@ local function waits(wave,tick,rules)
 end
 
 -- The wave's current order completed: a release falls due, the march takes
--- its next step, a hold is renewed until the wave goes, the next leg of a
+-- its next step, the wait at its base or a hold is renewed until the wave goes, the next leg of a
 -- walk follows, the walk home ends, or the wave arrives where it walked to.
 local function proceed(wave,tick)
   if wave.release_due then return waves.release(wave,wave.release_due) end
   if wave.march then return march(wave,wave_trail.step(storage.fed_combat,wave,tick),tick) end
+  if wave.phase=='gathering' then return gather(wave,tick,rules_now(tick),true) end
   if wave.phase=='holding' and wave.clutch then return follow(wave,tick,true) end
   if wave.phase=='holding' and wave.hold_deadline then
     local rules=rules_now(tick)
@@ -973,7 +1009,8 @@ function waves.is_wave(group)
 end
 
 -- A vanilla group finished gathering: adoption decides whether it becomes a
--- wave, and a new wave gets its first order in the same tick. A group that
+-- wave, and a new wave gets its first order in the same tick, or joins the one that
+-- waits at its base. A group that
 -- belongs to a wave already (a support group that starts) is none.
 function waves.on_gathered(event)
   if waves.is_wave(event.group) then return end
@@ -983,7 +1020,7 @@ function waves.on_gathered(event)
   funnel.count('waves_adopted',1)
   local rules=budget.wave_rules(storage.fed_director,budget.rules(options),event.tick)
   cycle.on_adopted(storage.fed_combat,wave,event.tick,rules)
-  start(wave,event.tick,rules)
+  gather(wave,event.tick,rules,true)
 end
 
 -- A wave's group is gone: the next check ends the wave with its outcome, or
@@ -1370,21 +1407,18 @@ function waves.poll(tick,rules)
   return n,followed
 end
 
--- Decisions due every 60 ticks: each holding wave's target size and hold
--- deadline follow the current difficulty and evolution, and a holding wave
--- that no longer waits goes, and one under a turret moves off. A called clutch
--- follows its wave. One whose group is gone waits for its check.
+-- Decisions due every 60 ticks, under the current difficulty and evolution: a wave that
+-- waits at its base or in front of the defence goes once it waits no longer, and a
+-- holding one under a turret moves off. A called clutch follows its wave. One whose
+-- group is gone waits for its check.
 function waves.decide(tick,rules)
   local s=waves.state()
-  local evo
   for _,id in ipairs(ordered.keys(s.records)) do
     local wave=s.records[id]
     if wave and wave.clutch and STAYING[wave.phase] and wave.group.valid then follow(wave,tick)
+    elseif wave and wave.phase=='gathering' and wave.group.valid and not wave.release_due then gather(wave,tick,rules)
     elseif wave and wave.phase=='holding' and wave.group.valid then
-      if wave.hold_from then
-        evo=evo or evolution()
-        refresh(wave,rules,evo)
-      end
+      refresh(wave,rules)
       if wave.hold_deadline then
         if waits(wave,tick,rules) then stay(wave,tick,rules) else go(wave,tick,rules) end
       end
@@ -1437,7 +1471,7 @@ end
 -- the wave's for its sector, where they would merge (5.2.14 merge).
 local function coming(wave) return fellow(wave,COMING,MERGE_NEAR)~=nil end
 
-cycle.bind{register=waves.register,start=start,host=host,call=call,take=take,target_slots=waves.target_slots,
+cycle.bind{register=waves.register,start=start,waiting=waiting,host=host,call=call,take=take,target_slots=waves.target_slots,
   hold_deadline=waves.hold_deadline,slots_of=waves.slots_of}
 order.bind{slots_of=waves.slots_of,coming=coming}
 

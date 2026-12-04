@@ -65,11 +65,8 @@ local function vanilla(members,options)
   return g
 end
 
-local function gathered(g,tick)
-  game.tick=tick or game.tick
-  waves.on_gathered{group=g,tick=game.tick}
-  return waves.state().records[g.unique_id]
-end
+-- The group is adopted and sets out at once (mass: wave_cycle_spec).
+local function gathered(g,tick) return f.sets_out(waves,g,tick or game.tick) end
 
 local home=nest(0,0)
 local options={enabled=true,recruitment='free-units',reference=false}

@@ -14,8 +14,8 @@
 -- * The call. A base calls at most once per 600 ticks (a wave without a
 --   base counts as its own), into a queue of at most 16 entries; one entry is
 --   processed per 60 ticks. It reaches commanded waves within the call radius
---   (96 / 128 / 160 / 192 tiles by difficulty) that are on their way to or at
---   a staging point or out at a target, all of them, nearest first, each
+--   (96 / 128 / 160 / 192 tiles by difficulty) that wait at their base, are on
+--   their way to or at a staging point or out at a target, all of them, nearest first, each
 --   wave at most once per 1,800 ticks. A Director clutch on its way
 --   to its base's wave is not called; it goes with its wave when that one
 --   is (waves). A wave in focus fire (5.2.14) is
@@ -103,7 +103,7 @@ local SIGHT=36
 local LOOKS,OFF=3,crossing.off
 local TURRETS={'turret','ammo-turret','electric-turret','fluid-turret'}
 local WALLS={wall=true,gate=true}
-local CALLED={staging=true,holding=true,dispatched=true,breach=true}
+local CALLED={gathering=true,staging=true,holding=true,dispatched=true,breach=true}
 
 local function dist2(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 local function point(p) return {x=p.x,y=p.y} end
@@ -608,8 +608,8 @@ function breach.passed(s,wave,tick,leaves)
   return beside and {position=beside,tick=tick,slots=wave.slots,beside=true}
 end
 
--- The wave can take an order of the breach entry now: on its way to or at its
--- staging point or out at a target, not inside, not in focus fire, and not
+-- The wave can take an order of the breach entry now: waiting at its base, on its way
+-- to or at its staging point or out at a target, not inside, not in focus fire, and not
 -- redirected within 1,800 ticks.
 function breach.callable(wave,entry,tick)
   return wave.group.valid and CALLED[wave.phase] and not wave.release_due and not wave.clutch

@@ -21,8 +21,11 @@ prototypes={entity={},mod_data={['fed-roles']={data={units={
 local surface={name='nauvis',index=1,peaceful_mode=false}
 surface.find_non_colliding_position=function(_,p) return {x=p.x+3,y=p.y} end
 surface.is_chunk_generated=function() return true end
+surface.entity_prototype_collides=function() return false end
+surface.get_pollution=function() return 0 end
 game={tick=0,forces={enemy={name='enemy'}},surfaces={nauvis=surface},map_settings={unit_group={max_unit_group_size=200}}}
 local enemy=game.forces.enemy
+enemy.get_evolution_factor=function() return 0 end
 local nest={valid=true,name='biter-spawner',type='unit-spawner',unit_number=1,active=true,force=enemy,surface=surface,
   position={x=50,y=0}}
 storage.fed_combat={nests={{id=1,nest=nest,base=1}},index={[1]=1},
@@ -34,6 +37,7 @@ storage.enemy_director={enabled=true,recruitment='free-units',surface_scope='nau
 storage.fed_host_options={}
 surface.find_entities_filtered=function() return {} end
 local waves=require('campaign.waves')
+local order=require('campaign.target_order')
 local R=defines.behavior_result
 
 local unit_number=1000
@@ -150,8 +154,11 @@ print('PASS success advances, fail and deleted re-issue twice after 60 ticks, th
 -- in the same call: the next step, a renewed hold, a re-issue wait, the way
 -- home or destroy().
 do
-  local phases={'adopted','staging','holding','dispatched','breach','home'}
+  local phases={'adopted','gathering','staging','holding','dispatched','breach','home'}
   local id=100
+  -- Another wave counts as on its way to the one that holds.
+  local coming=order.coming
+  order.coming=function() return true end
   for _,phase in ipairs(phases) do
     for _,result in ipairs{'success','fail','deleted'} do
       for _,variant in ipairs{'middle','last','due','homeless'} do
@@ -161,7 +168,9 @@ do
         local wave=waves.register(g,variant~='homeless' and 1 or nil,0)
         wave.phase=phase
         wave.hold_deadline=phase=='holding' and 5000 or nil
-        wave.steps=phase=='holding' and {{type='stop',ticks=600,distraction='by_enemy'},walk(-60)} or {walk(-60),walk(-120)}
+        local stop={type='stop',ticks=600,distraction='by_enemy'}
+        wave.gathers=phase=='gathering' and 0 or nil
+        wave.steps=phase=='holding' and {stop,walk(-60)} or phase=='gathering' and {stop} or {walk(-60),walk(-120)}
         wave.step=variant=='last' and #wave.steps or 1
         if variant=='due' then wave.release_due='bound' end
         waves.advance(wave,0)
@@ -179,9 +188,13 @@ do
         if phase=='holding' and result=='success' and variant=='middle' then
           assert(c.type==defines.command.stop and wave.step==1,label..': the hold was not renewed')
         end
+        if phase=='gathering' and result=='success' and (variant=='middle' or variant=='last') then
+          assert(wave.phase=='gathering' and c.type==defines.command.stop and c.ticks_to_wait==600,label..': the wait was not renewed')
+        end
       end
     end
   end
+  order.coming=coming
 end
 print('PASS every completion in every phase gives exactly one next order in the same event')
 
@@ -663,9 +676,11 @@ do
 end
 print('PASS switching the map off, reference mode or peaceful mode dissolves every wave in that tick')
 
--- Decisions due: a holding wave goes at its hold deadline.
+-- Decisions due: a holding wave goes at its hold deadline, also when another is still on
+-- its way to it.
 do
   fresh()
+  order.coming=function() return true end
   local g=group(80)
   local wave=waves.register(g,1,0)
   wave.phase,wave.hold_deadline='holding',1800

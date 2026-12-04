@@ -102,11 +102,8 @@ local function move(g,p)
   g.position={x=p.x,y=p.y}
   for _,u in ipairs(g.members) do u.position={x=p.x,y=p.y} end
 end
-local function gathered(g,tick)
-  game.tick=tick
-  waves.on_gathered{group=g,tick=tick}
-  return waves.state().records[g.unique_id]
-end
+-- The group is adopted and sets out at once (mass: wave_cycle_spec).
+local function gathered(g,tick) return f.sets_out(waves,g,tick) end
 local function finish(g,tick)
   g.command=nil
   game.tick=tick
@@ -158,6 +155,7 @@ end
 -- fixed once the wave stands at its staging point.
 local function reset(operation)
   waves.dissolve_all('disabled')
+  f.awaited()
   book({},{})
   live,sightings,evolution={},{},0
   settings.global['fed-difficulty'].value='medium'
@@ -205,26 +203,26 @@ end
 -- A wave at its staging point goes on its default plan at once and asks nothing
 -- about it: here the suppression of the turrets that cover its objective.
 do
-  for _,size in ipairs{12,30} do
+  for _,size in ipairs{10,12,30} do
     reset()
     outpost()
     gap()
     local g=vanilla(5,0,size)
     local wave=gathered(g,0)
-    gathered(vanilla(5,0,3),10)
     arrive(g,300)
     assert(wave.phase=='dispatched' and wave.plan=='suppress','the wave did not go on its default: '..wave.phase..' '..tostring(wave.plan))
     assert(steps(wave):find('attack 30; attack 10; attack 20; attack_area',1,true),'the suppression is '..steps(wave))
   end
-  -- Below its target size it holds on it, to its deadline.
+  -- While another wave of its base is on its way to it, it holds on it, whatever its
+  -- size, to its deadline.
   reset()
-  evolution=.5
   outpost()
   local g=vanilla(5,0,12)
   local wave=gathered(g,0)
+  gathered(vanilla(5,0,3),10)
   arrive(g,300)
   decide(360)
-  assert(wave.phase=='holding' and wave.plan=='suppress','the small wave is not on its default')
+  assert(wave.phase=='holding' and wave.plan=='suppress','the wave does not wait for the one on its way')
   complete(g,3599)
   assert(wave.phase=='holding','the wave left before its hold deadline')
   complete(g,3600)
@@ -305,8 +303,9 @@ do
   assert(require('campaign.wave_cycle').retarget(s,wave,1080)=='turned' and wave.target.card.id==63)
   assert(not storage.fed_questions.waves[wave.id].turned,'a spent answer came back')
   -- With no staging point for that card it goes elsewhere, and the default decides
-  -- there.
+  -- there: to wait for a wave on its way.
   g,wave=replaced(70)
+  f.awaited(12)
   arrive(g,900)
   decide(960)
   assert(wave.phase=='holding' and wave.target.card.id==70,'the answer for one sector sent the wave at another')
@@ -365,12 +364,12 @@ do
 end
 print('PASS the wave question counts the turrets the wave saw')
 -- A wait to merge ends with the wave on its way: it goes, is called elsewhere, or
--- loses its group, and a wave below its target size holds on for its size alone.
+-- loses its group. Nobody waits on for size alone (ruling WS-1).
 do
   for _,gone in ipairs{'dissolved','turned','apart'} do
-    for _,size in ipairs{12,20} do
+    for _,evo in ipairs{0,.5} do
       reset()
-      evolution=size==12 and 0 or .5
+      evolution=evo
       book({card(60,200,0,3)},{turret(61,'heavy-turret',190,0)})
       local g=vanilla(5,0,12)
       local wave=gathered(g,0)
@@ -382,21 +381,17 @@ do
       elseif gone=='apart' then apart(other)
       else other.target,other.staging={kind='sector',card=card(60,0,-200,1),sector=contacts.sector{x=0,y=-200},goal={x=0,y=-200}},{x=0,y=-140} end
       decide(420)
-      if size==20 then
-        assert(wave.phase=='holding',gone..': the small wave left')
-        decide(3600)
-      end
       assert(wave.phase=='dispatched' and wave.plan~='merge',gone..': the wave waited on for one no longer on its way')
     end
   end
 end
 print('PASS a wait to merge ends with the wave on its way')
 
--- A wave that holds for a peripheral strike stands at the staging point of the
+-- A wave that holds on a peripheral strike, for the answer to its question, stands at the staging point of the
 -- target it came for. The next wave of its base for that target walks there and merges
 -- with it (5.2.4), and the two plan for that target again.
 do
-  reset()
+  reset('ready')
   book({card(50,200,0,3),card(70,0,300,1,'radar')},{turret(30,'heavy-turret',190,0)})
   base.book.deaths[contacts.sector{x=0,y=300}]={count=20,tick=0,by_type={}}
   local ga=vanilla(5,0,5)
@@ -404,9 +399,9 @@ do
   arrive(ga,300)
   assert(a.phase=='holding' and a.plan=='peripheral' and a.target.card.id==70,'the wave does not hold for a peripheral strike')
   local gb=vanilla(5,0,6)
-  local b=gathered(gb,1000)
+  local b=gathered(gb,400)
   assert(b.staging.x==a.staging.x and b.staging.y==a.staging.y,'the second wave stages elsewhere')
-  arrive(gb,1400)
+  arrive(gb,500)
   assert(a.phase=='merged' and b.phase=='holding' and b.slots==11,'the waves did not merge')
   assert(b.aim.card.id==50,'the merged wave does not plan for the target they came for')
 end
@@ -530,6 +525,7 @@ do
   local ordered=require('field.ordered')
   local keys=ordered.keys
   reset('ready')
+  f.awaited(20)
   evolution=.9
   outpost()
   for i=1,12 do

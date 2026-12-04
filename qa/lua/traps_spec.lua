@@ -72,11 +72,8 @@ local function move(g,x,y)
   g.position={x=x,y=y}
   for _,u in ipairs(g.members) do u.position={x=x,y=y} end
 end
-local function gathered(g,tick)
-  game.tick=tick
-  waves.on_gathered{group=g,tick=tick}
-  return waves.state().records[g.unique_id]
-end
+-- The group is adopted and sets out at once (mass: wave_cycle_spec).
+local function gathered(g,tick) return f.sets_out(waves,g,tick) end
 local function complete(g,tick)
   local before=#g.log
   g.command,game.tick=nil,tick
@@ -107,6 +104,7 @@ local function gun(id,x,y,extra)
 end
 local function reset(cards)
   waves.dissolve_all('disabled')
+  f.awaited(12)
   for name in pairs(book) do book[name]=nil end
   book.cards,book.defenses,book.deaths=cards or {},{},{}
 end
@@ -837,6 +835,7 @@ do
 
   -- Every way in a trap.
   reset{goal}
+  f.awaited()
   for _,p in ipairs{{140,0},{179,36},{179,-36},{160,70},{160,-70}} do traps.file(book,{x=p[1],y=p[2]},50,0) end
   staging,wave=plan()
   assert(wave.corridor and wave.phase~='home' and wave.steps[2],'the wave does not attack')
@@ -851,7 +850,7 @@ do
   assert(target.score==5 and target.deaths==10,'losses and trap together score '..target.score)
 
   -- An outpost behind a trap keeps first place only for a wave more than twice as large
-  -- as what was lost there, however long ago, and leaves the commit only to such a one.
+  -- as what was lost there, however long ago.
   local post,other=card(300,0,3),card(0,300,3)
   reset{post,other}
   book.defenses={gun(70,0,340)}
@@ -861,10 +860,6 @@ do
       assert((targets.candidates(s,base.id,tick,slots)[1].card==post)==(slots==9),slots..' slots at '..tick..': the first target')
     end
   end
-  deaths.record(s,base.id,contacts.sector(post.position),'physical',2,30000)
-  deaths.record(s,base.id,contacts.sector(other.position),'physical',4,30000)
-  local ground=targets.commit(s,base.id,30000)
-  assert(ground and ground.outpost==4 and targets.bound(ground,8) and not targets.bound(ground,9),'the commit counts '..tostring(ground and ground.outpost))
 
   -- A wave outside goes on to what lies behind a trap last; its peripheral strike
   -- avoids one too, and so does a plan made before the base knew of it.
