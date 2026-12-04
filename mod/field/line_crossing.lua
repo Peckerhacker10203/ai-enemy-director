@@ -9,7 +9,8 @@
 -- * The line runs through the hole as the walls, gates and turrets lie that stand within
 --   12 tiles of it, else within 38 (their main axis). Where nothing is left of it, or
 --   what is has no direction, it lies across the way to the hole, and the hole is as wide
---   as it is known to be.
+--   as it is known to be. There only the way since the party was sent counts (track.from,
+--   the place it left): what it walked past before is a razed place behind it.
 -- * The line ends where nothing stands any more. Who goes round its end, or round a corner,
 --   crosses no line there, only its extension. So the side a party came from is the one it
 --   first crossed the line from.
@@ -141,7 +142,7 @@ function crossing.of(track,hole)
   if not u then return end
   local function side(q) return (q.y-p.y)*u.x-(q.x-p.x)*u.y end
   local now=side(track[#track])
-  if math.abs(now)<=BEHIND then return end
+  if math.abs(now)<=BEHIND or not list and track.from and side(track.from)*now>0 then return end
   -- The side the party is on, the one it first crossed the line from, and its last crossing.
   local at,from,how,place=side(track[1])
   for i=2,#track do

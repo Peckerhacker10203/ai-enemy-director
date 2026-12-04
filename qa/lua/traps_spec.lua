@@ -589,6 +589,72 @@ do
   assert(wave.phase=='dispatched' and not wave.inside and wave.track,'a wave that walked back out of the hole is inside')
   f.bury(turret)
   for _,w in ipairs(wall) do f.bury(w) end
+
+  -- Nothing stands any more where the wave walks past on its way to its staging point: an
+  -- outpost of turrets was razed there (review 8). It leaves from before the next one, so it
+  -- is outside, falls back with half its slots, and tells of no trap at the razed place.
+  local function razed()
+    reset{card(300,0)}
+    tick=0
+    book.breaches={hole(100,0),hole(102,12)}
+    for _,b in ipairs(book.breaches) do b.type='ammo-turret' end
+  end
+  local guns={}
+  for i,y in ipairs{-6,0,6} do
+    guns[i]=f.entity('ammo-turret','gun-turret',290,y,f.player)
+    guns[i].health=400
+  end
+  for _,size in ipairs{200,6} do
+    razed()
+    for i,e in ipairs(guns) do book.defenses[i]=gun(e.unit_number,290,e.position.y) end
+    g,wave=holds(10)
+    assert(wave.staging.x>200 and wave.staging.x<290)
+    game.map_settings.unit_group.max_unit_group_size=size
+    leaves(wave)
+    game.map_settings.unit_group.max_unit_group_size=200
+    local count=0
+    for _,w in pairs(waves.state().records) do
+      count=count+1
+      for x=1,3 do
+        move(w.group,wave.staging.x+2*x,0)
+        poll()
+      end
+      assert(w.phase=='dispatched' and not w.inside and w.track,'a wave before the next outpost is inside the razed one')
+    end
+    assert(count==(size==6 and 2 or 1),'the wave went in '..count..' groups')
+    die(g,math.ceil(#g.members/2),tick)
+    for _=1,4 do poll() end
+    assert(wave.phase=='regrouping','with half its slots a wave outside is '..wave.phase)
+    waves.release(wave,'test')
+    move(g,10,0)
+    while wave.phase=='home' do
+      tick=tick+15
+      complete(g,tick)
+    end
+    assert(wave.phase=='done' and not book.traps,'a trap at a razed outpost: '..at(book.traps))
+  end
+  -- What it walks past after it left counts, unless it stages anew behind the razed place.
+  for _,anew in ipairs{false,true} do
+    razed()
+    g=group(5,0,8)
+    wave=gathered(g,tick)
+    wave.staging={x=60,y=0}
+    move(g,60,0)
+    complete(g,tick)
+    leaves(wave)
+    assert(wave.phase=='dispatched' and not wave.inside)
+    if anew then wave.phase,wave.arrival,wave.staging='staging','staging',{x=200,y=0} end
+    for x=62,200,2 do
+      move(g,x,0)
+      poll()
+    end
+    if anew then
+      complete(g,tick)
+      leaves(wave)
+      assert(wave.phase=='dispatched' and not wave.inside,'a wave that staged anew is inside the razed outpost')
+    else assert(wave.inside and wave.inside.position.x==100,'a wave that was sent past the razed outpost is outside') end
+  end
+  for _,e in ipairs(guns) do f.bury(e) end
 end
 print('PASS a wave that holds behind a hole is inside once it leaves')
 

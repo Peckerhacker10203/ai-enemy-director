@@ -648,6 +648,7 @@ function breach.passed(s,wave,tick,leaves)
   local track=wave.track
   if not leaves and (track.judged or suppresses(wave)) then return end
   track.judged=true
+  if leaves then track.from=track.from or point(track[#track]) end
   local base,own=bases.get(s,wave.base),notes.of(wave)
   local places,close,off={},around(track),{}
   local function near(p)

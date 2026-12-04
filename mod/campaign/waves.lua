@@ -1419,7 +1419,10 @@ function waves.poll(tick,rules)
     local wave=s.records[id]
     if wave and wave.group.valid then
       if wave.phase=='home' then wave.track=nil
-      elseif not wave.inside then breach.track(wave) end
+      elseif not wave.inside then
+        breach.track(wave)
+        if STAGED[wave.phase] then wave.track.from=nil end
+      end
       local fighting=attacking(wave.group)
       if fighting then wave.fought=tick end
       if fighting and stuck(wave,tick) then lift(wave,tick)
