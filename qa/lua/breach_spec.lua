@@ -290,10 +290,66 @@ do
   local list={}
   for i=1,6 do list[i]=wave_at(-20*i,0,2,base.id) end
   kill(turret(5,0),0,w.group.members[1])
-  for i,row in ipairs(breach.update(s,60,rules())) do assert(row.wave==(i==1 and w or list[i-1]),'the nearest wave is not called first') end
-  for i=1,6 do assert(list[i].breach,'wave '..i..' was not called to the hole') end
+  local rows=breach.update(s,60,rules())
+  for i=1,#rows do assert(rows[i].wave==(i==1 and w or list[i-1]),'the nearest wave is not called first') end
+  for _,row in ipairs(breach.calls(s,75,rules())) do rows[#rows+1]=row end
+  for i=1,6 do assert(rows[i+1].wave==list[i] and list[i].breach,'wave '..i..' was not called to the hole') end
 end
 print('PASS a wave is redirected once per 1,800 ticks and an entry calls all in reach, nearest first')
+
+-- The call gives its orders in portions, 4 waves in a slot of 15 ticks, the nearest
+-- first: the rest wait in the save. One that died, took another order or left the call
+-- radius meanwhile falls out without taking a place. The next entry waits until all have
+-- theirs, and a hole that closes ends the call.
+do
+  local w,list
+  local function call(n)
+    reset()
+    w,list=wave_at(0,0,3,base.id),{}
+    for i=1,n do list[i]=wave_at(-5*i,0,2,base.id) end
+    assert(kill(turret(5,0),0,w.group.members[1]))
+    waves.field(60,rules())
+  end
+  local function count()
+    local n=0
+    for _,wave in ipairs(list) do n=n+(wave.redirected and 1 or 0) end
+    return n
+  end
+  call(14)
+  assert(w.breach and count()==4 and list[4].redirected==60 and #breach.state().calls.waves==10,count()..' waves got their order in the first slot')
+  -- A load between the slots changes nothing.
+  local saved=breach.state().calls
+  breach.state().calls={entry=saved.entry,waves={table.unpack(saved.waves)}}
+  local other=wave_at(0,1000,3,base.id+1)
+  assert(kill(turret(5,1000),61,other.group.members[1]))
+  waves.dissolve(list[5],'disabled')
+  list[6].release_due='bound'
+  move(list[7].group,0,400)
+  list[8].inside={position={x=5,y=0},tick=70,slots=2}
+  waves.call(75,rules())
+  assert(count()==8 and list[12].redirected==75,'the next slot did not give the next four their orders')
+  waves.field(120,rules())
+  assert(count()==10 and list[14].redirected==120 and not other.redirected and not breach.state().calls,'the rest has no orders')
+  for i=5,8 do assert(not list[i].redirected,'wave '..i..' was called') end
+  waves.call(135,rules())
+  assert(count()==10 and not other.redirected)
+  waves.field(180,rules())
+  assert(other.redirected==180,'the next entry was not processed')
+  -- A hole that is closed calls no more, nor one that is too old.
+  call(6)
+  base.book.defenses={{id=999,name='gun-turret',type='ammo-turret',position={x=5,y=1},reach=1,seen=70}}
+  waves.call(75,rules())
+  assert(count()==4 and not breach.state().calls,'a closed hole calls on')
+  for _,step in ipairs{'call','field'} do
+    call(6)
+    waves[step](3600,rules())
+    assert(count()==4 and not breach.state().calls,'an old hole calls on')
+  end
+  storage.fed_breaches=nil
+  waves.call(4000,rules())
+  assert(not storage.fed_breaches,'a slot without a call writes to the save')
+end
+print('PASS a call gives its orders in portions, the nearest waves first')
 
 -- A Director clutch, a wave walking home, a wave due for release and one whose group is gone are not called. An entry whose spot the
 -- witness's base book shows rebuilt calls nobody.

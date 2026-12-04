@@ -1432,6 +1432,11 @@ function waves.decide(tick,rules)
   end
 end
 
+-- The next waves of a breach call that is under way take their orders.
+function waves.call(tick,rules)
+  for _,row in ipairs(breach.calls(storage.fed_combat,tick,rules)) do to_breach(row.wave,row.order,tick,rules) end
+end
+
 -- The field work, every call (each 60 ticks): the witnesses take their
 -- decided moves, the breach queue calls its next entry, and the waves it
 -- reaches take their breach orders; then each chain takes its follow step

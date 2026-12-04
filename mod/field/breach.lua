@@ -15,11 +15,11 @@
 --   base counts as its own), into a queue of at most 16 entries; one entry is
 --   processed per 60 ticks. It reaches commanded waves within the call radius
 --   (96 / 128 / 160 / 192 tiles by difficulty) that wait at their base, are on
---   their way to or at a staging point or out at a target, all of them, nearest first, each
---   wave at most once per 1,800 ticks. A Director clutch on its way
---   to its base's wave is not called; it goes with its wave when that one
---   is (waves). A wave in focus fire (5.2.14) is
---   not called either: it has a step ahead that attacks a turret still
+--   their way to or at a staging point or out at a target, all of them, nearest
+--   first, each wave at most once per 1,800 ticks. They get their orders 4 in a
+--   slot of 15 ticks, so that no slot carries a large call alone. A Director clutch
+--   on its way to its base's wave is not called; it goes with its wave when that
+--   one is (waves). A wave in focus fire (5.2.14) is not called either: it has a step ahead that attacks a turret still
 --   standing. Nor is a wave that was sent and stands before an open hole of its
 --   own, more than 24 tiles from the new one: it goes on through that. A called
 --   wave learns only the breach point and the seen turrets the witness held
@@ -75,7 +75,9 @@
 -- * The call radius comes from the wave rules' difficulty, for the call
 --   and for the default order alike.
 --
--- Shapes: entry = {id, position, tick, type, dead=unit number of what fell,
+-- Shapes: storage.fed_breaches = {queue={entry}, called={[base id]=tick}, next_id, processed=
+-- tick, calls={entry=id, waves={id}}: the call under way and the waves that wait for their
+-- order, nil when none}; entry = {id, position, tick, type, dead=unit number of what fell,
 -- wave=witness id, base,
 -- turrets={sighting}, near={[turret id]=true}, assigned={[turret id]=true}, called=tick}; a filed breach is {position,
 -- tick, type, near}; wave.breach = {entry=id, point, from, type, near,
@@ -94,10 +96,11 @@ local seen_turret=require('field.seen_turret')
 local bases=require('field.bases')
 local traps=require('field.traps')
 local ordered=require('field.ordered')
-local breach={queue_limit=16,process_ticks=60,base_cooldown=600,wave_cooldown=1800,
+local breach={queue_limit=16,process_ticks=60,calls_limit=4,base_cooldown=600,wave_cooldown=1800,
   widen_radius=12,near=24,inward=32,open_ticks=3600,spot=3,push_slots=2}
 
 local QUEUE,PROCESS,BASE_COOLDOWN,WAVE_COOLDOWN=breach.queue_limit,breach.process_ticks,breach.base_cooldown,breach.wave_cooldown
+local CALLS=breach.calls_limit
 local NEAR,INWARD,OPEN,SPOT=breach.near,breach.inward,breach.open_ticks,breach.spot
 -- The longest sight of a wave member: units.sight caps every unit but a
 -- scout at 36 tiles, and scouts never join a wave.
@@ -671,15 +674,40 @@ function breach.callable(wave,entry,tick)
     and not suppresses(wave,entry.dead)
 end
 
--- The next queue entry not yet called is processed, at most one per 60 ticks:
--- its witness takes its move, and the called waves their orders. Returns the
--- orders as {wave=, order=} in that sequence. An entry the witness's base book
--- shows closed takes nobody.
+-- The entry's call reaches the wave.
+local function reached(s,wave,entry,tick,rules)
+  return breach.callable(wave,entry,tick) and not trapped(s,wave.base,entry)
+    and dist2(wave.group.position,entry.position)<=notes.call_radius[rules.difficulty]^2
+    and not (SENT[wave.phase] and hole_at(s,wave,tick,entry.position))
+end
+
+-- The next waves the call waits to reach, at most 4: their orders as {wave=, order=}. One
+-- that it does not reach any more falls out, and a hole that is closed calls no more.
+function breach.calls(s,tick,rules)
+  local st,result=storage.fed_breaches,{}
+  local call=st and st.calls
+  if not call then return result end
+  local entry=breach.entry(call.entry)
+  if not (entry and open(s,entry.base,entry,tick)) then call.waves={} end
+  while #result<CALLS and call.waves[1] do
+    local wave=storage.fed_waves.records[table.remove(call.waves,1)]
+    if wave and reached(s,wave,entry,tick,rules) then result[#result+1]={wave=wave,order=breach.join(wave,entry,tick)} end
+  end
+  if not call.waves[1] then st.calls=nil end
+  return result
+end
+
+-- The next queue entry not yet called is processed, at most one per 60 ticks and none
+-- while a call goes on: its witness takes its move, and the called waves their orders, the
+-- nearest first (breach.calls gives those beyond the first 4 theirs). Returns the orders
+-- as {wave=, order=} in that sequence. An entry the witness's base book shows closed takes
+-- nobody.
 function breach.update(s,tick,rules)
   local st=breach.state()
   local records=storage.fed_waves and storage.fed_waves.records or {}
   local result={}
   prune(st,tick)
+  if st.calls then return breach.calls(s,tick,rules) end
   if st.processed and tick-st.processed<PROCESS then return result end
   local entry
   for _,e in ipairs(st.queue) do
@@ -692,19 +720,14 @@ function breach.update(s,tick,rules)
   if witness_wave and breach.callable(witness_wave,entry,tick) then
     result[1]={wave=witness_wave,order=breach.order(witness_wave,entry,tick)}
   end
-  local radius=notes.call_radius[rules.difficulty]
   local near={}
   for _,id in ipairs(ordered.keys(records)) do
     local wave=records[id]
-    if wave~=witness_wave and breach.callable(wave,entry,tick) and not trapped(s,wave.base,entry)
-      and dist2(wave.group.position,entry.position)<=radius^2
-      and not (SENT[wave.phase] and hole_at(s,wave,tick,entry.position)) then
-      near[#near+1]={wave=wave,id=id,position=wave.group.position}
-    end
+    if wave~=witness_wave and reached(s,wave,entry,tick,rules) then near[#near+1]={id=id,position=wave.group.position} end
   end
-  for _,row in ipairs(by_distance(near,entry.position)) do
-    result[#result+1]={wave=row.wave,order=breach.join(row.wave,entry,tick)}
-  end
+  st.calls={entry=entry.id,waves={}}
+  for i,row in ipairs(by_distance(near,entry.position)) do st.calls.waves[i]=row.id end
+  for _,row in ipairs(breach.calls(s,tick,rules)) do result[#result+1]=row end
   return result
 end
 
