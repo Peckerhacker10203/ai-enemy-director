@@ -344,8 +344,7 @@ local function next_step(wave,tick)
   waves.advance(wave,tick)
 end
 
--- The base's B slots (5.2.4), from which on a wave is asked its plan and its
--- move at a breach (5.2.13).
+-- The base's B slots (5.2.4), from which on a wave is asked its plan (5.2.13).
 local function base_slots(rules) return BASE_SLOTS[rules.difficulty] end
 
 -- Target size (5.2.4): min(max_unit_group_size, round(B x (1 + 3 x
@@ -1035,12 +1034,10 @@ local function lose(wave,unit)
 end
 
 -- A unit died: a tracked member of a wave is lost. Any other entity is a
--- player defense, which may be a breach (5.2.6); the witness of one that is
--- queued may be asked its move.
+-- player defense, which may be a breach (5.2.6).
 function waves.entity_died(event)
   if event.entity.type~='unit' then
-    local entry=breach.record(event)
-    if entry and entry.id then decisions.breach_opened(entry,event.tick,base_slots(budget.rules(map_rules.get()))) end
+    breach.record(event)
     return
   end
   local commandable=event.entity.commandable
@@ -1461,7 +1458,7 @@ end
 -- Returns the work done: the breach entries processed and the follow steps.
 function waves.field(tick,rules)
   local done={breach=0,follow=0}
-  for _,row in ipairs(breach.update(storage.fed_combat,tick,rules,decisions.breach_move)) do to_breach(row.wave,row.order,tick,rules) end
+  for _,row in ipairs(breach.update(storage.fed_combat,tick,rules)) do to_breach(row.wave,row.order,tick,rules) end
   -- An entry that calls no wave is processed too.
   if breach.state().processed==tick then done.breach=1 end
   local s=waves.state()

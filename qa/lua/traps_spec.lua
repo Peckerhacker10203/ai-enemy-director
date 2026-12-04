@@ -770,7 +770,7 @@ do
     storage.fed_breaches=nil
     breach.state().queue={{id=1,position={x=100,y=0},tick=0,type='wall',base=77,near={},turrets={},waves=0,assigned={}}}
     local near=breach.open_near(s,base.id,{x=90,y=0},60,{difficulty='medium'})
-    return #breach.update(s,60,{difficulty='medium'},function() end),near~=nil
+    return #breach.update(s,60,{difficulty='medium'}),near~=nil
   end
   local n,near=called()
   assert(n==0 and not near,'a wave was called to a trap')

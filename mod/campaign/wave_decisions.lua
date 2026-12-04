@@ -1,11 +1,11 @@
--- Decisions on a wave and on a base's next composition (spec 5.2.6, 5.2.9,
+-- Decisions on a wave and on a base's next composition (spec 5.2.9,
 -- 5.2.13, 5.2.14, 5.5.3, 5.8). Each has a deterministic default; the models are
 -- asked within a budget, and their answers only replace that default.
 --
 -- * Kinds and roles: the wave question and the composition question (mix)
---   go to the operation model (Liquid), the plan and breach questions to the
---   tactic model (Laya). Reply windows: 300 ticks for wave and mix, 120 for
---   plan and breach; after the window the default decides.
+--   go to the operation model (Liquid), the plan question to the tactic model
+--   (Laya). Reply windows: 300 ticks for wave and mix, 120 for plan; after the
+--   window the default decides.
 -- * Capacity: the questions pending per role never exceed the reply window
 --   over the median inference time the host last reported for the role with
 --   a reply (map_session), at least 1; before any report, 1. Nor do they
@@ -64,11 +64,6 @@
 --   no turret its label did not count; else the wave stays on its default,
 --   re-planned as it was since (waves). A merge asks the merged wave anew. A
 --   wave that goes before its question was asked takes the default.
--- * Breaches (5.2.6): the witness of a breach that opens is asked its move
---   at once when it has at least B slots. It goes on with its orders, and
---   the alarm call goes out, while the reply may come; breach.update takes
---   the move. A witness that can take no breach order any more (gone,
---   falling back, called elsewhere) has its question closed.
 -- * Compositions: the base's composition question is asked at most once per
 --   cycle (wave_cycle); its menu and default come from composition.options.
 -- * A reply after the default, for a wave merged, called away, released or
@@ -89,13 +84,12 @@ local composition=require('campaign.composition')
 local targets=require('campaign.wave_targets')
 local session=require('inference.map_session')
 local bases=require('field.bases')
-local breach=require('field.breach')
 local traps=require('field.traps')
 local ordered=require('field.ordered')
 local decisions={}
 
-local KINDS={'wave','mix','plan','breach'}
-local ROLE={wave='operation',mix='operation',plan='tactic',breach='tactic'}
+local KINDS={'wave','mix','plan'}
+local ROLE={wave='operation',mix='operation',plan='tactic'}
 local WINDOW={operation=300,tactic=120}
 -- The questions of a map the host keeps open per role (host/Bridge.cs lane
 -- limits).
@@ -104,7 +98,6 @@ local BRIEF={
   wave='A wave of this base stands at its staging point. Choose its target from what its units saw, or hold it for a wave on its way.',
   mix='The next wave of this base gets a clutch. Choose its mix from what the base\'s units saw at this front.',
   plan='A wave of this base is about to attack. Choose its plan from what its units saw.',
-  breach='A wave of this base saw a breach in the defense. Choose its move.',
 }
 -- Waves still on the way to, or holding at, their staging point.
 local STAGED={staging=true,holding=true}
@@ -616,35 +609,6 @@ function decisions.at_staging(s,wave,tick,least)
   local hold=decisions.hold(s,wave,tick,least)
   local q=root.waves[wave.id]
   return {staged=true,hold=hold or (q~=nil and q.turn~=nil)}
-end
-
--- A breach opened (5.2.6): its witness is asked its move when it can take
--- one and has at least the given slots, the base's B.
-function decisions.breach_opened(entry,tick,least)
-  local wave=storage.fed_waves.records[entry.wave]
-  if not breach.callable(wave,entry,tick) or wave.slots<least then return end
-  local options={}
-  for i,id in ipairs(breach.moves(wave,entry)) do options[i]={id=id,label=breach.label(wave,entry,id)} end
-  if decisions.ask('breach',wave.id,options,'breach:'..breach.default(wave,entry),WINDOW.tactic,tick) then
-    entry.question='open'
-  end
-end
-
--- The decision on the witness's move at the entry, for breach.update: the
--- chosen move, or nil for the default; the second value is true while the
--- reply may still come.
-function decisions.breach_move(wave,entry,tick)
-  if entry.question~='open' then
-    session.tally('breach','defaulted')
-    return
-  end
-  if not (wave and breach.callable(wave,entry,tick)) then
-    decisions.close('breach',entry.wave)
-    return
-  end
-  local choice,how=decisions.answer('breach',entry.wave,tick)
-  if not choice then return nil,true end
-  return how=='answered' and choice or nil
 end
 
 -- The composition of the base's next clutch (5.5.3) and the front it is

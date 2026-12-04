@@ -913,10 +913,7 @@ do
   end
   for _,kind in ipairs{'turret','wall'} do
     local g,wave,helper=suppressing()
-    storage.fed_link.roles.tactic='ready'
     fall(kind=='turret' and live[30] or f.entity('wall','stone-wall',180,0,f.player),g,3800)
-    storage.fed_link.roles.tactic='off'
-    assert(not breach.state().queue[1].question,kind..': a witness in focus fire was asked its move')
     assert(#notes.of(wave).breaches==1 and #breach.state().queue==1,kind..': the breach was not filed')
     local next_turret=30
     if kind=='turret' then
@@ -966,10 +963,7 @@ do
   live[30].valid,live[20].valid=false,false
   complete(g,3750)
   assert(wave.focus.id==10)
-  storage.fed_link.roles.tactic='ready'
   fall(live[10],g,3800)
-  assert(breach.state().queue[1].question=='open','the witness was not asked its move as its last turret fell')
-  storage.fed_link.roles.tactic='off'
   complete(g,3801)
   waves.field(3930,rules)
   assert(wave.phase=='breach' and wave.breach.pushed and g.command.type==defines.command.attack_area

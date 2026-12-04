@@ -1,10 +1,9 @@
--- The plan and breach questions to the field model (Laya; spec 5.2.14 point
--- 7, 5.2.6, 5.2.13). A wave of at least the base's B slots (8 / 12 / 16 / 20
--- by difficulty) that stands at its staging point with a fixed target is
--- asked how to attack, a witness wave of that size how to use the breach it
--- saw open. Both have a 120-tick window and a deterministic default, share
--- the tactic role's capacity and count in decisions.status(). An answer
--- replaces the default only while it still fits what the wave knows.
+-- The plan question to the field model (Laya; spec 5.2.14 point 7, 5.2.13). A
+-- wave of at least the base's B slots (8 / 12 / 16 / 20 by difficulty) that
+-- stands at its staging point with a fixed target is asked how to attack. It
+-- has a 120-tick window and a deterministic default and counts in
+-- decisions.status(). An answer replaces the default only while it still fits
+-- what the wave knows.
 package.path='mod/?.lua;'..package.path
 local f=dofile('qa/lua/front_fixture.lua')()
 settings={global={}}
@@ -48,7 +47,6 @@ local waves=require('campaign.waves')
 local decisions=require('campaign.wave_decisions')
 local order=require('campaign.target_order')
 local session=require('inference.map_session')
-local breach=require('field.breach')
 local engagements=require('field.engagements')
 local bases=require('field.bases')
 local contacts=require('field.contact_map')
@@ -202,13 +200,13 @@ local function gap()
 end
 -- The open question of the kind about the wave, as the host link holds it.
 local function open(kind,wave)
-  local role=(kind=='plan' or kind=='breach') and 'tactic' or 'operation'
+  local role=kind=='plan' and 'tactic' or 'operation'
   return link.pending[role..':'..kind..':'..wave.id]
 end
 local function reply(kind,wave,option,tick,p,ms)
   p=p or assert(open(kind,wave),'no '..kind..' question is open')
   session.receive{payload=helpers.table_to_json{v=1,kind='choice',world='w',session='s',
-    role=(kind=='plan' or kind=='breach') and 'tactic' or 'operation',group=kind..':'..wave.id,request=p.request,generation=1,
+    role=kind=='plan' and 'tactic' or 'operation',group=kind..':'..wave.id,request=p.request,generation=1,
     tick=p.tick,expires=p.expires,option=option,medianMs=ms},source_port=10,player_index=1,tick=tick}
 end
 -- The last request packet sent about the wave, as the host reads it.
@@ -1118,8 +1116,7 @@ do
 end
 print('PASS no question reads, asks or waits for a wave whose group is gone')
 
--- The budget (5.2.13): the plan and breach questions share the tactic
--- role's capacity. Waiting waves are asked by slots x witnessed value, ties
+-- The budget (5.2.13): the plan questions keep to the tactic role's capacity. Waiting waves are asked by slots x witnessed value, ties
 -- by unique_id; one that goes before its turn takes its default.
 do
   reset()
@@ -1142,15 +1139,6 @@ do
   arrive(g2,301)
   arrive(g3,302)
   assert(open('plan',first) and not open('plan',low) and not open('plan',high),'the capacity of 1 was not kept')
-  -- A breach opens for a wave of B slots: no room for its question.
-  local v=gathered(vanilla(5,0,12),0)
-  v.phase,v.sent,v.dispatch_slots='dispatched',true,12
-  move(v.group,{x=0,y=400})
-  local wall=f.entity('wall','stone-wall',0,405,f.player)
-  game.tick=310
-  waves.entity_died{entity=wall,cause=v.group.members[1],tick=310}
-  wall.valid=false
-  assert(not open('breach',v),'the breach question did not count in the tactic capacity')
   reply('plan',first,plan(first,'suppress'),320)
   decide(360)
   assert(open('plan',high) and not open('plan',low),'the best-informed wave was not asked first')
@@ -1159,282 +1147,7 @@ do
   assert(low.phase=='dispatched' and low.plan=='suppress' and count('defaulted','plan')==1,'the unasked wave did not go by its default')
   equal(count('asked','plan'),2,'asked plans')
 end
-print('PASS the plan and breach questions share the tactic capacity, the best-informed wave first')
-
--- The breach question (5.2.6).
-local function out(x,y,size,o)
-  o=o or {}
-  local g=vanilla(x,y,size)
-  local wave=waves.register(g,base.id,0)
-  wave.phase,wave.sent,wave.dispatch_slots,wave.staging='dispatched',true,o.dispatch_slots or size,{x=x-30,y=y}
-  wave.steps,wave.step={{type='attack_area',destination={x=x,y=y},radius=16,distraction='by_enemy'}},1
-  waves.advance(wave,0)
-  return g,wave
-end
-local function sees(wave,list)
-  for _,d in ipairs(list) do table.insert(notes.of(wave).defenses,d) end
-end
-local function kill(wave,x,y,tick)
-  local e=f.entity('wall','stone-wall',x,y,f.player)
-  game.tick=tick
-  waves.entity_died{entity=e,cause=wave.group.members[1],tick=tick}
-  e.valid=false
-end
-local function attacks(g,x,y,radius)
-  local c=g.command
-  return c.type==defines.command.attack_area and c.radius==radius and c.destination.x==x and c.destination.y==y
-end
-
--- As the breach opens its witness of at least B slots is asked its moves,
--- with a 120-tick window. It fights on while the reply may come, the alarm
--- call does not wait, and then it takes the move.
-do
-  reset()
-  local g,wave=out(0,500,12)
-  local mate=select(2,out(-20,500,3))
-  sees(wave,{turret(20,'gun-turret',10,508),turret(21,'gun-turret',10,485),turret(22,'gun-turret',12,480)})
-  kill(wave,10,500,100)
-  local p=assert(open('breach',wave),'the witness of B slots was not asked as the breach opened')
-  assert(p.tick==100 and p.expires==220,'the breach window is not 120 ticks')
-  local packet=sent('breach',wave)
-  equal(packet.role,'tactic','the breach question\'s role')
-  equal(ids(packet.options),'breach:widen-left breach:widen-right breach:push breach:hold','the breach menu')
-  contract(packet.options,'breach menu','breach')
-  equal(packet.options[1].label,'Widen the breach to the left, where 2 seen turrets stand','the left label')
-  equal(packet.options[2].label,'Widen the breach to the right, where 1 seen turret stands','the right label')
-  equal(packet.options[3].label,'Push through the breach with 12 of 12 slots','the push label')
-  equal(packet.options[4].label,'Hold outside the breach with 12 of 12 slots','the hold label')
-  local orders=#g.log
-  field(120)
-  assert(#g.log==orders and wave.phase=='dispatched','the witness did not fight on while its reply may come')
-  assert(mate.phase=='breach','the alarm call waited for the witness\'s reply')
-  reply('breach',wave,'breach:hold',130)
-  field(180)
-  assert(wave.phase=='breach' and wave.breach.holding and g.command.type==defines.command.stop and #g.log==orders+1,
-    'the witness did not take its move')
-  assert(count('asked','breach')==1 and count('answered','breach')==1 and count('defaulted','breach')==0,'the breach counts are wrong')
-  field(240)
-  assert(#g.log==orders+1,'the witness took its move twice')
-end
-print('PASS the witness is asked as the breach opens, fights on and takes the chosen move')
-
--- The answer before the entry is processed; each move; and the default on
--- timeout, below B slots, with the model off.
-do
-  local function opened(o)
-    reset(o)
-    local g,wave=out(0,500,o and o.size or 12,o)
-    sees(wave,{turret(20,'gun-turret',10,508),turret(21,'gun-turret',10,485)})
-    kill(wave,10,500,100)
-    return g,wave
-  end
-  local g,wave=opened()
-  reply('breach',wave,'breach:widen-left',101)
-  field(120)
-  assert(wave.phase=='breach' and attacks(g,10,485,12),'the witness did not widen to the left')
-  g,wave=opened()
-  reply('breach',wave,'breach:widen-right',101)
-  field(120)
-  assert(attacks(g,10,508,12),'the witness did not widen to the right')
-  g,wave=opened{dispatch_slots=40}
-  equal(breach.default(wave,breach.state().queue[1]),'widen-left','a worn wave\'s default')
-  reply('breach',wave,'breach:push',101)
-  field(120)
-  assert(wave.breach.pushed and g.command.radius==16,'the witness did not push')
-  -- Timeout.
-  g,wave=opened()
-  local p=open('breach',wave)
-  field(120)
-  field(180)
-  field(220)
-  assert(wave.phase=='dispatched','the default came within the window')
-  field(221)
-  assert(wave.phase=='breach' and wave.breach.pushed and count('defaulted','breach')==1,'the default did not decide after the window')
-  local orders=#g.log
-  reply('breach',wave,'breach:hold',230,p)
-  field(281)
-  assert(#g.log==orders and not wave.breach.holding and count('late','breach')==1,'a late answer moved the witness')
-  -- Below B slots and with the model off: the default at the next field
-  -- step.
-  for _,o in ipairs{{size=11},{tactic='off'}} do
-    g,wave=opened(o)
-    assert(not open('breach',wave),'asked below B slots or with the model off')
-    field(120)
-    assert(wave.phase=='breach' and wave.breach.pushed and count('defaulted','breach')==1 and count('asked','breach')==0,
-      'the unasked witness did not take its default')
-  end
-  for _,row in ipairs{{'easy',8},{'medium',12},{'hard',16},{'nightmare',20}} do
-    for _,size in ipairs{row[2]-1,row[2]} do
-      reset()
-      settings.global['fed-difficulty'].value=row[1]
-      wave=select(2,out(0,500,size))
-      sees(wave,{turret(20,'gun-turret',10,508)})
-      kill(wave,10,500,100)
-      equal(open('breach',wave)~=nil,size==row[2],row[1]..': a witness of '..size..' slots asked')
-    end
-  end
-  -- Only a breach in the queue, and only a witness that can take a move.
-  reset()
-  link.median_ms={tactic=500}
-  wave=select(2,out(0,500,12))
-  local second=select(2,out(0,800,12))
-  kill(select(2,out(0,200,3)),10,200,50)
-  sees(wave,{turret(20,'gun-turret',10,508)})
-  kill(wave,10,500,100)
-  assert(#breach.state().queue==1 and not open('breach',wave),'the witness of a breach that calls nobody was asked')
-  second.phase='regrouping'
-  sees(second,{turret(21,'gun-turret',10,808)})
-  kill(second,10,800,700)
-  assert(#breach.state().queue==2 and not open('breach',second),'a witness that regroups was asked')
-end
-print('PASS each breach move is followed; the default decides on timeout, below B slots and with the model off')
-
--- The witness may not be there for its answer any more: a wave that
--- regrouped, was called to another breach or died takes nothing, and its
--- question closes. An answer naming a side whose turrets the called waves
--- took gives way to the default, and a rebuilt breach to nothing.
-do
-  for _,how in ipairs{'regroups','is called','dies','loses its group'} do
-    reset()
-    local g,wave=out(0,500,12)
-    sees(wave,{turret(20,'gun-turret',10,508)})
-    kill(wave,10,500,100)
-    local p=open('breach',wave)
-    if how=='regroups' then
-      wave.phase='regrouping'
-    elseif how=='is called' then wave.redirected=110
-    elseif how=='loses its group' then apart(wave)
-    else waves.dead(wave,110) end
-    reply('breach',wave,'breach:hold',112)
-    local orders=#g.log
-    field(120)
-    assert(#g.log==orders and not (wave.breach and wave.breach.holding) and not open('breach',wave),'a witness that '..how..' took its move')
-    equal(next(storage.fed_questions.open),nil,'the question of a witness that '..how..' stayed open')
-    reply('breach',wave,'breach:push',125,p)
-    equal(count('late','breach'),1,'the reply for a witness that '..how)
-    field(180)
-    assert(#g.log==orders,'a witness that '..how..' took a move later')
-  end
-  reset()
-  local g,wave=out(0,500,12)
-  local mate=select(2,out(-20,500,3))
-  sees(wave,{turret(20,'gun-turret',10,508)})
-  kill(wave,10,500,100)
-  field(120)
-  assert(mate.phase=='breach' and mate.breach.done[20],'the called wave did not take the only turret')
-  reply('breach',wave,'breach:widen-right',130)
-  field(180)
-  assert(wave.breach.pushed and g.command.radius==16,'a side with no turret left did not give way to the default')
-  reset()
-  g,wave=out(0,500,12)
-  sees(wave,{turret(20,'gun-turret',10,508)})
-  kill(wave,10,500,100)
-  base.book.defenses={{id=79,name='gun-turret',type='ammo-turret',position={x=11,y=501},reach=18,seen=110}}
-  reply('breach',wave,'breach:push',115)
-  field(120)
-  assert(wave.phase=='dispatched' and not wave.breach,'the witness went to a breach its base saw rebuilt')
-end
-print('PASS an answer for a witness that left, or for a side already taken, changes nothing')
-
--- While the breach question is open the support group of a chain may take
--- over from its fallen front: it takes the move under the wave's record. A
--- witness answered before the queue reaches its entry takes its move at
--- once, and not again as the entry calls. A question left open past the life
--- of its entry (no field work in between) ends with it and moves nobody.
-do
-  reset()
-  local g,wave=out(0,500,12)
-  sees(wave,{turret(20,'gun-turret',10,508)})
-  kill(wave,10,500,100)
-  local h=vanilla(0,500,0)
-  for _=1,7 do h.add_member(g.members[#g.members]) end
-  wave.support={id=h.unique_id,group=h,slots=12,followed=100}
-  waves.state().groups[h.unique_id]=wave.id
-  die(wave,5)
-  game.tick=105
-  waves.poll(105,RULES)
-  assert(wave.group==h and not wave.support and open('breach',wave),'the support group did not take over with the question open')
-  reply('breach',wave,'breach:hold',110)
-  field(120)
-  assert(wave.phase=='breach' and wave.breach.holding and h.command.type==defines.command.stop,'the support group did not take the move')
-  -- The answer before the entry's turn in the queue.
-  reset()
-  link.median_ms={tactic=500}
-  local _,first=out(0,500,12)
-  local g2,second=out(0,900,12)
-  second.base=nil
-  sees(first,{turret(20,'gun-turret',10,508)})
-  sees(second,{turret(30,'gun-turret',10,908)})
-  kill(first,10,500,100)
-  kill(second,10,900,101)
-  assert(open('breach',first) and open('breach',second),'two witnesses were not asked')
-  reply('breach',second,'breach:widen-right',105)
-  field(120)
-  assert(second.phase=='breach' and first.phase=='dispatched','the answered witness waited for its entry\'s turn')
-  local orders=#g2.log
-  second.redirected=nil
-  field(180)
-  assert(breach.state().queue[2].called==180 and #g2.log==orders,'the witness took its move again as its entry called')
-  -- The life of the entry.
-  for _,recorded in ipairs{false,true} do
-    reset()
-    evolution=.5
-    outpost()
-    link.median_ms={tactic=500}
-    g=vanilla(5,0,12)
-    wave=gathered(g,0)
-    arrive(g,300)
-    sees(wave,{turret(25,'gun-turret',g.position.x+10,g.position.y+8)})
-    kill(wave,g.position.x+10,g.position.y,310)
-    assert(open('breach',wave))
-    -- A breach of another wave prunes the queue too.
-    if recorded then kill(select(2,out(0,900,3)),10,900,3910) end
-    orders=#g.log
-    field(3910)
-    assert(#g.log==orders and not wave.breach,'the witness went to a breach that is no longer open')
-    assert(not storage.fed_questions.open['breach:'..wave.id],'the question outlived its entry')
-  end
-end
-print('PASS the open breach question stays with its witness and ends with its entry')
-
--- Before its dispatch a witness has no breach:hold: a wave that only stands
--- holds at its staging point by its own deadline (5.2.9), and a breach
--- order would launch it. Any other move launches it, and closes its plan
--- question.
-do
-  reset()
-  evolution=.5
-  link.median_ms={tactic=500}
-  outpost()
-  local g=vanilla(5,0,12)
-  local wave=gathered(g,0)
-  arrive(g,300)
-  assert(open('plan',wave) and not wave.sent)
-  sees(wave,{turret(25,'gun-turret',g.position.x+10,g.position.y+8)})
-  kill(wave,g.position.x+10,g.position.y,310)
-  equal(ids(sent('breach',wave).options),'breach:widen-right breach:push','the menu before the dispatch')
-  equal(sent('breach',wave).options[2].label,'Push through the breach with 12 slots','the push label before the dispatch')
-  assert(wave.phase=='holding')
-  reply('breach',wave,'breach:widen-right',315)
-  reply('plan',wave,plan(wave,'direct'),316)
-  field(360)
-  assert(wave.phase=='breach' and wave.sent and wave.dispatch_slots==12 and not open('plan',wave) and not open('breach',wave),
-    'the holding witness did not leave with its move')
-  assert(attacks(g,g.position.x+10,g.position.y+8,12))
-  -- With no seen turret around the breach only the push is left: no choice.
-  reset()
-  evolution=.5
-  link.median_ms={tactic=500}
-  book({card(50,200,0,3)},{})
-  g=vanilla(5,0,12)
-  wave=gathered(g,0)
-  arrive(g,300)
-  kill(wave,g.position.x+10,g.position.y,310)
-  assert(not open('breach',wave),'a menu of one move was asked')
-  field(360)
-  assert(wave.phase=='breach' and wave.breach.pushed)
-end
-print('PASS a witness not yet dispatched is not offered to hold')
+print('PASS the plan questions keep to the tactic capacity, the best-informed wave first')
 
 -- A reply that arrives within its window counts, also when the window ended
 -- before the wave layer read it: it reads every 60 ticks, and a question may
@@ -1451,13 +1164,6 @@ do
     assert(wave.phase=='dispatched' and wave.plan=='direct' and count('answered','plan')==1 and count('defaulted','plan')==0,
       'the plan reply of '..row[2]..' was thrown away')
   end
-  reset()
-  local g,wave=out(0,500,12)
-  sees(wave,{turret(20,'gun-turret',10,508)})
-  kill(wave,10,500,119)
-  reply('breach',wave,'breach:hold',190)
-  field(240)
-  assert(wave.breach and wave.breach.holding and count('answered','breach')==1 and count('defaulted','breach')==0,'the breach reply was thrown away')
   -- One tick after the window it is refused, whoever reads when.
   reset()
   outpost()
@@ -1486,12 +1192,12 @@ print('PASS a reply within its window counts however late it is read')
 
 -- Every question: a reply of the window's last tick is kept for 600 ticks
 -- past the window and then dropped, one a tick later is refused. So it is
--- for the Director's four kinds and for the requests of the older askers,
+-- for the Director's kinds and for the requests of the older askers,
 -- which take theirs from the same link.
 do
   local two={{id='a',label='A'},{id='b',label='B'}}
   local asks,packets={},#f.packets
-  for _,row in ipairs{{'wave','operation',300},{'mix','operation',300},{'plan','tactic',120},{'breach','tactic',120}} do
+  for _,row in ipairs{{'wave','operation',300},{'mix','operation',300},{'plan','tactic',120}} do
     asks[#asks+1]={name=row[1],role=row[2],group=row[1]..':77',
       ask=function(tick) assert(decisions.ask(row[1],77,two,'a',row[3],tick)) end,
       read=function(tick)
@@ -1655,13 +1361,13 @@ end
 print('PASS the waiting waves are ranked once per tick')
 
 -- The plan question replaces the flank question: the approach is part of
--- the plan, and the field model is asked about waves in plan and breach
+-- the plan, and the field model is asked about waves in plan
 -- menus only.
 do
   for _,p in ipairs(f.packets) do
     if p.kind=='observe' and p.role=='tactic' then
       local kind=p.group:match('^(%l+):%d+$')
-      assert(kind=='plan' or kind=='breach','another question to the field model: '..p.group)
+      assert(kind=='plan','another question to the field model: '..p.group)
       assert(#p.options>=2 and #p.options<=4,'a menu of '..#p.options..' options')
       for _,o in ipairs(p.options) do assert(not o.id:find('flank',1,true),'a flank option: '..o.id) end
     end
@@ -1669,7 +1375,7 @@ do
   local kinds={}
   for kind in pairs(decisions.status().asked) do kinds[#kinds+1]=kind end
   table.sort(kinds)
-  equal(table.concat(kinds,' '),'breach mix plan wave','the question kinds')
+  equal(table.concat(kinds,' '),'mix plan wave','the question kinds')
 end
 print('PASS no separate flank question exists')
 

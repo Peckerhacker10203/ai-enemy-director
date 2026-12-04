@@ -1,6 +1,6 @@
 -- Model questions on waves and compositions within a budget (spec 5.2.9,
 -- 5.2.13, 5.5.3, 5.8): Liquid answers the wave and composition questions,
--- Laya the plan and breach questions. Every question has a deterministic
+-- Laya the plan question. Every question has a deterministic
 -- default. Pending questions per role never exceed the host's capacity, the
 -- reply window over the median inference time the host reports with its
 -- replies (synchronized input), at least 1 and at most the host's lane limit
@@ -83,7 +83,7 @@ local function reply(request,option,at,o)
 end
 -- The request a question sent: its group and id.
 local function asked(kind,key)
-  local role=(kind=='plan' or kind=='breach') and 'tactic' or 'operation'
+  local role=kind=='plan' and 'tactic' or 'operation'
   local p=link.pending[role..':'..kind..':'..key]
   return p and {group=kind..':'..key,request=p.request}
 end
@@ -112,7 +112,7 @@ end
 -- The capacity per role is the reply window over the median inference time
 -- the host last reported for that role, at least 1; 1 before any timing.
 -- window_ms = window x 1000/60: 5,000 ms for wave and composition, 2,000 ms
--- for plan and breach.
+-- for plan.
 do
   world()
   equal(decisions.capacity('operation'),1,'no timing')
@@ -147,7 +147,7 @@ end
 print('PASS the capacity per role is the reply window over the reported median inference time, at least 1 and within the host lane')
 
 -- Pending questions per role never exceed the capacity. Wave and
--- composition questions share the operation role; plan and breach the
+-- composition questions share the operation role; plan the
 -- tactic role. A question not asked returns nil: its subject takes the
 -- default.
 do
@@ -175,7 +175,7 @@ do
   storage.fed_link=nil
   assert(not decisions.ask('mix',3,menu(2,'mix:3:'),'mix:3:1',300,tick),'asked without a host link')
 end
-print('PASS pending questions per role never exceed the capacity; plan and breach use the tactic role')
+print('PASS pending questions per role never exceed the capacity; plan uses the tactic role')
 
 -- The answer: the option chosen in time; the default once the window has
 -- passed (300 ticks for waves and compositions) or the request left the
@@ -771,7 +771,7 @@ print('PASS in commit mode a wave holds to its full size or deadline, whatever i
 do
   world()
   local status=decisions.status()
-  for _,kind in ipairs{'wave','mix','plan','breach'} do
+  for _,kind in ipairs{'wave','mix','plan'} do
     for _,field in ipairs{'asked','answered','late','defaulted'} do equal(status[field][kind],0,kind..' '..field) end
   end
   equal(next(status.latency),nil,'latency without a reply')
