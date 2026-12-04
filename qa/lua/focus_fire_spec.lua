@@ -1697,7 +1697,8 @@ do
   -- and not before it is inside.
   g,wave=behind({goal})
   local function hit(kind,health)
-    waves.hit{cause=g.members[1],entity={unit_number=1,type=kind},final_damage_amount=5,final_health=health,tick=1000}
+    waves.hit{cause=g.members[1],entity={valid=true,unit_number=1,type=kind,prototype={is_building=kind~='character'}},
+      final_damage_amount=5,final_health=health,tick=1000}
   end
   move(g,{x=150,y=0})
   hit('assembling-machine',0)
@@ -1705,7 +1706,8 @@ do
   move(g,{x=200,y=0})
   hit('assembling-machine',1)
   hit('ammo-turret',0)
-  assert(not (wave.inside and wave.inside.razed),'a damaged building or a turret counts as destroyed')
+  hit('character',0)
+  assert(not (wave.inside and wave.inside.razed),'a damaged building, a turret or a player counts as destroyed')
   hit('assembling-machine',0)
   assert(wave.inside.razed and wave.inside.position.x==170,'the wave does not know that it destroyed a building inside')
 

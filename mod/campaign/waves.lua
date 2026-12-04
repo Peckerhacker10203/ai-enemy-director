@@ -1158,7 +1158,8 @@ end
 -- fact of its way in.
 function waves.hit(event)
   local wave=roster.of(event.cause)
-  if wave and event.final_health<=0 and contacts.role(event.entity.type)~='defense' and inside(wave,event.tick) then
+  if wave and event.final_health<=0 and contacts.is_objective(event.entity) and contacts.role(event.entity.type)~='defense'
+    and inside(wave,event.tick) then
     wave.inside.razed=true
   end
   local focus=wave and wave.focus
