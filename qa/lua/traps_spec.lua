@@ -993,5 +993,34 @@ do
   g,wave=out(function() traps.file(book,{x=200,y=0},6,0) end)
   assert(searches==1 and not wave.steps[1].around,'a wave that stands in the trap goes round it')
   staging.around=around
+  -- However long the way, 16 stand-offs at most are looked at on one side, the nearest and
+  -- the farthest among them (review 7).
+  local exposure,looks=traps.exposure,{}
+  traps.exposure=function(b,path)
+    if #path==3 then looks[#looks+1]=path[2] end
+    return exposure(b,path)
+  end
+  local function stand_offs(x,y)
+    reset()
+    traps.file(book,{x=x/2,y=y/2},6,0)
+    -- Here it stands in a trap: no way home loses nothing.
+    traps.file(book,{x=x,y=y},2,0)
+    looks={}
+    local way=around(base,{x=x,y=y},'small-biter',{})
+    local left={}
+    for _,p in ipairs(looks) do
+      if p.y*x>p.x*y then left[#left+1]=math.sqrt((p.x-x)^2+(p.y-y)^2) end
+    end
+    return way,left,#looks
+  end
+  for _,row in ipairs{{100,12,8,96},{135,16,8,135},{1000,16,8,1000},{4000,16,8,4000}} do
+    local way,left,all=stand_offs(row[1],0)
+    table.sort(left)
+    assert(way and way.exposure==2,row[1]..' tiles: no way round')
+    -- The chosen flank is looked at once more.
+    assert(all<=2*row[2]+2 and (#left==row[2] or #left==row[2]+1),row[1]..' tiles: '..#left..' stand-offs on the left, '..all..' in all')
+    assert(math.abs(left[1]-row[3])<1e-6 and math.abs(left[#left]-row[4])<1e-6,row[1]..' tiles: stand-offs from '..left[1]..' to '..left[#left])
+  end
+  traps.exposure=exposure
 end
 print('PASS a wave goes home round what it knows of')

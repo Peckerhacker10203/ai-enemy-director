@@ -20,7 +20,8 @@
 --   around the goal to the left and to the right of a unit facing the goal from it (map
 --   y points south), made standable the same way. Where the line enters a trap, the
 --   stand-off grows in 8-tile steps, at most to the direct one, up to the first outside
---   the traps from which the approach loses the fewest slots in them. So a trap far
+--   the traps from which the approach loses the fewest slots in them. Over 120 tiles
+--   the steps are longer: at most 16 stand-offs are looked at on one side. So a trap far
 --   before the goal does not make the way round it longer than it must be, and no
 --   approach is longer than twice the straight line. A flank exists only on standable
 --   ground and when its approach (anchor, flank, goal) is less exposed than the direct
@@ -38,6 +39,8 @@ local staging={stand_off=12,search=8,flank=60,step_back=8,steps=16}
 staging.searches=1+staging.steps+2
 
 local STAND_OFF,SEARCH,FLANK,STEP_BACK,STEPS=staging.stand_off,staging.search,staging.flank,staging.step_back,staging.steps
+-- The stand-offs looked at for a flank on one side, at most.
+local STAND_OFFS=16
 
 local function dist2(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 
@@ -119,20 +122,25 @@ local function way(base,holds,p,goal)
   return holds and {base.anchor,holds,p,goal} or {base.anchor,p,goal}
 end
 
--- The point beside the goal, the degrees round it, for the stand-offs from the nearer to
--- the farther, with the fewest slots lost in traps and, given the turrets that fire on the
--- way, the fewest of those; then with the fewest tiles in traps.
+-- The point beside the goal, the degrees round it, for at most 16 stand-offs from the
+-- nearer to the farther, with the fewest slots lost in traps and, given the turrets that
+-- fire on the way, the fewest of those; then with the fewest tiles in traps.
 local function beside(base,goal,degrees,near,far,seen,holds,fire)
   local _,at=line(base.anchor,goal)
   local best,least,fewest
-  for d=near,far,STEP_BACK do
-    local p=rotate(goal,at(d),degrees)
+  local last=math.min(STAND_OFFS-1,math.floor((far-near)/STEP_BACK))
+  local step=last<STAND_OFFS-1 and STEP_BACK or (far-near)/last
+  for i=0,last do
+    local p=rotate(goal,at(near+i*step),degrees)
     if clear(seen,p) then
       local path=way(base,holds,p,goal)
       local lost,trapped=traps.exposure(base.book,path)
-      lost=lost+#trail.near_walk(fire or {},path,0)
-      if not best or lost<least or lost==least and trapped<fewest then best,least,fewest=p,lost,trapped end
-      if lost==0 and trapped==0 then break end
+      local firing=(not best or lost<=least) and trail.near_walk(fire or {},path,0,best and least-lost)
+      if firing then
+        lost=lost+#firing
+        if not best or lost<least or trapped<fewest then best,least,fewest=p,lost,trapped end
+        if lost==0 and trapped==0 then break end
+      end
     end
   end
   return best or rotate(goal,at(far),degrees)

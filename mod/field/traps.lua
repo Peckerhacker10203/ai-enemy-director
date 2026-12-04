@@ -47,11 +47,11 @@ end
 -- The slots lost in the traps that the walk along the path enters, and the tiles of it
 -- inside them.
 function traps.exposure(book,path)
-  local list,lost=traps.circles(book),0
-  for _,c in ipairs(list) do
-    if exposure.length({c},path)>0 then lost=lost+c.lost end
+  local entered,lost={},0
+  for _,c in ipairs(traps.circles(book)) do
+    if exposure.within(c,path)>0 then entered[#entered+1],lost=c,lost+c.lost end
   end
-  return lost,exposure.length(list,path)
+  return lost,exposure.length(entered,path)
 end
 
 -- Slots were lost in the trap at the place.
