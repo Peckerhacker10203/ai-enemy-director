@@ -1570,6 +1570,22 @@ do
   complete(pairs_of[2].g,1008)
   assert(pairs_of[2].wave.phase=='home' and not pairs_of[2].wave.turn)
 
+  -- The stop of a turn completes nothing: outside, the second attack without headway in a
+  -- row ends the attacks, also when the wave waited between them (review 7).
+  do
+    local first,near=built(200,0,9),built(230,0,5)
+    g,wave=sent{first,near}
+    move(g,{x=200,y=0})
+    wave.stale,wave.steps,wave.step=1,{},1
+    waves.state().looked=1500
+    waves.advance(wave,1500)
+    assert(wave.turn==1501 and wave.stale==1)
+    complete(g,1501)
+    assert(wave.target.card and not wave.turn and wave.stale==1,'the stop of a turn ended the count of '..wave.stale)
+    complete(g,1560)
+    assert(wave.stale==0,'a completed order does not end the count')
+  end
+
   -- A way that more than 48 turrets can fire on is not weighed: its chance is low.
   do
     local goal,near=built(200,0,9),built(230,0,5)

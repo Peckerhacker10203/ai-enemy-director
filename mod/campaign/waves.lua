@@ -978,7 +978,9 @@ function waves.on_command_completed(event)
   if own.unique_id~=event.unit_number then return false end
   local current=wave.group.command
   if current and current.type==wave.issued then return false end
-  wave.stale,wave.completed=0,event.tick
+  -- The stop in which it waited for its turn to look around completes nothing.
+  if not wave.turn then wave.stale=0 end
+  wave.completed=event.tick
   if current then
     if wave.waiting then recover(wave,event.tick) else waves.advance(wave,event.tick) end
   elseif wave.waiting and not wave.release_due then recover(wave,event.tick)
