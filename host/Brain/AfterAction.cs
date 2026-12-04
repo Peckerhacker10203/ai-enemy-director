@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.RegularExpressions;
 
 namespace EnemyDirector.Brain;
 
@@ -18,8 +17,6 @@ static class AfterAction
     internal static string Label(string id) => id switch {
         "repeat-pressure" => "Consider a similar visible objective when the cost and observed approach are comparable.",
         "preserve-reserve" => "Keep units in reserve if the same unfavorable local conditions recur.",
-        "space-approach" => "Compare two observed approaches and stage the next wave on the one the same line or splash coverage spares.",
-        "verify-breach" => "Check the observed opening before advancing the reserved group.",
         "recheck-route" => "Recheck the observed route before spending on another advance.",
         "confirm-contact" => "Use the returned survey to locate the objective. Reconfirm its defenses before committing a larger force.",
         "relay-report" => "Prioritize delivery of dated observations between the same witnessed colonies.",
@@ -58,14 +55,6 @@ static class AfterAction
         };
         var ids = new List<string> { primary };
         if (primary!="recheck-route") ids.Add("recheck-route");
-        string note = episode.Summary;
-        if ((episode.Mission is "" or "raid" or "objective" or "defend") && note.Contains("Witnessed trial", StringComparison.Ordinal))
-        {
-            if (note.Contains("railgun", StringComparison.OrdinalIgnoreCase) || note.Contains("plasma", StringComparison.OrdinalIgnoreCase))
-                ids.Add("space-approach");
-            if (Regex.IsMatch(note, @"Cover MG/laser/flame/wall \d+/\d+/\d+/[1-9]\d*\b|\bRepairs seen [1-9]\d*\b|\b[1-9]\d* repair\b", RegexOptions.CultureInvariant))
-                ids.Add("verify-breach");
-        }
         ids.Add("insufficient-evidence");
         return ids.ToArray();
     }
