@@ -1,8 +1,9 @@
 """Compare arms of the war map: how much more damage one arm does, with bounds, and how many runs that needs.
 
-python qa/compare_strategist.py RESULTS --pair base alone [--pair alone d1 ...] [--json FILE]
+python qa/compare_strategist.py RESULTS [NAME=RESULTS ...] --pair base alone [--pair alone NAME/alone ...] [--json FILE]
 
-RESULTS holds the files of qa/war_runs.py. The measure is the value of the player's buildings the enemy
+RESULTS is an output folder of qa/war_runs.py. The arms of a folder with a name are called NAME/ARM, so the
+same arm of two versions of the mod can be compared. The measure is the value of the player's buildings the enemy
 destroyed, in solid raw resources, as a logarithm. Two arms are paired by seed: both started from one save.
 Gain is the ratio of the geometric means minus one, its bounds are the 95 % interval of the mean
 difference of the logarithms (Student's t). The spread is the coefficient of variation of a lognormal
@@ -21,13 +22,19 @@ POWER, ERROR = .80, .05
 CLASSES = ('turrets', 'walls', 'production', 'power', 'other')
 
 
-def load(folder):
+def load(folders):
+    """The runs by engine and arm, then by seed. A folder is given as its path or as name=path."""
     runs = defaultdict(dict)
-    for path in sorted(Path(folder).glob('*.json')):
-        row = json.loads(path.read_bytes())
-        if 'run' not in row:
-            continue
-        runs[row['engine'], row['arm']][row['seed']] = row
+    for given in folders:
+        name, _, folder = given.rpartition('=')
+        for path in sorted(Path(folder).glob('*.json')):
+            row = json.loads(path.read_bytes())
+            if 'run' not in row:
+                continue
+            rows = runs[row['engine'], f"{name}/{row['arm']}" if name else row['arm']]
+            if row['seed'] in rows:
+                raise ValueError(f'{path} is a second run of its arm and seed, give its folder a name')
+            rows[row['seed']] = row
     return dict(runs)
 
 
@@ -138,7 +145,7 @@ def text(result):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('results', type=Path)
+    parser.add_argument('results', nargs='+', metavar='[NAME=]RESULTS')
     parser.add_argument('--pair', nargs=2, action='append', metavar=('ONE', 'OTHER'), default=[])
     parser.add_argument('--json', type=Path)
     args = parser.parse_args()

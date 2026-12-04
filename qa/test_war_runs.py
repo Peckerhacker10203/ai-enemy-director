@@ -61,10 +61,15 @@ class CompareTests(unittest.TestCase):
                     file = Path(folder)/f'2.1.25-{arm}-{seed:04d}.json'
                     file.write_text(json.dumps(row(seed, 100*seed*factor, arm)))
             (Path(folder)/'summary.json').write_text('{}')
-            result = compare.report(compare.load(folder), [('base', 'alone'), ('alone', 'missing')])
+            result = compare.report(compare.load([folder]), [('base', 'alone'), ('alone', 'missing')])
             self.assertEqual(list(result['arms']), ['2.1.25 alone', '2.1.25 base'])
             self.assertEqual(list(result['pairs']), ['2.1.25 base -> alone'])
             self.assertIn('+200 %', compare.text(result))
+            # The same arm of two versions of the mod: the second folder needs a name.
+            with self.assertRaisesRegex(ValueError, 'give its folder a name'):
+                compare.load([folder, folder])
+            versions = compare.report(compare.load([folder, f'new={folder}']), [('base', 'new/alone'), ('alone', 'new/alone')])
+            self.assertEqual([round(p['gain']) for p in versions['pairs'].values()], [2, 0])
 
 
 class RunnerTests(unittest.TestCase):
