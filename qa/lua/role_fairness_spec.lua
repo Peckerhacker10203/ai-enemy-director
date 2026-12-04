@@ -104,7 +104,8 @@ end
 local nauvis={name="nauvis",map_gen_settings={},get_property=function() return 1000 end}
 local player=human(1,"gun-turret","firearm-magazine")
 game={tick=100,forces={enemy=enemy,player=player,neutral={index=3}},players={{force=player}},surfaces={nauvis=nauvis}}
-settings={global={["fed-difficulty"]={value="hard"},["fed-experience"]={value=true}}}
+settings={global={["fed-difficulty"]={value="hard"},["fed-experience"]={value=true}},
+  startup={["fed-role-units"]={value="on"}}}
 storage={}
 local function allowed()
   tech.invalidate()

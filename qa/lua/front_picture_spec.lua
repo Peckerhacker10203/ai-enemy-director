@@ -5,7 +5,7 @@
 -- order, and moves past a preset that failed there twice in a row.
 package.path='mod/?.lua;'..package.path
 local f=dofile('qa/lua/front_fixture.lua')()
-settings={global={['fed-experience']={value=true}}}
+settings={global={['fed-experience']={value=true}},startup={['fed-role-units']={value='on'}}}
 table_size=function(t) local n=0 for _ in pairs(t) do n=n+1 end return n end
 prototypes=dofile('qa/lua/roles_fixture.lua').install(prototypes)
 -- Fairness is stubbed: the role-tiers the swarm may field now, tier 1 of
@@ -222,6 +222,21 @@ do
   allowed=every_role
 end
 print("PASS only a preset the swarm may field now is chosen, the nests' mix always")
+
+-- With the role units off (ruling ROLE-1) every clutch is the nests' mix, and its
+-- outcome still counts for the front. A clutch that was ordered with a preset before
+-- the setting changed hatches the nests' mix too.
+do
+  front{walls=true,defenses={laser(1,100),flame(2,150)},water={[SECTOR]={seen=40}}}
+  for setting,preset in pairs{on='shore',reduced='shore',off='nests'} do
+    settings.startup['fed-role-units'].value=setting
+    local chosen,chosen_front=composition.choose(s,3,100)
+    assert(chosen==preset and chosen_front==SECTOR,setting..' chose '..tostring(chosen)..' for '..tostring(chosen_front))
+    assert((composition.clutch('siege-line')==nil)==(setting=='off'),setting..': the siege line hatches role units or not')
+  end
+  settings.startup['fed-role-units'].value='on'
+end
+print("PASS with the role units off every clutch is the nests' mix")
 
 -- No witnessed front, no fitting preset: the nests' mix alone.
 do
