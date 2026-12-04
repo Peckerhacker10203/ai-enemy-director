@@ -1574,6 +1574,23 @@ do
   local function gap(span) return function() base.book.weak_points={{id='g',position={x=170,y=0},span=span,seen=900}} end end
   local way=passes(200,0,known(170,0))
   assert(way and way.position.x==170 and way.position.y==0 and way.tick==1000 and not way.razed,'a wave behind a hole its base knows is not inside')
+  -- It files the breach it came in through anew, as the one it was (ruling T37-13), but
+  -- no scout's gap.
+  local function through(setup)
+    local wave
+    passes(200,0,function(w) wave=w setup(w) end)
+    return notes.of(wave).breaches
+  end
+  local anew=through(function() base.book.breaches={{position={x=170,y=0},tick=900,type='gate',near={[7]=true}}} end)
+  assert(#anew==1 and anew[1].position.x==170 and anew[1].tick==1000 and anew[1].type=='gate' and anew[1].near[7],
+    'the wave does not file the breach it came through anew')
+  anew=through(function(wave) notes.of(wave).breaches={{position={x=170,y=0},tick=900,type='ammo-turret',near={}}} end)
+  assert(#anew==1 and anew[1].tick==1000,'its own breach is in its notes '..#anew..' times')
+  assert(#through(gap(30))==0,'a gap of the scouts became a breach')
+  anew=through(function(wave)
+    wave.phase,wave.breach='breach',{entry=1,point={x=170,y=0},from={x=100,y=0},tick=900,type='wall',near={[8]=true},done={},pushed=true}
+  end)
+  assert(#anew==1 and anew[1].tick==1000 and anew[1].type=='wall' and anew[1].near[8],'the called wave does not file its breach')
   assert(passes(200,0,function(wave) notes.of(wave).breaches={{position={x=170,y=0},tick=900,type='ammo-turret',near={}}} end),
     'a wave behind its own hole is not inside')
   assert(passes(200,0,gap(30)) and not passes(200,0,gap(0)),'a scout\'s gap, or an open target for one')
@@ -1600,7 +1617,7 @@ do
       base.book.breaches={holes[first],holes[350-first]}
     end).position.x==170,'the wave came in through the farther hole')
   end
-  assert(not passes(200,0,known(170,0,-3000)),'an old breach let the wave in')
+  assert(passes(200,0,known(170,0,-34999)) and not passes(200,0,known(170,0,-35000)),'a breach is known for 36,000 ticks')
   assert(not passes(200,0,function(wave)
     known(170,0)()
     turret(90,'gun-turret',210,0)

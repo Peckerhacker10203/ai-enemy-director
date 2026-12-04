@@ -61,7 +61,9 @@
 --   turret on either side it pushes.
 -- * Open. A queue entry is open for 3,600 ticks while fewer than 4 waves
 --   went to it. A breach the base book holds (delivered by survivors) counts
---   as a weak point for 3,600 ticks. Either closes once a turret is seen
+--   as a weak point for 36,000 ticks (ruling T37-13), from the last time a wave came
+--   in through it alive, or until a unit sees a wall or gate in it again
+--   (intelligence.note_closed). Either closes once a turret is seen
 --   standing at the breach spot (within 3 tiles: a turret rebuilt there)
 --   after the breach, as the deciding base's book shows it. A turret the
 --   witness saw standing at the spot when the breach opened (beside the
@@ -74,7 +76,7 @@
 -- turrets={sighting}, near={[turret id]=true}, waves=n sent,
 -- assigned={[turret id]=true}, called=tick, question="open"|"decided" when
 -- the witness was asked}; a filed breach is {position,
--- tick, type, near}; wave.breach = {entry=id, point, from, tick,
+-- tick, type, near}; wave.breach = {entry=id, point, from, tick, type, near,
 -- done={[turret id]=true}, pushed, holding, own=true for the witness};
 -- wave.breach_sector is the sector of the breach it was called to, none once it
 -- pushes at its own goal (wave_notes); an order is
@@ -289,7 +291,7 @@ function breach.near_walk(p,from,to) return breach.walk_dist2(p,from,to)<=NEAR^2
 function breach.weak_points(book,from,to,tick)
   local list={}
   for _,b in ipairs(book.breaches or {}) do
-    if b.tick<=tick and tick-b.tick<OPEN and not rebuilt(book,b) and breach.near_walk(b.position,from,to) then
+    if b.tick<=tick and tick-b.tick<bases.memory_ticks and not rebuilt(book,b) and breach.near_walk(b.position,from,to) then
       list[#list+1]=b
     end
   end
@@ -368,11 +370,12 @@ end
 function breach.copy(b)
   local done={}
   for id in pairs(b.done) do done[id]=true end
-  return {entry=b.entry,point=point(b.point),from=point(b.from),tick=b.tick,done=done,pushed=b.pushed,holding=b.holding,own=b.own}
+  return {entry=b.entry,point=point(b.point),from=point(b.from),tick=b.tick,type=b.type,near=b.near,done=done,pushed=b.pushed,
+    holding=b.holding,own=b.own}
 end
 
 local function begin(wave,entry,from,tick)
-  wave.breach={entry=entry.id,point=point(entry.position),from=point(from),tick=entry.tick,done={}}
+  wave.breach={entry=entry.id,point=point(entry.position),from=point(from),tick=entry.tick,type=entry.type,near=entry.near,done={}}
   wave.redirected=tick
   learn(wave,entry.turrets)
 end
@@ -545,30 +548,32 @@ end
 -- lies within 24 tiles of the straight way to where the wave stands, from where it
 -- gathered or where its attack began (its staging point, the target it goes on from, or
 -- where a call found it), and the wave stands behind the hole's spot as seen from there.
--- A wave in focus fire is still at the line.
+-- A wave in focus fire is still at the line. A breach goes into the wave's notes as it
+-- was open now (ruling T37-13).
 function breach.passed(s,wave,tick)
   if suppresses(wave) then return end
-  local b,at,base=wave.breach,wave.group.position,bases.get(s,wave.base)
+  local b,at,base,own=wave.breach,wave.group.position,bases.get(s,wave.base),notes.of(wave)
   local start=b and b.from or wave.corridor and wave.corridor.kind=='peripheral' and wave.corridor.staging or wave.staging
-  local best,off
+  local best,off,hole
   -- How far q lies behind p as seen from a point.
   local function depth(from,p,q)
     local length=math.sqrt(dist2(from,p))
     return length>0 and ((q.x-p.x)*(p.x-from.x)+(q.y-p.y)*(p.y-from.y))/length or 0
   end
   for _,from in ipairs{wave.origin,start} do
-    local function try(p)
+    local function try(p,row)
       local d=breach.walk_dist2(p,from,at)
-      if d<=NEAR^2 and depth(from,p,at)>SPOT and (not best or d<off) then best,off=p,d end
+      if d<=NEAR^2 and depth(from,p,at)>SPOT and (not best or d<off) then best,off,hole=p,d,row end
     end
-    if b then try(b.point) end
-    for _,row in ipairs(notes.of(wave).breaches) do try(row.position) end
-    for _,row in ipairs(base and breach.weak_points(base.book,from,at,tick) or {}) do try(row.position) end
+    if b then try(b.point,b) end
+    for _,row in ipairs(own.breaches) do try(row.position,row) end
+    for _,row in ipairs(base and breach.weak_points(base.book,from,at,tick) or {}) do try(row.position,row) end
     for _,row in ipairs(base and base.book.weak_points or {}) do
       -- Without a span it is an open target, not a gap.
       if row.span>0 then try(row.position) end
     end
   end
+  if hole then own.breaches=intel.merge_breaches(own.breaches,{{position=point(best),tick=tick,type=hole.type,near=hole.near}}) end
   return best and {position=point(best),tick=tick}
 end
 

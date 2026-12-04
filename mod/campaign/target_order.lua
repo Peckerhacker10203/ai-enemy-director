@@ -118,6 +118,7 @@ local exposure=require('field.walk_exposure')
 local seen_turret=require('field.seen_turret')
 local deadlines=require('field.deadlines')
 local breach=require('field.breach')
+local intel=require('field.intelligence')
 local weapons=require('compat.weapons')
 local units=require('campaign.brood_units')
 local roster=require('campaign.wave_roster')
@@ -593,8 +594,8 @@ end
 -- The filed weak points leading to the target, one per section, at most 4:
 -- the one its card was seen through, the book's uncovered scout-filed weak
 -- points near the walk, then the breaches the book holds as weak points
--- near it.
-local function weak_points(base,target,seen,tick)
+-- near it, less those the wave saw closed.
+local function weak_points(base,wave,seen,tick)
   local list,taken={},{}
   local function add(p)
     local key=section(p)
@@ -603,7 +604,8 @@ local function weak_points(base,target,seen,tick)
       list[#list+1]=p
     end
   end
-  local book,card=base.book,target.card
+  local book,target=base.book,wave.target
+  local card=target.card
   local w=card and card.weak_point and trail.find_weak_point(book.weak_points or {},card.weak_point)
   if w then add(w.position) end
   for _,row in ipairs(book.weak_points or {}) do
@@ -611,7 +613,9 @@ local function weak_points(base,target,seen,tick)
       add(row.position)
     end
   end
-  for _,b in ipairs(breach.weak_points(book,base.anchor,target.goal,tick)) do add(b.position) end
+  for _,b in ipairs(breach.weak_points(book,base.anchor,target.goal,tick)) do
+    if not intel.closed(wave.notes or {},b) then add(b.position) end
+  end
   return list
 end
 
@@ -659,7 +663,7 @@ local function plan(s,wave,tick)
   end
   local approaches=#list
   if approaches>0 then
-    for _,p in ipairs(weak_points(base,target,seen,tick)) do list[#list+1]=through(list,approaches,base.anchor,p,target.goal,seen) end
+    for _,p in ipairs(weak_points(base,wave,seen,tick)) do list[#list+1]=through(list,approaches,base.anchor,p,target.goal,seen) end
   end
   local protection=order.protection(seen,current(base.book,tick),list,target.card)
   local rows={}
@@ -681,12 +685,12 @@ local function plan(s,wave,tick)
   return list
 end
 
--- The base's seen turrets as their ids in order.
+-- The base's seen turrets as their ids in order, and the holes the wave saw closed.
 local function sightings(s,wave)
   local ids={}
   for i,t in ipairs(order.seen(s,wave)) do ids[i]=t.id end
   table.sort(ids)
-  return table.concat(ids,',')
+  return table.concat(ids,',')..';'..table.concat(ordered.keys(wave.notes and wave.notes.closed),' ')
 end
 
 -- The repair rates in the wave's own notes as their classes and ticks in

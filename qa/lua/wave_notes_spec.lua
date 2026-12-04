@@ -325,6 +325,41 @@ do
 end
 print('PASS delivery files breaches and repair evidence')
 
+-- A breach stays known until a unit sees a wall or a gate stand in it again (ruling
+-- T37-13): the wave at once, its base with the notes.
+do
+  local wave,_,list=wave_at(8,60,3)
+  local own=notes.of(wave)
+  observer=list[1]
+  local function row(x,tick) return {position={x=x,y=0},tick=tick,type='wall',near={}} end
+  base.book.breaches={row(75,100),row(70,100),row(80,100),row(65,100),row(95,100)}
+  own.breaches={row(77,150),row(78,200)}
+  local walls={entity('wall',70,player),entity('wall',76,player),entity('gate',80,player),entity('wall',77,player),
+    entity('wall',78,player),entity('wall',65,enemy),entity('wall',95,player)}
+  notes.observe(s,wave,200)
+  assert(#own.breaches==1 and own.breaches[1].position.x==78,'a breach of its own with a wall in it stays, or one of this tick goes')
+  assert(table_size(own.closed)==2,'the wave saw '..table_size(own.closed or {})..' breaches of its base closed')
+  assert(#base.book.breaches==5,'the base learned of a closed breach before the delivery')
+  own.breaches={}
+  walls[1].valid=false
+  notes.observe(s,wave,300)
+  -- A wave that takes over another's units knows what that one saw.
+  local host=wave_at(11,60,1)
+  notes.of(host).breaches={row(70,250),row(80,150)}
+  notes.absorb(s,host,wave)
+  observer=nil
+  assert(#notes.of(host).breaches==1 and notes.of(host).breaches[1].tick==250,'the merge kept a closed breach, or lost a newer one')
+  move(wave.group,10)
+  assert(notes.deliver(s,wave,400),'a closed breach is no news')
+  local left={}
+  for i,b in ipairs(base.book.breaches) do left[i]=b.position.x end
+  assert(table.concat(left,' ')=='75 65 95','the base holds the breaches at '..table.concat(left,' '))
+  assert(not own.closed and not notes.deliver(s,wave,500),'the closed breaches were told twice')
+  base.book.breaches=nil
+  for _,e in ipairs(walls) do e.valid=false end
+end
+print('PASS a breach with a wall or gate in it again is closed')
+
 -- Observed deaths count slots, the unit of the death memory and of the loss
 -- record: a tank of 3 slots counts 3.
 do

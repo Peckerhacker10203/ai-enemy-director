@@ -197,6 +197,26 @@ do
 end
 print('PASS a search walks on once the turret that stopped it died in its sight')
 
+-- A wall that stands in a hole again closes it once a party that saw it is back
+-- (ruling T37-13), for a trail and for a party with a goal.
+for kind,spec in pairs{trail=false,search={position=point(200),contact_id=7,seen=0}} do
+  local w=world(kind,spec or nil)
+  local wall=w.f.entity('wall','stone-wall',100,10,w.f.player)
+  w.book.breaches={{position=point(100,10),tick=300,type='wall',near={}},{position=point(100,20),tick=200,type='wall',near={}}}
+  local op=w.leave(600)
+  w.move(50,0)
+  missions.update(w.s,615,w.rules)
+  assert(not op.field_notes.closed,kind..': a hole out of sight was seen closed')
+  w.move(80,0)
+  missions.update(w.s,630,w.rules)
+  equal(#w.book.breaches,2,kind..': breaches the base knows while the party is out')
+  wall.valid=false
+  w.deliver(900)
+  equal(#w.book.breaches,1,kind..': breaches once the party is back')
+  equal(w.book.breaches[1].position.y,20,kind..': the open hole')
+end
+print('PASS a party that sees a wall in a hole again tells its base')
+
 -- One loss that a wave and a scout saw is one breach, and the book leads with
 -- the newest, however many a wave brings.
 do
@@ -225,7 +245,7 @@ do
   local notes=require('campaign.wave_notes')
   local function list(kind,from,n)
     local rows={}
-    for i=1,n do rows[i]={position=point(30*i),tick=from+i,type=kind} end
+    for i=1,n do rows[i]={position=point(30*i,from),tick=from+i,type=kind} end
     return rows
   end
   local function count(rows)

@@ -334,6 +334,16 @@ function observations.vanished(unit,card)
   return seen and not building
 end
 
+-- The unit sees a wall or gate of a player stand in the hole again.
+local in_hole=.75
+function observations.closed(unit,p)
+  if distance2(p,unit.position)>units.sight(unit)^2 then return false end
+  for _,e in ipairs(unit.surface.find_entities_filtered{position=p,radius=in_hole,type={'wall','gate'}}) do
+    if observations.player_defense(e) then return true end
+  end
+  return false
+end
+
 -- Objectives within 24 tiles of each other stand together. A lone building may
 -- be a decoy (spec 5.7.6): a spot where a wave found nothing else is a lure.
 local together,lure_radius=24,32

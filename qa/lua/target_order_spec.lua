@@ -402,8 +402,18 @@ do
   assert(third~=again,'a second new turret did not re-plan after 120 ticks')
   wave.target={kind='sector',card=objective,goal={x=200,y=0}}
   assert(order.corridors(s,wave,631)~=third,'a new target kept the old corridors')
+  -- A breach the wave saw closed is no way in, before its base knows.
+  local function weak(tick)
+    for _,c in ipairs(order.corridors(s,wave,tick)) do if c.kind=='weak' then return true end end
+  end
+  assert(weak(640),'no corridor through the breach')
+  wave.notes={closed={['130,20']=635}}
+  order.renew(s,wave)
+  assert(not weak(641),'a corridor leads through a breach that the wave saw closed')
+  book.breaches[1].tick,wave.planned=640,nil
+  assert(weak(642),'a breach made anew is closed as before')
   wave.target={kind='trail'}
-  assert(#order.corridors(s,wave,632)==0,'a target without a goal has corridors')
+  assert(#order.corridors(s,wave,643)==0,'a target without a goal has corridors')
 end
 print('PASS the corridors are the approaches and weak points sorted by suppression cost, re-planned on a new turret at most once per 120 ticks')
 

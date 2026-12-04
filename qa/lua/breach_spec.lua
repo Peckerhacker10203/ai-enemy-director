@@ -706,7 +706,7 @@ do
 end
 print('PASS only a turret new at the breach spot closes it')
 
--- Memory: a breach the survivors deliver counts as a weak point for 3,600
+-- Memory: a breach the survivors deliver counts as a weak point for 36,000
 -- ticks (the sector behind it scores 2 less), or until a unit sees a turret
 -- standing at the breach spot again.
 do
@@ -720,8 +720,10 @@ do
   base.book.cards={{id=31,name='assembling-machine-1',position={x=0,y=0},seen=1000,purpose_rank=1}}
   local sector=require('field.contact_map').sector({x=0,y=0})
   assert(sector_score(sector,1000)==-2,'a delivered breach did not count as a weak point')
-  assert(sector_score(sector,4599)==-2)
-  assert(sector_score(sector,4600)==0,'a breach counted as a weak point past 3,600 ticks')
+  base.book.cards[1].seen=30000
+  assert(sector_score(sector,36999)==-2,'a breach was forgotten before 36,000 ticks')
+  assert(sector_score(sector,37000)==0,'a breach counted as a weak point past 36,000 ticks')
+  base.book.cards[1].seen=1000
   base.book.defenses={{id=77,name='gun-turret',type='ammo-turret',position={x=-99,y=12},reach=1,seen=999}}
   assert(sector_score(sector,2000)==-2,'a turret seen before the breach closed it')
   base.book.defenses[1].seen=1500
@@ -729,7 +731,7 @@ do
   base.book.defenses[1].destroyed=1600
   assert(sector_score(sector,2000)==-2)
 end
-print('PASS a delivered breach is a weak point for 3,600 ticks or until a turret stands there again')
+print('PASS a delivered breach is a weak point for 36,000 ticks or until a turret stands there again')
 
 -- Step 1 of the default order: a wave adopted within the call radius of an
 -- open queue entry joins the breach at once, as a dispatch. An entry with 4

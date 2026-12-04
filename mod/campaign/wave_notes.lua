@@ -14,6 +14,8 @@
 --     missing={[card id]=tick}|nil, -- cards of the book whose spot a member saw
 --                                 -- without the building
 --     breaches={{position, tick, type, near}}, -- near as in the book, below
+--     closed={[place]=tick}|nil,  -- breaches of the book whose hole a member saw
+--                                 -- closed again (intelligence.note_closed)
 --     deaths={[sector]={[damage_type]=slots}},  -- the base has not been told of:
 --                                 -- the sector the wave was sent to, else where
 --                                 -- they died
@@ -233,6 +235,7 @@ function notes.observe(s,wave,tick)
   local defenses,cards=intel.wave_scan(own,unit,tick,base and base.anchor or wave.group.position,goal,
     base and bases.lures(base.book,tick) or {})
   confirm(own,base and base.book,unit,tick)
+  intel.note_closed(own,base and base.book,unit,tick)
   judge(wave,own,unit,cards,defenses,tick)
   local seen,fresh={},{}
   for _,d in ipairs(defenses) do
@@ -297,8 +300,8 @@ local function pending(own,book)
   for sector in pairs(own.water or {}) do
     if not (book.water and book.water[sector]) then return true end
   end
-  return own.sightings_changed or own.gone or own.missing or own.unreachable or own.lures or lure(own) or #own.cards>0
-    or next(own.deaths)~=nil or #own.breaches>0 or next(own.repair)~=nil or #fired(own)>0
+  return own.sightings_changed or own.gone or own.missing or own.closed or own.unreachable or own.lures or lure(own)
+    or #own.cards>0 or next(own.deaths)~=nil or #own.breaches>0 or next(own.repair)~=nil or #fired(own)>0
 end
 
 -- The sectors one holder could not reach join another's.
@@ -326,6 +329,7 @@ function notes.deliver(s,wave,tick)
   for _,id in ipairs(ordered.keys(own.gone)) do intel.mark_gone(book,id,'unconfirmed',own.gone[id]) end
   intel.forget_cards(book,own.missing)
   intel.file_breaches(book,own.breaches)
+  intel.close_breaches(book,own)
   intel.file_water(book,own.water)
   join_unreachable(book,own.unreachable)
   for _,sector in ipairs(ordered.keys(own.deaths)) do
@@ -346,7 +350,7 @@ function notes.deliver(s,wave,tick)
   for _,row in ipairs(own.lures or {}) do bases.note_lure(book,row.position,row.seen) end
   registry.witness(s,nest.unit_number,tick)
   own.cards,own.breaches,own.deaths,own.repair={},{},{},{}
-  own.sightings_changed,own.gone,own.missing,own.water,own.unreachable,own.lures=nil,nil,nil,nil,nil,nil
+  own.sightings_changed,own.gone,own.missing,own.closed,own.water,own.unreachable,own.lures=nil,nil,nil,nil,nil,nil,nil
   return true
 end
 
@@ -378,7 +382,8 @@ end
 -- them. Defense sightings: the newer copy per id within the trip bound, and a
 -- destroyed mark from either wave stands unless the kept sighting saw the
 -- turret standing after it, and so does the spot one of them saw empty. Deaths
--- and fire are summed, breaches joined within the book's bounds, the newer
+-- and fire are summed, breaches joined within the book's bounds without those either
+-- saw closed since, the newer
 -- water note per sector and repair rate per class kept, and the sectors neither
 -- could walk to. The lures its base was not told of go along.
 function notes.absorb(s,into,from)
@@ -408,6 +413,11 @@ function notes.absorb(s,into,from)
     for _,kind in ipairs(ordered.keys(b.deaths[sector])) do row[kind]=(row[kind] or 0)+b.deaths[sector][kind] end
   end
   a.breaches=intel.merge_breaches(a.breaches,b.breaches)
+  for _,place in ipairs(ordered.keys(b.closed)) do
+    a.closed=a.closed or {}
+    a.closed[place]=math.max(a.closed[place] or 0,b.closed[place])
+  end
+  intel.close_breaches(a,a)
   for _,class in ipairs(ordered.keys(b.repair)) do
     local rep,old=b.repair[class],a.repair[class]
     if not old or old.tick<rep.tick then a.repair[class]=rep end
