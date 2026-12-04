@@ -24,6 +24,9 @@
 --   its approach (anchor, flank, goal) is less exposed than the direct one: it enters
 --   fewer seen turrets' reach, or as many with fewer tiles in traps; or when there is no
 --   direct staging point.
+-- * The way home (ruling T37-16) goes round by a flank of the same kind: the line from
+--   the base to where the wave stands, rotated around the wave, up to its whole length.
+--   Seen turrets count there as traps do.
 -- * A corridor is {staging=, path=, exposure=, trapped=the tiles in traps}.
 local bases=require('field.bases')
 local trail=require('field.trail')
@@ -112,15 +115,17 @@ local function outside(circles,p)
 end
 
 -- The point beside the goal, the degrees round it, for the stand-offs from the nearer to
--- the farther.
-local function beside(base,goal,degrees,near,far,seen)
+-- the farther, with the fewest slots lost in traps and, given the turrets that fire on the
+-- way, the fewest of those.
+local function beside(base,goal,degrees,near,far,seen,fire)
   local _,at=line(base.anchor,goal)
   local circles=traps.circles(base.book)
   local best,least
   for d=near,far,STEP_BACK do
     local p=rotate(goal,at(d),degrees)
     if clear(seen,p) and outside(circles,p) then
-      local lost=traps.exposure(base.book,{base.anchor,p,goal})
+      local path={base.anchor,p,goal}
+      local lost=traps.exposure(base.book,path)+#trail.near_walk(fire or {},path,0)
       if not best or lost<least then best,least=p,lost end
       if lost==0 then break end
     end
@@ -168,6 +173,23 @@ function staging.corridors(s,base_id,goal,unit_name,seen)
     end
   end
   return result
+end
+
+-- The corridor on which a wave at the point gets home round what lies on the straight
+-- way, the less exposed of the two flanks (ties to the left), or nil: the straight way is
+-- free, or no flank is less exposed. Two position searches at most.
+function staging.around(base,from,unit_name,seen)
+  local best={path={base.anchor,from}}
+  best.exposure,best.trapped=staging.exposure(base,best.path,seen)
+  if best.exposure==0 then return end
+  local length=line(base.anchor,from)
+  for _,degrees in ipairs{FLANK,-FLANK} do
+    local p=beside(base,from,degrees,STEP_BACK,length,seen,seen)
+    local q=standable(unit_name,p,seen)
+    local c=q and corridor(base,q,from,seen)
+    if c and staging.safer(c,best) then best=c end
+  end
+  return best.staging and best
 end
 
 return staging

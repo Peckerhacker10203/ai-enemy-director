@@ -60,10 +60,10 @@ function orders.issue(wave,step)
   wave.issued=c.type
 end
 
--- The go_to legs of a walk from the group's position to the point; one leg for a
--- group with a member that cannot move.
-function orders.walk(wave,to,distraction)
-  local from=wave.group.position
+-- The go_to legs of a walk to the point from the group's position, or from another point;
+-- one leg for a group with a member that cannot move.
+function orders.walk(wave,to,distraction,from)
+  from=from or wave.group.position
   local length,pace=dist(from,to),deadlines.pace(wave.group.members)
   local legs=pace>0 and math.ceil(length/(pace*LEG_TICKS)) or 1
   local name=legs>1 and order.largest(wave)
@@ -115,8 +115,27 @@ function orders.withdraw(wave,to)
   return steps
 end
 
--- The distance from the group's centre to the end of its walk.
-function orders.left(wave) return dist(wave.group.position,wave.steps[#wave.steps].destination) end
+-- The walk home to the tile without fighting, round the traps of the base and the
+-- turrets the wave knows of (wave_staging.around): the legs to the flank are marked
+-- around. Straight where there is no such way, and without a search when told so.
+function orders.homeward(s,wave,tile,straight)
+  local base=not straight and bases.get(s,wave.base)
+  local name=base and order.largest(wave)
+  local p=wave.group.position
+  local way=name and staging.around(base,{x=p.x,y=p.y},name,order.seen(s,wave))
+  if not way then return orders.walk(wave,tile,'none') end
+  local steps=orders.walk(wave,way.staging,'none')
+  for _,step in ipairs(steps) do step.around=true end
+  for _,step in ipairs(orders.walk(wave,tile,'none',way.staging)) do steps[#steps+1]=step end
+  return steps
+end
+
+-- The length of the walk the group has before it from the step on.
+function orders.left(wave,from)
+  local way={wave.group.position}
+  for i=from,#wave.steps do way[#way+1]=wave.steps[i].destination end
+  return deadlines.length(way)
+end
 
 -- A walk that ends in an attack: the go_to legs of a walk to the point, the
 -- last replaced by the attack_area there.

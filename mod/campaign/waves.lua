@@ -52,7 +52,7 @@
 --   more than half its dispatch slots on its current step, else it
 --   regroups, or without a staging point walks home.
 -- * Release = dissolve: a released wave walks home to its base's nearest
---   living member nest and is destroyed there; with home out of reach, or when
+--   living member nest, round the traps and turrets it knows of, and is destroyed there; with home out of reach, or when
 --   the map is switched off, it is destroyed in place. destroy() only unlinks
 --   the members, which then stand idle for vanilla to gather again.
 --   set_autonomous() is never used.
@@ -279,18 +279,26 @@ end
 
 -- The wave walks home in legs without fighting, so it leaves the fight it is
 -- in and its notes arrive (ruling N-2), or is dissolved in place when no home
--- is in reach. A trail march, a breach or a chain ends either way. wave.left
--- is the distance to its home at the last look or completed leg. A called clutch
+-- in reach. A trail march, a breach or a chain ends either way. It goes round the traps
+-- and turrets it knows of (ruling T37-16, wave_orders.homeward), or straight. wave.left
+-- is what is left of its way at the last look or completed leg. A called clutch
 -- stays one on its way back, whatever sent it, and waits at its nests again.
-local function walk_home(wave,tick)
+local function walk_home(wave,tick,straight)
   wave.march,wave.breach=nil,nil
   end_chain(wave,'home')
   local tile=home_tile(wave)
   if not tile then return waves.dissolve(wave,'home_unreachable') end
   wave.phase='home'
-  wave.steps,wave.step=orders.walk(wave,tile,'none'),1
-  wave.left=orders.left(wave)
+  wave.steps,wave.step=orders.homeward(storage.fed_combat,wave,tile,straight),1
+  wave.left=orders.left(wave,1)
   waves.advance(wave,tick)
+end
+
+-- The wave does not get on with its way home: it leaves the way round for the straight
+-- one, and is dissolved where it stands when that is the one it is on.
+local function home_blocked(wave,tick)
+  if wave.steps[wave.step].around then return walk_home(wave,tick,true) end
+  waves.dissolve(wave,'home_unreachable')
 end
 
 -- A breach order (5.2.6): a widen is attack_area at the seen turret and a
@@ -859,7 +867,7 @@ local function proceed(wave,tick)
   end
   if wave.phase=='home' then
     if not wave.steps[wave.step+1] then return finish(wave,tick) end
-    wave.left=orders.left(wave)
+    wave.left=orders.left(wave,wave.step+1)
   end
   if wave.steps[wave.step+1] then return next_step(wave,tick) end
   if wave.arrival then return arrive(wave,tick) end
@@ -926,7 +934,7 @@ local function failed(wave,tick)
   local step=wave.steps[wave.step]
   if step and orders.gone(step) then return next_step(wave,tick) end
   retry.failed(wave,'wave',tick)
-  if wave.phase=='home' and wave.retry.reissues>=HOME_REISSUES then return waves.dissolve(wave,'home_unreachable') end
+  if wave.phase=='home' and wave.retry.reissues>=HOME_REISSUES then return home_blocked(wave,tick) end
   recover(wave,tick)
 end
 
@@ -1268,8 +1276,8 @@ local function check(wave,tick)
   if idle or tick-quiet>=STALE_CEILING then
     if wave.phase~='home' then return stale(wave,tick,not idle) end
     wave.stale,wave.stale_tick=wave.stale+1,tick
-    local left=orders.left(wave)
-    if left>wave.left-HOME_GAIN then return waves.dissolve(wave,'home_unreachable') end
+    local left=orders.left(wave,wave.step)
+    if left>wave.left-HOME_GAIN then return home_blocked(wave,tick) end
     wave.left=left
     waves.advance(wave,tick)
   end

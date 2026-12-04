@@ -664,3 +664,85 @@ do
   assert(wave.patience==3600)
 end
 print('PASS a trap far before the goal makes no attack that cannot arrive')
+
+-- The way home (ruling T37-16): round the traps and the turrets the wave knows of, by one
+-- search, else straight.
+do
+  local staging=require('campaign.wave_staging')
+  local around,searches=staging.around,0
+  staging.around=function(...)
+    searches=searches+1
+    return around(...)
+  end
+  local function out(setup)
+    reset()
+    searches=0
+    local g=group(200,0,8)
+    local wave=waves.register(g,base.id,0)
+    wave.phase,wave.sent,wave.dispatch_slots='dispatched',true,8
+    if setup then setup(wave) end
+    game.tick=100
+    waves.release(wave,'stale')
+    assert(wave.phase=='home')
+    return g,wave
+  end
+  local function exposed(wave)
+    local path={wave.group.position}
+    for _,step in ipairs(wave.steps) do
+      assert(step.type=='go_to' and step.distraction=='none')
+      path[#path+1]=step.destination
+    end
+    return traps.exposure(book,path)+trail.exposure(order.seen(s,wave),path)
+  end
+  local function trap() traps.file(book,{x=120,y=0},6,0) end
+  local function fails(g,tick)
+    g.command,game.tick=nil,tick
+    waves.on_command_completed{unit_number=g.unique_id,result=defines.behavior_result.fail,tick=tick}
+  end
+  local g,wave=out()
+  assert(#wave.steps==1 and not wave.steps[1].around and wave.left>180,'a free way home is no straight one')
+  for _,setup in ipairs{trap,function() book.defenses={gun(60,120,5)} end,
+      function(w) notes.of(w).defenses={gun(61,120,5)} end} do
+    g,wave=out(setup)
+    assert(searches==1 and wave.steps[1].around and not wave.steps[#wave.steps].around and exposed(wave)==0,
+      'the wave walks home through what it knows of: '..exposed(wave)..', searches '..searches)
+    local length=wave.left
+    assert(length>205 and length<400,'the way round is '..length)
+    -- Its legs end at home, where the base hears of what the wave saw.
+    local p,tile=wave.steps[1].destination,wave.steps[2].destination
+    move(g,p.x,p.y)
+    complete(g,1500)
+    assert(wave.step==2 and math.abs(wave.left-math.sqrt((p.x-tile.x)^2+(p.y-tile.y)^2))<1e-6)
+    p=tile
+    move(g,p.x,p.y)
+    complete(g,3000)
+    assert(wave.phase=='done' and not g.valid)
+  end
+  -- Blocked, it goes straight from where it stands, without another search; then it ends.
+  g,wave=out(trap)
+  fails(g,200)
+  fails(g,260)
+  fails(g,320)
+  assert(wave.phase=='home' and searches==1 and #wave.steps==1 and not wave.steps[1].around,'blocked on its way round the wave is '..wave.phase)
+  fails(g,400)
+  fails(g,460)
+  fails(g,520)
+  assert(wave.phase=='released' and searches==1,'blocked twice the wave is '..wave.phase)
+  -- Without getting on, too; a wave that gets on keeps its way.
+  g,wave=out(trap)
+  move(g,wave.steps[1].destination.x+20,wave.steps[1].destination.y)
+  waves.poll(wave.completed+3600,{})
+  assert(wave.steps[1].around)
+  waves.poll(wave.completed+7200,{})
+  assert(wave.phase=='home' and not wave.steps[1].around and searches==1,'a wave that stands still keeps its way round')
+  -- No ground for a way round, and none that is better.
+  local find=f.map.find_non_colliding_position
+  f.map.find_non_colliding_position=function(_,p) return math.abs(p.y)<1 and {x=p.x,y=p.y} or nil end
+  g,wave=out(trap)
+  assert(searches==1 and #wave.steps==1 and not wave.steps[1].around)
+  f.map.find_non_colliding_position=find
+  g,wave=out(function() traps.file(book,{x=200,y=0},6,0) end)
+  assert(searches==1 and not wave.steps[1].around,'a wave that stands in the trap goes round it')
+  staging.around=around
+end
+print('PASS a wave goes home round what it knows of')
