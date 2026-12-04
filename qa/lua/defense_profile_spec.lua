@@ -70,8 +70,7 @@ local sniper=device(4,'bob-sniper-turret-2','ammo-turret',0,1,35)
 local hidden=device(6,'railgun-turret','ammo-turret',50,0,40)
 turrets={rails[2],sniper,hidden,rails[1],rails[1],rails[3]}
 local signature,risk=contacts.front_key(observer,target)
-local brief=contacts.brief(signature)
-assert(brief:find('3 railgun',1,true) and brief:find('1 ammo-emplacement',1,true),brief)
+assert(signature:find('|railgun=3',1,true) and signature:find('|ammo-emplacement=1',1,true),signature)
 assert(risk==4,'unseen devices must not count as firing weapons')
 local before=signature
 rails[3].direction=8

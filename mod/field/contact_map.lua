@@ -93,24 +93,6 @@ local cover_code={G=1,L=2,F=3,W=4}
 -- Estimate nominal coverage from a direct sighting. Magazine contents, power
 -- and targets beyond the observer's view are not queried. Coverage is the
 -- fire a walking unit meets, so vanilla artillery covers nothing.
-local cardinal={'N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'}
-function observations.brief(front)
-  if not front or front=='unknown' then return 'unknown defenses' end
-  local parts={}
-  for class,n,hex in front:gmatch('|([%w-]+)=(%d+)@?(%x*)') do
-    local dirs={}
-    local mask=tonumber(hex,16) or 0
-    for i,label in ipairs(cardinal) do if math.floor(mask/2^(i-1))%2==1 then dirs[#dirs+1]=label end end
-    parts[#parts+1]=n..' '..class..(#dirs>0 and ' facing '..table.concat(dirs,'/') or '')
-  end
-  local g,l,f,w=front:match('^G(%d+)L(%d+)F(%d+)W(%d+)')
-  local water=front:match('T(%d+)')
-  local detail=#parts>0 and ('Seen '..table.concat(parts,', ')..'. ') or ''
-  return detail..'Cover MG/laser/flame/wall '..table.concat({g or '?',l or '?',f or '?',w or '?'},'/')..
-    (water and ('. Water samples '..water..'/3') or '')..(front:sub(-1)=='+' and ' (partial)' or '')..
-    '. Firing/loading unknown.'
-end
-
 function observations.front_key(observer,target,visible)
   if not (observer and observer.valid and target and target.valid and observer.surface==target.surface) then
     return 'unknown',0
@@ -331,24 +313,4 @@ function observations.rank_sighting(a,b)
 end
 
 -- Sparse, relative sketch. Unknown cells stay unknown, including off-map cells.
-function observations.grid(observer,target)
-  local cells={}
-  for y=1,5 do cells[y]={"?","?","?","?","?"} end
-  local origin=observer.position
-  local function mark(position,symbol)
-    local x=3+math.floor((position.x-origin.x)/16+0.5)
-    local y=3+math.floor((position.y-origin.y)/16+0.5)
-    if cells[y] and cells[y][x] and (symbol~="#" or cells[y][x]=="?") then cells[y][x]=symbol end
-  end
-  for _,e in ipairs(observer.surface.find_entities_filtered{position=origin,radius=origin_sight,type=defenses,limit=32}) do
-    if observations.at_nest(observer,e) then
-      mark(e.position,(e.type=="wall" or e.type=="gate") and "#" or "!")
-    end
-  end
-  mark(origin,"G")
-  mark(target,"T")
-  for i,row in ipairs(cells) do cells[i]=table.concat(row) end
-  return cells
-end
-
 return observations

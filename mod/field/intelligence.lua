@@ -582,8 +582,6 @@ end
 local function card_mission(n,kind,card,suffix)
   local v=spec(n,kind,card.position,suffix)
   v.contact_id,v.seen=card.id,card.seen
-  v.front=card.front or "unknown"
-  v.purpose_rank,v.purpose=card.purpose_rank,card.purpose
   return v
 end
 

@@ -15,11 +15,8 @@
 --   a permanent easy target cannot hide every other opportunity. When none of them
 --   leaves, a nest breeds scouts while they are short.
 -- * What holds missions back: front pacing, the last front, which colony jobs leave to
---   the defense, the unit limit, the bank and its recon credits, the recon slots, the garrison of each nest, and a reserve of the Mother
---   Brain (directives).
--- * The Mother Brain is optional. It is asked for a plan when a draft offers a front
---   (directives.due): to hold a reserve, or to hold it for the probe of the draft.
---   That probe waits for its answer, nothing else does.
+--   the defense, the unit limit, the bank and its recon credits, the recon slots, and the
+--   garrison of each nest.
 local contacts = require("field.contact_map")
 local recruitment = require("field.recruitment")
 local engagements = require("field.engagements")
@@ -27,18 +24,12 @@ local session = require("inference.map_session")
 local intelligence = require("field.intelligence")
 local missions = require("field.missions")
 local colonies = require("campaign.colonies")
-local strategy = require("campaign.strategy_brief")
-local directives=require("campaign.directives")
 local kinds=require("campaign.mission_kinds")
 local budget=require("campaign.wave_budget")
 local brood=require("campaign.brood")
 local origin_reports=require('field.origin_reports')
 local funnel=require('field.funnel')
 local planner = {}
-
--- The intents a plan question offers: the reserve, and the follow-up of a
--- drafted probe.
-local INTENTS={reserve=true,['test-route']=true}
 
 -- Keep only aggregate counts. Targets, routes and entity references never enter this history.
 local function review_window(s,tick)
@@ -101,7 +92,7 @@ local function defend(s,offer,tick)
     end
   end
   if not id then return end
-  session.assign(id,{selected='defend:'..nest.unit_number..':'..alarm.attacker.unit_number,source='local'},tick)
+  session.assign(id,'defend:'..nest.unit_number..':'..alarm.attacker.unit_number,tick)
   s.alarm=nil
   return id,count
 end
@@ -113,27 +104,6 @@ local function eligible(s,v,rules,tick,memo)
     or v.nest.surface.no_enemies_mode then return false end
   if v.kind=='colony' then return colonies.valid(v,tick,rules) end
   return rules.model_missions and intelligence.eligible(s,v,tick,rules,memo)
-end
-
--- A Mother Brain reserve plan leaves this many discretionary main-bank
--- credits while it is enforced; nil otherwise.
-local function limits(link,rules,tick)
-  local plan=link.plan
-  if not plan or tick>=(plan.enforced_until or 0) or not plan.reserve_floor then return end
-  return math.min(6,math.max(0,storage.fed_director.credits-plan.reserve_floor))
-end
-
--- The reserve protects main-bank credits; reconnaissance is paid from recon
--- credits. Nil when the reserve leaves too little for the mission.
-local function reserve_option(v,available)
-  if not available or slot_class(v)~='front' then return v end
-  if available<(v.min_count or 1) then return end
-  if math.max(v.capacity or 0,v.limit or 0)<=available then return v end
-  local limited={}
-  for k,value in pairs(v) do limited[k]=value end
-  limited.capacity=v.capacity and math.min(v.capacity,available)
-  limited.limit=v.limit and math.min(v.limit,available)
-  return limited
 end
 
 -- Long scouting starts at the polluted nests on Medium and above. Rotate
@@ -180,51 +150,9 @@ function planner.scout_nursery(tick)
   return scout_nursery(engagements.state(),tick)
 end
 
--- Takes the Mother Brain's answer: only an intent this planner offers becomes a
--- plan (a 0.20 request still open after migration offered retired ones), and the
--- probe's only while that probe may still leave.
-local function take_plan(s,link,offer,tick)
-  local open=link.pending['plan:front']
-  local plan=session.take("plan","front",tick)
-  if not plan or not link.plan_sector or (link.plan and link.plan.stage) then return end
-  local subject=link.plan_purchases and link.plan_purchases[plan]
-  if INTENTS[plan] and (plan~='test-route' or (subject and offer and tick<subject.deadline
-      and not engagements.has_alarm(tick) and eligible(s,subject.condition,offer,tick))) then
-    directives.accept(link,plan,storage.fed_generation,tick,subject and subject.area or link.plan_sector,subject,open.request)
-    session.applied("plan")
-  end
-  link.plan_sector,link.plan_purchases=nil,nil
-end
-
--- Asks the Mother Brain for a plan on the drafted missions.
-local function ask_plan(s,link,list,offer,tick,options)
-  local area=contacts.sector(list[1].nest.position)
-  if not directives.due(link,storage.fed_director,list,offer,area,tick,storage.fed_generation) then return end
-  local fronts,descriptions,reps=strategy.fronts(list)
-  local description=string.format("Budget %d. Ready %d.",storage.fed_director.credits,offer.recruit_limit)
-  local evidence,grid,panels=strategy.compare(reps,s,tick,options.experience,options.images)
-  local intents={{id="reserve",label="Hold at least half the bank for 600 ticks; keep six discretionary credits at most. Emergency defense is exempt."}}
-  local purchases={}
-  -- A draft holds at most one probe: it has one place for reconnaissance.
-  for _,v in ipairs(list) do
-    if v.kind=='probe' then
-      intents[#intents+1]={id='test-route',
-        label='Hold reserve while one scout looks where the last wave was lost; release it when the scout is back or lost.'}
-      purchases['test-route']={area=contacts.sector(v.nest.position),origin=v.nest.unit_number,goal=v.contact_id,
-        condition=v,deadline=tick+1800}
-    end
-  end
-  if session.request("plan","front",storage.fed_generation,tick,1800,description,intents,area,grid,evidence,list[1].front,
-      fronts,panels,descriptions) then
-    directives.sent(link,list,area,tick,storage.fed_generation)
-    link.plan_sector,link.plan_purchases=area,purchases
-  end
-end
-
 -- The missions the bases could start now, in the order they are tried: one for
--- reconnaissance, then up to three places with building. linked(v) is true for the
--- probe of the Mother Brain's plan, which has the place.
-local function draft(s,offer,tick,linked)
+-- reconnaissance, then up to three places with building.
+local function draft(s,offer,tick)
   local recon,trails,probes,building={},{},{},{}
   local memo=intelligence.draft_memo()
   local review=review_window(s,tick)
@@ -292,17 +220,8 @@ local function draft(s,offer,tick,linked)
   local scouting=#trails>0 and trails or recon
   for _,spec in ipairs(probes) do scouting[#scouting+1]=spec end
   local list={scouting[(round-1)%math.max(1,#scouting)+1]}
-  for _,spec in ipairs(probes) do if linked(spec) then list[1]=spec end end
   for pass=0,math.min(#building,3-#list)-1 do list[#list+1]=building[(round+pass-1)%#building+1] end
   return list
-end
-
--- The probe the Mother Brain's plan linked and did not send yet.
-local function linked_probe(plan)
-  return function(v)
-    return plan~=nil and plan.stage=='recon' and not plan.sent and v.kind=='probe' and v.contact_id==plan.goal
-      and contacts.sector(v.nest.position)==plan.sector and (not plan.origin or v.nest.unit_number==plan.origin)
-  end
 end
 
 -- Starts the mission: the group's id and its size, or nil.
@@ -314,12 +233,9 @@ end
 
 -- What leaves now: the party's id, its size and the ledger that books it (recon or
 -- front). Without an offer nothing does; gate is why the fronts are closed.
-function planner.launch(offer,tick,options,gate)
+function planner.launch(offer,tick,gate)
   local s=engagements.state()
   if gate then count_reason(review_window(s,tick),gate) end
-  local link=storage.fed_link
-  directives.refresh(link,tick,storage.fed_generation,engagements.has_alarm(tick))
-  take_plan(s,link,offer,tick)
   if not offer then return end
   if not offer.front_gate and offer.reserve and engagements.has_alarm(tick) then
     local id,count=defend(s,offer,tick)
@@ -328,43 +244,21 @@ function planner.launch(offer,tick,options,gate)
       return id,count,'front'
     end
   end
-  local linked=linked_probe(link.plan)
-  local list=draft(s,offer,tick,linked)
-  local fronts=false
-  for _,v in ipairs(list) do fronts=fronts or slot_class(v)=='front' end
-  -- Only a draft that offers a front needs a front plan.
-  if fronts and options.brain~='off' and session.ready('plan') then ask_plan(s,link,list,offer,tick,options) end
-  local asked=link.pending['plan:front'] and link.plan_purchases and link.plan_purchases['test-route']
-  local available=limits(link,offer,tick)
-  if available then offer.recruit_limit=math.min(offer.recruit_limit,available) end
-  local id,count,left
-  for _,drafted in ipairs(list) do
-    local v=reserve_option(drafted,available)
-    if v and not (asked and asked.condition.id==v.id) then
-      if v.kind=='escort' then funnel.count('escorts_offered',1,'escort') end
-      id,count=start(s,v,offer,tick)
-      if id then left=v break end
-      -- Reconnaissance that does not leave is counted by its kind, whatever
-      -- stopped it; a trail holds its origin's trail offers.
-      if slot_class(v)=='recon' then
-        funnel.count('recon_unlaunched',1,v.kind)
-        intelligence.trail_unlaunched(s,v,tick)
-      end
+  for _,v in ipairs(draft(s,offer,tick)) do
+    if v.kind=='escort' then funnel.count('escorts_offered',1,'escort') end
+    local id,count=start(s,v,offer,tick)
+    if id then
+      count_reason(review_window(s,tick),'launched')
+      session.assign(id,v.id,tick)
+      return id,count,slot_class(v)
+    end
+    -- Reconnaissance that does not leave is counted by its kind, whatever
+    -- stopped it; a trail holds its origin's trail offers.
+    if slot_class(v)=='recon' then
+      funnel.count('recon_unlaunched',1,v.kind)
+      intelligence.trail_unlaunched(s,v,tick)
     end
   end
-  local plan=link.plan
-  local followed=left~=nil and linked(left)
-  if left then
-    count_reason(review_window(s,tick),'launched')
-    local order={selected=left.id,source='local'}
-    if available then
-      order.plan,order.source,order.intent,order.stage=plan.reference,plan.author,plan.id,plan.stage
-      order.followed=not plan.stage or followed
-    end
-    session.assign(id,order,tick,left.front)
-  end
-  directives.drafted(link,followed)
-  if left then return id,count,slot_class(left) end
   -- Breeding scouts is paid from recon credits and takes no slot.
   brood.top_up_scouts(tick,offer,planner.scout_nursery(tick))
 end

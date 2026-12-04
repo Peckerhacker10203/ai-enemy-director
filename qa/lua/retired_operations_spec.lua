@@ -53,7 +53,7 @@ local started={}
 missions.launch=function(_,v) started[#started+1]=v.id end
 session.request=function(role) error('the '..role..' model was asked for a mission') end
 local function reset()
-  storage={fed_generation=1,fed_link={roles={operation='ready'},pending={},outbox={},session='test'}}
+  storage={fed_generation=1,fed_link={roles={operation='ready'},pending={},session='test'}}
   storage.fed_director=budget.new(0)
   combat.on_spawned{spawner=nest}
   started,formed={},0
@@ -82,7 +82,7 @@ do
   -- The draft rotates its one reconnaissance place: two drafts of the old
   -- card start both of its missions.
   local seen={}
-  for _,tick in ipairs{210,3810,3870} do planner.launch(offer,tick,{brain='off',difficulty='medium'}) end
+  for _,tick in ipairs{210,3810,3870} do planner.launch(offer,tick) end
   for _,id in ipairs(started) do
     assert(not retired(id),'the planner started a retired operation: '..id)
     seen[id]=true
@@ -103,8 +103,7 @@ do
   -- Hard keeps the reserve that defends; without an alarm it sends nothing.
   assert(planner.try_operation(budget.offer(storage.fed_director,budget.rules{difficulty='hard'},660,0,false),660)==nil)
   assert(formed==0 and not next(combat.state().operations),'idle units were recruited for an attack')
-  assert(planner.launch(budget.offer(storage.fed_director,budget.rules{difficulty='hard'},690,0,false),690,
-    {brain='off',difficulty='hard'})==nil and formed==0,'the planner recruited idle units for an attack')
+  assert(planner.launch(budget.offer(storage.fed_director,budget.rules{difficulty='hard'},690,0,false),690)==nil and formed==0,'the planner recruited idle units for an attack')
   assert(combat.launch==nil and combat.adopt==nil,'the attack launch or the lead hand-over is still there')
   for _,name in ipairs{'campaign.front_recruits','campaign.coordinated_operation','campaign.mobilization'} do
     assert(not pcall(require,name),name..' still loads')
@@ -117,7 +116,7 @@ print('PASS idle units are never recruited for an attack; the retired modules do
 do
   reset()
   local records={}
-  session.record=function(sector,outcome,tick,note) records[#records+1]={outcome=outcome,note=note} end
+  session.finished=function(_,_,_,outcome,_,note) records[#records+1]={outcome=outcome,note=note} end
   local attacker=entity(61,'character',4,0)
   local g=surface.create_unit_group()
   for i=1,3 do g.add_member(idle[i]) end
@@ -139,7 +138,6 @@ do
   local last=records[#records]
   assert(last and last.outcome=='failure' and last.note:find('End: lost.',1,true),
     'a defense whose units all died did not end lost: '..tostring(last and last.note))
-  dofile('qa/lua/host_contract.lua').note(last.note,'the outcome note of a lost defense')
   for i=1,3 do idle[i].valid=true end
   -- A defense keeps the guards it is given at the nest, and one attacker is
   -- engaged by one defense at a time.
@@ -184,16 +182,11 @@ do
   director.booked={[801]=12,[804]=3,[805]=9}
   director.recon_booked={[806]=1}
   local credits=director.credits
-  local link=storage.fed_link
-  link.savings={points=20,expires=9000}
-  link.mobilization={session='test',areas={}}
-  link.plan={id='focus:30',focus={id='raid:1:30'},expires=9000}
   storage.fed_funnel={leads_offered=4,recon_launched=2,assaults_started=1,
     by_kind={leads_offered={lead=4},recon_launched={scout=2},raids_launched={objective=3,defend=1}}}
   local funnel=require('field.funnel')
   for _=1,2 do
     combat.retire(s,director)
-    require('campaign.directives').migrate(link)
     funnel.migrate()
   end
   session.cancel=cancel
@@ -207,27 +200,12 @@ do
   assert(table.concat(cancelled,','):find('operation/muster:801',1,true) and table.concat(cancelled,','):find('tactic/801',1,true) and
     table.concat(cancelled,','):find('operation/rally',1,true),
     'the retired raid kept its model questions')
-  assert(link.savings==nil and link.mobilization==nil and link.plan==nil,'the link kept savings, the roster or a focus plan')
   local counts=storage.fed_funnel
   assert(counts.leads_offered==nil and counts.assaults_started==nil and counts.recon_launched==2,'the funnel kept retired counts')
   assert(counts.by_kind.leads_offered==nil and counts.by_kind.recon_launched.scout==2
     and counts.by_kind.raids_launched.objective==nil and counts.by_kind.raids_launched.defend==1,'the funnel kept retired kinds')
-  -- The supply check of a raid's effect retired as well.
-  link.plan={id='verify-supply',stage='recon',goal=7,expires=9000}
-  require('campaign.directives').migrate(link)
-  assert(link.plan==nil,'the link kept the plan of a supply check')
-  -- So did the time a plan kept for a raid once its probe was back.
-  link.plan={id='test-route',stage='exploit',goal=7,expires=9000}
-  require('campaign.directives').migrate(link)
-  assert(link.plan==nil,'the link kept a plan whose probe is back')
-  -- A reserve plan and one whose probe is out are no retired plans.
-  for _,plan in ipairs{{id='reserve',expires=9000},{id='test-route',stage='recon',goal=7,expires=9000}} do
-    link.plan=plan
-    require('campaign.directives').migrate(link)
-    assert(link.plan==plan,'migration dropped a plan that is still offered: '..plan.id)
-  end
 end
-print('PASS 0.20 raids, leads, joint orders, savings and lead counts retire in migration with no stuck credits')
+print('PASS 0.20 raids, leads, joint orders and lead counts retire in migration with no stuck credits')
 
 -- A 0.20 menu still awaiting its answer, a 0.20 draft still awaiting its plan and the
 -- menus a model declined go in migration, whatever they offer: the planner decides in
@@ -243,7 +221,7 @@ do
     generation=1,deadline=150}
   s.liquid_waits={key={tick=90}}
   local cancelled={}
-  local cancel,take=session.cancel,session.take
+  local cancel=session.cancel
   session.cancel=function(role,group) cancelled[role..'/'..group]=true end
   combat.retire(s,storage.fed_director)
   session.cancel=cancel
@@ -251,42 +229,9 @@ do
     and s.awaiting_plan==nil and s.liquid_waits==nil,'a 0.20 menu, draft or decline stayed')
   assert(cancelled['operation/front'],'the question about the 0.20 menu stayed open')
   local credits=storage.fed_director.credits
-  session.take=function(role) assert(role=='plan','the answer of the '..role..' model was read') end
-  planner.launch(offer,210,{brain='off',difficulty='medium'})
-  session.take=take
+  planner.launch(offer,210)
   assert(#started==1 and not started[1]:find('research'),'the planner did not decide on its own')
   assert(storage.fed_director.credits==credits and require('campaign.brood').status(nil,nil,210).queued==0,
     'a retired brood purchase was bought')
 end
 print('PASS a 0.20 menu or draft is dropped in migration, and code decides')
-
--- A 0.20 plan request still open after migration: its answer names an
--- intent the planner no longer offers. The planner installs no plan from
--- it, and the request's sector and purchases go with the answer.
-do
-  for _,answer in ipairs{'research-stagger','save:4','pressure'} do
-    reset()
-    local link=storage.fed_link
-    link.plan_sector,link.pending['plan:front']='nauvis/0,0',{request='plan:front:200'}
-    link.plan_purchases={[answer]={area='nauvis/0,0',source='brood'}}
-    local take=session.take
-    session.take=function(role)
-      if role=='plan' then return answer end
-    end
-    planner.launch(offer,210,{brain='off',difficulty='medium'})
-    session.take=take
-    assert(link.plan==nil,'the 0.20 plan answer '..answer..' installed a plan')
-    assert(link.plan_sector==nil and link.plan_purchases==nil,'the 0.20 plan request kept its sector or purchases')
-  end
-  -- The planner's own reserve intent still installs its plan.
-  reset()
-  local link=storage.fed_link
-  link.plan_sector,link.plan_purchases,link.pending['plan:front']='nauvis/0,0',{},{request='plan:front:200'}
-  local take=session.take
-  session.take=function(role) if role=='plan' then return 'reserve' end end
-  storage.fed_director.credits=20
-  planner.launch(offer,210,{brain='off',difficulty='medium'})
-  session.take=take
-  assert(link.plan and link.plan.id=='reserve','the reserve answer installed no plan')
-end
-print('PASS a 0.20 plan answer naming a retired intent installs no plan')

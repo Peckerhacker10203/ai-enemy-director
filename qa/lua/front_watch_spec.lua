@@ -78,7 +78,7 @@ assert(#watch.echoes(force,9600)==1,'a group looked at in turns never finds the 
 
 local exported
 remote={call=function() return {
-  host={roles={tactic='ready'},brain_status='ready',private_field='private'},
+  host={roles={tactic='ready'},private_field='private'},
   status='ready',credits=170,brood={queued=3},active_units=60,colonies={sites=6},
   recent_decisions={{chosen='secret-rally'}},decision_counts={operation={requested=4,applied=3}},
   compatibility={signature='safe'}
@@ -89,7 +89,7 @@ helpers={table_to_json=function(value) exported=value;return '{}' end,write_file
 local report=require('interface.support_report')
 local viewer={index=2,admin=false,print=function() end}
 report.export(viewer)
-assert(exported.decision_counts.operation.applied==3 and exported.host.brain_status=='ready')
+assert(exported.decision_counts.operation.applied==3 and exported.host.roles.tactic=='ready')
 for _,field in ipairs{'counts','economy','brood','campaign_orders','colonies','recent_decisions'} do
   assert(not exported[field],field..' disclosed to ordinary player')
 end

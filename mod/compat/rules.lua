@@ -1,9 +1,9 @@
--- Profile keys isolate observations and host lessons across mod/setting changes.
+-- Profile keys isolate observations across mod/setting changes.
 local bases=require('field.bases')
 local trail=require('field.trail')
 local weapons=require('compat.weapons')
 local rules={}
--- The Director's part of the profile in combat and Mother Brain memory keys.
+-- The Director's part of the profile key.
 -- Advance it when Director changes the rules that interpret those observations.
 -- 0.30 replaced the units that 0.20 trials were measured with.
 rules.REVISION='0.30'
@@ -73,9 +73,7 @@ function rules.install(next_profile,existing)
   storage.fed_brood_observations=nil
   storage.fed_turret_fire=nil
   local combat=storage.fed_combat
-  local previous=prior and prior.signature or 'legacy'
   for _,m in pairs(storage.fed_colonies and storage.fed_colonies.missions or {}) do
-    m.legacy_profile=m.legacy_profile or previous
     -- A question of 0.20 about the casualties of the convoy.
     m.casualties,m.casualty_answered,m.casualty_retry,m.generation=nil,nil,nil,nil
   end
@@ -83,7 +81,7 @@ function rules.install(next_profile,existing)
     combat.origin_reports,combat.new_origin=nil,nil
     for _,group in ipairs{combat.operations or {},combat.missions or {}} do
       for _,op in pairs(group) do
-        op.legacy_profile=op.legacy_profile or previous
+        op.legacy_profile=true
         if op.battle then
           op.battle.source_class,op.battle.source_name,op.battle.turret_seen=nil,nil,nil
         end
@@ -101,7 +99,6 @@ function rules.install(next_profile,existing)
         if spec then
           spec.payload=retained_card(spec.payload)
           spec.approach=nil
-          if spec.front then spec.front='unknown' end
         end
       end
     end
@@ -128,10 +125,4 @@ function rules.install(next_profile,existing)
   return true
 end
 
-function rules.memory_sector(sector,front,scope)
-  if not sector then return nil end
-  local profile=scope or (storage and storage.fed_compatibility and storage.fed_compatibility.signature)
-  if not profile or profile=='legacy' then return sector end
-  return sector..'/'..profile..(front and ':'..hash(front) or '')
-end
 return rules

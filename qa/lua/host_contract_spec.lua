@@ -1,7 +1,7 @@
 -- The host contract the specs hold the mod to (qa/lua/host_contract.lua) is
 -- the host's: each question kind's menu is asked the question the host asks
--- for it (spec 5.9.3; qa/HostChecks/Watchdog checks the host's choice), the host keeps as many questions open per role as the contract
--- says, and the outcome note keeps its sentences.
+-- for it (spec 5.9.3; qa/HostChecks/Watchdog checks the host's choice), and the host keeps as many questions open per role as the
+-- contract says.
 local contract=dofile('qa/lua/host_contract.lua')
 
 -- The question texts, word for word those of host/DecisionQuestion.cs.
@@ -41,21 +41,3 @@ do
   contract(wave,'mixed menu')
 end
 print('PASS a question kind\'s menu offers only options of its kind')
-
--- The outcome note: the shape engagements send, with or without an escort's
--- statement; the 0.20 note with its tactic counts is not it.
-do
-  local note='defend damage goal. 3 units committed, 3 observed recruit deaths. 0 observed objective hits, 0.0 damage, '..
-    'no confirmed kill. End: lost. Objective character. Last order unknown. Repairs seen 0. Later effect unknown.'
-  contract.note(note,'a lost defense')
-  contract.note(note..' Escort group lost. 0/2 home, 0/1 wounded home, 2 deaths.','a defense with an escort')
-  local old=note:gsub(' Last order',' Interceptions 0, detours 0, feints 0. Last order')
-  contract.note(note:gsub('no confirmed kill','lethal hit'),'a note with a lethal hit')
-  assert(not pcall(contract.note,note:gsub('no confirmed kill','some damage'),'a note with another kill phrase'),
-    'the contract took a kill phrase the host does not know')
-  assert(not pcall(contract.note,old,'a 0.20 note'),'the contract took the 0.20 tactic counts')
-  assert(not pcall(contract.note,note:gsub('Later effect unknown%.$','Later'),'a cut note'),'the contract took a cut note')
-  local long=note:gsub('Objective character','Objective '..string.rep('x',200))
-  assert(not pcall(contract.note,long,'a long note'),'the contract took a note bridge.record cuts')
-end
-print('PASS the outcome note keeps the sentences the host reviews')

@@ -8,8 +8,8 @@ local f=dofile('qa/lua/front_fixture.lua')()
 settings={global={}}
 data={extend=function(_,rows) for _,row in ipairs(rows) do settings.global[row.name]={value=row.default_value} end end}
 dofile('mod/settings.lua')
-storage.enemy_director={enabled=true,recruitment='free-units',surface_scope='nauvis',admin_profiles=false,initialized_tick=0}
-storage.fed_host_options={['fed-brain-profile']='off',['fed-brain-images']=false}
+storage.enemy_director={enabled=true,recruitment='free-units',surface_scope='nauvis',initialized_tick=0}
+storage.fed_host_options={}
 defines.behavior_result={fail=1,success=2,deleted=3}
 defines.group_state={gathering=0,moving=1,attacking_distraction=2,attacking_target=3,finished=4}
 defines.compound_command={return_last=2}
@@ -584,7 +584,7 @@ end
 do
   local roles,session,request=storage.fed_link.roles,require('inference.map_session'),nil
   request,session.request=session.request,function() error('a witness was asked its move') end
-  storage.fed_link.roles={operation='ready',tactic='ready',brain='off'}
+  storage.fed_link.roles={operation='ready',tactic='ready'}
   for _,row in ipairs{{12,12,'push'},{12,40,'left'}} do
     reset()
     local w,wg=wave_at(0,0,row[1],base.id,{dispatch_slots=row[2],staging={x=-20,y=0}})

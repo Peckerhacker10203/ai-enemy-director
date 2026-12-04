@@ -28,7 +28,7 @@ def json_value(value):
 
 
 class Peer:
-    def __init__(self, server, source=None, allow_admin=False, version="2.1.25"):
+    def __init__(self, server, source=None, version="2.1.25"):
         self.lua = LuaRuntime(unpack_returned_tuples=True)
         self.g = self.lua.globals()
         self.packets = []
@@ -48,8 +48,6 @@ class Peer:
             self.g.game.tick = source.g.game.tick
             self.g.multiplayer = True
         else:
-            if allow_admin:
-                self.g.settings["global"]["fed-map-admin-profiles"] = self.lua.table_from({"value": True})
             self.g.initialize()
 
     def deliver(self, message, source=0, port=61344):
@@ -70,8 +68,7 @@ class Peer:
 def ready(h, session):
     return dict(v=1, kind="ready", status="ready", world=h["world"], worldId="world-1",
                 boot=h["boot"], challenge=h.get("challenge"), session=session,
-                roles=dict(tactic="ready", operation="ready", brain="off"),
-                profiles=["permitted"])
+                roles=dict(tactic="ready", operation="ready"))
 
 
 class ReplicaTest(unittest.TestCase):
@@ -129,57 +126,6 @@ class ReplicaTest(unittest.TestCase):
         self.assertEqual(counts["rejected_reply"], 1)
         self.assertEqual(counts["round_trip_ticks"], {1: 4})
 
-    def test_only_safe_brain_detail_reaches_map(self):
-        peer = Peer(True)
-        peer.g.advance(1)
-        peer.confirm("details", 1)
-        message = ready(peer.hello(), "details")
-        message["brainStatus"] = "unavailable"
-        for detail, expected in (("http-503", "http-503"), ("response-truncated", "response-truncated"),
-                                 ("stale-front", "stale-front"), ("canceled", "canceled"),
-                                 ("example private response text", None), ("http-503-more", None)):
-            peer.deliver(dict(message, brainDetail=detail), 1)
-            self.assertEqual(peer.g.storage.fed_link.brainDetail, expected)
-        peer.deliver(message, 1)
-        self.assertIsNone(peer.g.storage.fed_link.brainDetail)
-
-    def test_brain_reserve_still_pays_for_emergency_defense(self):
-        peer=Peer(True)
-        peer.g.convert_to_multiplayer()
-        peer.g.advance(1)
-        peer.confirm("emergency",0)
-        peer.lua.execute(Path(__file__).with_name("savings_scene.lua").read_text(encoding="utf8"))
-        peer.g.allow_departures()
-        bank=peer.g.storage.fed_director
-        peer.g.advance(620)
-        bank.credits=12
-        peer.lua.execute("""require('campaign.directives').accept(storage.fed_link,'reserve',storage.fed_generation,
-            620,'nauvis/0,0',nil,'defense-floor')""")
-        bank.credits=6
-        peer.g.alarm_first_nest()
-        peer.g.alarm_first_nest()
-        peer.g.advance(630)
-        self.assertGreater(bank.spent,0)
-        self.assertLess(bank.credits,peer.g.storage.fed_link.plan.reserve_floor)
-
-    def test_opted_in_admin_can_select_only_advertised_profile(self):
-        host = Peer(True, allow_admin=True)
-        host.g.convert_to_multiplayer()
-        host.g.advance(1)
-        host.confirm("opted-in", 0)
-        guest = Peer(False, host)
-        for peer in (host, guest):
-            peer.g.edit_profile(False, "permitted")
-            self.assertEqual(peer.g.settings["global"]["fed-brain-profile"].value, "off")
-            peer.g.edit_profile(True, "unregistered")
-            self.assertEqual(peer.g.settings["global"]["fed-brain-profile"].value, "off")
-            peer.g.edit_profile(True, "permitted")
-            self.assertEqual(peer.g.settings["global"]["fed-brain-profile"].value, "permitted")
-            peer.g.advance(2)
-        self.assertEqual(plain(host.g.storage), plain(guest.g.storage))
-        self.assertEqual(host.hello()["brain"], "permitted")
-        self.assertFalse(guest.packets or guest.reads)
-
     def test_late_join_reconnect_and_server_authority(self):
         host = Peer(True)
         host.g.advance(1)
@@ -208,7 +154,6 @@ class ReplicaTest(unittest.TestCase):
                 machine.deliver(wrong, 2)
                 self.assertIsNone(machine.g.take())
                 machine.g.foreign_edit()
-                self.assertEqual(machine.g.settings["global"]["fed-brain-profile"].value, "off")
                 self.assertEqual(machine.g.settings["global"]["fed-host-port"].value, 61344)
             self.assertEqual(plain(host.g.storage), plain(guest.g.storage))
         for machine in (host, guest):
@@ -233,59 +178,25 @@ class ReplicaTest(unittest.TestCase):
             machine.deliver(ready(echo, "resumed"))
             machine.deliver(ready(handshake, "server"))
             self.assertEqual(machine.g.storage.fed_link.session, "resumed")
-            machine.g.server_profile()
-            self.assertEqual(machine.g.settings["global"]["fed-brain-profile"].value, "permitted")
             machine.g.advance(21)
         self.assertEqual(plain(host.g.storage), plain(guest.g.storage))
         self.assertFalse(guest.packets or guest.reads)
-        self.assertEqual(host.hello()["brain"], "permitted")
         self.assertIn(0, host.reads)
 
-
-    def test_crowded_strategy_packet_retains_every_feasible_option(self):
+    def test_crowded_packet_retains_every_feasible_option(self):
         peer = Peer(True)
         peer.g.convert_to_multiplayer()
         peer.g.advance(1)
         peer.confirm("b" * 32, 0)
         peer.lua.execute("""
             local options={}
-            for i=1,8 do options[i]={id='research-'..i,label=('Develop brood for this approach '):rep(5)} end
-            assert(require('inference.map_session').request('plan','front',1,90,1800,
+            for i=1,8 do options[i]={id='wave:7:go:nauvis/'..i..',0',label=('Attack the sector on this approach '):rep(5)} end
+            assert(require('inference.map_session').request('operation','wave:7',1,90,300,
               ('Budget 90, 180 animals confirmed on three fronts. '):rep(9),options,'nauvis/0,0'))
         """)
         packet = next(p for _, p in reversed(peer.packets) if p["kind"] == "observe")
-        self.assertEqual([o["id"] for o in packet["options"]], [f"research-{i}" for i in range(1, 9)])
+        self.assertEqual([o["id"] for o in packet["options"]], [f"wave:7:go:nauvis/{i},0" for i in range(1, 9)])
         self.assertLessEqual(len(json.dumps(packet, separators=(",", ":")).encode()), 1200)
-
-    def test_balanced_front_text_and_unavailable_brain_leave_local_role_running(self):
-        peer = Peer(True)
-        peer.g.convert_to_multiplayer()
-        peer.g.advance(1)
-        peer.confirm("1" * 32, 0)
-        peer.lua.execute("""
-            local bridge=require('inference.map_session')
-            local options,fronts,facts,description={},{},{},{}
-            for i=1,3 do
-              fronts[i]='nauvis/'..i..',0'
-              facts[i]='F'..i..' T'..i..' observed on the route yesterday; '..('d'):rep(300)
-              description[i]='F'..i..' goal'..i..' '..('e'):rep(200)
-            end
-            for i=1,8 do options[i]={id='campaign-'..i,label=('checked approach '):rep(9)} end
-            local state='Budget 90. Ready 60.'
-            local grid={'?????.....#####','?????.....#####','?????.....#####','?????.....#####','?????.....#####'}
-            assert(bridge.request('plan','front',1,30,1800,state,options,fronts[1],grid,facts,nil,fronts,'F1/F2/F3',description))
-            bridge.cancel('plan','front')
-            storage.fed_link.brainStatus='credentials-unavailable'
-            assert(not bridge.request('plan','front',1,40,1800,state,options,fronts[1]))
-            assert(bridge.request('operation','wave:7',1,40,300,state,options,fronts[1]))
-        """)
-        plan,local = [p for _,p in peer.packets if p["kind"]=="observe"]
-        self.assertEqual(local["role"],"operation")
-        self.assertLessEqual(len(json.dumps(plan,separators=(",",":")).encode()),1200)
-        self.assertEqual(len(plan["fronts"]),3)
-        for i in range(1,4):
-            self.assertIn(f"F{i} goal{i}",plan["state"])
-            self.assertIn(f"T{i} observed",plan["state"])
 
     def test_question_capacity_matches_on_every_peer(self):
         # The capacity comes from the median inference time the host

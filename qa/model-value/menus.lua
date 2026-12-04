@@ -48,8 +48,8 @@ if kind=='wave' then
     end
   end
   local function world(places)
-    storage={fed_generation=1,fed_link={roles={operation='ready',tactic='off',brain='off'},session='s',world='w',seq=0,
-      pending={},outbox={},host_port=10},fed_waves={records={}}}
+    storage={fed_generation=1,fed_link={roles={operation='ready',tactic='off'},session='s',world='w',seq=0,
+      pending={},host_port=10},fed_waves={records={}}}
     outposts,serial={},0
     local cards,defenses={},{}
     for i,p in ipairs(places) do

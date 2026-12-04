@@ -400,8 +400,8 @@ local function finish(m,e,tick,success,can_release)
   if e then e.mission=nil;e.ready=tick+120 end
   if storage.fed_link then
     local outcome=not can_release and "aborted" or (success and "success" or "failure")
-    bridge.record(m.sector,outcome,tick,string.format("Colony %s. %d recruits committed. %s.",
-      m.spec.job,m.cost,success and "Physical objective confirmed" or "Objective not confirmed"),nil,m.legacy_profile,m.id,m.spec.job)
+    bridge.finished(m.id,m.spec.job,m.sector,outcome,tick,string.format("%d recruits committed. %s.",
+      m.cost,success and "Physical objective confirmed" or "Objective not confirmed"))
   end
   st.missions[m.id]=nil
   st.claims[m.id]=nil

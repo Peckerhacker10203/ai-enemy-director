@@ -6,9 +6,9 @@ local f=dofile('qa/lua/front_fixture.lua')()
 settings={global={}}
 data={extend=function(_,rows) for _,row in ipairs(rows) do settings.global[row.name]={value=row.default_value} end end}
 dofile('mod/settings.lua')
-storage.enemy_director={enabled=true,recruitment='free-units',surface_scope='nauvis',admin_profiles=false,initialized_tick=0}
+storage.enemy_director={enabled=true,recruitment='free-units',surface_scope='nauvis',initialized_tick=0}
 helpers.recv_udp,helpers.send_udp=function() end,function() end
-storage.fed_host_options={['fed-brain-profile']='off',['fed-brain-images']=false}
+storage.fed_host_options={}
 defines.behavior_result={fail=1,success=2,deleted=3}
 defines.group_state={gathering=0,moving=1,attacking_distraction=2,attacking_target=3,finished=4}
 defines.compound_command={return_last=2}
@@ -164,7 +164,7 @@ local function reset(operation)
   RULES={difficulty='medium'}
   storage.fed_questions,storage.fed_breaches,storage.fed_cycle,storage.fed_decision_counts=nil,nil,nil,nil
   link.pending,link.closed,link.median_ms={},nil,nil
-  link.roles={operation=operation or 'off',tactic='ready',brain='off'}
+  link.roles={operation=operation or 'off',tactic='ready'}
 end
 -- An outpost: a light turret and two guns cover the objective at 200,0.
 local function outpost()
@@ -641,7 +641,7 @@ do
       local choice,how=decisions.answer('wave',77,tick)
       return how=='answered' and choice or nil
     end}
-  for _,row in ipairs{{'tactic','9',75},{'operation','front',180},{'operation','rally',150},{'plan','front',1800}} do
+  for _,row in ipairs{{'tactic','9',75},{'operation','front',180},{'operation','rally',150}} do
     asks[#asks+1]={name=row[1]..' '..row[2],role=row[1],group=row[2],
       ask=function(tick) assert(session.request(row[1],row[2],1,tick,row[3],'State',two)) end,
       read=function(tick) return (session.take(row[1],row[2],tick)) end}

@@ -43,7 +43,7 @@ local function world(difficulty,experience,nests,economy)
     w.nests[i]=f.entity('unit-spawner','biter-spawner',(i-1)*100,0,f.enemy)
     combat.on_spawned{spawner=w.nests[i]}
   end
-  w.options={brain='off',difficulty=difficulty,experience=experience,
+  w.options={difficulty=difficulty,experience=experience,
     economy=economy or {start_credits=40,credit_cap=40,recruit_max=6}}
   w.rules=budget.rules(w.options)
   w.rules.model_missions=true
@@ -239,7 +239,7 @@ local function planning(economy)
   -- Whether the planner started a clutch. The clutch is gone before the next call.
   function w.breeds(offer,tick)
     local before=w.account.recon_credits
-    planner.launch(offer,tick,w.options)
+    planner.launch(offer,tick)
     local jobs=storage.fed_brood and storage.fed_brood.scout_jobs or {}
     local job=jobs[w.nests[1].unit_number]
     jobs[w.nests[1].unit_number]=nil
@@ -260,21 +260,12 @@ do
   leaves=true
   assert(not w.breeds(w.offer(750,0,0,2),750),'scouts were bred although one left')
   leaves=false
-  equal(planner.launch(w.offer(810,0,0,2),810,w.options),nil,'scout breeding launched a party')
+  equal(planner.launch(w.offer(810,0,0,2),810),nil,'scout breeding launched a party')
   equal(w.account.credits,40,'the clutch touched the main bank')
   w.step(1410)
   assert(#brood.scouts(w.nests[1])==2 and counted('scouts_hatched_auto')==2,'the clutch did not hatch two counted scouts')
 end
 print('PASS the planner breeds scouts while no mission leaves')
-
--- A strategic reserve holds the main bank, not scout breeding.
-do
-  local w=planning()
-  storage.fed_link.plan={id='reserve',reference='test-reserve',author='mother-brain',sector='nauvis/0,0',
-    reserve_floor=w.account.credits,expires=1800,enforced_until=1800,generation=1}
-  assert(w.breeds(w.offer(690,1,0,2),690),'a strategic reserve stopped scout breeding')
-end
-print('PASS the strategic reserve leaves scout breeding alone')
 
 -- A stock of six is enough; scouts out with a party still count.
 do
@@ -282,7 +273,7 @@ do
   local nest=w.nests[1]
   local tick=630
   for _=1,3 do
-    planner.launch(w.offer(tick,1,0,2),tick,w.options)
+    planner.launch(w.offer(tick,1,0,2),tick)
     tick=tick+600
     w.step(tick)
   end

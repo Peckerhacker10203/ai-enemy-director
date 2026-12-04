@@ -2,7 +2,7 @@ AI Enemy Director player notice
 
 AI Enemy Director is a free, unofficial Factorio mod. Enabling, updating or removing it can change enemies and your saved game. Keep a separate backup of any save you want to preserve.
 
-Local AI decisions run on the Windows host. If the host enables Mother Brain, selected game observations go to the endpoint the host chooses. Sharing sketches of observed sectors is a separate host setting.
+Local AI decisions run on the Windows host. No game data goes to a service on the Internet.
 
 The project's own code is provided as is under the MIT License. Compatibility with every save, hardware configuration or set of mods is not guaranteed. Mandatory rights and remedies under applicable law remain available. Third-party components have their own licenses.
 

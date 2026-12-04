@@ -361,7 +361,7 @@ for _,e in ipairs{east,north,far,guns[1],guns[2],guns[3],guns[4],guns[5],guns[6]
 
 load_mod()
 configure()
-storage.fed_link.roles={operation='ready',tactic='ready',brain='off'}
+storage.fed_link.roles={operation='ready',tactic='ready'}
 storage.fed_link.session,storage.fed_link.world,storage.fed_link.host_port,storage.fed_link.status='s','w',10,'ready'
 for _,n in ipairs{west,side,south} do
   for i=1,8 do raise('on_entity_spawned',{spawner=n,entity=unit('small-biter',n.position.x+2,n.position.y-i,n)}) end

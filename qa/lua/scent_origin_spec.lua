@@ -9,7 +9,7 @@ local intel=require('field.intelligence')
 local colonies=require('campaign.colonies')
 
 local lifetime=6*1800
-local options={brain='off',difficulty='medium',experience=false,economy={start_credits=40,credit_cap=40,recruit_max=6}}
+local options={difficulty='medium',experience=false,economy={start_credits=40,credit_cap=40,recruit_max=6}}
 
 -- Nest i stands at x=i*100 and breathes levels[i]; its unit number is i.
 local function world(levels)
@@ -168,7 +168,7 @@ bridge.take=function() end
 -- Every polluted nest has a stocked scout unless the scene names the stocked ones.
 local function planning(levels,difficulty,stocked)
   local w=world(levels)
-  local play={brain='off',difficulty=difficulty or 'medium',experience=false,economy=options.economy}
+  local play={difficulty=difficulty or 'medium',experience=false,economy=options.economy}
   w.rules=budget.rules(play)
   w.rules.model_missions=true
   for i,level in ipairs(levels) do
@@ -179,7 +179,7 @@ local function planning(levels,difficulty,stocked)
   budget.advance(w.state,w.rules,240,w.s)
   function w.draft(tick)
     visits={}
-    planner.launch(assert(budget.offer(w.state,w.rules,tick,0,false)),tick,play)
+    planner.launch(assert(budget.offer(w.state,w.rules,tick,0,false)),tick)
     return table.concat(visits,',')
   end
   return w
@@ -215,7 +215,7 @@ do
   w.s.origin_reports={{id=10,goal=panel,seen=630}}
   local gated=assert(budget.offer(w.state,w.rules,630,0,false))
   gated.front_gate='no_credits'
-  planner.launch(gated,630,{brain='off',difficulty='medium',experience=false})
+  planner.launch(gated,630)
   assert(#w.s.origin_reports==1,'a gated draft spent the industry sighting')
   assert(w.draft(690):sub(1,2)=='10','the next open draft did not take the sighting first')
 end

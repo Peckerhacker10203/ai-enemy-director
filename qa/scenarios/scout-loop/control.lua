@@ -152,8 +152,8 @@ end
 
 local function connect()
   local link=storage.fed_link
-  link.roles={operation='ready',tactic='ready',brain='off'}
-  link.world,link.session,link.brainStatus='qa','scout-loop','off'
+  link.roles={operation='ready',tactic='ready'}
+  link.world,link.session='qa','scout-loop'
   link.pending=link.pending or {}
 end
 

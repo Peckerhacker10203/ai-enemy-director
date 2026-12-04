@@ -16,8 +16,7 @@ local export_name = 'enemy_director_export_support'
 local map_fields = {
   { key = 'fed-map-enabled', field = 'enabled' },
   { key = 'fed-map-recruitment', field = 'recruitment', values = {'free-units', 'none'} },
-  { key = 'fed-map-surface', field = 'surface_scope', values = {'nauvis'} },
-  { key = 'fed-map-admin-profiles', field='admin_profiles' }
+  { key = 'fed-map-surface', field = 'surface_scope', values = {'nauvis'} }
 }
 
 local live_fields = {
@@ -25,8 +24,6 @@ local live_fields = {
   { key = 'fed-native-map-pacing', field = 'native_map_pacing' },
   { key = 'fed-dynamic-pauses', field = 'dynamic_pauses' },
   { key = 'fed-experience', field = 'experience' },
-  { key = 'fed-brain-profile', field = 'brain', profiles = true },
-  { key = 'fed-brain-images', field = 'images' },
   { key = 'fed-reference-mode', field = 'reference' }
 }
 
@@ -53,9 +50,7 @@ local function fields_table(panel, name, title, fields)
   contents.style.horizontal_spacing = 14
   for _, field in ipairs(fields) do
     contents.add{type = 'label', caption = {'mod-setting-name.' .. field.key}, tooltip = description(field.key)}
-    if field.profiles then
-      contents.add{type = 'drop-down', name = field.key, items = {localized('brain-off')}}
-    elseif field.values then
+    if field.values then
       local options = {}
       for index, option in ipairs(field.values) do
         options[index] = {'string-mod-setting.' .. field.key .. '-' .. option}
@@ -70,23 +65,10 @@ end
 local function update_fields(section, fields, snapshot, can_edit, reason)
   for _, field in ipairs(fields) do
     local element = section.fields[field.key]
-    local host_only=game.is_multiplayer() and ((field.profiles and not snapshot.admin_profiles) or field.field=='images')
-    element.enabled = can_edit and not host_only
-    element.tooltip = host_only and localized('host-only') or (can_edit and description(field.key) or reason)
+    element.enabled = can_edit
+    element.tooltip = can_edit and description(field.key) or reason
     local value = snapshot[field.field]
-    if field.profiles then
-      local names,labels,seen={'off'},{localized('brain-off')},{off=true}
-      local function add(name)
-        if not seen[name] then
-          names[#names+1],labels[#labels+1],seen[name]=name,name,true
-        end
-      end
-      add(value)
-      for _,name in ipairs(storage.fed_link.profiles) do add(name) end
-      element.items=labels
-      element.tags={profiles=names}
-      element.selected_index=selected_index(names,value)
-    elseif field.values then
+    if field.values then
       element.selected_index = selected_index(field.values, value)
     else
       element.state = value
@@ -127,10 +109,7 @@ local function update_panel(player, panel, snapshot, status)
   local link=storage.fed_link
   detail.visible=snapshot.enabled and not snapshot.reference and link.roles~=nil
   if detail.visible then
-    local brain=link.brainStatus or link.roles.brain
-    if link.brainDetail then brain=brain.." ("..link.brainDetail..")" end
-    detail.caption={'enemy-director.roles',localized('role-'..link.roles.tactic),brain,
-      table_size(link.pending),link.last_reply or '–'}
+    detail.caption={'enemy-director.roles',localized('role-'..link.roles.tactic),table_size(link.pending),link.last_reply or '–'}
   end
   panel.host_test.visible=snapshot.enabled and not snapshot.reference
   panel.host_test.enabled=player.admin
@@ -288,7 +267,7 @@ function ui.click(event, status)
     player_notice.show(player, true)
   elseif panel and element==panel.host_test and player.admin then
     local options=world.get()
-    if options.enabled and not options.reference and not game.simulation then bridge.probe(options) end
+    if options.enabled and not options.reference and not game.simulation then bridge.probe() end
   end
 end
 
@@ -302,14 +281,9 @@ function ui.changed(event, status)
 
   for _, field in ipairs(live_fields) do
     if element.name == field.key then
-      if player.admin and not (game.is_multiplayer() and field.field=='images') then
+      if player.admin then
         local value
-        if field.profiles then
-          value=element.tags.profiles[element.selected_index]
-          if not world.can_select_profile(player) or (game.is_multiplayer() and not world.advertised_profile(value)) then
-            value=nil
-          end
-        elseif field.values then
+        if field.values then
           value = field.values[element.selected_index]
         else
           value = element.state

@@ -155,7 +155,7 @@ package.loaded['field.intelligence']={eligible=function() return true end,
   end}
 local delivered=0
 package.loaded['campaign.colonies']={observe=function() return {} end,deliver=function() delivered=delivered+1 end}
-package.loaded['inference.map_session']={record=function() end}
+package.loaded['inference.map_session']={finished=function() end}
 local map={name='nauvis',index=1}
 local standable={[0]=3,[40]=35}
 local reads={}

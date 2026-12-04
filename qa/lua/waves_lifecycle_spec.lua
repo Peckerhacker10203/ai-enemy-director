@@ -30,8 +30,8 @@ storage.fed_combat={nests={{id=1,nest=nest,base=1}},index={[1]=1},
 settings={global={}}
 data={extend=function(_,rows) for _,row in ipairs(rows) do settings.global[row.name]={value=row.default_value} end end}
 dofile('mod/settings.lua')
-storage.enemy_director={enabled=true,recruitment='free-units',surface_scope='nauvis',admin_profiles=false,initialized_tick=0}
-storage.fed_host_options={['fed-brain-profile']='off',['fed-brain-images']=false}
+storage.enemy_director={enabled=true,recruitment='free-units',surface_scope='nauvis',initialized_tick=0}
+storage.fed_host_options={}
 surface.find_entities_filtered=function() return {} end
 local waves=require('campaign.waves')
 local R=defines.behavior_result

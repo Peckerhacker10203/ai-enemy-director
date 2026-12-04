@@ -7,7 +7,7 @@ package.loaded["inference.map_session"]={
   request=function(...) requests[#requests+1]={...}; return true end,
   take=function() end,
   assign=function() end,
-  record=function(...) reports[#reports+1]={...} end
+  finished=function(...) reports[#reports+1]={...} end
 }
 local fair_worms={["small-worm-turret"]=true}
 package.loaded["campaign.brood_technology"]={allowed=function() return fair_worms end}
@@ -287,7 +287,7 @@ for _,link in ipairs{false,{roles={tactic="ready"}}} do
   move(g,n.position);colonies.update(175,rules)
   assert(not colonies.raid_allowed(child,175))
   assert(#requests==0,'a convoy asked a model')
-  assert(#reports>0 and reports[#reports][2]=="failure","returned but failed delivery supplies Mother Brain evidence")
+  assert(#reports>0 and reports[#reports][4]=="failure","a convoy that came home without delivering did not end as a failure")
 end
 -- Carriers that reached their daughter deliver, however badly they are wounded, and a
 -- party that withdraws to its parent does not turn back.
@@ -353,12 +353,12 @@ do
   assert(not s.index[mother.unit_number] and not s.index[child.unit_number],"fixture did not evict both combat observers")
   assert(not colonies.raid_allowed(child,120,rules))
   local supply=assert(job(mother,120,"supply"))
-  storage.fed_link={roles={operation="ready"},session="test",outbox={},pending={}}
+  storage.fed_link={roles={operation="ready"},session="test",pending={}}
   storage.fed_director=require("campaign.wave_budget").new(0)
   local offer={difficulty="hard",model_missions=true,recruit_limit=4,reserve=true,building_open=true}
   local launch,started=colonies.launch,nil
   colonies.launch=function(v) started=v.id return 90,1 end
-  planner.launch(offer,210,{difficulty="hard",brain="off"})
+  planner.launch(offer,210)
   colonies.launch=launch
   assert(started==supply.id,"parent outside the 512 combat observers never reaches the planner")
   storage.fed_link,storage.fed_director=nil,nil

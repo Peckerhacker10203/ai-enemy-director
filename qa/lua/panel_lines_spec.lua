@@ -3,15 +3,14 @@
 -- simulated; the director status the panel and the report read is stubbed.
 local gui=dofile('qa/lua/gui_fixture.lua')
 
-local snapshot={enabled=true,reference=false,brain='off',difficulty='medium',recruitment='free-units',surface_scope='nauvis'}
+local snapshot={enabled=true,reference=false,difficulty='medium',recruitment='free-units',surface_scope='nauvis'}
 settings={global={}}
-for _,key in ipairs{'fed-map-enabled','fed-map-recruitment','fed-map-surface','fed-map-admin-profiles','fed-difficulty',
-    'fed-native-map-pacing','fed-dynamic-pauses','fed-experience','fed-brain-profile','fed-brain-images','fed-reference-mode'} do
+for _,key in ipairs{'fed-map-enabled','fed-map-recruitment','fed-map-surface','fed-difficulty',
+    'fed-native-map-pacing','fed-dynamic-pauses','fed-experience','fed-reference-mode'} do
   settings.global[key]={value=false}
 end
 package.preload['mod-gui']=function() return {get_button_flow=function() return gui(nil,{}) end,button_style='button'} end
-package.loaded['campaign.map_rules']={get=function() return snapshot end,can_select_profile=function() return true end,
-  advertised_profile=function() return true end}
+package.loaded['campaign.map_rules']={get=function() return snapshot end}
 table_size=function(t) local n=0 for _ in pairs(t) do n=n+1 end return n end
 defines={entity_status={working=1},group_state={moving=1,attacking_distraction=2,attacking_target=3}}
 
@@ -25,7 +24,7 @@ script={active_mods={base='2.1.25',director='0.30.0'},mod_name='director'}
 local player={index=1,valid=true,admin=true,force={index=1},gui={screen=gui(nil,{})}}
 game={tick=600,is_multiplayer=function() return false end,get_player=function() return player end,
   connected_players={player}}
-storage={fed_link={game_port=34197,profiles={},pending={},status='ready',roles={tactic='ready',operation='ready',brain='off'}},
+storage={fed_link={game_port=34197,pending={},status='ready',roles={tactic='ready',operation='ready'}},
   fed_director={credits=40,booked={},recon_booked={},scent={}}}
 
 local budget=require('campaign.wave_budget')

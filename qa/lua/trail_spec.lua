@@ -340,7 +340,7 @@ local brood=require('campaign.brood')
 local brood_units=require('campaign.brood_units')
 local missions=require('field.missions')
 local bridge=require('inference.map_session')
-bridge.record=function() end
+bridge.finished=function() end
 
 local function world(difficulty)
   local f=fixture2()
@@ -354,7 +354,7 @@ local function world(difficulty)
   f.map.get_pollution=function(p) if p.x==300 and p.y==0 then return 0 end return math.max(0,p.x+50) end
   combat.on_spawned{spawner=nest}
   combat.on_spawned{spawner=plain}
-  local rules=budget.rules{brain='off',difficulty=difficulty,experience=false,economy={start_credits=40,credit_cap=40,recruit_max=6}}
+  local rules=budget.rules{difficulty=difficulty,experience=false,economy={start_credits=40,credit_cap=40,recruit_max=6}}
   rules.model_missions=true
   storage.fed_director=budget.new(0,rules)
   budget.advance(storage.fed_director,rules,120,combat.state())
@@ -428,7 +428,7 @@ do
   local top_up=brood.top_up_scouts
   local bred=0
   brood.top_up_scouts=function() bred=bred+1 end
-  local opts={brain='off',difficulty='medium',experience=false}
+  local opts={difficulty='medium',experience=false}
   local state=storage.fed_director
   state.recon_credits,state.grace_until=3,0
   w.f.map.entity_prototype_collides=function() return true end
@@ -439,7 +439,7 @@ do
     assert(tick<=630,"no trail on offer")
     budget.advance(state,w.rules,tick,w.s)
   end
-  assert(not planner.launch(assert(budget.offer(state,w.rules,tick,0,false)),tick,opts),"a trail without ground launched")
+  assert(not planner.launch(assert(budget.offer(state,w.rules,tick,0,false)),tick),"a trail without ground launched")
   brood.top_up_scouts=top_up
   equal(bred,1,"scouts bred while no mission leaves")
   local c=funnel.status()
@@ -759,14 +759,14 @@ do
   local id=missions.launch(w.s,trails(w,w.nest,200)[1],w.rules,200)
   assert(id,'the trail did not launch')
   local reasons={}
-  bridge.record=function(_,_,_,summary) reasons[#reasons+1]=summary end
+  bridge.finished=function(_,_,_,_,_,summary) reasons[#reasons+1]=summary end
   w.nest.valid=false
   require('field.bases').remove(w.s,w.nest.unit_number)
   assert(not missions.update(w.s,230,w.rules)[id] and not w.s.missions[id],'the trip outlived its base')
   assert(reasons[1]:find('origin unavailable',1,true),'the trip did not end as origin unavailable')
   assert(storage.fed_funnel.by_kind.recon_failed.trail==1 and not storage.fed_funnel.recon_lost,'the ended trip counted as a loss')
   assert(not u.commandable.parent_group,'the scout stayed in a dead party')
-  bridge.record=function() end
+  bridge.finished=function() end
 end
 print("PASS a base dissolving mid-trip ends the trail as origin unavailable")
 
@@ -790,13 +790,13 @@ do
   local offer=assert(budget.offer(account,w.rules,630,0,false,0))
   assert(offer.recon_open,'the scene has no recon slot')
   local id='trail:'..w.nest.unit_number..':scent'
-  local play={brain='off',difficulty='medium',experience=false}
+  local play={difficulty='medium',experience=false}
   for i,tick in ipairs{630,690,750} do
-    planner.launch(offer,tick,play)
+    planner.launch(offer,tick)
     assert(#tried==i and tried[i]==id,'the trail did not take the reconnaissance place at tick '..tick..': '..table.concat(tried,','))
   end
   account.scent={}
-  planner.launch(offer,810,play)
+  planner.launch(offer,810)
   assert(#tried==4 and tried[4]:find('^scout:'..w.nest.unit_number..':'),
     'without a trail the draft did not send the scout-carried frontier scouting')
   missions.launch=launch

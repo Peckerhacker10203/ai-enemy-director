@@ -46,8 +46,8 @@ local link
 local tick
 local function world(o)
   o=o or {}
-  storage={fed_generation=1,fed_link={roles={operation='ready',tactic='ready',brain='off'},session='s',world='w',
-    seq=0,pending={},outbox={},host_port=10},fed_waves={records={}}}
+  storage={fed_generation=1,fed_link={roles={operation='ready',tactic='ready'},session='s',world='w',
+    seq=0,pending={},host_port=10},fed_waves={records={}}}
   link=storage.fed_link
   base={id=3,anchor={x=0,y=0},surface=1,members={},book={cards=o.cards or {card(60,200,0,3),card(61,0,-200,1)},
     defenses=o.defenses or {gun(1,60,5),gun(2,100,5),gun(3,140,5)},visits={},radars={},alarms={},connections={}}}
@@ -191,23 +191,18 @@ do
 end
 print('PASS the default decides a question past its 300-tick window or without its request')
 
--- A map rule change abandons every pending request and forgets the plan,
--- its sector and its purchases (map_session.rules_changed).
+-- A map rule change abandons every pending request (map_session.rules_changed).
 do
   world()
   link.pending['operation:front']={request='s:1',expires=tick+180,options={}}
   link.pending['tactic:7']={request='s:2',expires=tick+75,options={}}
-  link.plan,link.last_plan,link.plan_sector,link.plan_purchases={id='reserve'},{id='reserve'},'nauvis/0,0',{reserve={}}
-  link.assessments,link.front_changes,link.plan_reference={{}},{},'ref'
   session.rules_changed()
   assert(next(link.pending)==nil,'a request survived the map rule change')
-  assert(link.plan==nil and link.last_plan==nil and link.plan_sector==nil and link.plan_purchases==nil
-    and link.assessments==nil and link.front_changes==nil and link.plan_reference==nil,'the plan survived the map rule change')
   local counts=storage.fed_decision_counts
   equal(counts.operation.cancelled,1,'the operation request counts cancelled')
   equal(counts.tactic.cancelled,1,'the tactic request counts cancelled')
 end
-print('PASS a map rule change abandons the pending requests and the plan')
+print('PASS a map rule change abandons the pending requests')
 
 -- The wave menu (5.2.9), at most four options: go at the default target's
 -- sector (the default), at most one alternative sector, an outpost of the

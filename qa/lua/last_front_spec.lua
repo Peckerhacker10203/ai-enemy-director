@@ -24,7 +24,7 @@ local function play(difficulty,count,economy)
   storage.fed_compatibility=require('compat.rules').describe(script.active_mods,{})
   economy=economy or {}
   economy.start_credits,economy.credit_cap,economy.recruit_max=40,40,30
-  local options={brain='off',difficulty=difficulty,experience=false,economy=economy}
+  local options={difficulty=difficulty,experience=false,economy=economy}
   local rules=budget.rules(options)
   rules.model_missions=true
   local state=budget.new(0,rules)
@@ -63,7 +63,7 @@ local function play(difficulty,count,economy)
       combat.on_damage{entity=n,cause=f.entity('character','character',n.position.x+8,0,f.player),final_damage_amount=5,tick=tick}
     end
     local offer,gate=budget.offer(state,rules,tick,table_size(live),combat.has_alarm(tick),0)
-    local id,size,class=planner.launch(offer,tick,options,gate)
+    local id,size,class=planner.launch(offer,tick,gate)
     if id then
       assert(class=='front' and budget.book(state,id,size,tick,offer),'a party the ledger refuses left')
       if s.operations[id] then

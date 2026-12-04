@@ -248,8 +248,8 @@ local function assault(base,phase,home,more)
 end
 
 storage={
-  enemy_director={enabled=true,recruitment='free-units',surface_scope='nauvis',admin_profiles=false,initialized_tick=0},
-  fed_host_options={['fed-brain-profile']='off',['fed-brain-images']=false,['fed-host-port']=61344,['fed-game-port']=34199},
+  enemy_director={enabled=true,recruitment='free-units',surface_scope='nauvis',admin_profiles=true,initialized_tick=0},
+  fed_host_options={['fed-brain-profile']='default',['fed-brain-images']=true,['fed-host-port']=61344,['fed-game-port']=34199},
   fed_generation=4,fed_sensor_unlocked=true,fed_reference_active=false,
   fed_compatibility={signature='p1-00002021',integrations={},profiles={}},
   fed_director={credits=9,income_tick=TICK-60,grace_until=600,next_wave=0,pressure_count=0,operations=14,spent=90,maturity=100,
@@ -284,10 +284,20 @@ storage={
   fed_brood_observations={fronts={},order={}},fed_turret_fire={active={},claims={},counters={}},
   fed_funnel={raids_launched=6,raids_ended=4,leads_mustered=2,assaults_launched=1,recon_launched=9,
     by_kind={raids_launched={objective=6},leads_mustered={lead=2},recon_launched={trail=8,survey=1}}},
-  fed_decision_counts={operation={requested=3}},fed_recent_decisions={},fed_campaign_orders={},
-  fed_link={world='w1',checkpoint='c9',seq=40,outbox={},pending={['operation:rally']={request=39,expires=TICK+60}},status='connected',
-    profiles={},roles={operation='ready',tactic='ready',brain='off'},session='s1',boot='b1',host_port=61344,game_port=34199,
-    savings={points=9,area='nauvis/0,0'},mobilization={id=3},plan={id='save',expires=TICK+900}}
+  fed_decision_counts={operation={requested=3},plan={requested=2,taken=1}},fed_recent_decisions={},fed_campaign_orders={},
+  -- Mother Brain holds the whole bank for a probe and is asked for her next plan.
+  fed_link={world='w1',checkpoint='c9',seq=40,status='connected',last_reply=TICK-200,last_packet=TICK-30,reset_tick=0,
+    pending={['operation:rally']={request=39,expires=TICK+60},['plan:front']={request=40,expires=TICK+1500,options={reserve=true}}},
+    profiles={'default','local'},roles={operation='ready',tactic='ready',brain='ready'},session='s1',boot='b1',boot_tick=0,
+    host_port=61344,game_port=34199,model_mode='dual',brainStatus='planning',brainDetail='timeout',episode_namespace='s1',
+    outbox={{id='s1:38',checkpoint='s1:38',parent='c9',sector='nauvis/4,0',outcome='success',tick=TICK-900,summary='trail. 1 committed.',
+      mission='scout',order={intent='independent',source='local'}}},
+    savings={points=9,area='nauvis/0,0'},mobilization={id=3},
+    plan={id='test-route',stage='recon',goal=5001,origin=west.unit_number,sector='nauvis/0,0',author='mother-brain',reference='s1:37',
+      generation=4,session='s1',expires=TICK+1500,reserve_floor=9,enforced_until=TICK+1501},
+    last_plan=TICK-60,plan_sector='nauvis/0,0',plan_purchases={['test-route']={area='nauvis/0,0',goal=5001}},
+    assessments={{area='nauvis/0,0',key='x',tick=TICK-60,generation=4,session='s1'}},front_changes={{area='nauvis/0,0',tick=TICK-900}},
+    plan_reference='s1:37'}
 }
 
 local save={f=f,nth=nth,handlers=handlers,fielded=fielded,at=at,group_of=group_of,unit=unit,standing=standing,keep=keep,

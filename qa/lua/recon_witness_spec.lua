@@ -8,7 +8,7 @@ local missions=require('field.missions')
 local intel=require('field.intelligence')
 local bases=require('field.bases')
 local bridge=require('inference.map_session')
-bridge.record=function() end
+bridge.finished=function() end
 intel.eligible=function() return true end
 settings={global={['fed-difficulty']={value='medium'},['fed-experience']={value=false}}}
 local function point(x,y) return {x=x,y=y or 0} end
@@ -23,7 +23,7 @@ local function world(kind,spec)
   w.f.map.get_pollution=function(p) return math.max(0,p.x+50) end
   w.nest=w.f.entity('unit-spawner','biter-spawner',0,0,w.f.enemy)
   combat.on_spawned{spawner=w.nest}
-  w.rules=budget.rules{brain='off',difficulty='hard',experience=false,economy={start_credits=40,credit_cap=40,recruit_max=6}}
+  w.rules=budget.rules{difficulty='hard',experience=false,economy={start_credits=40,credit_cap=40,recruit_max=6}}
   w.rules.model_missions=true
   storage.fed_director=budget.new(0,w.rules)
   storage.fed_brood={research=4,research_tick=0,unlocked={},jobs={},scout_jobs={},stock={},stock_size=0,local_count={},
