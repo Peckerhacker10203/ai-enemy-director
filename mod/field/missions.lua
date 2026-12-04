@@ -280,15 +280,8 @@ local function finish(s,op,tick,outcome,reason)
   elseif reason=='carrier lost' or (reason=='mission deadline' and not at_home(op)) then
     intelligence.record_loss(s,op,tick)
   else funnel.count("recon_failed",1,kind) end
-  -- A probe confirms its goal when it saw it (directives.outcome).
-  local confirmed
-  if kind=='probe' then
-    for _,card in ipairs(op.field_notes.cards) do
-      if card.id==op.spec.contact_id then confirmed=card.id end
-    end
-  end
   bridge.record(op.sector,outcome,tick,string.format('%s. %d committed. %s',op.spec.kind,op.cost,reason):sub(1,384),
-    nil,op.legacy_profile,op.id,op.spec.kind,confirmed)
+    nil,op.legacy_profile,op.id,op.spec.kind)
   if owned(op) then op.group.destroy() end
   release(op,tick)
   s.missions[op.id]=nil

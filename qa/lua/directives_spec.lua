@@ -35,18 +35,18 @@ print('PASS relevant evidence wakes matching strategic fronts exactly once')
 local campaign={session='abc'}
 d.accept(campaign,'test-route',1,20,a,{goal=99},'mother-brain','p1')
 assert(campaign.plan.stage=='recon' and campaign.plan.goal==99)
-d.outcome(campaign,a,'probe','success',24,'other',99)
+d.outcome(campaign,a,'probe','success',24,'other')
 assert(campaign.plan.stage=='recon','another expedition changed a campaign')
-d.outcome(campaign,a,'probe','success',30,'p1',99)
-assert(campaign.plan.stage=='exploit','a returned probe that saw its goal did not advance its campaign')
-d.outcome(campaign,b,'defend','failure',35,'p1',99)
+d.outcome(campaign,b,'defend','failure',25,'p1')
 assert(campaign.plan,'a different front aborted a live campaign')
-d.refresh(campaign,campaign.plan.expires+1,1,false)
-assert(not campaign.plan,'an expired exploitation stayed')
+assert(not d.due(campaign,state,fronts,rules,a,29,1),'a plan is asked for while its probe is out')
+d.outcome(campaign,a,'probe','success',30,'p1')
+assert(not campaign.plan,'the plan outlived its probe')
+assert(d.due(campaign,state,fronts,rules,a,31,1),'the returned probe did not open the next plan question')
 d.accept(campaign,'test-route',1,50,a,{goal=99},'liquid','p2')
-d.outcome(campaign,a,'probe','success',60,'p2',nil)
-assert(not campaign.plan,'a probe that did not see its goal confirmed it')
-print('PASS bounded probe campaigns advance only on matching, returned evidence')
+d.refresh(campaign,campaign.plan.expires+1,1,false)
+assert(not campaign.plan,'an expired plan stayed')
+print('PASS a probe plan ends with its own probe or at its deadline')
 
 storage={fed_director={spent=10}}
 for _,author in ipairs{'mother-brain','liquid','laya'} do
@@ -56,8 +56,6 @@ for _,author in ipairs{'mother-brain','liquid','laya'} do
   assert(campaign.plan.stage=='recon' and (author=='mother-brain')==(campaign.plan.reserve_floor~=nil),
     'reconnaissance paid from recon credits held the main bank')
   assert(not d.due(campaign,state,fronts,rules,a,101,1),'routine planning displaced active conditional recon')
-  d.outcome(campaign,a,'probe','success',125,'conditional',99)
-  assert(campaign.plan.stage=='exploit' and not campaign.plan.reserve_floor,'returned scout failed to release the reserve')
-  d.refresh(campaign,126,1,true)
+  d.refresh(campaign,125,1,true)
   assert(not campaign.plan,'nest emergency failed to interrupt a conditional plan')
 end

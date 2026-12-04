@@ -284,10 +284,16 @@ do
   link.plan={id='verify-supply',stage='recon',goal=7,expires=9000}
   require('campaign.directives').migrate(link)
   assert(link.plan==nil,'the link kept the plan of a supply check')
-  -- A reserve or a test-route plan is no retired plan.
-  link.plan={id='reserve',expires=9000}
+  -- So did the time a plan kept for a raid once its probe was back.
+  link.plan={id='test-route',stage='exploit',goal=7,expires=9000}
   require('campaign.directives').migrate(link)
-  assert(link.plan and link.plan.id=='reserve','migration dropped a reserve plan')
+  assert(link.plan==nil,'the link kept a plan whose probe is back')
+  -- A reserve plan and one whose probe is out are no retired plans.
+  for _,plan in ipairs{{id='reserve',expires=9000},{id='test-route',stage='recon',goal=7,expires=9000}} do
+    link.plan=plan
+    require('campaign.directives').migrate(link)
+    assert(link.plan==plan,'migration dropped a plan that is still offered: '..plan.id)
+  end
 end
 print('PASS 0.20 raids, leads, joint orders, savings and lead counts retire in migration with no stuck credits')
 

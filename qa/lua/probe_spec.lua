@@ -323,8 +323,7 @@ for _,case in ipairs{'back','nothing seen','lost'} do
     assert(link.plan.reserve_floor,'the hold ended before the probe')
     w.walk(op,10605)
   end
-  assert(next(w.s.missions)==nil and not (link.plan and link.plan.reserve_floor),case..': the probe ended and its hold did not')
-  equal(link.plan and link.plan.stage,case=='back' and 'exploit' or nil,case..': the plan after its probe')
+  assert(next(w.s.missions)==nil and not link.plan,case..': the probe ended and its plan with the hold did not')
 end
 print('PASS a Mother Brain plan holds credits for an offered probe until it is back or lost')
 

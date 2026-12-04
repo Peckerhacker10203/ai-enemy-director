@@ -4,31 +4,27 @@ local directives={}
 -- commanded wave (spec 5.2.12), so no plan saves for a raid or focuses one.
 
 -- 0.20 links: savings for a raid, the mobilization roster and a plan that
--- favored, focused or massed an attack or checked a raid's effect retire with
--- the raids.
+-- favored, focused or massed an attack, checked a raid's effect or waited for a
+-- raid after its probe (stage exploit) retire with the raids.
 local RETIRED={'^pressure$','^verify%-supply$','^focus:','^mass:','^save:','^save%-fronts:'}
 function directives.migrate(link)
   if not link then return end
   link.savings,link.mobilization=nil,nil
   local plan=link.plan
   if not plan then return end
-  local retired=plan.focus~=nil
+  local retired=plan.focus~=nil or plan.stage=='exploit'
   for _,pattern in ipairs(RETIRED) do retired=retired or plan.id:match(pattern)~=nil end
   if retired then link.plan=nil end
 end
 
--- Trigger reconsideration only when evidence concerns one of the current origins.
-function directives.outcome(link,area,mission,outcome,tick,reference,goal)
+-- The probe a plan linked ends it, whichever way the probe ends; what it saw is
+-- in the base's book. Trigger reconsideration only when evidence concerns one of
+-- the current origins.
+function directives.outcome(link,area,mission,outcome,tick,reference)
   if not link or not area or not mission then return end
   local plan=link.plan
-  if plan and plan.reference==reference and plan.stage=='recon' and plan.sector==area then
-    if mission=='probe' then
-      if outcome=='success' and goal==plan.goal and tick<=plan.expires then
-        plan.stage='exploit'
-        plan.reserve_floor,plan.enforced_until=nil,nil
-        plan.expires=math.min(plan.expires,tick+1800)
-      else link.plan=nil end
-    end
+  if plan and plan.reference==reference and plan.stage=='recon' and plan.sector==area and mission=='probe' then
+    link.plan=nil
   end
   local defense=mission=='defend'
   local recon=mission=='probe' or mission=='search'

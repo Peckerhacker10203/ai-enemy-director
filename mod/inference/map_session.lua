@@ -546,7 +546,7 @@ function bridge.flush()
   send(packet)
 end
 
-function bridge.record(sector,outcome,tick,summary,front,scope,group,mission,confirmed_goal)
+function bridge.record(sector,outcome,tick,summary,front,scope,group,mission)
   summary=prefix(summary,384)
   local s=storage.fed_link
   local row=assigned(group)
@@ -554,7 +554,7 @@ function bridge.record(sector,outcome,tick,summary,front,scope,group,mission,con
     row.finished,row.outcome,row.mission=tick,outcome,mission
     front=front or row.front
   end
-  directives.outcome(s,sector,mission,outcome,tick,row and row.followed and row.plan,confirmed_goal)
+  directives.outcome(s,sector,mission,outcome,tick,row and row.followed and row.plan)
   trace{event='outcome',tick=tick,sector=sector,outcome=outcome,summary=summary,
     group=group and tostring(group),mission=mission,plan=row and row.plan,order=row and row.order}
   if not s.episode_namespace or #s.outbox>=32 then return end
