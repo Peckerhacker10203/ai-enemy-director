@@ -375,6 +375,22 @@ do
 end
 print('PASS a front booking refused after launch is counted by its class')
 
+-- A base id is never issued twice, also when reference mode began a new registry:
+-- other stores keep the ids.
+do
+  setup()
+  handlers.on_entity_spawned{tick=1,spawner=nest}
+  local bases=require('field.bases')
+  local first=bases.of(storage.fed_combat,nest).id
+  for _,on in ipairs{true,false} do
+    settings.global['fed-reference-mode'].value=on
+    handlers.on_runtime_mod_setting_changed{setting='fed-reference-mode',player_index=1}
+  end
+  handlers.on_entity_spawned{tick=1,spawner=nest}
+  assert(bases.of(storage.fed_combat,nest).id>first,'the id of a base was issued again')
+end
+print('PASS a base id is issued once')
+
 -- Commanded waves through the real event wiring: the wave layer answers a
 -- wave's completion before the party retry, and reference mode (in the
 -- setting event) or peaceful mode (at the next 15-tick slot) dissolves every
@@ -434,6 +450,44 @@ do
   assert(got=='60 true, 120 true, 180 false','the cycle ran at '..got)
 end
 print('PASS the budget pause reaches the clutches through the real wiring')
+
+-- The bank earns the same with the host on, off, or with a base waiting for it
+-- (ruling T37-8), here at a nest in the factory's pollution.
+do
+  local ground=require('field.open_ground')
+  local pollution,leaves=surface.get_pollution,ground.leaves
+  surface.get_pollution,ground.leaves=function() return 100 end,function() return true end
+  local function earned(case)
+    setup()
+    require('campaign.wave_budget').cap=function() return 100000 end
+    local director=storage.fed_director
+    director.credits,director.grace_until=0,100000
+    handlers.on_entity_spawned{tick=0,spawner=nest}
+    step(1)
+    local host=case=='host' and ready(prove(latest('hello')))
+    if case=='waiting' then
+      local base=require('field.bases').of(storage.fed_combat,nest)
+      storage.fed_cycle={bases={[base.id]={waits=0,owed={buyer=1,from={x=0,y=0},last=0,tick=0}}},bought=0,alone=0,ended={},outcomes={}}
+    end
+    for tick=300,18300,300 do
+      if host then
+        deliver(host)
+        host.world=host.worldId
+      end
+      step(tick)
+    end
+    assert((storage.fed_link.roles~=nil)==(case=='host'),'the host is not as the case wants it')
+    return director.credits
+  end
+  local off=earned('off')
+  assert(off>0,'the bank earned nothing without a host')
+  for _,case in ipairs{'host','waiting'} do
+    local got=earned(case)
+    assert(got==off,string.format('%s: the bank earned %d instead of %d',case,got,off))
+  end
+  surface.get_pollution,ground.leaves=pollution,leaves
+end
+print('PASS the bank earns the same with the host on, off and with a base waiting')
 
 -- The pause after a heavy attack (5.2.11) through the real damage event: the
 -- buildings hit by the units of a wave that the Director bought, its support
@@ -504,6 +558,45 @@ do
   waves.dissolve_all('disabled')
 end
 print('PASS hits of bought units in a wave pause the budget, those of native units and nest defenders do not')
+
+-- The front watch looks at the commanded waves and their support groups as at every
+-- other party, 16 waves at a time: each has its turn well within the 1,800 ticks a
+-- contact lasts, also with the 256 waves there may be.
+do
+  local waves,watch=require('campaign.waves'),require('interface.front_watch')
+  local poll,decide,field,look=waves.poll,waves.decide,waves.field,watch.tick
+  setup()
+  waves.poll=function() return 0,0 end
+  waves.decide,waves.field=function() end,function() return {breach=0,follow=0} end
+  local calls={}
+  watch.tick=function(tick,groups,enabled)
+    local seen={}
+    for _,g in ipairs(groups) do seen[#seen+1]=g.unique_id end
+    calls[#calls+1]={tick=tick,seen=seen,enabled=enabled}
+  end
+  local records=waves.state().records
+  for id=1300,1301 do records[id]={id=id,group={unique_id=id}} end
+  records[1300].support={id=1400,group={unique_id=1400}}
+  step(15)
+  assert(table.concat(calls[1].seen,' ')=='1300 1400 1301' and calls[1].enabled,
+    'the front watch saw '..table.concat(calls[1].seen,' '))
+  for id=1001,1254 do records[id]={id=id,group={unique_id=id}} end
+  calls={}
+  step(1800)
+  local last,longest={},0
+  for _,call in ipairs(calls) do
+    assert(#call.seen<=17,#call.seen..' groups of waves in one look')
+    for _,id in ipairs(call.seen) do
+      longest=math.max(longest,call.tick-(last[id] or 15))
+      last[id]=call.tick
+    end
+  end
+  for id in pairs(records) do assert(last[id],'the front watch never saw wave '..id) end
+  assert(last[1400] and longest<=960,'a wave was out of sight for '..longest..' ticks')
+  waves.poll,waves.decide,waves.field,watch.tick=poll,decide,field,look
+  storage.fed_waves=nil
+end
+print('PASS the front watch looks at every commanded wave in turns')
 
 -- A breach reaches the wave layer through the real wiring (5.2.6): the death
 -- event takes player turrets, walls and gates, a turret a wave member kills

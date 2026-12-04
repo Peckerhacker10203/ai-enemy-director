@@ -357,30 +357,36 @@ local function launch(wave,tick,rules)
   leave(wave,tick)
 end
 
+-- The wave goes at its target's goal with what it has: an attack_area there.
+-- Only a wave without a base, or whose base is gone, attacks so: it has no line to
+-- stage on.
+local function attack(wave,target,tick)
+  wave.target,wave.phase,wave.dispatch_slots=target,'dispatched',wave.slots
+  wave.steps,wave.step={{type='attack_area',destination=target.goal,radius=orders.attack_radius,distraction='by_enemy'}},1
+  leave(wave,tick)
+end
+
+-- No corridor leads from the wave's base to its target.
+local function no_corridor(wave,tick)
+  if bases.get(storage.fed_combat,wave.base) then return waves.release(wave,'no_staging') end
+  attack(wave,wave.target,tick)
+end
+
 -- A holding wave goes with its next step: a reserve walks home, a wave the
 -- operation model turned or whose card left its base's book turns first
 -- (cycle.retarget; checked is true when the caller just did that), a wave
--- that waited to merge takes the default plan of a wave that goes (with no
--- corridor left it is released), then it leaves.
+-- that waited to merge takes the default plan of a wave that goes, then it leaves.
 local function go(wave,tick,rules,checked)
   if wave.reserve then return walk_home(wave,tick) end
   if not checked and not on_target(wave,tick) then return end
   if wave.merging then
     local steps=orders.plan_default(storage.fed_combat,wave,tick,true)
-    if not steps then return waves.release(wave,'no_staging') end
+    if not steps then return no_corridor(wave,tick) end
     orders.hold(wave,steps)
   end
   wave.phase='dispatched'
   wave.step=wave.step+1
   launch(wave,tick,rules)
-end
-
--- The wave goes at its target's goal with what it has: an attack_area there.
--- Only a wave without a base, which has no line to stage on, attacks so.
-local function attack(wave,target,tick)
-  wave.target,wave.phase,wave.dispatch_slots=target,'dispatched',wave.slots
-  wave.steps,wave.step={{type='attack_area',destination=target.goal,radius=orders.attack_radius,distraction='by_enemy'}},1
-  leave(wave,tick)
 end
 
 local STAGED={staging=true,holding=true,regrouping=true}
@@ -405,18 +411,21 @@ local function joins(a,b)
   return not b.clutch or serves(b.clutch,a)
 end
 
--- Another wave of the base in one of the phases with a staging point for
--- the same target sector (the lowest unique_id); with near, only one whose staging
--- point lies within that many tiles of the wave's. A called clutch has any sector:
--- it looks for a wave whatever the sector, and a wave meets one near its point. A
--- wave whose group the engine took apart keeps its record until the next check and
--- is none.
+-- The target a wave came for and stages for, also while its plan strikes a
+-- peripheral one.
+local function stages_for(wave) return wave.aim or wave.target end
+
+-- Another wave of the base in one of the phases that stages for the same target
+-- sector (the lowest unique_id); with near, only one whose staging point lies within
+-- that many tiles of the wave's. A called clutch has any sector: it looks for a wave
+-- whatever the sector, and a wave meets one near its point. A wave whose group the
+-- engine took apart keeps its record until the next check and is none.
 local function fellow(wave,phases,near)
   local s=waves.state()
   for _,id in ipairs(ordered.keys(s.records)) do
     local other=s.records[id]
     if other~=wave and other.group.valid and other.base==wave.base and other.staging and phases[other.phase]
-        and other.target and (wave.clutch or near and other.clutch or other.target.sector==wave.target.sector) and joins(wave,other)
+        and other.target and (wave.clutch or near and other.clutch or stages_for(other).sector==stages_for(wave).sector) and joins(wave,other)
         and (not near or (other.staging.x-wave.staging.x)^2+(other.staging.y-wave.staging.y)^2<=near^2) then
       return other
     end
@@ -468,9 +477,6 @@ local function host(base,clutch,units,tick)
     end
   end
 end
-
--- The target a wave stages for, also while its plan strikes a peripheral one.
-local function stages_for(wave) return wave.phase=='holding' and wave.aim or wave.target end
 
 -- A Director clutch and its base's next wave meet whatever their sectors
 -- (5.2.11): the clutch takes the wave's target and walks to its staging point.
@@ -534,9 +540,9 @@ end
 -- gives way to the next candidate. With no standable staging point for any of
 -- three targets the wave is released.
 local function stage(wave,target,tick,rules)
-  wave.target,wave.march,wave.first_casualty,wave.restaged=target,nil,nil,nil
+  wave.target,wave.aim,wave.march,wave.first_casualty,wave.restaged=target,nil,nil,nil,nil
   local other=fellow(wave,STAGED)
-  if other then wave.target,wave.staging=other.target,other.staging
+  if other then wave.target,wave.staging=stages_for(other),other.staging
   else wave.staging=own_staging(wave,target,tick) end
   if not wave.staging then return waves.release(wave,'no_staging') end
   wave.hold_from=wave.adopted
@@ -562,7 +568,7 @@ local function march(wave,result,tick)
   end
   if not result.target then return walk_home(wave,tick) end
   wave.march=nil
-  if wave.base then return stage(wave,result.target,tick,rules_now(tick)) end
+  if bases.get(storage.fed_combat,wave.base) then return stage(wave,result.target,tick,rules_now(tick)) end
   attack(wave,result.target,tick)
 end
 
@@ -603,7 +609,7 @@ end
 -- it is set once the wave's staging point is one it was moved to.
 local function restage(wave,tick)
   local old,struck=wave.staging,wave.target
-  local target=wave.aim or struck
+  local target=stages_for(wave)
   local point=own_staging(wave,target,tick)
   if not point then
     wave.target=struck
@@ -614,15 +620,15 @@ local function restage(wave,tick)
   for _,id in ipairs(ordered.keys(s.records)) do
     local other=s.records[id]
     if other~=wave and other.group.valid and other.base==wave.base and COMING[other.phase]
-        and other.staging.x==old.x and other.staging.y==old.y and other.target.sector==target.sector then
+        and other.staging.x==old.x and other.staging.y==old.y and stages_for(other).sector==target.sector then
       if not kept then decisions.leave(other) end
-      other.target,other.staging,other.restaged=wave.target,point,other.restaged or 0
+      other.target,other.aim,other.staging,other.restaged=wave.target,nil,point,other.restaged or 0
       other.steps,other.step=other.arrival=='reserve' and orders.withdraw(other,point) or orders.walk(other,point,'by_damage'),1
       waves.advance(other,tick)
     end
   end
   if not kept then decisions.leave(wave) end
-  wave.restaged=kept and (wave.restaged or 0)+1 or 0
+  wave.aim,wave.restaged=nil,kept and (wave.restaged or 0)+1 or 0
   wave.staging,wave.phase,wave.arrival=point,'staging','staging'
   wave.steps,wave.step=orders.withdraw(wave,point),1
   waves.advance(wave,tick)
@@ -647,12 +653,12 @@ end
 -- book turns first (R90); it holds on its plan while wave_decisions says so
 -- (its wave and plan questions, else the default: below target size before
 -- the deadline, or while its plan waits to merge), then goes on it; with no
--- corridor left the wave is released.
+-- corridor left the wave is released, or attacks when its base is gone.
 local function at_staging(wave,tick,rules)
   if not on_target(wave,tick) then return end
   wave.aim=wave.target
   local d=decisions.at_staging(storage.fed_combat,wave,tick,base_slots(rules))
-  if not d.staged then return waves.release(wave,'no_staging') end
+  if not d.staged then return no_corridor(wave,tick) end
   if d.hold then return stay(wave,tick,rules,true) end
   go(wave,tick,rules,true)
 end
@@ -714,7 +720,7 @@ local function arrive(wave,tick)
       stays=donor
     end
     recount(stays)
-    stays.reserve=nil
+    stays.reserve,stays.target=nil,stages_for(stays)
   end
   decide_here(stays,tick,rules)
 end
@@ -933,14 +939,18 @@ end
 -- (done), and a switch of the map rules ends it without a verdict.
 local DISSOLVED={small='destroyed',home_unreachable='done'}
 
--- Dissolve in place: the wave's groups are unlinked where they stand.
+-- Dissolve in place: the wave's groups are unlinked where they stand. A called
+-- clutch whose group cannot get home stays the clutch of its base; its units go
+-- there singly.
 function waves.dissolve(wave,reason)
   count(reason)
   chain.finish(waves.state(),wave,'dissolved')
-  cycle.on_outcome(storage.fed_combat,wave,DISSOLVED[reason] or 'dissolved',game.tick)
+  local returning=wave.clutch and reason=='home_unreachable' and roster.units(wave)
+  if not returning then cycle.on_outcome(storage.fed_combat,wave,DISSOLVED[reason] or 'dissolved',game.tick) end
   wave.phase='released'
   remove(wave)
   if wave.group.valid then wave.group.destroy() end
+  if returning then cycle.on_returned(wave,returning,game.tick) end
 end
 
 function waves.release(wave,reason)

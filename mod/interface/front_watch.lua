@@ -114,7 +114,7 @@ function watch.tick(tick,groups,enabled)
     if not next(feed) then s.feeds[force]=nil end
   end
   for id,search in pairs(s.radar_search or {}) do
-    if not enabled or tick-search.seen>120 then s.radar_search[id]=nil end
+    if not enabled or tick-search.seen>ttl then s.radar_search[id]=nil end
   end
   if not enabled then return end
   for _,g in ipairs(groups) do

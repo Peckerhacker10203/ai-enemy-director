@@ -82,7 +82,10 @@ local function local_nest(n)
 end
 
 -- Scout and assault clutches share the stock limits: eight clutches, 96
--- animals with their eggs and 16 per nest. A nest holds one clutch of each
+-- animals with their eggs and 16 per nest.
+local most_clutches,most_stock,most_here=8,96,16
+
+-- A nest holds one clutch of each
 -- kind. The room is the size of the largest clutch the nest could start.
 local function clutch_load(s,nest)
   local clutches,eggs,here=0,0,s.local_count[nest.unit_number] or 0
@@ -97,8 +100,8 @@ end
 
 local function clutch_room(s,jobs,nest)
   local clutches,eggs,here=clutch_load(s,nest)
-  if jobs[nest.unit_number] or clutches>=8 then return 0 end
-  return math.max(0,math.min(96-s.stock_size-eggs,16-here))
+  if jobs[nest.unit_number] or clutches>=most_clutches then return 0 end
+  return math.max(0,math.min(most_stock-s.stock_size-eggs,most_here-here))
 end
 
 -- A scout clutch: two scouts at one recon credit each, hatching after 10 s.
@@ -274,6 +277,14 @@ function brood.free(base_id,clutch)
   return list,rest
 end
 
+-- The fighters that are free at the base's nests are its clutch.
+function brood.enlist(base_id)
+  for _,unit in ipairs((brood.free(base_id,true))) do
+    local record=storage.fed_brood.stock[unit.unit_number]
+    record.clutch,record.inherited=true,nil
+  end
+end
+
 -- Hands a wave the free ones. With any of them the clutch has gone: what it
 -- leaves behind (in a fight, with a party, or of a tier that is not fielded now)
 -- goes with a later clutch or wave.
@@ -437,10 +448,58 @@ function brood.assault_room(nest,nursery)
   local s=storage.fed_brood or unborn
   if not local_nest(nest) or (s.assault_jobs or {})[nest.unit_number] then return 0 end
   local clutches,eggs,here=clutch_load(s,nest)
-  local slots,stock,own=8-clutches-1,96-s.stock_size-eggs-scout_batch,16-here
+  local slots,stock,own=most_clutches-clutches-1,most_stock-s.stock_size-eggs-scout_batch,most_here-here
   if nest==nursery then own=own-scout_batch end
   if slots<1 then return 0 end
   return math.max(0,math.min(stock,own))
+end
+
+-- The ticks the nest takes for an egg of an assault clutch. At runtime
+-- spawn_cooldown.min is the cooldown at evolution 0 and .max at evolution 1
+-- (2.0.77 and 2.1.25 read min=360, max=150 for biter spawners).
+local function hatch_ticks(nest)
+  local cooldown=nest.prototype.spawn_cooldown
+  return cooldown.min+(cooldown.max-cooldown.min)*nest.force.get_evolution_factor(nest.surface)
+end
+
+-- The room of a base's nests for one purchase that hatches within the ticks: the
+-- largest assault clutch each of them could start now, in the given order, and the
+-- most places all of them can have while no fighter of the base is out. Scouts, and
+-- fighters of a tier that is not fielded now, keep their places, and so do, of the
+-- map's limit, the fighters of other bases that are in no group.
+function brood.places(nests,nursery,ticks)
+  local s=storage.fed_brood or unborn
+  local fair=fairness(tech.allowed,game.forces.enemy)
+  local own,kept,left={},{},most_stock-scout_batch
+  for _,n in ipairs(nests) do own[n.unit_number],kept[n.unit_number]=true,0 end
+  for _,record in pairs(s.stock) do
+    local u,origin=record.unit,record.origin
+    local branch=u.valid and units.branch(u.name)
+    local stays=u.valid and (units.is_scout(u.name) or (branch and not fair(branch)))
+    if stays and own[origin] then kept[origin]=kept[origin]+1 end
+    if stays or (u.valid and not own[origin] and not u.commandable.parent_group) then left=left-1 end
+  end
+  local slots,stock=most_clutches-1,most_stock-scout_batch-s.stock_size
+  for id,j in pairs(s.scout_jobs) do
+    if own[id] then kept[id]=kept[id]+j.remaining end
+    slots,stock,left=slots-1,stock-j.remaining,left-j.remaining
+  end
+  for id,j in pairs(s.assault_jobs or {}) do
+    slots,stock=slots-1,stock-j.remaining
+    if not own[id] then left=left-j.remaining end
+  end
+  local room,most={},0
+  for i,n in ipairs(nests) do
+    local hatching=math.floor(ticks/hatch_ticks(n))
+    local now=slots>0 and math.max(0,math.min(brood.assault_room(n,nursery),hatching,stock)) or 0
+    if now>0 then slots,stock=slots-1,stock-now end
+    room[i]=now
+    if i<most_clutches then
+      local here=most_here-kept[n.unit_number]-(n==nursery and scout_batch or 0)
+      most=most+math.max(0,math.min(here,hatching))
+    end
+  end
+  return room,math.min(most,math.max(0,left))
 end
 
 -- Eggs queued in the clutches of one assault.
@@ -460,11 +519,7 @@ function brood.start_assault(nest,count,tick,rules,id,nursery,by,mix)
   local s=state(tick)
   s.assault_jobs=s.assault_jobs or {}
   local director=storage.fed_director
-  local cooldown=nest.prototype.spawn_cooldown
-  local evolution=nest.force.get_evolution_factor(nest.surface)
-  -- At runtime spawn_cooldown.min is the cooldown at evolution 0 and .max at
-  -- evolution 1 (2.0.77 and 2.1.25 read min=360, max=150 for biter spawners).
-  local each=cooldown.min+(cooldown.max-cooldown.min)*evolution
+  local each=hatch_ticks(nest)
   count=math.min(count,brood.assault_room(nest,nursery),math.floor((by-tick)/each))
   if count<1 or not director then return 0 end
   mix=mix or spawn_mix(nest)
@@ -500,7 +555,8 @@ end
 -- home in time leaves the stock as a plain, harmless unit, so the minimum
 -- stock hatches a replacement.
 local function bring_home(s,tick)
-  for id,record in pairs(s.stock) do
+  for _,id in ipairs(ordered.keys(s.stock)) do
+    local record=s.stock[id]
     local u,homing=record.unit,record.homing
     if homing and u.valid then
       local d=distance2(u.position,homing.tile)
@@ -558,7 +614,8 @@ local function rehome(s,id,record,tick)
 end
 
 local function prune(s,kept,tick)
-  for id,record in pairs(s.stock) do
+  for _,id in ipairs(ordered.keys(s.stock)) do
+    local record=s.stock[id]
     local u=record.unit
     local branch=u.valid and units.branch(u.name)
     if branch and u.force==game.forces.enemy and not kept(branch) then

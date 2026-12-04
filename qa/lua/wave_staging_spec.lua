@@ -238,6 +238,20 @@ do
 end
 print('PASS every walk is cut into legs of at most 3,000 ticks')
 
+-- A unit of another mod that cannot move makes its group's walk one leg.
+do
+  reset()
+  book({card(32,900,0)})
+  local g=vanilla(5,0,3)
+  local u=g.members[2]
+  u.prototype=setmetatable({speed=0},{__index=u.prototype})
+  debug.sethook(function() error('the walk of a group that cannot move is cut without end') end,'',1e7)
+  local wave=gathered(g,0)
+  debug.sethook()
+  assert(wave.phase=='staging' and #wave.steps==1)
+end
+print('PASS a group that cannot move gets one leg')
+
 -- Two waves of one base for the same sector: the smaller merges into the
 -- larger at the staging point by unit number; the donor is unlinked, never
 -- killed; the merged wave keeps the earlier deadline. The merged wave at
@@ -800,6 +814,56 @@ do
   water=function() return false end
 end
 print('PASS an island goal releases the wave, never onto water')
+
+-- A wave whose base fell has no line to stage on and attacks what it came for with
+-- what it has: as it arrives at its staging point, as it finds its target on a trail
+-- march, and at its deadline when its plan waits to merge.
+for _,case in ipairs{'staging','march','merging'} do
+  reset()
+  book(case=='march' and {} or {card(37,200,0)})
+  local trail=require('campaign.wave_trail')
+  local begin,step=trail.begin,trail.step
+  trail.begin=function(_,wave) wave.march={} return {position={x=30,y=0}} end
+  trail.step=function() return {target={kind='trail',card=card(37,200,0),sector=contacts.sector{x=200,y=0},goal={x=200,y=0}}} end
+  local g=vanilla(5,0,case=='merging' and 5 or 30)
+  local wave=gathered(g,0)
+  local function falls()
+    bases.remove(s,home.unit_number)
+    home.valid=false
+  end
+  if case~='merging' then falls() end
+  arrive(g,900)
+  if case=='merging' then
+    -- It has learned of a turret since it planned.
+    wave.merging,wave.planned=true,nil
+    falls()
+    waves.decide(wave.hold_deadline,rules())
+  end
+  local c=g.command
+  assert(wave.phase=='dispatched' and wave.target.card.id==37 and c.type==defines.command.attack_area and c.destination.x==200
+    and c.distraction==defines.distraction.by_enemy,case..': the wave of a fallen base does not attack')
+  trail.begin,trail.step=begin,step
+  -- Razed, it has no home to walk to.
+  arrive(g,5000)
+  assert(not g.valid and waves.state().released.home_unreachable,case)
+  home.valid=true
+  bases.migrate(s)
+  base=bases.of(s,home)
+end
+-- While its base stands it walks home when no corridor is left.
+do
+  reset()
+  book({card(37,200,0)})
+  local decisions=require('campaign.wave_decisions')
+  local at_staging,released=decisions.at_staging,waves.state().released.no_staging or 0
+  decisions.at_staging=function() return {} end
+  local g=vanilla(5,0,30)
+  local wave=gathered(g,0)
+  arrive(g,900)
+  assert(wave.phase=='home' and waves.state().released.no_staging==released+1,'a wave without a corridor attacks while its base stands')
+  decisions.at_staging=at_staging
+end
+print('PASS a wave whose base fell attacks its target')
 
 -- Difficulty lowered while holding (Review Focus 1): Hard to Easy at tick
 -- 2,000 for a wave adopted at 0: the new deadline 1,800 has passed, so the

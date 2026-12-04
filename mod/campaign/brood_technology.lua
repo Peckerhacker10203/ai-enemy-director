@@ -29,9 +29,8 @@ local function counter_reach(force,refresh)
     return old.result
   end
   local reach={}
-  for _,name in ipairs(units.names()) do
-    local branch,row=units.branch(name),units.row(name)
-    if branch then reach[name]={key=branch,distance=row.range,melee=row.chassis=="biter"} end
+  for _,unit in ipairs(units.fighting()) do
+    reach[unit.name]={key=unit.key,distance=unit.row.range,melee=unit.row.chassis=="biter"}
   end
   for _,worm in ipairs(units.fortifications) do
     local e=prototypes.entity[worm.name]
@@ -62,9 +61,8 @@ local function fielded(enemy,refresh,evolution)
   local stages={}
   for _,worm in ipairs(units.fortifications) do stages[worm.name]=true end
   local nightmare=settings.global["fed-difficulty"].value=="nightmare"
-  for _,name in ipairs(units.names()) do
-    local branch,row=units.branch(name),units.row(name)
-    if branch then stages[branch]=evolution>=row.evolution and (nightmare or not row.nightmare) end
+  for _,unit in ipairs(units.fighting()) do
+    stages[unit.key]=evolution>=unit.row.evolution and (nightmare or not unit.row.nightmare)
   end
   local checked,has_players,hostile={},false,false
   local function consider(force)

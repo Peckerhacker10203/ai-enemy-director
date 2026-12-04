@@ -14,7 +14,7 @@ settings={global={['fed-experience']={value=true}}}
 table_size=function(t) local n=0 for _ in pairs(t) do n=n+1 end return n end
 prototypes=dofile('qa/lua/roles_fixture.lua').install(prototypes)
 local allowed={}
-for _,role in ipairs{'tank','runner','swarm','artillery','mirror','ceramic'} do allowed[role..'-1']=true end
+for _,role in ipairs{'tank','runner','swarm','artillery','spitter','mirror','ceramic'} do allowed[role..'-1']=true end
 package.loaded['campaign.brood_technology']={allowed=function() return allowed end}
 f.enemy.get_evolution_factor=function() return 0 end
 -- The outpost flag (wave_targets) is stubbed: a card the case names is an

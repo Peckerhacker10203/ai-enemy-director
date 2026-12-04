@@ -2,6 +2,7 @@ local bridge=require('inference.map_session')
 local contacts=require('field.contact_map')
 local weapons=require('compat.weapons')
 local roster=require('campaign.wave_roster')
+local ordered=require('field.ordered')
 local reaction={}
 
 local max_incidents,max_witnesses,max_guns=16,8,4
@@ -215,7 +216,8 @@ function reaction.update(tick,rules)
   local s=storage.fed_turret_fire
   if not s then return end
   local link=storage.fed_link
-  for key,row in pairs(s.active) do
+  for _,key in ipairs(ordered.keys(s.active)) do
+    local row=s.active[key]
     if row.until_tick then
       if tick>=row.until_tick then forget(s,key,row) end
     elseif not row.gun.valid or row.gun.surface.peaceful_mode or row.gun.surface.no_enemies_mode or

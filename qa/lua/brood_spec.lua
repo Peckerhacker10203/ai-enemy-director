@@ -123,3 +123,27 @@ assert(brood.status(nil,nil,16000).samples==3 and trials.record(3,sector,"flood"
 settings.global["fed-experience"].value=true
 assert(brood.status(nil,nil,16000).samples==4)
 assert(brood.status(nil,nil,999999).fronts==0,"expired outcomes are still evidence")
+
+-- The order of pairs is no contract: animals get their orders by unit number, scouts
+-- whose walk home failed as well as fighters whose group ended.
+do
+  local ascending=pairs
+  dofile("qa/lua/descending_pairs.lua")
+  reset()
+  step(20000)
+  local stock,ordered=storage.fed_brood,{}
+  for id=306,301,-1 do
+    local scout=id>303
+    local u={valid=true,unit_number=id,name=scout and "fed-scout-biter-1" or "big-biter",position={x=scout and 60 or 5,y=0},
+      force=enemy,surface=surface}
+    u.commandable={set_command=function(c) u.commandable.command=c ordered[#ordered+1]=id end}
+    stock.stock[id]={unit=u,origin=nest.unit_number,home=nest,
+      homing=scout and {tile={x=0,y=0},since=20000,reissues=0,failed_at=20000} or nil}
+    stock.stock_size=stock.stock_size+1
+    stock.local_count[nest.unit_number]=(stock.local_count[nest.unit_number] or 0)+1
+  end
+  defines.command.go_to_location,defines.distraction.none=2,0
+  step(20060)
+  pairs=ascending
+  assert(table.concat(ordered," ")=="301 302 303 304 305 306","the brood gave its orders to "..table.concat(ordered," "))
+end

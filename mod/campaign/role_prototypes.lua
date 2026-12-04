@@ -207,8 +207,12 @@ local function description(role,tier,row)
   return text
 end
 
+-- A copy of the anchor's corpse, of the first where it names several; nil without
+-- one.
 local function corpse(raw,anchor,unit,role,row,factor)
-  local copy=table.deepcopy(assert(raw.corpse[anchor.corpse],"no corpse "..tostring(anchor.corpse)))
+  local name=type(anchor.corpse)=="table" and anchor.corpse[1] or anchor.corpse
+  if not raw.corpse[name] then return end
+  local copy=table.deepcopy(raw.corpse[name])
   copy.name=unit.name.."-corpse"
   copy.localised_name={"entity-name.fed-role-corpse",unit.localised_name}
   paint(copy.animation,row)
@@ -258,7 +262,7 @@ local function build(raw,role,tier,index)
   if unit.sticker_box then unit.sticker_box=box(unit.sticker_box,factor) end
   tint_icons(unit,role)
   local body=corpse(raw,anchor,unit,role,row,factor)
-  unit.corpse=body.name
+  unit.corpse=body and body.name
   return unit,body
 end
 

@@ -70,6 +70,11 @@ surface.find_entities_filtered=function(q)
 end
 for tick=60,1800,60 do watch.tick(tick,{group},true) end
 assert(#watch.echoes(force,1800)==1,'powered radar hidden behind 64 offline candidates')
+-- The search goes on where it was when the group is looked at in turns with others,
+-- 256 waves in shares of 16.
+storage={}
+for tick=960,9600,960 do watch.tick(tick,{group},true) end
+assert(#watch.echoes(force,9600)==1,'a group looked at in turns never finds the powered radar')
 
 local exported
 remote={call=function() return {

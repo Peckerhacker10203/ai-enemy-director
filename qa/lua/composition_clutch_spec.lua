@@ -168,21 +168,29 @@ do
 end
 print("PASS tier 5 on Nightmare from 0.95, tier 4 on Hard")
 
--- The normal spitter's vanilla tiers need only their evolution unlock; a
--- role with no fielded tier drops out and the others keep their shares; a
--- preset none of whose roles can be fielded, and the nests' mix, hatch the
--- nests' own spawn.
+-- The normal spitter's vanilla tiers need their evolution unlock and the gun
+-- turret, as every role-tier of a clutch does; a role with no fielded tier drops
+-- out and the others keep their shares; a preset none of whose roles can be
+-- fielded, and the nests' mix, hatch the nests' own spawn.
 do
   reset{evolution=0.3,force=guns}
   equal(mix_of("shore"),"fed-artillery-spitter-1=50,medium-spitter=50","shore at 0.3")
   reset{evolution=0.3,force=unarmed}
-  equal(mix_of("siege-line"),"medium-spitter=25","no role unit is fair: the siege line keeps its spitters")
-  equal(mix_of("flood"),"none","no flood role can be fielded")
+  for _,preset in ipairs{"shore","siege-line","flood"} do
+    equal(mix_of(preset),"none",preset..": a role is fielded against a force without a turret")
+  end
   equal(mix_of("nests"),"none","the nests' mix")
   equal(mix_of("unknown"),"none","an unknown preset")
-  -- The clutch of a lone role is that role alone.
+  -- The clutch of a lone role is that role alone: here only the medium spitter has a
+  -- counter.
+  reset{evolution=0.3,force=guns}
+  local counters=graph.counters
+  graph.counters={}
+  for key,c in pairs(counters) do if c.target=="medium-spitter" then graph.counters[key]=c end end
+  equal(mix_of("siege-line"),"medium-spitter=25","the siege line of a lone role")
   local _,_,list=brood.start_assault(spawner(),5,0,rules,7,nil,100000,composition.clutch("siege-line"))
   equal(counts(list)["medium-spitter"],5,"five medium spitters")
+  graph.counters=counters
   -- Without a mix the nest hatches its own spawn.
   _,_,list=brood.start_assault(spawner(),3,0,rules,8,nil,100000)
   equal(counts(list)["small-biter"],3,"the nest's own spawn")

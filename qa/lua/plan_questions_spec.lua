@@ -735,6 +735,69 @@ do
 end
 print('PASS a merge closes the open plan question and asks the merged wave')
 
+-- A wave that holds for a peripheral strike stands at the staging point of the
+-- target it came for, and so does the reserve that fell back from that strike. The
+-- next wave of its base for that target walks there and merges with it (5.2.4), and
+-- the two plan for that target again.
+for _,case in ipairs{'holds','comes back'} do
+  reset()
+  book({card(50,200,0,3),card(70,0,300,1,'radar')},{turret(30,'heavy-turret',190,0)})
+  base.book.deaths[contacts.sector{x=0,y=300}]={count=20,tick=0,by_type={}}
+  local ga=vanilla(5,0,5)
+  local a=gathered(ga,0)
+  arrive(ga,300)
+  assert(a.phase=='holding' and a.plan=='peripheral' and a.target.card.id==70,case..': the wave does not hold for a peripheral strike')
+  if case=='comes back' then
+    decide(a.hold_deadline)
+    assert(a.phase=='dispatched')
+    require('campaign.wave_orders').regroup(a)
+    waves.advance(a,3700)
+  end
+  local gb=vanilla(5,0,6)
+  local tick=case=='comes back' and 3800 or 1000
+  local b=gathered(gb,tick)
+  assert(b.staging.x==a.staging.x and b.staging.y==a.staging.y,case..': the second wave stages elsewhere')
+  if case=='comes back' then
+    assert(a.phase=='regrouping' and b.target.card.id==50)
+    arrive(ga,tick+100)
+    assert(a.phase=='holding' and a.reserve)
+  end
+  arrive(gb,tick+400)
+  assert(a.phase=='merged' and b.phase=='holding' and b.slots==11 and not b.reserve,case..': the waves did not merge')
+  assert(b.aim.card.id==50,case..': the merged wave does not plan for the target they came for')
+end
+-- The reserve meets the wave that stands there already, the larger of the two or the
+-- smaller; and it comes along when that wave moves to another staging point.
+for _,case in ipairs{'larger','smaller','moves'} do
+  reset()
+  book({card(50,200,0,3),card(70,0,300,1,'radar')},{turret(30,'heavy-turret',190,0)})
+  base.book.deaths[contacts.sector{x=0,y=300}]={count=20,tick=0,by_type={}}
+  local ga,gb=vanilla(5,0,5),vanilla(5,0,case=='larger' and 3 or 6)
+  local a=gathered(ga,0)
+  arrive(ga,300)
+  decide(a.hold_deadline)
+  assert(a.phase=='dispatched' and a.target.card.id==70)
+  require('campaign.wave_orders').regroup(a)
+  waves.advance(a,3700)
+  local b=gathered(gb,3800)
+  arrive(gb,4100)
+  assert(b.phase=='holding' and a.phase=='regrouping')
+  if case=='moves' then
+    local old=b.staging
+    base.book.defenses[2]=turret(31,'heavy-turret',old.x+10,0)
+    decide(4200)
+    assert(b.phase=='staging' and b.staging.x~=old.x and a.staging==b.staging and a.phase=='regrouping'
+      and a.target.card.id==50 and not a.aim and not b.aim,'the reserve did not come along to the new staging point')
+  else
+    move(ga,ga.command.destination)
+    finish(ga,4200)
+    local host,donor=a,b
+    if case=='smaller' then host,donor=b,a end
+    assert(donor.phase=='merged' and host.phase=='holding' and host.aim.card.id==50,case..': the reserve did not merge for the target it came for')
+  end
+end
+print('PASS waves merge by the target they came for, also while one holds for a peripheral strike')
+
 -- A wave below its target size holds on the plan it was answered, and the
 -- hold deadline bounds the wait for a reply: none is asked at or after it.
 do

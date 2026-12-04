@@ -30,6 +30,14 @@ raw["electric-turret"]={["laser-turret"]={name="laser-turret",energy_source={typ
   attack_parameters={range=24,ammo_type={action=hit("laser")}}}}
 raw["fluid-turret"]={["flamethrower-turret"]={name="flamethrower-turret",
   attack_parameters={range=30,min_range=6,fluids={{type="crude-oil"}},ammo_type={action=hit("fire")}}}}
+-- Recipes name their categories as a list on 2.1: the laser turret is made in a
+-- machine or by hand, the flamethrower turret in a machine only, which needs its own
+-- recipe.
+raw["assembling-machine"]={["press"]={name="press",energy_source={type="void"},crafting_categories={"pressing"}}}
+raw.item.press={type="item",name="press",stack_size=50,place_result="press"}
+raw.recipe.press={type="recipe",name="press",ingredients={},results={{type="item",name="press",amount=1}}}
+raw.recipe["laser-turret"].categories={"pressing","crafting"}
+raw.recipe["flamethrower-turret"].categories={"pressing"}
 -- A worm, and a launcher whose rounds may only target worms.
 raw.turret={["small-worm-turret"]={name="small-worm-turret",attack_parameters={range=20}}}
 raw.item["worm-launcher"]={type="item",name="worm-launcher",stack_size=50,place_result="worm-launcher"}
@@ -44,16 +52,17 @@ dofile("mod/data-final-fixes.lua")
 local graph=raw["mod-data"]["fed-nauvis-counter-supply"].data
 local roles=raw["mod-data"]["fed-roles"].data
 
--- The graph holds counters for every fighting role unit and nothing else.
+-- The graph holds counters for every fighting role unit, for the normal spitter's
+-- vanilla tiers and nothing else.
 local countered={}
 for _,c in pairs(graph.counters) do countered[c.target]=true end
 local fighting=0
 for name,row in pairs(roles.units) do
-  local own=name:sub(1,4)=="fed-"
-  equal(countered[name]==true,own and row.role~="scout",name.." has a counter in the supply graph")
-  if own and row.role~="scout" then fighting=fighting+1 end
+  local fights=row.role~="scout" and row.role~="biter"
+  equal(countered[name]==true,fights,name.." has a counter in the supply graph")
+  if fights then fighting=fighting+1 end
 end
-equal(fighting,31,"fighting role units: 6 roles x 5 tiers and fed-spitter-5")
+equal(fighting,35,"fighting role units: 7 roles x 5 tiers")
 for _,old in ipairs{"fed-reserve-spitter","fed-runner-biter","fed-armored-biter","fed-siege-spitter","fed-siege-ii-spitter"} do
   assert(not countered[old],old.." is a retired unit")
 end
@@ -119,6 +128,13 @@ local list=units.names()
 assert(rawequal(units.names(),list),"every caller shares one role list")
 equal(#list,36,"role units: 31 fighting units and 5 scouts")
 for i=2,#list do assert(list[i-1]<list[i],"the role list is sorted: "..list[i-1].." before "..list[i]) end
+-- So is the list of the role-tiers that need a counter.
+local fighting_list=units.fighting()
+assert(rawequal(units.fighting(),fighting_list),"every caller shares one list of fighting role-tiers")
+equal(#fighting_list,35,"role-tiers that need a counter")
+for i=2,#fighting_list do
+  assert(fighting_list[i-1].name<fighting_list[i].name,"the fighting role-tiers are sorted: "..fighting_list[i].name)
+end
 equal(reads,1,"fed-roles reads in one prototype set")
 prototypes={entity=prototypes.entity,mod_data=prototypes.mod_data}
 assert(not rawequal(units.names(),list),"a new prototype set builds a new role list")
@@ -133,6 +149,7 @@ for tier=2,4 do assert(not a["artillery-"..tier],"a gun turret cannot counter ar
 for _,role in ipairs{"tank","runner","swarm","mirror","ceramic"} do
   for tier=1,4 do assert(a[role.."-"..tier],"the gun turret counters "..role.." tier "..tier) end
 end
+for tier=1,4 do assert(a["spitter-"..tier],"the gun turret counters the normal spitter of tier "..tier) end
 for _,branch in ipairs{"tank-5","artillery-5","spitter-5"} do assert(not a[branch],branch.." is not fielded on Hard") end
 
 -- Lasers (24) outrange artillery tiers 2-4.
@@ -141,16 +158,20 @@ a=allowed()
 for tier=1,4 do assert(a["artillery-"..tier],"lasers counter artillery tier "..tier) end
 player.recipes["laser-turret"]=nil
 
--- A flamethrower (30, minimum range 6) does as well; artillery stands beyond 6.
+-- A flamethrower (30, minimum range 6) does as well; artillery stands beyond 6. The
+-- force needs the machine that makes it.
 player.recipes["flamethrower-turret"],player.recipes["crude-oil"]={enabled=true},{enabled=true}
 a=allowed()
+for tier=2,4 do assert(not a["artillery-"..tier],"a flamethrower turret that no machine makes counters artillery tier "..tier) end
+player.recipes.press={enabled=true}
+a=allowed()
 for tier=2,4 do assert(a["artillery-"..tier],"a flamethrower counters artillery tier "..tier) end
-player.recipes["flamethrower-turret"],player.recipes["crude-oil"]=nil,nil
+player.recipes["flamethrower-turret"],player.recipes["crude-oil"],player.recipes.press=nil,nil,nil
 
 -- Melee closes in, so a turret's minimum range never shields a biter; a
 -- ranged unit must stand at or beyond it. Flamethrowers alone, made to start
 -- at 21: every melee tier-1 role is countered, artillery only at tier 4 (22).
-local flamers=human(1,"flamethrower-turret","crude-oil")
+local flamers=human(1,"flamethrower-turret","crude-oil","press")
 game.players={{force=flamers}}
 local minimum={}
 for key,c in pairs(graph.counters) do
@@ -167,7 +188,7 @@ game.players={{force=player}}
 local unarmed=human(1)
 game.players={{force=unarmed}}
 a=allowed()
-for _,branch in ipairs{"tank-1","swarm-1","artillery-1","runner-3"} do assert(not a[branch],branch.." without a counter") end
+for _,branch in ipairs{"tank-1","swarm-1","artillery-1","runner-3","spitter-1","spitter-4"} do assert(not a[branch],branch.." without a counter") end
 assert(not a["small-worm-turret"],"nor a worm")
 
 -- A defender that can hurt only worms gets worms but no role units.
@@ -189,7 +210,7 @@ assert(a["artillery-2"] and a["artillery-4"],"a single armed force fields artill
 -- Tiers unlock by evolution: 0.00, 0.20, 0.50, 0.90.
 evolution=0.1
 a=allowed()
-assert(a["tank-1"] and not a["tank-2"] and not a["artillery-2"],"tier 2 waits for evolution 0.2")
+assert(a["tank-1"] and not a["tank-2"] and not a["artillery-2"] and a["spitter-1"] and not a["spitter-2"],"tier 2 waits for evolution 0.2")
 evolution=0.5
 a=allowed()
 assert(a["tank-3"] and not a["tank-4"],"tier 3 from 0.5, tier 4 from 0.9")

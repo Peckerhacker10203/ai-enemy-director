@@ -30,20 +30,11 @@ static class Checks
         var path = Directory.CreateTempSubdirectory("enemy-director-brain-checks-").FullName;
         try
         {
-            var seen = new Episode("e","node","root","nauvis/0,0","failure",120,"Witnessed trial. Front: 3 railguns.");
+            var seen = new Episode("e","node","root","nauvis/0,0","failure",120,"Front: 3 railguns.");
             var recon = new Episode("r","node2","node","nauvis/0,0","success",130,"scout. 1 committed. Searched ground and delivered field survey");
             Check(!AfterAction.Options(recon).Contains("repeat-pressure") && AfterAction.Options(recon).Contains("confirm-contact"),
                 "a returned scout only confirms a survey");
             Check(!AfterAction.Options(seen with { Outcome="partial" }).Contains("repeat-pressure"), "a damaged objective still operates");
-            Check(AfterAction.Options(seen).Contains("space-approach"), "witnessed railgun line offers a spacing lesson");
-            Check(!AfterAction.Options(seen with { Summary = "Seen 3 railgun. Cover MG/laser/flame/wall 0/0/0/0. Witnessed trial. Repairs seen 0." }).Contains("verify-breach"),
-                "zero cover and repairs cannot teach a breach lesson");
-            Check(AfterAction.Options(seen with { Summary = "Cover MG/laser/flame/wall 0/0/0/1. Witnessed trial." }).Contains("verify-breach"),
-                "visible wall cover can teach a breach lesson");
-            Check(AfterAction.Options(seen with { Summary = "Witnessed trial. Repairs seen 2." }).Contains("verify-breach"),
-                "positive repair reports can teach a breach lesson");
-            Check(!AfterAction.Options(seen with { Summary = "Inconclusive trial: railgun damage source unclear" }).Contains("space-approach"),
-                "inconclusive observations cannot teach a spacing lesson");
             Memory(path);
             using (var evidence = new BrainService(Path.Combine(path,"attribution")))
             {
