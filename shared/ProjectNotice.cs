@@ -19,13 +19,17 @@ internal static class ProjectNotice
         return buffer.ToArray();
     }
 
-    private static string Receipt(string data) => Path.Combine(data, "acknowledged-host-notice.sha256");
+    // One line for each acknowledged notice. Every host looks for its own, and the player can return to an earlier one.
+    // The hosts up to 0.20.21 look in acknowledged-host-notice.sha256, so that file stays as it is.
+    private static string Receipt(string data) => Path.Combine(data, "acknowledged-host-notices.txt");
 
-    internal static bool Acknowledged(string data)
+    private static string[] Fingerprints(string data)
     {
         var file = new FileInfo(Receipt(data));
-        return file.Exists && file.Length == fingerprint.Length && File.ReadAllText(file.FullName) == fingerprint;
+        return file.Exists && file.Length <= 64 * 1024 ? File.ReadAllLines(file.FullName) : [];
     }
+
+    internal static bool Acknowledged(string data) => Fingerprints(data).Contains(fingerprint);
 
     internal static void Acknowledge(string data)
     {
@@ -35,7 +39,7 @@ internal static class ProjectNotice
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            File.WriteAllText(temporary, fingerprint);
+            File.WriteAllLines(temporary, [.. Fingerprints(data), fingerprint]);
             File.Move(temporary, path, true);
         }
         finally { File.Delete(temporary); }

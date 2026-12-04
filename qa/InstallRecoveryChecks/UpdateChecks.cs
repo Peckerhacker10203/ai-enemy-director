@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using EnemyDirector.Setup;
+using EnemyDirector.Shared;
 
 // Updates of whole installations: from two models and from Laya alone, what goes afterwards, a broken download and a
 // full disk.
@@ -122,6 +123,7 @@ static class UpdateChecks
 
     public static async Task RunAsync(string temp)
     {
+        Notices(temp);
         await FromTwoModels(temp);
         await FromLayaAlone(temp);
         try { await Leftovers(temp); }
@@ -130,6 +132,24 @@ static class UpdateChecks
         await BrokenDownload(temp);
         await MissingCppRuntime(temp);
         await FullDisk(temp);
+    }
+
+    // A host starts only when its own notice was acknowledged, so a new notice must not take back the one of the host
+    // the player can return to. The hosts up to 0.20.21 read acknowledged-host-notice.sha256.
+    static void Notices(string temp)
+    {
+        string data=Directory.CreateDirectory(Path.Combine(temp,"notices")).FullName;
+        string before=Path.Combine(data,"acknowledged-host-notice.sha256"), receipt=Path.Combine(data,"acknowledged-host-notices.txt");
+        string older=new('a',64);
+        File.WriteAllText(before,older);
+        Check(!ProjectNotice.Acknowledged(data),"a new notice is shown once");
+        ProjectNotice.Acknowledge(data);
+        Check(ProjectNotice.Acknowledged(data) && File.ReadAllText(before)==older,"the host before this one can still start");
+        string[] current=File.ReadAllLines(receipt);
+        File.WriteAllLines(receipt,[older]);
+        Check(!ProjectNotice.Acknowledged(data),"the notice of another host is not this one");
+        ProjectNotice.Acknowledge(data); ProjectNotice.Acknowledge(data);
+        Check(File.ReadAllLines(receipt).SequenceEqual([older,..current]),"a later notice keeps the earlier one");
     }
 
     static async Task FromTwoModels(string temp)
