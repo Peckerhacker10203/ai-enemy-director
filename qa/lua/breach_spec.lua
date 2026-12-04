@@ -576,6 +576,43 @@ do
 end
 print('PASS a called wave goes through the hole and not past it')
 
+-- A wave that was sent and stands before an open hole, of its own making or one its base
+-- knows, goes on through that: a call to a hole farther off does not reach it. One closer by
+-- does, and so does any while its hole is closed, a trap or out of its sight, and while it
+-- has not left yet.
+do
+  local function called(o)
+    reset()
+    local w=wave_at(0,0,5,base.id,{tick=2000})
+    local other,og=wave_at(8,o.y or 92,5,not o.baseless and base.id or nil,{phase=o.phase,staging=o.phase and {x=8,y=92},
+      target={kind='sector',sector='nauvis/1,2',goal={x=60,y=92}},
+      tick=2000})
+    if o.phase=='breach' then other.sent,other.breach,other.steps[1].strike=true,{point={x=10,y=90},from={x=0,y=90},done={},near={},pushed=true},true end
+    local hole={position={x=10,y=90},tick=1900,type='ammo-turret',near={}}
+    if o.known then base.book.breaches={hole} else notes.of(other).breaches={hole} end
+    if o.setup then o.setup(other,hole) end
+    kill(turret(10,o.at or 0),2000,w.group.members[1])
+    waves.field(2040,rules())
+    assert(w.phase=='breach','the witness took no move')
+    return other.redirected==2040
+  end
+  assert(not called{},'a wave was called away from the hole it opened')
+  assert(not called{baseless=true},'a wave without a base was called away from its hole')
+  assert(not called{known=true},'a wave was called away from a hole its base knows')
+  assert(not called{phase='breach'},'a wave at its breach was called to another')
+  assert(called{at=70},'a hole beside its own does not reach the wave')
+  assert(called{y=116},'a wave 26 tiles from its hole is not called')
+  assert(called{phase='holding'},'a wave that holds near a hole is not called')
+  assert(called{known=true,setup=function() base.book.defenses={{id=999,name='gun-turret',type='ammo-turret',position={x=10,y=91},reach=18,seen=1950}} end},
+    'a closed hole keeps the wave')
+  assert(called{known=true,setup=function(other) notes.of(other).closed={['10,90']=1950} end},'a hole it saw closed keeps the wave')
+  for _,known in ipairs{true,false} do
+    assert(called{known=known,setup=function() base.book.traps={{position={x=10,y=90},tick=1000}} end},'a trap keeps the wave')
+    base.book.traps=nil
+  end
+end
+print('PASS a wave before an open hole is not called to another')
+
 -- T17 M8: a widening wave takes first the neighbouring turret whose walk
 -- from where it stands lies least inside the reach of the other turrets it
 -- has seen standing; nearest the breach only breaks ties. The turret at

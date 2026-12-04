@@ -20,9 +20,10 @@
 --   to its base's wave is not called; it goes with its wave when that one
 --   is (waves). A wave in focus fire (5.2.14) is
 --   not called either: it has a step ahead that attacks a turret still
---   standing. A called wave learns
---   only the breach point and the seen turrets the witness held within 24
---   tiles of it.
+--   standing. Nor is a wave that was sent and stands before an open hole of its
+--   own, more than 24 tiles from the new one: it goes on through that. A called
+--   wave learns only the breach point and the seen turrets the witness held
+--   within 24 tiles of it.
 -- * Widen and push. One called wave per neighbouring seen turret attacks
 --   the area at that turret (radius 12, by_damage); the waves beyond the
 --   assigned turrets go through. A wave widens in its own order: first the turret
@@ -105,6 +106,7 @@ local LOOKS,OFF=3,crossing.off
 local TURRETS={'turret','ammo-turret','electric-turret','fluid-turret'}
 local WALLS={wall=true,gate=true}
 local CALLED={gathering=true,staging=true,holding=true,dispatched=true,breach=true}
+local SENT={dispatched=true,breach=true}
 
 local function dist2(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 local function point(p) return {x=p.x,y=p.y} end
@@ -614,6 +616,24 @@ function breach.passed(s,wave,tick,leaves)
   return beside and {position=beside,tick=tick,slots=wave.slots,beside=true}
 end
 
+-- The wave was sent and stands within 24 tiles of an open hole that is farther than that
+-- from the entry: one in its notes or one its base knows, not closed as far as the two
+-- know, and no trap.
+local function at_hole(s,wave,entry,tick)
+  if not SENT[wave.phase] then return false end
+  local p,base,own=wave.group.position,bases.get(s,wave.base),notes.of(wave)
+  local function here(q)
+    return dist2(q,p)<=NEAR^2 and dist2(q,entry.position)>NEAR^2 and not (base and traps.at(base.book,q))
+  end
+  for _,b in ipairs(own.breaches) do
+    if here(b.position) then return true end
+  end
+  for _,b in ipairs(base and open_breaches(base.book,here,tick) or {}) do
+    if not intel.closed(own,b) then return true end
+  end
+  return false
+end
+
 -- The wave can take an order of the breach entry now: waiting at its base, on its way
 -- to or at its staging point or out at a target, not inside, not in focus fire, and not
 -- redirected within 1,800 ticks.
@@ -648,7 +668,8 @@ function breach.update(s,tick,rules)
   local near={}
   for _,id in ipairs(ordered.keys(records)) do
     local wave=records[id]
-    if wave~=witness_wave and breach.callable(wave,entry,tick) and not trapped(s,wave.base,entry) and dist2(wave.group.position,entry.position)<=radius^2 then
+    if wave~=witness_wave and breach.callable(wave,entry,tick) and not trapped(s,wave.base,entry)
+      and dist2(wave.group.position,entry.position)<=radius^2 and not at_hole(s,wave,entry,tick) then
       near[#near+1]={wave=wave,id=id,position=wave.group.position}
     end
   end
