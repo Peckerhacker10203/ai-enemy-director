@@ -75,14 +75,14 @@ A scout sees 40 tiles. The base game's turrets reach 18 tiles (gun), 24 (laser),
 
 </details>
 
-## Role units
+## Role units, if you want them
 
-Bases hatch special units for their attacks, each with a job and a weakness. Tank biters go in front and artillery spitters stay behind. No unit is immune to a turret, and none outranges a laser turret.
+The attackers are the biters and spitters of the base game. Only the scout is a unit of this mod. Six more role units are ready, each with a job and a weakness: tanks go in front, artillery spitters stay behind. **They are off**, because in our tests they made the attacks weaker. They bring variety, not danger, until that is solved.
 
 ![The seven role units with their colors in five tiers, what each one does, and which damage each is strong or weak to.](docs/publication/gallery/roles.png)
-*The role units, their colors and what stops them.*
+*The optional role units, their colors and what stops them. The scout is always there.*
 
-Ordinary nests stay as in the base game. If you want them to hatch role units too, set **Role units in native nests** to **On** or **Reduced** under Settings > Mod settings > Startup.
+To try them, set **Role units** to **On** under Settings > Mod settings > Startup. No role unit is immune to a turret, and none outranges a laser turret.
 
 ## Who decides
 

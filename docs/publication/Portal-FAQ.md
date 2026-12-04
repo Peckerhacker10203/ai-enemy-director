@@ -10,7 +10,7 @@ It is a major update.
 
 - **Waves.** The Director now commands the attack groups that your pollution raises. They gather at home, strike one point and call the others when they open a hole. The raids and assaults of 0.20 are gone.
 - **Models.** There were two local models and the optional planner Mother Brain. One model is left. Our own tests showed that the models made the enemy no more dangerous, and today's models are not yet good enough to replace very well written scripts.
-- **Role units.** Seven roles in five tiers replace the old special units.
+- **Units.** The attackers are the biters and spitters of the base game. The old special units are gone, only the scout is special. Six new role units are optional and off.
 - **Other mods.** The support for combat mods is gone. The mod is built for clean vanilla Factorio.
 
 Everything is still in development. [Changelog](https://github.com/Peckerhacker10203/ai-enemy-director-WIP-/blob/main/mod/changelog.txt)
@@ -37,7 +37,7 @@ The model needs about 1.5 GB of graphics memory beside the game. With a card bel
 
 Back up the save first. It goes on in 0.30, but it cannot go back to 0.20.
 
-- **Game mod:** update it in the Mods menu. Scouts, sightings and credits stay. Attacks that were under way in 0.20 end, and their units join the next wave. The old special units become the role units that fit them.
+- **Game mod:** update it in the Mods menu. Scouts, sightings and credits stay. Attacks that were under way in 0.20 end, and their units join the next wave. The old special units that still live in the save become units that fit them.
 - **Windows host:** you need the new host ZIP, because the old host does not work with 0.30. Close Factorio, extract the ZIP into a fresh folder and run `Start.cmd`. It keeps the Liquid file you already have. If you chose custom folders, run `Install-and-Play.ps1` with the same `-HostDirectory` and `-ModDirectory`.
 
 The second model, Laya, is removed once the new installation has answered in a game. Files of Mother Brain are neither read nor deleted. The [host guide](https://github.com/Peckerhacker10203/ai-enemy-director-WIP-/blob/main/packaging/Windows-Host-Guide.txt) says how to delete them. When you change the Factorio series, open a copy of the save.
@@ -83,13 +83,14 @@ Three more settings change the native enemies. All of them start at the values o
 
 - **Scale native attack pollution cost and expansion cooldown** (map setting, admins): Easy 125% of the save's own values, Medium 100%, Hard 80%, Nightmare 60%. Turn it off and save before you remove the mod.
 - **Native biter and spitter hatching interval** (startup): the same percentages for how often nests hatch.
-- **Role units in native nests** (startup): see the next question.
+- **Role units** (startup): see the next question.
 
-## What are the role units, and how do I get more of them?
+## What are the role units, and how do I turn them on?
 
-Bases hatch them for their own attacks. Each role comes in five tiers that follow evolution. The last tier exists only on Nightmare difficulty.
+Units with a job and a weakness of their own. They are **off**, because in our own test on 11 factories waves with role units destroyed about half as much as waves of vanilla units. Only the scout biter, which sees far and never attacks, is always there. To try the others, set **Role units** to **On** under Settings > Mod settings > Startup. Factorio restarts for it. Then the colonies choose a mix of them for their attacks, and ordinary nests hatch them too. **Reduced** halves their share in ordinary nests.
 
-- **Scout biter**: sees far, never attacks.
+Each role comes in five tiers that follow evolution. The last tier exists only on Nightmare difficulty.
+
 - **Tank biter**: slow and tough. Strong against bullets and explosions, weak to lasers and Tesla turrets.
 - **Runner biter**: fast and fragile.
 - **Swarm biter**: cheap mass, weak to fire and explosions.
@@ -98,9 +99,7 @@ Bases hatch them for their own attacks. Each role comes in five tiers that follo
 
 No unit is immune to a turret, and none outranges a laser turret. A ranged unit comes only when your force can build a turret that outranges it by two tiles.
 
-Ordinary nests hatch vanilla units. If you want them to hatch role units too, set **Role units in native nests** to **On** or **Reduced** under Settings > Mod settings > Startup. Factorio restarts for it.
-
-A turret with a manual target list may pass over the new units. Select it and run `/enemy-director-target-families`, or bind **Include enemy variants in selected turret priorities**. It adds them behind your own priorities.
+A turret with a manual target list may pass over the scouts and the role units. Select it and run `/enemy-director-target-families`, or bind **Include enemy variants in selected turret priorities**. It adds them behind your own priorities.
 
 ## What should I expect on Default or Death world?
 

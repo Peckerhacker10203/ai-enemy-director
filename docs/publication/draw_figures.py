@@ -438,8 +438,8 @@ def decisions():
 def role_roster():
     roles = lua("mod/campaign/roles.lua")
     names = {"physical": "bullets", "laser": "lasers", "fire": "fire", "explosion": "explosions", "electric": "Tesla"}
-    image, d = panel("Role units and what stops them",
-                     "Enemy bases hatch them for their attacks. Color tells the role, a darker shade the tier.")
+    image, d = panel("Optional role units",
+                     "Off by default: only the scout is always there. Color tells the role, a darker shade the tier.")
     plate(d, (29, 205, 1250, 690), RECESS, recessed=True)
     columns = (50, 300, 560, 880, 1065)
     for x, heading in zip(columns, ("Role", "Small to Nightmare", "What it does", "Strong to", "Weak to")):

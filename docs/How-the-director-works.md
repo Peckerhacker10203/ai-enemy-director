@@ -70,7 +70,9 @@ With **Use past experience** on, a base also looks for new sites where power lin
 
 ## Role units
 
-A colony hatches its own units to fill up its waves, paid from its wave credits. It picks a mix for the place: against a line of turrets, for an open site, against lasers, against flamethrowers or along a shore, or simply what its nests hatch anyway.
+A colony hatches units to fill up its waves, paid from its wave credits. They are what its nests hatch anyway: the biters and spitters of the base game at the current evolution. Only the scout is a unit of this mod.
+
+Six more role units are ready but **off**. In our own test on 11 factories, waves with role units destroyed about half as much as waves without them. If you set **Role units** to **On** in the startup settings, the colony picks a mix for the place: against a line of turrets, for an open site, against lasers, against flamethrowers or along a shore. After two failures there it takes another one. Ordinary nests then hatch role units too, at half the share with **Reduced**.
 
 ![The seven role units with their colors in five tiers, what each one does, and which damage each is strong or weak to.](publication/gallery/roles.png)
 
@@ -78,7 +80,7 @@ A colony hatches its own units to fill up its waves, paid from its wave credits.
 - No resistance is above 70%, so every turret hurts every unit.
 - The artillery spitter reaches 16 to 22 tiles, less than a laser turret with its 24. A ranged unit comes only when your force can build a turret that outranges it by two tiles.
 
-Ordinary nests hatch vanilla units unless you change **Role units in native nests** in the startup settings. [Roles](../mod/campaign/roles.lua)
+[Roles](../mod/campaign/roles.lua)
 
 ## Budgets
 

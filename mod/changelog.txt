@@ -20,23 +20,23 @@ Date: 2026-12-04
       waves is a trap, and they avoid it for good.
     - Waves go where their base saw the fewest turrets. They attack only the turrets that cover
       their way.
-    - Seven role units in five tiers: scout, tank, runner, swarm, artillery spitter,
-      laser-resistant and fire-resistant.
-    - Each role has a weakness. None is immune to a turret or outranges a laser turret.
-    - Bases pick a mix of units for each place and change it after two failures there.
+    - The attackers are the biters and spitters of the base game. Only the scout is a unit of
+      this mod.
     - On Medium and above, a scout can look again at a place where a wave was lost.
   Minor Features:
-    - New startup setting: Role units in native nests. Off by default: nests stay vanilla.
-    - To turn it on, choose On or Reduced under Settings > Mod settings > Startup.
+    - New startup setting: Role units. It adds tanks, runners, swarm biters, artillery spitters
+      and biters that resist lasers or fire, in five tiers.
+    - Role units are off, because in our tests they made the attacks weaker. To try them, choose
+      On under Settings > Mod settings > Startup.
     - Scouts follow shores at water. A lone cheap building no longer sends them home early.
   Graphics:
-    - Each role has its own color, and a darker shade for each tier.
+    - Each role unit has its own color, and a darker shade for each tier.
   Changes:
     - Removed: the second local model (Laya) with its Dual and Compact modes.
     - Removed: Mother Brain with its profiles and settings. No game data goes to the Internet.
     - Removed: the support for combat mods. The mod is built for clean vanilla Factorio.
     - Removed: the raids and mass assaults of 0.20. The new waves take their place.
-    - The old special units became role units. The siege brood setting is gone.
+    - Removed: the old special units of the attacks and the siege brood setting.
   Gui:
     - The Director window shows the scouting trips and the waves.
     - The support report of an admin also counts the questions to the model.
@@ -68,23 +68,23 @@ Date: 2026-12-04
       waves is a trap, and they avoid it for good.
     - Waves go where their base saw the fewest turrets. They attack only the turrets that cover
       their way.
-    - Seven role units in five tiers: scout, tank, runner, swarm, artillery spitter,
-      laser-resistant and fire-resistant.
-    - Each role has a weakness. None is immune to a turret or outranges a laser turret.
-    - Bases pick a mix of units for each place and change it after two failures there.
+    - The attackers are the biters and spitters of the base game. Only the scout is a unit of
+      this mod.
     - On Medium and above, a scout can look again at a place where a wave was lost.
   Minor Features:
-    - New startup setting: Role units in native nests. Off by default: nests stay vanilla.
-    - To turn it on, choose On or Reduced under Settings > Mod settings > Startup.
+    - New startup setting: Role units. It adds tanks, runners, swarm biters, artillery spitters
+      and biters that resist lasers or fire, in five tiers.
+    - Role units are off, because in our tests they made the attacks weaker. To try them, choose
+      On under Settings > Mod settings > Startup.
     - Scouts follow shores at water. A lone cheap building no longer sends them home early.
   Graphics:
-    - Each role has its own color, and a darker shade for each tier.
+    - Each role unit has its own color, and a darker shade for each tier.
   Changes:
     - Removed: the second local model (Laya) with its Dual and Compact modes.
     - Removed: Mother Brain with its profiles and settings. No game data goes to the Internet.
     - Removed: the support for combat mods. The mod is built for clean vanilla Factorio.
     - Removed: the raids and mass assaults of 0.20. The new waves take their place.
-    - The old special units became role units. The siege brood setting is gone.
+    - Removed: the old special units of the attacks and the siege brood setting.
   Gui:
     - The Director window shows the scouting trips and the waves.
     - The support report of an admin also counts the questions to the model.

@@ -70,7 +70,7 @@ python qa/lua/test_replicas.py
 | `wave_staging`, `attack_chain`, `focus_fire` | The place before the defense, front and support, one turret after another. |
 | `breach`, `line_crossing` | The hole, the call, and the way inside. |
 | `traps`, `probe` | What a base avoids, and how it looks again. |
-| `composition`, `role_table`, `role_fairness`, `role_spawners` | Role units, their mixes, their limits and the startup setting. |
+| `composition`, `role_table`, `role_fairness`, `role_spawners` | The optional role units, their mixes, their limits and the startup setting. |
 | `wave_questions`, `nest_defense` | What the model is asked, and the rule when no answer comes. |
 | `trail`, `perimeter`, `way_home`, `lost_routes`, `lure` | The scout on the pollution trail, along a line, on its way home, and after losses. |
 | `recon_ledger`, `scout_stock`, `wave_economy` | Budgets for scouting, scouts and waves. |

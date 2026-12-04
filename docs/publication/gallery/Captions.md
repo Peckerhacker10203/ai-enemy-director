@@ -8,7 +8,7 @@ The images in the order of the mod portal. `results.json` and `breakthrough.json
 
 **The scouting loop.** One scout's trip, recorded on a test map in Factorio 2.1.25. The scout leaves its nest along the rising pollution and meets a line of gun, flamethrower and laser turrets. It walks along the line without ever entering a turret's reach, finds a gap of 30 tiles, sees a solar panel through it and walks home along its own trail. Its report ties the panel to the gap, so a wave on the panel goes through the gap. To stop this, close every gap of 24 tiles or more and keep buildings out of a scout's sight. [Plotted data](scouting-loop.json)
 
-**Role units and what stops them.** The seven roles with their colors in five tiers. The colors, reaches and resistances come from the mod's own table. No unit is immune to a turret. [Source](../../../mod/campaign/roles.lua)
+**Optional role units.** Off by default; only the scout is always there. The seven roles with their colors in five tiers. The colors, reaches and resistances come from the mod's own table. No unit is immune to a turret. [Source](../../../mod/campaign/roles.lua)
 
 **Who decides?** The mod's rules decide everything. With the Windows host, the small local model Liquid d1-2B may answer two questions: where a wave strikes, and what a group that defends a nest does. The rules apply when it is off, late or wrong.
 
