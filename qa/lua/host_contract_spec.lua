@@ -12,7 +12,7 @@ do
   file:close()
   local host={}
   for name,text in source:gmatch('internal const string (%w+) = "(.-)";') do host[name]=text end
-  local asked={wave='Operation',mix='Composition',plan='Tactic',breach='Tactic'}
+  local asked={wave='Operation',mix='Composition'}
   for kind,text in pairs(contract.questions) do
     assert(asked[kind],'the contract lists a question for an unknown kind: '..kind)
     assert(host[asked[kind]]==text,kind..' menus: the host asks '..tostring(host[asked[kind]])..', not '..text)

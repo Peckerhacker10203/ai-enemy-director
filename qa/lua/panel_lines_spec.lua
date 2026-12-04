@@ -151,8 +151,8 @@ local exported
 helpers={table_to_json=function(value) exported=value return '{}' end,write_file=function() end}
 director_status={status='ready',difficulty='medium',
   waves={commanded=7,holding=2,engaged=3,breaches=1,released={small=2},cycle={}},
-  questions={asked={wave=10,mix=4,plan=2,breach=0},answered={wave=6,mix=3,plan=1,breach=0},
-    late={wave=1,mix=0,plan=0,breach=0},defaulted={wave=4,mix=1,plan=1,breach=0},
+  questions={asked={wave=10,mix=4},answered={wave=7,mix=3},
+    late={wave=1,mix=0},defaulted={wave=4,mix=2},
     latency={operation={p50=900,p95=2400},tactic={p50=700,p95=1500}}},
   work={nests_observed=12,waves_polled=30,breach_entries=2,follow_steps=5},
   funnel={recon_launched=9,raids_launched=14,raids_ended=13,

@@ -344,13 +344,10 @@ local function next_step(wave,tick)
   waves.advance(wave,tick)
 end
 
--- The base's B slots (5.2.4), from which on a wave is asked its plan (5.2.13).
-local function base_slots(rules) return BASE_SLOTS[rules.difficulty] end
-
 -- Target size (5.2.4): min(max_unit_group_size, round(B x (1 + 3 x
 -- evolution))).
 function waves.target_slots(rules,evolution)
-  local size=math.floor(base_slots(rules)*(1+3*evolution)+0.5)
+  local size=math.floor(BASE_SLOTS[rules.difficulty]*(1+3*evolution)+0.5)
   return math.min(game.map_settings.unit_group.max_unit_group_size,size)
 end
 
@@ -777,13 +774,13 @@ end
 
 -- At the staging point (5.2.9, 5.2.14 point 7): a wave whose card left the
 -- book turns first (R90); it holds on its plan while wave_decisions says so
--- (its wave and plan questions, else the default: below target size before
+-- (its wave question, else the default: below target size before
 -- the deadline, or while its plan waits to merge), then goes on it; with no
 -- corridor left the wave is released, or attacks when its base is gone.
 local function at_staging(wave,tick,rules)
   if not on_target(wave,tick) then return end
   wave.aim=wave.target
-  local d=decisions.at_staging(storage.fed_combat,wave,tick,base_slots(rules))
+  local d=decisions.at_staging(storage.fed_combat,wave,tick)
   if not d.staged then return no_corridor(wave,tick) end
   if d.hold then return stay(wave,tick,rules,true) end
   go(wave,tick,rules,true)
@@ -868,7 +865,7 @@ end
 -- A holding wave waits while wave_decisions holds it: a reply that may come, its
 -- answer, or the default.
 local function waits(wave,tick,rules)
-  return decisions.hold(storage.fed_combat,wave,tick,base_slots(rules))
+  return decisions.hold(storage.fed_combat,wave,tick)
 end
 
 -- The wave's current order completed: a release falls due, the march takes
@@ -1498,6 +1495,6 @@ local function coming(wave) return fellow(wave,COMING,MERGE_NEAR)~=nil end
 
 cycle.bind{register=waves.register,start=start,host=host,call=call,take=take,target_slots=waves.target_slots,
   hold_deadline=waves.hold_deadline,slots_of=waves.slots_of}
-order.bind{slots_of=waves.slots_of,coming=coming,steps=orders.plan_steps}
+order.bind{slots_of=waves.slots_of,coming=coming}
 
 return waves

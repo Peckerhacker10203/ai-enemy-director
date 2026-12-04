@@ -395,22 +395,22 @@ function orders.plan_steps(wave,option)
 end
 
 -- The wave takes the plan option: its corridor, a peripheral strike's
--- target, and whether it holds to merge. Returns the option's steps.
+-- target, and whether it holds to merge. Returns the option's steps
+-- (orders.further gives its own).
 function orders.take(wave,option)
   wave.plan,wave.merging=option.kind,option.kind=='merge' or nil
   if option.corridor then wave.corridor=option.corridor end
   if option.target then wave.target=option.target end
-  return option.steps
+  return option.steps or orders.plan_steps(wave,option)
 end
 
--- The default plan (5.2.14 point 7): the steps of the menu's default
--- option, which the wave takes; nil when no corridor leads to its target.
--- A wave that goes now (leaving) is offered no wait to merge.
-function orders.plan_default(s,wave,tick,leaving)
-  local options,default=order.options(s,wave,tick,leaving)
-  for _,o in ipairs(options) do
-    if o.id==default then return orders.take(wave,o) end
-  end
+-- The default plan (5.2.14 point 7): the steps of the default option
+-- (target_order), which the wave takes; nil when no corridor leads to its
+-- target. A wave that goes now (leaving) is offered no wait to merge, and one
+-- the operation model sent at its target (sent) no peripheral strike.
+function orders.plan_default(s,wave,tick,leaving,sent)
+  local _,option=order.options(s,wave,tick,leaving,sent)
+  return option and orders.take(wave,option)
 end
 
 -- True once a wave on the compound dispatch has its corridor's staging point

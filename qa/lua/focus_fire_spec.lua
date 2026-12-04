@@ -11,10 +11,9 @@ data={extend=function(_,rows) for _,row in ipairs(rows) do settings.global[row.n
 dofile('mod/settings.lua')
 storage.enemy_director={enabled=true,recruitment='free-units',surface_scope='nauvis',admin_profiles=false,initialized_tick=0}
 storage.fed_host_options={['fed-brain-profile']='off',['fed-brain-images']=false}
--- The default order is the subject: with the models off no wave or plan
--- question holds a wave at its staging point (wave_questions_spec,
--- plan_questions_spec).
-storage.fed_link.roles.operation,storage.fed_link.roles.tactic='off','off'
+-- The default order is the subject: with the operation model off no question
+-- holds a wave at its staging point (wave_questions_spec).
+storage.fed_link.roles.operation='off'
 defines.behavior_result={fail=1,success=2,deleted=3}
 defines.group_state={gathering=0,moving=1,attacking_distraction=2,attacking_target=3,finished=4}
 defines.compound_command={return_last=2}
@@ -152,10 +151,12 @@ local function finite(value,path,seen)
     for k,v in pairs(value) do finite(v,path..'.'..tostring(k),seen) end
   end
 end
-local function by_id(options)
+-- The plan options of the wave by kind, the default, and how many there are.
+local function plans(wave,tick)
+  local options,default=order.options(s,wave,tick)
   local out={}
-  for _,o in ipairs(options) do out[o.id]=o end
-  return out
+  for _,o in ipairs(options) do out[o.kind]=o end
+  return out,default,#options
 end
 
 -- The outpost of case 1: the objective (rank 3) at 200,0 and the other cards
@@ -187,19 +188,14 @@ do
   local wave=gathered(g,0)
   arrive(g,300)
   assert(wave.phase=='holding' and wave.plan=='suppress','the default plan is not the suppression: '..tostring(wave.plan))
-  local options,default=order.options(s,wave,300)
-  local ids=by_id(options)
-  local suppress,direct=ids['plan:'..wave.id..':suppress'],ids['plan:'..wave.id..':direct']
-  assert(#options==2 and suppress and direct and default==suppress.id,'the menu is not suppress and direct with suppress first')
+  local options,default,n=plans(wave,300)
+  local suppress,direct=options.suppress,options.direct
+  assert(n==2 and suppress and direct and default==suppress,'the options are not suppress and direct with suppress as the default')
   assert(table.concat(suppress.estimate.focus,',')=='30,20,10','the focus order is '..table.concat(suppress.estimate.focus,','))
   assert(suppress.band=='high' and suppress.destroyed_value==6 and direct.destroyed_value==6,'the objective is not worth 6')
-  local expected=string.format('Suppress 1 light turret and 2 gun turrets, then the objective · %d s under fire · value 6 · win high',
-    math.floor(suppress.time_under_fire/60+.5))
-  assert(suppress.label==expected,'the label reads '..suppress.label)
-  assert(direct.label:find('^Strike the objective directly · %d+ s under fire · value 6 · win '),direct.label)
   -- The direct strike lets every turret of the set fire until the last dies.
   assert(direct.estimate.damage_taken>suppress.estimate.damage_taken,'an unfocused strike took no more fire')
-  local steps=suppress.steps
+  local steps=orders.plan_steps(wave,suppress)
   assert(steps[1].type=='go_to' and steps[1].destination.x==wave.corridor.staging.x and steps[1].distraction=='by_damage'
     and steps[1].radius==8,'the plan does not start at the corridor staging point')
   for i,id in ipairs{30,20,10} do
@@ -223,9 +219,8 @@ do
   outpost()
   base.book.fire={[weapons.profile(prototypes.entity['gun-turret'],'gun-turret','ammo-turret').class]={rate=250,tick=0}}
   local wave=gathered(vanilla(5,0,10),0)
-  local options,default=order.options(s,wave,100)
-  local suppress=by_id(options)['plan:'..wave.id..':suppress']
-  assert(suppress.band=='medium' and default==suppress.id,'a medium win chance is not the default: '..tostring(default))
+  local options,default=plans(wave,100)
+  assert(options.suppress.band=='medium' and default==options.suppress,'a medium win chance is not the default: '..default.kind)
 end
 print('PASS a medium win chance is enough for the default')
 
@@ -654,8 +649,7 @@ do
   local g=vanilla(5,0,10)
   local wave=gathered(g,0)
   arrive(g,300)
-  local orders=require('campaign.wave_orders')
-  orders.hold(wave,orders.take(wave,by_id((order.options(s,wave,300)))['plan:'..wave.id..':breach:180,60']))
+  orders.hold(wave,orders.take(wave,plans(wave,300).breach))
   complete(g,3600)
   assert(wave.plan=='breach' and g.command.type==defines.command.compound)
   sightings[wave.id]={turret(40,'light-turret',205,10,240)}
@@ -683,11 +677,9 @@ do
   local other=gathered(h,10)
   assert(other.phase=='staging' and other.target.card.id==60)
   arrive(g,300)
-  local options,default=order.options(s,wave,300)
-  local merge=by_id(options)['plan:'..wave.id..':merge']
-  assert(merge and default==merge.id and #merge.steps==0 and merge.label=='Wait and merge · 55 s left',
-    'the default is not to wait and merge: '..tostring(default)..' '..tostring(merge and merge.label))
-  for _,o in ipairs(options) do
+  local options,default=plans(wave,300)
+  assert(default==options.merge and #orders.plan_steps(wave,default)==0,'the default is not to wait and merge: '..default.kind)
+  for _,o in pairs(options) do
     assert(o.kind=='merge' or o.band=='low','an option of '..o.kind..' is not low')
   end
   assert(wave.phase=='holding' and wave.merging,'the wave at its target size did not hold to merge')
@@ -744,10 +736,10 @@ do
   base.book.deaths[contacts.sector(peripheral.position)]={count=20,tick=0,by_type={}}
   local g=vanilla(5,0,12)
   local wave=gathered(g,0)
-  local options,default=order.options(s,wave,100)
-  local strike=by_id(options)['plan:'..wave.id..':peripheral']
-  assert(strike and default==strike.id and #options<=4,'the peripheral strike is not the default')
-  assert(strike.label:find('^Strike the radar at 0,300 · %d+ s under fire · value 2 · win high'),strike.label)
+  local options,default,n=plans(wave,100)
+  local strike=options.peripheral
+  assert(strike and default==strike and n<=4,'the peripheral strike is not the default')
+  assert(strike.target.card==peripheral and strike.destroyed_value==2 and strike.band=='high','the strike is not at the radar')
   -- A wave at its target size takes it as it reaches its staging point.
   arrive(g,300)
   assert(wave.phase=='dispatched' and wave.plan=='peripheral' and wave.target.card.id==70,'the wave did not take the strike')
@@ -760,11 +752,10 @@ do
     {turret(30,'light-turret',190,-12,240),turret(20,'gun-turret',215,8),turret(10,'gun-turret',188,10)})
   base.book.fire={[weapons.profile(prototypes.entity['gun-turret'],'gun-turret','ammo-turret').class]={rate=500,tick=0}}
   local lone=gathered(vanilla(5,0,10),0)
-  options,default=order.options(s,lone,100)
-  local ids=by_id(options)
-  local suppress,direct=ids['plan:'..lone.id..':suppress'],ids['plan:'..lone.id..':direct']
-  assert(#options==2 and suppress.band=='low' and direct.band=='low' and suppress.estimate.win>direct.estimate.win)
-  assert(default==suppress.id,'a wave with no winnable option did not take its best chance')
+  options,default,n=plans(lone,100)
+  local suppress,direct=options.suppress,options.direct
+  assert(n==2 and suppress.band=='low' and direct.band=='low' and suppress.estimate.win>direct.estimate.win)
+  assert(default==suppress,'a wave with no winnable option did not take its best chance')
 end
 print('PASS the peripheral strike is the default when no option wins and no wave comes')
 
@@ -809,9 +800,8 @@ do
     end
     local wave=gathered(vanilla(5,0,12),0)
     assert(wave.target.card.id==cards[1].id,'the wave does not aim at the covered target')
-    local options,default=order.options(s,wave,100)
-    local strike=by_id(options)['plan:'..wave.id..':peripheral']
-    return strike and default==strike.id and strike.target.card.id
+    local _,default=order.options(s,wave,100)
+    return default.kind=='peripheral' and default.target.card.id
   end
   local own,guarded,open=card(60,200,0,3),card(71,0,-300,1,'radar'),card(72,0,300,1,'radar')
   -- A card under a gun the wave beats comes first, the uncovered card after
@@ -843,14 +833,12 @@ do
   base.book.weak_points={{id='180,60',position={x=180,y=60},span=30,seen=0}}
   local g=vanilla(5,0,12)
   local wave=gathered(g,0)
-  local options,default=order.options(s,wave,100)
-  local ids=by_id(options)
-  local breach=ids['plan:'..wave.id..':breach:180,60']
-  assert(ids['plan:'..wave.id..':suppress'].band=='low' and ids['plan:'..wave.id..':direct'].band=='low')
-  assert(breach and default==breach.id and breach.band~='low' and breach.destroyed_value==6,
-    'the winnable breach is not the default: '..tostring(default))
-  assert(breach.label:find('^Breach at section 180,60 · %d+ s under fire · value 6 · win '),breach.label)
-  local steps=breach.steps
+  local options,default=plans(wave,100)
+  local breach=options.breach
+  assert(options.suppress.band=='low' and options.direct.band=='low')
+  assert(breach and default==breach and breach.corridor.section=='180,60' and breach.band~='low' and breach.destroyed_value==6,
+    'the winnable breach is not the default: '..default.kind)
+  local steps=orders.plan_steps(wave,breach)
   assert(steps[1].type=='go_to' and steps[2].type=='attack' and steps[2].target_id==84
     and steps[3].type=='attack_area' and steps[3].destination.y==60 and steps[4].destination.x==200,
     'the breach does not kill its turret, pass the gap, then strike')
@@ -866,12 +854,13 @@ do
   base.book.cards[1].weak_point={id='180,60',position={x=180,y=60},seen=0}
   base.book.weak_points={{id='180,60',position={x=180,y=60},span=30,seen=0}}
   local wave=gathered(vanilla(5,0,12),0)
-  local ids=by_id((order.options(s,wave,100)))
-  local breach=ids['plan:'..wave.id..':breach:180,60']
+  local options=plans(wave,100)
+  local breach=options.breach
   assert(breach and #breach.corridor.set==0,'the open corridor through the gap is not offered')
-  assert(not ids['plan:'..wave.id..':suppress'],'an approach no turret covers offers a suppression')
-  local c=breach.steps[1]
-  assert(#breach.steps==1 and c.type=='compound' and c.commands[1].type=='go_to' and c.commands[2].type=='attack_area'
+  assert(not options.suppress,'an approach no turret covers offers a suppression')
+  local steps=orders.plan_steps(wave,breach)
+  local c=steps[1]
+  assert(#steps==1 and c.type=='compound' and c.commands[1].type=='go_to' and c.commands[2].type=='attack_area'
     and c.commands[2].destination.y==60 and c.commands[3].destination.x==200,
     'the open breach is not one compound order through the weak point')
 end
@@ -1058,8 +1047,8 @@ do
     base.book.defenses={turret(61,'heavy-turret',0,290)}
     local other=gathered(vanilla(5,0,12),learned+120)
     assert(other.target.card==reachable)
-    local ids=by_id((order.options(s,other,learned+200)))
-    assert(ids['plan:'..other.id..':direct'].band=='low' and not ids['plan:'..other.id..':peripheral'],
+    local options=plans(other,learned+200)
+    assert(options.direct.band=='low' and not options.peripheral,
       'the peripheral strike goes at the island')
   end
   -- A leg on the way to the staging point, or a place the wave goes on to, says nothing

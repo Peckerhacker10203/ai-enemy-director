@@ -2,16 +2,14 @@
 -- 5.2.13, 5.2.14, 5.5.3, 5.8). Each has a deterministic default; the models are
 -- asked within a budget, and their answers only replace that default.
 --
--- * Kinds and roles: the wave question and the composition question (mix)
---   go to the operation model (Liquid), the plan question to the tactic model
---   (Laya). Reply windows: 300 ticks for wave and mix, 120 for plan; after the
---   window the default decides.
--- * Capacity: the questions pending per role never exceed the reply window
---   over the median inference time the host last reported for the role with
---   a reply (map_session), at least 1; before any report, 1. Nor do they
---   exceed the questions the host keeps open per role, which drops the rest
---   unanswered. A reply is a synchronized input, so every peer computes the
---   same cap.
+-- * Kinds: the wave question and the composition question (mix), both to the
+--   operation model, with a reply window of 300 ticks; after it the default
+--   decides.
+-- * Capacity: the questions pending never exceed the reply window over the
+--   median inference time the host last reported with a reply (map_session),
+--   at least 1; before any report, 1. Nor do they exceed the questions the
+--   host keeps open, which drops the rest unanswered. A reply is a
+--   synchronized input, so every peer computes the same cap.
 -- * A question is asked only with at least two options; a subject whose
 --   question is not asked takes its default.
 -- * Waves: every wave of a base that reaches the staging point of a
@@ -31,7 +29,9 @@
 --   to merge; at another sector it turns there first (cycle.retarget takes
 --   the turn) and goes once it stands at that sector's staging point; a turn
 --   that ends at another target (no staging point there, its card gone)
---   leaves the wave to the default. A wave whose card goes as it is sent
+--   leaves the wave to the default. Its word is binding (ruling T37-6): a wave
+--   it sent at the target it came for leaves a wait to merge or a peripheral
+--   strike for the default plan there. A wave whose card goes as it is sent
 --   keeps its answer when it turns to another card of that sector. A hold
 --   answer holds only while the other wave still walks here and never past
 --   the hold deadline. An answer no longer valid (the wave it held for
@@ -46,38 +46,21 @@
 --   target. Until then its menu would offer no go, so it is not asked and
 --   takes the default, which holds it so; an answer that came before is
 --   spent. A breach that calls a wave away still does.
--- * Plans (5.2.14 point 7): each time a wave stands at its staging point
---   with its plan to choose, it is on the default plan of its menu
---   (target_order) and has one plan question, asked once its target is fixed
---   (no wave question of it is open, or can still be asked) while it holds
---   before its hold deadline with at least the base's B slots. Waves wait
---   for a place as for the wave question, by the same rank. The menu shows
---   what the wave knows as it is asked, about the target the wave came for,
---   also when its default strikes a peripheral one; a wave the operation
---   model sent is not offered to wait and merge, and one it sent at the
---   peripheral target itself has no plan to choose. Its word is binding
---   (ruling T37-6): the default of a wave it sent at the target it came for is
---   no peripheral strike but the option with the best win chance, whether its
---   plan question is asked or not. The wave holds while its
---   reply may come, until the window or its hold deadline ends. An answer is
---   taken only while it fits: the option is still offered, and its way meets
---   no turret its label did not count; else the wave stays on its default,
---   re-planned as it was since (waves). A merge asks the merged wave anew. A
---   wave that goes before its question was asked takes the default.
+-- * Plans (5.2.14 point 7): each time a wave stands at its staging point it
+--   takes the default plan of target_order. No model is asked: code picks the
+--   best way as well.
 -- * Compositions: the base's composition question is asked at most once per
 --   cycle (wave_cycle); its menu and default come from composition.options.
 -- * A reply after the default, for a wave merged, called away, released or
 --   dead, for a composition already bought, or naming an option not
 --   offered decides nothing and counts late (map_session).
 --
--- Shapes: storage.fed_questions = {open={[group]={role, request, expires,
--- default}}, passed=tick, waves={[wave id]=q}}. q holds queued, asked,
--- choice, turn, turned, go and went (the tick an answer sent it) for the wave
--- question; aim, the target whose plan is still to choose (nil once chosen),
--- menu ({[option id]={[turret id]=true}} while the question is open, the
--- turrets each option but the default counted) and passed (the tick of the
--- last pass the wave waited in) for the plan question. grounds={tick=,
--- of={[base id]=targets.commit}}, the commits judged at the tick.
+-- Shapes: storage.fed_questions = {open={[group]={request, expires, default}},
+-- passed=tick, waves={[wave id]=q}}. q holds queued, asked, choice, turn,
+-- turned, go, went (the tick an answer sent it) and aim, the target the wave
+-- came for while it holds at its staging point, which a peripheral strike
+-- leaves. grounds={tick=, of={[base id]=targets.commit}}, the commits judged
+-- at the tick.
 local orders=require('campaign.wave_orders')
 local order=require('campaign.target_order')
 local composition=require('campaign.composition')
@@ -88,16 +71,15 @@ local traps=require('field.traps')
 local ordered=require('field.ordered')
 local decisions={}
 
-local KINDS={'wave','mix','plan'}
-local ROLE={wave='operation',mix='operation',plan='tactic'}
-local WINDOW={operation=300,tactic=120}
--- The questions of a map the host keeps open per role (host/Bridge.cs lane
--- limits).
-local LANE={operation=16,tactic=32}
+local KINDS={'wave','mix'}
+local ROLE='operation'
+local WINDOW=300
+-- The questions of a map the host keeps open for the role (host/Bridge.cs
+-- lane limits).
+local LANE=16
 local BRIEF={
   wave='A wave of this base stands at its staging point. Choose its target from what its units saw, or hold it for a wave on its way.',
   mix='The next wave of this base gets a clutch. Choose its mix from what the base\'s units saw at this front.',
-  plan='A wave of this base is about to attack. Choose its plan from what its units saw.',
 }
 -- Waves still on the way to, or holding at, their staging point.
 local STAGED={staging=true,holding=true}
@@ -114,34 +96,32 @@ local function state()
   return root
 end
 
-local function pending(root,role,tick)
+local function pending(root,tick)
   local n=0
   for _,q in pairs(root.open) do
-    if q.role==role and tick<=q.expires then n=n+1 end
+    if tick<=q.expires then n=n+1 end
   end
   return n
 end
 
 -- min(lane, max(1, floor(window_ms / medianMs))) with window_ms = window x
 -- 1000/60.
-function decisions.capacity(role)
-  local median=session.median(role)
+function decisions.capacity()
+  local median=session.median(ROLE)
   if not median then return 1 end
-  return math.min(LANE[role],math.max(1,math.floor(WINDOW[role]*1000/60/median)))
+  return math.min(LANE,math.max(1,math.floor(WINDOW*1000/60/median)))
 end
 
 -- Asks the question of the kind about the subject key with the options
--- ({id, label}) unless the role is at its capacity, the subject is asked
--- already, the menu offers no choice or the host cannot take it. Returns
+-- ({id, label}) unless the capacity is taken, the subject is asked already, the menu offers no choice or the host cannot take it. Returns
 -- the request, or nil when nothing was asked.
-function decisions.ask(kind,key,options,default,window,tick)
-  local role=ROLE[kind]
+function decisions.ask(kind,key,options,default,tick)
   local group=kind..':'..key
   local root=state()
-  if root.open[group] or #options<2 or pending(root,role,tick)>=decisions.capacity(role) then return end
-  local request=session.request(role,group,storage.fed_generation,tick,window,BRIEF[kind],options)
+  if root.open[group] or #options<2 or pending(root,tick)>=decisions.capacity() then return end
+  local request=session.request(ROLE,group,storage.fed_generation,tick,WINDOW,BRIEF[kind],options)
   if not request then return end
-  root.open[group]={role=role,request=request,expires=tick+window,default=default}
+  root.open[group]={request=request,expires=tick+WINDOW,default=default}
   session.tally(kind,'asked')
   return request
 end
@@ -155,15 +135,15 @@ function decisions.answer(kind,key,tick)
   local root=state()
   local q=root.open[group]
   if not q then return end
-  local choice=session.take(q.role,group,tick)
+  local choice=session.take(ROLE,group,tick)
   if choice then
     root.open[group]=nil
     session.tally(kind,'answered')
     return choice,'answered'
   end
-  if tick<=q.expires and session.waiting(q.role,group,q.request) then return end
+  if tick<=q.expires and session.waiting(ROLE,group,q.request) then return end
   root.open[group]=nil
-  session.close(q.role,group,q.request)
+  session.close(ROLE,group,q.request)
   session.tally(kind,'defaulted')
   return q.default,'default'
 end
@@ -175,7 +155,7 @@ function decisions.close(kind,key)
   local q=root.open[group]
   if not q then return end
   root.open[group]=nil
-  session.close(q.role,group,q.request)
+  session.close(ROLE,group,q.request)
 end
 
 -- Per question kind the asked, answered, late and defaulted counts, and per
@@ -293,22 +273,15 @@ local function rank(queue)
   return queue
 end
 
--- The wave has no plan to choose: an open plan question closes.
-local function end_plan(q,id)
-  if q.menu then decisions.close('plan',id) end
-  q.aim,q.menu,q.passed=nil,nil,nil
-end
-
--- The wave's questions close, and its answer and turn are spent.
+-- The wave's question closes, and its answer and turn are spent.
 local function spend(q,id)
   if q.asked then decisions.close('wave',id) end
-  end_plan(q,id)
-  q.asked,q.queued,q.choice,q.turn,q.turned,q.go=nil,nil,nil,nil,nil,nil
+  q.asked,q.queued,q.choice,q.turn,q.turned,q.go,q.aim=nil,nil,nil,nil,nil,nil,nil
 end
 
--- What the wave's questions were asked about ends before the wave went: it
--- is called away, or turns because its sector left the book. A wave whose
--- wave question was not asked yet may still be asked where it stages next.
+-- What the wave's question was asked about ends before the wave went: it
+-- is called away, or turns because its sector left the book. A wave that was
+-- not asked yet may still be asked where it stages next.
 function decisions.leave(wave)
   local waiting=state().waves
   local q=waiting[wave.id]
@@ -340,13 +313,13 @@ local function ask_waiting(s,tick)
       spend(q,id)
       if not wave then root.waves[id]=nil end
     else
-      if wave.phase~='holding' then end_plan(q,id) end
+      if wave.phase~='holding' then q.aim=nil end
       if q.queued and askable(wave,tick) then queue[#queue+1]={wave=wave,value=value(wave,wave.target)} end
     end
   end
-  if not session.ready('operation') then return end
+  if not session.ready(ROLE) then return end
   for _,row in ipairs(rank(queue)) do
-    if pending(root,'operation',tick)>=decisions.capacity('operation') then return end
+    if pending(root,tick)>=decisions.capacity() then return end
     local wave=row.wave
     local q=root.waves[wave.id]
     local options,default={}
@@ -354,7 +327,7 @@ local function ask_waiting(s,tick)
     if #options<2 then
       q.queued=nil
       session.tally('wave','defaulted')
-    elseif decisions.ask('wave',wave.id,options,default,WINDOW.operation,tick) then
+    elseif decisions.ask('wave',wave.id,options,default,tick) then
       q.queued,q.asked=nil,true
     end
   end
@@ -410,158 +383,42 @@ local function decide(s,wave,q,tick)
   if q.choice then return follow(s,wave,q,tick) end
 end
 
--- The wave's target is fixed: its wave question is decided, or cannot be
--- asked.
-local function fixed(q)
-  return not q.asked and not (q.queued and session.ready('operation'))
-end
-
 -- The operation model sent the wave at the target.
 local function sent_at(q,target)
   return q.go==true or (q.choice~=nil and names(q.choice,target))
 end
 
--- The plan menu of the target the wave came for, as it knows the turrets
--- now, and its default; empty when no corridor leads there any more.
-local function plan_menu(s,wave,q,aim,tick)
-  local target,sent=wave.target,sent_at(q,aim)
-  wave.target=aim
-  order.renew(s,wave)
-  local options,default=order.options(s,wave,tick,sent,sent)
-  wave.target=target
-  return options,default
-end
-
--- The wave holds on the option of its plan menu for the target.
-local function take(wave,aim,option)
-  wave.target=aim
-  orders.hold(wave,orders.take(wave,option))
-end
-
 -- A wave the operation model sent at the target it came for leaves a peripheral
--- strike or a wait to merge for the default plan there. Without a corridor it
--- keeps what it has.
+-- strike or a wait to merge for the plan of a wave that goes there, with the
+-- turrets it knows now. Without a corridor it keeps what it has.
 local function bind(s,wave,q,tick)
   local aim=wave.merging and wave.target or wave.plan=='peripheral' and q.aim
   if not (aim and sent_at(q,aim)) then return end
-  local options,default=plan_menu(s,wave,q,aim,tick)
-  for _,o in ipairs(options) do
-    if o.id==default then take(wave,aim,o) end
-  end
-end
-
--- Asks the wave's plan question. The wave takes the default plan of the
--- menu it is asked. Without a corridor, a choice or a host that takes the
--- question, the wave's default decides.
-local function ask_plan(s,wave,q,tick)
-  local options,default=plan_menu(s,wave,q,q.aim,tick)
-  local menu={}
-  for _,o in ipairs(options) do
-    if o.id==default then take(wave,q.aim,o)
-    else
-      menu[o.id]={}
-      for _,t in ipairs(o.corridor and o.corridor.set or {}) do menu[o.id][t.id]=true end
-    end
-  end
-  if decisions.ask('plan',wave.id,options,default,WINDOW.tactic,tick) then
-    q.menu=menu
-  else
-    end_plan(q,wave.id)
-    session.tally('plan','defaulted')
-  end
-end
-
--- The wave waits for its plan question: it holds with its plan to choose, its
--- target fixed and no turn to another one to take, with at least the given
--- slots.
-local function due(q,wave,tick,least)
-  return q.aim~=nil and not q.menu and not q.turn and wave.phase=='holding' and fixed(q) and wave.slots>=least
-    and askable(wave,tick)
-end
-
--- Asks the waves whose plan question is due by rank while the tactic role
--- has room, and marks them as passed at the tick.
-local function ask_plans(s,tick,least)
-  local root=state()
-  local records=storage.fed_waves.records
-  local queue={}
-  for _,id in ipairs(ordered.keys(root.waves)) do
-    local q,wave=root.waves[id],records[id]
-    if wave and due(q,wave,tick,least) then
-      q.passed=tick
-      queue[#queue+1]={wave=wave,value=value(wave,q.aim)}
-    end
-  end
-  for _,row in ipairs(rank(queue)) do
-    if pending(root,'tactic',tick)>=decisions.capacity('tactic') then return end
-    ask_plan(s,row.wave,root.waves[row.wave.id],tick)
-  end
-end
-
--- The wave takes the plan decided on while it fits: still offered, and with
--- no turret on its way that the menu did not count. The default needs no
--- taking: the wave is on it.
-local function take_plan(s,wave,q,choice,tick)
-  local known=q.menu[choice]
-  if not known then return end
-  for _,o in ipairs(plan_menu(s,wave,q,q.aim,tick)) do
-    local fits=o.id==choice
-    for _,t in ipairs(o.corridor and o.corridor.set or {}) do fits=fits and known[t.id]==true end
-    if fits then return take(wave,q.aim,o) end
-  end
-end
-
--- True while the wave waits for the reply to its plan question, which is
--- asked here once it can be. One pass per tick asks all waves due then; only
--- a wave that became due since starts another.
-local function plan_open(s,wave,q,tick,least)
-  if not q.menu then
-    if sent_at(q,wave.target) and not sent_at(q,q.aim) then
-      end_plan(q,wave.id)
-      session.tally('plan','defaulted')
-      return false
-    end
-    if q.passed~=tick and session.ready('tactic') and due(q,wave,tick,least) then ask_plans(s,tick,least) end
-    return q.menu~=nil
-  end
-  local choice=decisions.answer('plan',wave.id,tick)
-  if choice then take_plan(s,wave,q,choice,tick)
-  elseif tick<wave.hold_deadline then return true
-  -- The hold deadline ends the wait for the reply.
-  else session.tally('plan','defaulted') end
-  end_plan(q,wave.id)
-  return false
+  local held=wave.target
+  wave.target=aim
+  order.renew(s,wave)
+  local steps=orders.plan_default(s,wave,tick,true,true)
+  if steps then orders.hold(wave,steps) else wave.target=held end
 end
 
 -- Whether the wave holds at its staging point now (true) or goes (false).
--- The wave layer asks this at every decision on a holding wave; least is
--- the base's B slots (5.2.4).
-function decisions.hold(s,wave,tick,least)
+-- The wave layer asks this at every decision on a holding wave.
+function decisions.hold(s,wave,tick)
   ask_waiting(s,tick)
   local q=state().waves[wave.id]
   local hold=q and decide(s,wave,q,tick)
   if hold==false then bind(s,wave,q,tick) end
-  local default=hold==nil
-  if default then
+  if hold==nil then
     hold=by_default(wave,tick)
     if q and q.queued and not hold then
       q.queued=nil
       session.tally('wave','defaulted')
     end
   end
-  if q and q.aim and not q.turn then
-    if plan_open(s,wave,q,tick,least) then return true end
-    -- The plan the wave is on now may wait to merge.
-    if default then hold=by_default(wave,tick) end
-    if q.aim and not hold then
-      end_plan(q,wave.id)
-      session.tally('plan','defaulted')
-    end
-  end
   -- A wave that goes spends its answer, unless it goes to take its turn.
   if q and not hold and not q.turn then
     q.went=sent_at(q,wave.target) and tick or nil
-    q.choice,q.go=nil,nil
+    q.choice,q.go,q.aim=nil,nil,nil
   end
   return hold
 end
@@ -581,15 +438,13 @@ function decisions.turn(wave)
   return turn
 end
 
--- At its staging point: a wave of a base with a witnessed target waits for
--- its wave question (one at or after its hold deadline is never asked and
--- takes the default at once) and has its plan to choose; until then it
--- holds on the default plan. An older plan question (from before a merge)
--- closes. Then the hold decision, with a hold while a turn waits for the
--- wave's next decision, and staged: false when no corridor leads to the
--- target. A wave that took its turn goes when this is the target it chose,
--- read before the plan may choose a peripheral one. least as for decisions.hold.
-function decisions.at_staging(s,wave,tick,least)
+-- At its staging point the wave holds on its default plan (target_order). One of a
+-- base with a witnessed target waits for its wave question; one at or after its hold
+-- deadline is never asked and takes the default at once. Then the hold decision, with a
+-- hold while a turn waits for the wave's next decision, and staged: false when no
+-- corridor leads to the target. A wave that took its turn goes when this is the target
+-- it chose, read before the plan may choose a peripheral one.
+function decisions.at_staging(s,wave,tick)
   local root=state()
   local turned=root.waves[wave.id]
   if turned and turned.turned then
@@ -603,10 +458,9 @@ function decisions.at_staging(s,wave,tick,least)
   if wave.base and witnessed then
     local q=root.waves[wave.id] or {queued=true}
     root.waves[wave.id]=q
-    end_plan(q,wave.id)
     q.aim,root.passed=aim,nil
   end
-  local hold=decisions.hold(s,wave,tick,least)
+  local hold=decisions.hold(s,wave,tick)
   local q=root.waves[wave.id]
   return {staged=true,hold=hold or (q~=nil and q.turn~=nil)}
 end
@@ -617,7 +471,7 @@ end
 -- preset at the front of the base's default target, which leads the menu.
 function decisions.composition(s,base,tick)
   local options,default,front=composition.options(s,base,tick)
-  if decisions.ask('mix',base,options,default,WINDOW.operation,tick) then return nil,front end
+  if decisions.ask('mix',base,options,default,tick) then return nil,front end
   session.tally('mix','defaulted')
   return options[1].preset,front
 end

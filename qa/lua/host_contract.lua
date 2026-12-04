@@ -27,8 +27,6 @@ local ESCORT=' Escort [^.]+%. %d+/%d+ home, %d+/%d+ wounded home, %d+ deaths%.$'
 local contract={questions={
   wave=OPERATION,
   mix='Which mix should this base\'s next wave take? Use what its units saw at this front: turret types, walls, water and recent losses.',
-  plan=TACTIC,
-  breach=TACTIC,
 },lanes={operation=16,tactic=32}}
 
 function contract.note(note,where)

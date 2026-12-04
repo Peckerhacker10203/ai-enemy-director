@@ -1,13 +1,13 @@
--- Target order estimates and the plan menu (spec 5.2.14): before it
+-- Target order estimates and the attack plan (spec 5.2.14): before it
 -- attacks, a wave estimates from witnessed data and prototypes which seen
 -- turrets it must kill and whether killing them first pays, and builds its
--- plan options. Seen turrets are the base book's defense sightings that
+-- plan options, of which it takes the default. Seen turrets are the base book's defense sightings that
 -- count as standing (targets.seen), less those the wave's own notes saw
 -- destroyed or gone, plus those its notes alone hold standing (order.seen); a
 -- sighting covers a point inside its reach, which holds the quality's range.
 -- Every estimate is plain arithmetic over ordered lists, so every peer computes
--- the same numbers. The module gives no command: the plan steps come from
--- the bound steps service (wave_orders).
+-- the same numbers. The module gives no command: wave_orders turns the option
+-- into steps.
 --
 -- * Samples. A corridor is sampled every 4 tiles along its path from the
 --   staging point (path[2]) to the objective (the last point), and on the
@@ -100,14 +100,14 @@
 --   A wave already attacking keeps the corridor it chose: its re-plan
 --   (point 6, order.refresh) works out only that corridor's protection, set
 --   and estimate again.
--- * The plan menu (point 7, order.options) and its default: see there. Two
+-- * The plan options (point 7, order.options) and the default: see there. Two
 --   readings shape the default. The destroyed value counts the targets at
 --   the objective, the same for every way to it, so among a target's
 --   options with a medium or high win chance it never differs, and the
 --   default is the one with the least time under fire. The direct strike
 --   has the same time under fire as the suppression on its approach: it
 --   kills the same set in the same time, only unfocused, so it takes more
---   damage, and a tie goes to the suppression, first in the menu.
+--   damage, and a tie goes to the suppression, the first option.
 --
 -- A corridor is {kind="direct"|"left"|"right"|"weak"|"peripheral",
 -- staging=, path=, exposure=, weak_point={position, radius}, section=,
@@ -149,8 +149,7 @@ local function section(p) return string.format('%d,%d',math.floor(p.x+.5),math.f
 
 local services
 -- The wave services: slots_of(name); coming(wave), true while another wave
--- of the base walks to a staging point the wave would merge at;
--- steps(wave, option), a plan option's steps.
+-- of the base walks to a staging point the wave would merge at.
 function order.bind(given) services=given end
 
 local function wave_services()
@@ -818,8 +817,8 @@ function order.corridors(s,wave,tick)
 end
 
 -- Drops the wave's corridors when it counts other turrets now than they
--- do, so the next menu shows what it knows at this tick: the plan question
--- and its answer (wave_decisions) do not wait for the 120 ticks.
+-- do: the plan of a wave the operation model sends (wave_decisions) shows what
+-- it knows at this tick and does not wait for the 120 ticks.
 function order.renew(s,wave)
   if wave.planned and wave.planned.seen~=sightings(s,wave) then wave.planned=nil end
 end
@@ -940,38 +939,13 @@ function order.further(s,wave,rows,inside,tick)
   end
 end
 
-local function seconds(ticks) return math.floor(ticks/60+.5) end
-local function spoken(name) return (name:gsub('-',' ')) end
-
--- "2 gun turrets and 1 laser turret": the set's turrets by name, in the
--- focus order of their first appearance.
-local function named(set,focus)
-  local by_id,count,names={},{},{}
-  for _,t in ipairs(set) do by_id[t.id]=t end
-  for _,id in ipairs(focus) do
-    local name=by_id[id].name
-    if not count[name] then names[#names+1]=name end
-    count[name]=(count[name] or 0)+1
-  end
-  local parts={}
-  for i,name in ipairs(names) do parts[i]=count[name]..' '..spoken(name)..(count[name]>1 and 's' or '') end
-  return table.concat(parts,' and ')
-end
-
--- The estimate's part of a label: time under fire, value and win chance.
-local function measured(e)
-  if not e.killable then return ' · cannot kill · value 0 · win low' end
-  return string.format(' · %d s under fire · value %d · win %s',seconds(e.time_under_fire),math.floor(e.destroyed_value),e.band)
-end
-
-local function option(wave,kind,suffix,label,corridor,e)
-  return {id='plan:'..wave.id..':'..(suffix or kind),kind=kind,label=label..measured(e),corridor=corridor,estimate=e,
-    time_under_fire=e.time_under_fire,destroyed_value=e.destroyed_value,band=e.band}
+local function option(kind,corridor,e)
+  return {kind=kind,corridor=corridor,estimate=e,time_under_fire=e.time_under_fire,destroyed_value=e.destroyed_value,band=e.band}
 end
 
 -- The default (point 7): the highest expected destroyed value among the
 -- options with a medium or high win chance (ties to less time under fire,
--- then menu order); else wait and merge while it is offered. nil when
+-- then their order); else wait and merge while it is offered. nil when
 -- neither.
 local function default(options)
   local best
@@ -987,29 +961,27 @@ local function default(options)
   end
 end
 
--- Point 7: the plan menu of a wave at its staging point with a fixed
--- target, at most four options, and the default's id:
--- * plan:<wave>:suppress: kill the suppression set of the best approach
---   (direct, left or right, by suppression cost) one by one, then the
---   objective; only while that set holds a turret;
--- * plan:<wave>:direct: strike the objective along that approach without
---   focus (the unfocused estimate);
--- * plan:<wave>:breach:<section>: the best corridor through a filed weak
---   point, its set killed one by one first;
--- * plan:<wave>:merge: hold for another wave of the base on its way to a
---   staging point it would merge at (coming), while the hold deadline is
---   ahead and the wave does not go now (leaving); no estimate;
--- * plan:<wave>:peripheral: only as the default, when no option has a
---   medium or high win chance, merging is not offered and the operation model
---   did not send the wave at its target (sent; ruling T37-6): a strike at the
---   peripheral target (order.peripheral);
+-- Point 7: the plan options of a wave at its staging point with a fixed
+-- target, at most four, and the default, the plan it takes:
+-- * suppress: kill the suppression set of the best approach (direct, left or
+--   right, by suppression cost) one by one, then the objective; only while
+--   that set holds a turret;
+-- * direct: strike the objective along that approach without focus (the
+--   unfocused estimate);
+-- * breach: the best corridor through a filed weak point, its set killed one
+--   by one first;
+-- * merge: hold for another wave of the base on its way to a staging point it
+--   would merge at (coming), while the hold deadline is ahead and the wave
+--   does not go now (leaving); no estimate;
+-- * peripheral: only as the default, when no option has a medium or high win
+--   chance, merging is not offered and the operation model did not send the
+--   wave at its target (sent; ruling T37-6): a strike at the peripheral target
+--   (order.peripheral);
 -- * with none of these the default is the option with the best win
---   chance (ties in menu order): a wave never stops attacking (5.2.7).
--- Each option is {id, kind, label, steps, time_under_fire, destroyed_value,
--- band, corridor, estimate}, a peripheral strike's also target; an
--- unkillable estimate has no time under fire. The steps come from the
--- bound steps(wave, option). No corridor leads to the target: no
--- options and no default.
+--   chance (ties in this order): a wave never stops attacking (5.2.7).
+-- Each option is {kind, time_under_fire, destroyed_value, band, corridor,
+-- estimate}, a peripheral strike's also target; an unkillable estimate has no
+-- time under fire. No corridor leads to the target: no options and no default.
 function order.options(s,wave,tick,leaving,sent)
   local list=order.corridors(s,wave,tick)
   local approach,weak
@@ -1019,24 +991,19 @@ function order.options(s,wave,tick,leaving,sent)
   if not approach then return {} end
   local options={}
   if #approach.set>0 then
-    options[#options+1]=option(wave,'suppress',nil,'Suppress '..named(approach.set,approach.estimate.focus)..', then the objective',
-      approach,approach.estimate)
+    options[#options+1]=option('suppress',approach,approach.estimate)
   end
   local unfocused=#approach.set>0 and order.estimate(s,wave,approach,approach.set,tick,true) or approach.estimate
-  options[#options+1]=option(wave,'direct',nil,'Strike the objective directly',approach,unfocused)
-  if weak then options[#options+1]=option(wave,'breach','breach:'..weak.section,'Breach at section '..weak.section,weak,weak.estimate) end
-  local helpers=wave_services()
+  options[#options+1]=option('direct',approach,unfocused)
+  if weak then options[#options+1]=option('breach',weak,weak.estimate) end
   if not leaving and wave.hold_deadline and tick<wave.hold_deadline and order.coming(wave) then
-    options[#options+1]={id='plan:'..wave.id..':merge',kind='merge',time_under_fire=0,destroyed_value=0,
-      label=string.format('Wait and merge · %d s left',seconds(wave.hold_deadline-tick))}
+    options[#options+1]={kind='merge',time_under_fire=0,destroyed_value=0}
   end
   local chosen=default(options)
   if not chosen then
     local strike=not sent and order.peripheral(s,wave,tick)
     if strike then
-      local card=strike.target.card
-      chosen=option(wave,'peripheral',nil,string.format('Strike the %s at %d,%d',spoken(card.name),
-        math.floor(card.position.x+.5),math.floor(card.position.y+.5)),strike.corridor,strike.corridor.estimate)
+      chosen=option('peripheral',strike.corridor,strike.corridor.estimate)
       chosen.target=strike.target
       options[#options+1]=chosen
     else
@@ -1045,8 +1012,7 @@ function order.options(s,wave,tick,leaving,sent)
       end
     end
   end
-  for _,o in ipairs(options) do o.steps=helpers.steps(wave,o) end
-  return options,chosen.id
+  return options,chosen
 end
 
 return order
