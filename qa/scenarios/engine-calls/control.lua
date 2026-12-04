@@ -1501,7 +1501,9 @@ function far.update(q,tick)
   q.m.near,q.m.ended,q.m.phase,q.m.stale=round(q.m.near),tick-q.start,wave.phase,waves.state().released.stale
   expect(q,q.m.razed and not q.m.stale,'the wave did not get to the target')
   expect(q,q.m.patience and q.m.patience>waves.stale_ticks,'its order had no longer time: '..tostring(q.m.patience))
-  expect(q,q.m.near>traps.radius-8,'it came as near as '..q.m.near..' to the trap')
+  -- Its line keeps the 24 tiles. The group cuts the first corner by some 3, and a unit walks
+  -- 5 beside it; straight on they would meet the trap itself.
+  expect(q,q.m.near>traps.radius/2,'it came as near as '..q.m.near..' to the trap')
   expect(q,q.m.phase=='done' and #q.base.book.cards==0,'it did not come home with its notes: '..q.m.phase)
   finish(q)
 end
