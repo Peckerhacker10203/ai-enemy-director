@@ -121,7 +121,7 @@ end
 
 script.on_init(function()
   local s=game.surfaces.nauvis
-  local random=game.create_random_generator(s.map_gen_settings.seed)
+  local random=game.create_random_generator(plan.seed(s.map_gen_settings.seed))
   local drawn=plan.draw(random)
   local q={origin=ORIGIN,places=drawn.places,buildings=drawn.buildings,nests=drawn.nests,
     chests={},stocks={},line={},roles={},player=player.new()}
