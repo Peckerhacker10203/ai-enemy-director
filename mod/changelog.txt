@@ -26,8 +26,8 @@ Date: 2026-12-04
   Minor Features:
     - New startup setting: Role units. It adds tanks, runners, swarm biters, artillery spitters
       and biters that resist lasers or fire, in five tiers.
-    - Role units are off, because in our tests they made the attacks weaker. To try them, choose
-      On under Settings > Mod settings > Startup.
+    - Role units are off, because in our tests they made the attacks no more dangerous. To try
+      them, choose On under Settings > Mod settings > Startup.
     - Scouts follow shores at water. A lone cheap building no longer sends them home early.
   Graphics:
     - Each role unit has its own color, and a darker shade for each tier.
@@ -74,8 +74,8 @@ Date: 2026-12-04
   Minor Features:
     - New startup setting: Role units. It adds tanks, runners, swarm biters, artillery spitters
       and biters that resist lasers or fire, in five tiers.
-    - Role units are off, because in our tests they made the attacks weaker. To try them, choose
-      On under Settings > Mod settings > Startup.
+    - Role units are off, because in our tests they made the attacks no more dangerous. To try
+      them, choose On under Settings > Mod settings > Startup.
     - Scouts follow shores at water. A lone cheap building no longer sends them home early.
   Graphics:
     - Each role unit has its own color, and a darker shade for each tier.

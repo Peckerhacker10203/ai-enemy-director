@@ -93,7 +93,7 @@ Three more settings change the native enemies. All of them start at the values o
 
 ## What are the role units, and how do I turn them on?
 
-Units with a job and a weakness of their own. They are **off**, because in our own test on 11 factories waves with role units destroyed about half as much as waves of vanilla units. Only the scout biter, which sees far and never attacks, is always there. To try the others, set **Role units** to **On** under Settings > Mod settings > Startup. Factorio restarts for it. Then the colonies choose a mix of them for their attacks, and ordinary nests hatch them too. **Reduced** halves their share in ordinary nests.
+Units with a job and a weakness of their own. They are **off**, because in our own test on 24 factories the attacks with them destroyed about as much as those of vanilla units alone. Only the scout biter, which sees far and never attacks, is always there. To try the others, set **Role units** to **On** under Settings > Mod settings > Startup. Factorio restarts for it. Then the colonies choose a mix of them for their attacks, and ordinary nests hatch them too. **Reduced** halves their share in ordinary nests.
 
 Each role comes in five tiers that follow evolution. The last tier exists only on Nightmare difficulty.
 

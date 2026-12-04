@@ -77,7 +77,7 @@ A scout sees 40 tiles. The base game's turrets reach 18 tiles (gun), 24 (laser),
 
 ## Role units, if you want them
 
-The attackers are the biters and spitters of the base game. Only the scout is a unit of this mod. Six more role units are ready, each with a job and a weakness: tanks go in front, artillery spitters stay behind. **They are off**, because in our tests they made the attacks weaker. They bring variety, not danger, until that is solved.
+The attackers are the biters and spitters of the base game. Only the scout is a unit of this mod. Six more role units are ready, each with a job and a weakness: tanks go in front, artillery spitters stay behind. **They are off**, because in our tests they made the attacks no more dangerous. They bring variety.
 
 ![The seven role units with their colors in five tiers, what each one does, and which damage each is strong or weak to.](docs/publication/gallery/roles.png)
 *The optional role units, their colors and what stops them. The scout is always there.*

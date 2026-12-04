@@ -48,7 +48,7 @@ On Medium and above, a pale and harmless scout can follow your pollution to the 
 
 ## Role units, if you want them
 
-The attackers are the biters and spitters of the base game. Only the scout is a unit of this mod. Tanks, runners, swarm biters, artillery spitters and biters that resist lasers or fire are ready but **off**, because in our tests they made the attacks weaker. To try them, set **Role units** to **On** in the startup settings. Each has a weakness, none is immune to a turret, and none outranges a laser turret.
+The attackers are the biters and spitters of the base game. Only the scout is a unit of this mod. Tanks, runners, swarm biters, artillery spitters and biters that resist lasers or fire are ready but **off**, because in our tests they made the attacks no more dangerous. To try them, set **Role units** to **On** in the startup settings. Each has a weakness, none is immune to a turret, and none outranges a laser turret.
 
 ## Start playing
 

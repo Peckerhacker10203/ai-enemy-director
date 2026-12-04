@@ -72,7 +72,7 @@ With **Use past experience** on, a base also looks for new sites where power lin
 
 A colony hatches units to fill up its waves, paid from its wave credits. They are what its nests hatch anyway: the biters and spitters of the base game at the current evolution. Only the scout is a unit of this mod.
 
-Six more role units are ready but **off**. In our own test on 11 factories, waves with role units destroyed about half as much as waves without them. If you set **Role units** to **On** in the startup settings, the colony picks a mix for the place: against a line of turrets, for an open site, against lasers, against flamethrowers or along a shore. After two failures there it takes another one. Ordinary nests then hatch role units too, at half the share with **Reduced**.
+Six more role units are ready but **off**. In our own test on 24 factories, the attacks with role units destroyed about as much as those without them. If you set **Role units** to **On** in the startup settings, the colony picks a mix for the place: against a line of turrets, for an open site, against lasers, against flamethrowers or along a shore. After two failures there it takes another one. Ordinary nests then hatch role units too, at half the share with **Reduced**.
 
 ![The seven role units with their colors in five tiers, what each one does, and which damage each is strong or weak to.](publication/gallery/roles.png)
 
