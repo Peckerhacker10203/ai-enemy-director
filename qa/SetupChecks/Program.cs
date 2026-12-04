@@ -57,6 +57,9 @@ try
     foreach (string engine in Catalog.Engines.Where(e => e != "auto"))
         Check(Catalog.Files(engine).Where(a => a.Name.EndsWith(".gguf")).Select(a => (a.Name,a.Size)).SequenceEqual([("d1-2B-Q4_K_M.gguf",1099629888L)]),
             engine + " runs d1 and no other model");
+    Check(Catalog.Engines.SequenceEqual(["auto","cpu","vulkan","cuda-13.5","cuda-12.4"]), "the backends setup offers");
+    try { Catalog.Select("rocm-10.0", [], null); throw new Exception("the retired ROCm backend is still offered"); }
+    catch (ArgumentException e) when (e.Message.Contains("vulkan")) { }
     Check(Catalog.Select("auto", [nvidia], new Version(13,5)) == "cuda-13.5", "CUDA preference");
     Check(Catalog.Select("auto", [nvidia], new Version(13,4)) == "cuda-13.5", "a driver of an earlier CUDA 13 release runs the 13.5 build");
     Check(Catalog.Select("auto", [nvidia], new Version(13,1)) == "cuda-13.5", "the first driver branch without Pascal cards runs the 13.5 build");

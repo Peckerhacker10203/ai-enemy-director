@@ -272,7 +272,6 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log, Fun
     {
         var d when d.StartsWith("cuda", StringComparison.Ordinal) => "cuda",
         var d when d.StartsWith("vulkan", StringComparison.Ordinal) => "vulkan",
-        var d when d.StartsWith("rocm", StringComparison.Ordinal) || d.StartsWith("hip", StringComparison.Ordinal) => "rocm",
         "none" or "cpu" => "cpu",
         _ => "unknown"
     };

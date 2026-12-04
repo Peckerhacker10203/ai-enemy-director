@@ -18,15 +18,14 @@ public static class Catalog
             Zip("cudart-llama-bin-win-cuda-13.5-x64.zip",426314199,"c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba")],
         ["cuda-12.4"] = [
             Zip("llama-b12973-bin-win-cuda-12.4-x64.zip",375547479,"a66111df88e53aef4cfb17309be34b5f368b8a072168efbf8764b49a7dff7aa2"),
-            Zip("cudart-llama-bin-win-cuda-12.4-x64.zip",391443627,"8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6")],
-        ["rocm-10.0"] = [Zip("llama-b12973-bin-win-rocm-10.0-x64.zip",314779373,"4dd0d9d7f11d464c2f27d43a21428a2d4d381aa3def3dbd7c69359f9a3a0b924")]
+            Zip("cudart-llama-bin-win-cuda-12.4-x64.zip",391443627,"8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6")]
     };
     public static string[] Engines => ["auto", .. Backends.Keys];
     public static Asset[] Files(string engine) => [Weights, .. Backends[engine]];
     public static string Select(string requested, IReadOnlyList<Adapter> devices, Version? cuda)
     {
         if (requested != "auto")
-            return Backends.ContainsKey(requested) ? requested : throw new ArgumentException("Unknown backend: " + requested);
+            return Backends.ContainsKey(requested) ? requested : throw new ArgumentException($"Unknown backend {requested}. Choose one of {string.Join(", ", Engines)}.");
         if (devices.Count == 0) return "cpu";
         var preferred = devices.OrderByDescending(d => d.DedicatedMiB).First();
         // Every CUDA 13 runtime runs on the driver of an earlier CUDA 13 release. The driver branch of CUDA 13.0 still

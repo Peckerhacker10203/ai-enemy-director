@@ -98,7 +98,7 @@ public static class Hardware
         var (code, output) = probe;
         if (StartFault(backend,code) is { } fault) throw fault;
         if (backend == "cpu") return "cpu";
-        var prefix = backend.StartsWith("cuda") ? "CUDA" : backend.StartsWith("rocm") ? "(?:ROCm|HIP)" : "Vulkan";
+        var prefix = backend.StartsWith("cuda") ? "CUDA" : "Vulkan";
         var matches = Regex.Matches(output, @"(?mi)^\s*(" + prefix + @"\d+):\s*(.+)$").Cast<Match>().ToList();
         if (matches.Count == 0) throw new BackendUnavailable("No compatible model device found for " + backend);
         foreach (var adapter in adapters.OrderByDescending(a=>a.DedicatedMiB))
