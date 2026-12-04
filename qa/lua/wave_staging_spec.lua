@@ -402,7 +402,7 @@ do
   base.book.cards[2]=card(37,0,-200)
   water=function(p) return (p.y>-40 or p.x>50) and dist(p,{x=150,y=0})>2 end
   waves.decide(160,rules())
-  assert(wave.phase=='staging' and wave.target.card.id==37 and wave.staging.y==-200 and not wave.restaged,
+  assert(wave.phase=='staging' and wave.target.card.id==37 and wave.staging.y==-200 and wave.restaged==0,
     'the wave did not turn to the target it can stage for')
   -- A reserve moves as a reserve: it holds to its own deadline, then walks home.
   wave,g=staged()
@@ -455,6 +455,124 @@ do
     and lg.command.distraction==defines.distraction.none,'the reserve on its way back fights on the way to the new point')
 end
 print('PASS a wave under a turret it learned of stages again, at most twice, then goes')
+
+-- The walk to a staging point the wave was moved to fails for good (ruling
+-- N-3): it keeps what it has. It takes its decision where it stands and moves no
+-- more for its target: it holds to its deadline, past it or in reach of a turret
+-- it goes. The same for a wave that was on its way and sent to the new point, and
+-- for one that found ground only at another target. A walk that fails on an
+-- earlier leg goes on with the next one.
+do
+  local function learn(id,x) base.book.defenses[#base.book.defenses+1]=gun(id,x,10) end
+  -- Three failures of the wave's walk with its group at x; returns the tick.
+  local function lost(g,x,tick)
+    move(g,{x=x,y=0})
+    for i=1,3 do
+      complete(g,tick,'fail')
+      tick=tick+60
+      if i<3 then
+        complete(g,tick)
+        assert(g.command.type~=defines.command.stop,'the failed order was not given again')
+        tick=tick+60
+      end
+    end
+    return tick
+  end
+  local function moving()
+    reset()
+    book({card(38,200,0)},{gun(1,180,0)})
+    local g=vanilla(5,0,3)
+    local wave=gathered(g,0)
+    arrive(g,100)
+    learn(2,150)
+    waves.decide(160,rules())
+    assert(wave.phase=='staging' and wave.staging.x==121)
+    return wave,g
+  end
+  local function holds(wave,g,x,what)
+    assert(wave.phase=='holding' and wave.staging.x==x and g.command.type==defines.command.stop,
+      what..': the wave does not hold where it stands: '..wave.phase)
+  end
+  local wave,g=moving()
+  local tick=lost(g,128,200)
+  holds(wave,g,128,'in the open')
+  assert(wave.target.card.id==38 and wave.hold_deadline==3600)
+  complete(g,tick)
+  waves.decide(tick+60,rules())
+  holds(wave,g,128,'renewed')
+  complete(g,3600)
+  assert(wave.phase=='dispatched','the wave did not go at its deadline')
+  -- From then on it is as any wave: its attack done, or failed for good, it goes
+  -- home.
+  wave.step=#wave.steps
+  waves.advance(wave,3700)
+  complete(g,4000)
+  assert(wave.phase=='home','the wave did not go home after its attack: '..wave.phase)
+  wave,g=moving()
+  lost(g,128,200)
+  complete(g,3600)
+  wave.step=#wave.steps
+  waves.advance(wave,3700)
+  lost(g,200,4000)
+  assert(wave.phase=='home','the wave did not go home after its failed attack: '..wave.phase)
+  -- A turret that reaches it there: it has no point to move to.
+  wave,g=moving()
+  tick=lost(g,128,200)
+  learn(3,128)
+  complete(g,tick)
+  assert(wave.phase=='dispatched','the wave moved again')
+  wave,g=moving()
+  lost(g,145,200)
+  assert(wave.phase=='dispatched','the wave holds in reach of the turret it left')
+  wave,g=moving()
+  lost(g,128,3500)
+  assert(wave.phase=='dispatched','the wave holds past its deadline')
+  -- The failed leg is not the last.
+  wave,g=moving()
+  table.insert(wave.steps,1,{type='go_to',destination={x=140,y=0},radius=8,distraction='none'})
+  waves.advance(wave,170)
+  lost(g,145,200)
+  assert(wave.phase=='staging' and g.command.destination.x==wave.steps[2].destination.x,'the wave gave up on its way')
+  -- A reserve holds as a reserve.
+  wave,g=moving()
+  wave.reserve,wave.target_slots=true,nil
+  lost(g,128,200)
+  holds(wave,g,128,'reserve')
+  assert(wave.reserve and not wave.target_slots)
+  waves.decide(3660,rules())
+  assert(wave.phase=='home','the reserve did not go home at its deadline')
+  -- Sent to the new point on the way; on the way to its own it goes home.
+  for _,sent in ipairs{true,false} do
+    reset()
+    book({card(38,200,0)},{gun(1,180,0)})
+    g=vanilla(5,0,3)
+    wave=gathered(g,0)
+    arrive(g,100)
+    local lg=vanilla(5,0,2)
+    local late=gathered(lg,150)
+    if sent then
+      learn(2,150)
+      waves.decide(160,rules())
+    end
+    lost(lg,60,200)
+    if sent then holds(late,lg,60,'sent on its way') else assert(late.phase=='home') end
+  end
+  -- Ground only at another target.
+  reset()
+  book({card(38,200,0)},{gun(1,180,0)})
+  g=vanilla(5,0,3)
+  wave=gathered(g,0)
+  arrive(g,100)
+  learn(2,150)
+  base.book.cards[2]=card(37,0,-200)
+  water=function(p) return (p.y>-40 or p.x>50) and dist(p,{x=150,y=0})>2 end
+  waves.decide(160,rules())
+  assert(wave.phase=='staging' and wave.target.card.id==37)
+  water=function() return false end
+  lost(g,100,200)
+  holds(wave,g,100,'turned')
+end
+print('PASS a wave that does not reach the point it was moved to holds where it stands, or goes')
 
 -- A wave comes to its staging point from a march on the turret's side, and the
 -- engine ends its walk short of it. Where it stands in reach of a turret it

@@ -572,7 +572,8 @@ end
 -- goes there without fighting. It stages for the target it came for, also when
 -- its plan strikes a peripheral one. What else of its base is on its way to the
 -- old point comes to the new one. The hold runs on. False when there is no other
--- staging point.
+-- staging point. wave.restaged counts the times for this target; it is set once
+-- the wave's staging point is one it was moved to.
 local function restage(wave,tick)
   local old,struck=wave.staging,wave.target
   local target=wave.aim or struck
@@ -588,13 +589,13 @@ local function restage(wave,tick)
     if other~=wave and other.group.valid and other.base==wave.base and COMING[other.phase]
         and other.staging.x==old.x and other.staging.y==old.y then
       if not kept then decisions.leave(other) end
-      other.target,other.staging=wave.target,point
+      other.target,other.staging,other.restaged=wave.target,point,other.restaged or 0
       other.steps,other.step=other.arrival=='reserve' and orders.withdraw(other,point) or orders.walk(other,point,'by_damage'),1
       waves.advance(other,tick)
     end
   end
   if not kept then decisions.leave(wave) end
-  wave.restaged=kept and (wave.restaged or 0)+1 or nil
+  wave.restaged=kept and (wave.restaged or 0)+1 or 0
   wave.staging,wave.phase,wave.arrival=point,'staging','staging'
   wave.steps,wave.step=orders.withdraw(wave,point),1
   waves.advance(wave,tick)
@@ -632,6 +633,17 @@ local function at_staging(wave,tick,rules)
   if not d.staged then return waves.release(wave,'no_staging') end
   if d.hold then return stay(wave,tick,rules,true) end
   go(wave,tick,rules,true)
+end
+
+-- The wave takes its decision where it stands: a reserve holds to its deadline,
+-- any other wave takes the staging decision.
+local function decide_here(wave,tick,rules)
+  refresh(wave,rules,evolution())
+  if wave.reserve then
+    orders.hold(wave,{})
+    return stay(wave,tick,rules,true)
+  end
+  at_staging(wave,tick,rules)
 end
 
 -- A wave with the front its mix was chosen for (mix_front) records that
@@ -679,12 +691,7 @@ local function arrive(wave,tick)
     recount(stays)
     stays.reserve=nil
   end
-  refresh(stays,rules,evolution())
-  if stays.reserve then
-    orders.hold(stays,{})
-    return stay(stays,tick,rules,true)
-  end
-  at_staging(stays,tick,rules)
+  decide_here(stays,tick,rules)
 end
 
 -- Arrived home: the wave delivers its notes, the group is unlinked and its
@@ -725,11 +732,18 @@ local function proceed(wave,tick)
 end
 
 -- The wave's order failed for good. A trail march ends with it (ruling N-1), as
--- at its deadline. Any other wave takes its next step.
+-- at its deadline. A wave that does not reach the staging point it was moved to
+-- takes its decision where it stands, and moves no more for its target (ruling
+-- N-3). Any other wave takes its next step.
 local function give_up(wave,tick)
   if wave.march then
     wave.march.deadline=tick
     return march(wave,wave_trail.step(storage.fed_combat,wave,tick),tick)
+  end
+  if wave.phase=='staging' and wave.restaged and not wave.steps[wave.step+1] then
+    local p=wave.group.position
+    wave.staging,wave.restaged,wave.arrival={x=p.x,y=p.y},RESTAGES,nil
+    return decide_here(wave,tick,rules_now(tick))
   end
   next_step(wave,tick)
 end
