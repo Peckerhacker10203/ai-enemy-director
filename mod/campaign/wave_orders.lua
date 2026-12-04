@@ -213,7 +213,7 @@ end
 
 -- What the strike that the engine reports as completed left standing (ruling
 -- T37-9). An attack_area is one round of attacks: the engine ends it when the members
--- have struck once (both engines, 70 to 115 ticks), whatever still stands, while an
+-- have struck once (both engines, 60 to 120 ticks), whatever still stands, while an
 -- attack on an entity goes on round by round until that is gone. So the wave attacks
 -- each target within the strike's 16 tiles that a member sees standing: the building at
 -- its own goal, then the cards of its base and of its own notes, in the order of the
