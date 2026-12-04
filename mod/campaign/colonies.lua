@@ -301,51 +301,13 @@ local function travel_home(m,e,tick)
   travel(m,m.p)
 end
 
--- Laya chooses only after an observed loss or injury while en route. A delayed
--- choice cannot overrule arrival, an expired convoy or another owner's order.
-local function reconsider(m,e,units,tick)
-  local link=storage.fed_link
-  if not link or not link.roles or link.roles.tactic~="ready" or m.phase~="out" then return false end
-  local job=m.spec.job
-  if job~="supply" and job~="lookout" and job~="settle" then return false end
-  local wounded=0
-  for _,unit in ipairs(units) do
-    if unit.get_health_ratio and unit.get_health_ratio()<0.5 then wounded=wounded+1 end
-  end
-  local losses=m.cost-#units
-  local key="colony-"..m.id
-  if losses==0 and wounded==0 then
-    if m.casualties then
-      bridge.cancel("tactic",key)
-      m.casualties,m.casualty_answered=nil,nil
-    end
-    return false
-  end
-  local choice,generation=bridge.take("tactic",key,tick)
-  -- A save from an older mod can still contain an outstanding order with the former IDs.
-  local retreat=choice=="retreat" or choice=="return-home"
-  local signature=losses.."/"..wounded
-  if signature==m.casualties and generation==m.generation and (retreat or choice=="continue" or choice=="continue-trip") then
-    bridge.applied("tactic")
-    m.casualty_answered=true
-    if retreat then travel_home(m,e,tick);return true end
-  end
-  if signature~=m.casualties or (not m.casualty_answered and tick>=(m.casualty_retry or 0)) then
-    bridge.cancel("tactic",key)
-    m.generation=(m.generation or 0)+1
-    local fit=#units-wounded
-    local condition
-    if fit==0 then condition="No fit carriers remain. Further exposure risks losing the entire convoy."
-    elseif fit>wounded then condition="Most survivors are fit to finish the mission."
-    else condition="The convoy is weakened. Finishing the mission could cost the remaining carriers." end
-    local situation=string.format("%s trip. %d of %d recruits remain, %d severely wounded. %s",job,#units,m.cost,wounded,condition)
-    local options={{id="continue",label="Continue the mission when healthy enough to deliver."},
-      {id="retreat",label="Retreat home when the carriers are too badly wounded."}}
-    m.casualty_retry=tick+120
-    m.casualties,m.casualty_answered=signature,false
-    bridge.request("tactic",key,m.generation,tick,75,situation,options,m.sector)
-  end
-  return false
+-- A convoy on its way goes on with its losses and turns home when none of its
+-- carriers is left at half health or more.
+local convoys={supply=true,lookout=true,settle=true}
+local function spent(m,units)
+  if m.phase~="out" or not convoys[m.spec.job] then return false end
+  for _,u in ipairs(units) do if u.get_health_ratio()>=0.5 then return false end end
+  return true
 end
 
 local function crossing(m,u,tick)
@@ -437,7 +399,6 @@ local function finish(m,e,tick,success,can_release)
   if m.spec.job=="seek-supply" and not success and e then defer_partner(e,m.spec.other,tick) end
   if e then e.mission=nil;e.ready=tick+120 end
   if storage.fed_link then
-    bridge.cancel("tactic","colony-"..m.id)
     local outcome=not can_release and "aborted" or (success and "success" or "failure")
     bridge.record(m.sector,outcome,tick,string.format("Colony %s. %d recruits committed. %s.",
       m.spec.job,m.cost,success and "Physical objective confirmed" or "Objective not confirmed"),nil,m.legacy_profile,m.id,m.spec.job)
@@ -467,7 +428,7 @@ local function progress(m,e,tick)
   end
   if (job=="supply" or job=="seek-supply" or job=="evacuate") and crossing(m,units[1],tick) then return end
   local at=present(m,units)
-  if #at<m.spec.min_count and reconsider(m,e,units,tick) then return end
+  if #at<m.spec.min_count and spent(m,units) then travel_home(m,e,tick) return end
   if m.phase=="home" then
     if #at>0 then
       for _,u in ipairs(at) do

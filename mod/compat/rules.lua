@@ -76,6 +76,8 @@ function rules.install(next_profile,existing)
   local previous=prior and prior.signature or 'legacy'
   for _,m in pairs(storage.fed_colonies and storage.fed_colonies.missions or {}) do
     m.legacy_profile=m.legacy_profile or previous
+    -- A question of 0.20 about the casualties of the convoy.
+    m.casualties,m.casualty_answered,m.casualty_retry,m.generation=nil,nil,nil,nil
   end
   if combat then
     combat.proposed,combat.awaiting_plan,combat.liquid_waits=nil,nil,nil
