@@ -1474,6 +1474,127 @@ for _,dies in ipairs{true,false} do
 end
 print('PASS a base with one nest and no native group keeps attacking')
 
+-- A clutch that ends before it was sent leaves an order owed, so a base that the engine
+-- sends no groups goes on: killed at its nest, on its way to its staging point or on
+-- its way home one by one, back home because it found no way there, or unlinked as
+-- the map's rules took the waves back. The second target can be reached all the time.
+for _,case in ipairs{'sent','killed at its nest','killed on its way','killed on its way home','no way','switched off'} do
+  reset{cards={card(60,200,0),card(70,-200,0)},defenses={}}
+  base.book.unreachable=nil
+  gathered(vanilla(5,0,5),0)
+  local sent,over={},case=='sent'
+  local function kill(list,tick)
+    for _,u in ipairs{table.unpack(list)} do
+      waves.entity_died{entity=u,tick=tick,damage_type={name='bullet'}}
+      u.valid=false
+    end
+  end
+  for tick=60,90000,60 do
+    storage.fed_director.credits=180
+    for _,c in ipairs(base.book.cards) do c.seen=tick end
+    minute(tick)
+    if case=='killed at its nest' and not over and row().clutch and row().clutch.ready
+        and not next(waves.state().records) then
+      kill(hatchlings(),tick)
+      over=true
+    end
+    for _,id in ipairs(require('field.ordered').keys(waves.state().records)) do
+      local w=waves.state().records[id]
+      local g=w.group
+      if w.sent and w.waited and not sent[id] then
+        sent[id]=true
+        sent[#sent+1]=tick
+      end
+      if tick%600==0 and g.valid and g.command then
+        if w.waited and not w.sent and not over then
+          if case=='killed on its way' then
+            kill(g.members,tick)
+            g.members,over={},true
+          elseif case=='switched off' then
+            waves.dissolve_all('disabled')
+            over=true
+          elseif case=='killed on its way home' and w.phase=='home' then
+            local units=g.members
+            waves.dissolve(w,'home_unreachable')
+            kill(units,tick)
+            over=true
+          else
+            g.command,game.tick=nil,tick
+            waves.on_command_completed{unit_number=id,result=defines.behavior_result.fail,tick=tick}
+            over=case=='no way' and w.phase=='home'
+          end
+        elseif w.phase=='dispatched' then
+          kill(g.members,tick)
+          g.members={}
+        else arrive(g,tick) end
+      end
+    end
+    waves.poll(tick,budget.wave_rules(storage.fed_director,rules(),tick))
+    local now=row()
+    assert((now.clutch and 1 or 0)+(now.order and 1 or 0)+(now.owed and 1 or 0)<=1,case..': a base has two clutches or orders')
+  end
+  assert(over,case..': the clutch did not end so')
+  assert(#sent>=4,string.format('%s: the base attacked %d times',case,#sent))
+end
+-- The order of a clutch that died at its nests is the one it had, for a wave of no
+-- slots. One that came home whole counts as the base's last wave: 7 of 12 slots. A
+-- base that has or ordered another clutch owes none, nor does one that left the
+-- registry or has no bank.
+do
+  reset()
+  local first=gathered(vanilla(5,0,5),0)
+  local ready=hatch()
+  for _,u in ipairs(hatchlings()) do u.valid=false end
+  minute(ready+60)
+  local owed=row().owed
+  assert(not row().clutch and owed.buyer==first.id and owed.tick==0 and owed.last==0,'the order of a dead clutch is another one')
+  storage.fed_director.credits=20
+  minute(ready+120)
+  -- Ten hatch in one hold window.
+  assert(eggs()==10 and asked==2,'the order of a dead clutch was not bought: '..eggs())
+  -- The last unsent wave goes down while that clutch hatches.
+  waves.dissolve(first,'small')
+  assert(row().clutch and not row().owed,'a base that has a clutch owes another')
+  reset()
+  waves.dissolve(gathered(vanilla(5,0,5),0),'disabled')
+  ready=hatch()
+  for tick=ready+60,ready+10800,60 do minute(tick) end
+  local clutch=alone()
+  waves.release(clutch,'stale')
+  storage.fed_director.credits=0
+  while clutch.phase=='home' do arrive(clutch.group,game.tick+100) end
+  owed=row().owed
+  assert(clutch.phase=='done' and owed.last==7 and owed.tick==game.tick and not owed.buyer,'a clutch back home left no order')
+  -- Another one that ends meanwhile changes nothing.
+  gathered(vanilla(5,0,3),game.tick+10)
+  for _,w in pairs(waves.state().records) do waves.dissolve(w,'small') end
+  assert(row().owed==owed,'an owed order was replaced by a lost wave')
+  -- While the composition is asked the base has ordered it.
+  reset{model=true}
+  local wave=gathered(vanilla(5,0,5),0)
+  assert(row().order)
+  waves.dissolve(wave,'small')
+  assert(row().order and not row().owed,'a base owes a clutch beside the one it asks for')
+  reset()
+  wave=gathered(vanilla(5,0,5),0)
+  row().clutch=nil
+  s.bases[base.id]=nil
+  waves.dissolve(wave,'small')
+  s.bases[base.id]=base
+  assert(not row().owed)
+  wave=gathered(vanilla(5,0,5),10)
+  storage.fed_director=nil
+  waves.dissolve(wave,'small')
+  assert(not row().owed,'a map without a bank owes a clutch')
+  -- A wave that was sent ordered its clutch then.
+  reset()
+  wave=gathered(vanilla(5,0,5),0)
+  row().clutch,wave.sent=nil,true
+  waves.dissolve(wave,'small')
+  assert(not row().owed,'a wave that was sent left an order')
+end
+print('PASS a clutch that ends before it was sent leaves an order owed')
+
 -- An order that is due while the clutch is called is owed until the clutch is gone,
 -- and is its clutch again when it comes back.
 for _,case in ipairs{'back','died'} do
@@ -1663,9 +1784,9 @@ do
 end
 print('PASS a hatchling beside a nest of its base has no way home left')
 
--- A clutch whose nest falls before one of it hatched is none any more, and the next
--- dispatch buys another, here its buyer's. One that hatched in part is ready with its
--- last egg.
+-- A clutch whose nest falls before one of it hatched is none any more, and the base
+-- buys another for the wave that ordered it. One that hatched in part is ready with
+-- its last egg.
 for _,part in ipairs{false,true} do
   reset()
   local second,remove=another_nest(20,0)
@@ -1687,13 +1808,13 @@ for _,part in ipairs{false,true} do
     minute(600)
     assert(last>600 and row().clutch.ready==600 and #hatchlings()==2,'the clutch waits for eggs that fell with their nest')
   else
-    wave.hold_from=180-3600
     minute(180)
-    assert(wave.phase=='dispatched' and storage.fed_cycle.bought==2 and eggs()>0,'a clutch that never hatched kept the next dispatch from buying')
+    assert(storage.fed_cycle.bought==2 and eggs()>0 and row().clutch.buyer==wave.id and row().clutch.bought==0,
+      'a clutch that never hatched kept the base from buying')
   end
   remove()
 end
-print('PASS a clutch that never hatched does not block the next one')
+print('PASS a clutch that never hatched is bought again')
 
 -- T10 re-review (M6 rest): the survivor of an earlier clutch, of the same name,
 -- walks home after the purchase. Home before the clutch forms it goes with all its

@@ -26,7 +26,9 @@
 --   longest first (rulings N-11 and N-12), its nests have room for half the target
 --   size or all they can ever have, and its called clutch is gone (ruling T37-8).
 --   Fighters that stand at their nests and leave no room are its clutch, so a
---   base whose only nest they fill attacks again.
+--   base whose only nest they fill attacks again. A clutch that ends before it was
+--   sent is owed again: it died, or came home because it found no way to its
+--   staging point.
 -- * The clutch: the chosen composition's units (composition.clutch: the
 --   preset's roles at their fielded tiers, by share; the nests' own spawn for
 --   the nests' mix), as many as the main bank pays at their fed-roles prices,
@@ -258,14 +260,28 @@ local function order(s,wave,tick,rules,last)
   else proceed(s,wave.base,row,purchase,tick,rules) end
 end
 
+-- A clutch, or a wave that may have taken one along, ended before it was sent, with
+-- so many slots left: the base owes a clutch, unless it has one or ordered one since.
+-- Else a base that gets no native group would never attack again. A clutch that died
+-- at its nests is owed for the wave that ordered it.
+local function owe(base_id,last,tick,buyer)
+  local row,base=state().bases[base_id],bases.get(storage.fed_combat,base_id)
+  if row and base and storage.fed_director and not (row.clutch or row.order or row.owed) then
+    row.owed={buyer=buyer,from=point(base.anchor),last=last,tick=tick}
+  end
+end
+
 -- The base's clutch has hatched: no egg is left, and none of its hatchlings is on
 -- the way to a nest. One of which nobody lives is none any more, also when it never
--- hatched because its nests fell.
+-- hatched because its nests fell, and its order is owed again.
 local function ready(row,base_id,tick)
   local clutch=row.clutch
   if not clutch or brood.assault_eggs(base_id)>0 then return false end
   local living,away=brood.clutch(base_id)
-  if living==0 then row.clutch=nil end
+  if living==0 then
+    row.clutch=nil
+    owe(base_id,0,clutch.bought,clutch.buyer)
+  end
   if living==0 or away then return false end
   clutch.ready=clutch.ready or tick
   return true
@@ -435,12 +451,13 @@ local function destroyed_target(wave)
   return false
 end
 
--- A wave's outcome ('destroyed', 'regrouped' or 'done') is counted, and a
--- wave with a chosen composition records its trial at that composition's
--- front, once.
+-- A wave's outcome ('destroyed', 'regrouped', 'done' or 'dissolved') is counted,
+-- and a wave with a chosen composition records its trial at that composition's
+-- front, once. One that was never sent has ordered no clutch for the next cycle.
 function cycle.on_outcome(s,wave,outcome,tick)
   local outcomes=state().outcomes
   outcomes[outcome]=(outcomes[outcome] or 0)+1
+  if not wave.sent then owe(wave.base,wave.slots,tick) end
   local front=wave.mix_front
   if not front then return end
   local hit=destroyed_target(wave)
