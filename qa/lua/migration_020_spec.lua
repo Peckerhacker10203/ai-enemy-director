@@ -174,7 +174,7 @@ local function wave_of(u)
   return parent and storage.fed_waves.records[storage.fed_waves.groups[parent.unique_id] or parent.unique_id]
 end
 local clutch=assert(wave_of(tanks[1]),'the old fighters formed no wave')
-assert(clutch.base==1 and clutch.clutch and clutch.funded,'the old fighters are no Director clutch of their base')
+assert(clutch.base==1 and clutch.clutch,'the old fighters are no Director clutch of their base')
 for _,u in ipairs(fighters) do equal(wave_of(u),clutch,'the wave of an old fighter') end
 equal(#clutch.group.members,6,'the fighters and their hatched eggs')
 local natives={}

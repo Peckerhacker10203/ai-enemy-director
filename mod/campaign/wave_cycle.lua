@@ -17,10 +17,9 @@
 -- * The 0.20 pause: while the budget holds to defense (rules.defense_only:
 --   the grace period and the rest after a heavy attack) no clutch is bought
 --   and no ready clutch goes alone (waves.lua); it waits and may go once the
---   pause ends. The attacks of the Director's own units start that rest
---   (cycle.strikes): a wave that carries units of a clutch is funded, whatever
---   it merges with or splits into. Waves of native units alone start none,
---   else a map with many of them would never leave it.
+--   pause ends. The hits of the units the Director bought start that rest
+--   (cycle.strikes), whatever wave they go with. Native units start none, else a
+--   map with many of them would never leave it.
 -- * The clutch: the chosen composition's units (composition.clutch: the
 --   preset's roles at their fielded tiers, by share; the nests' own spawn for
 --   the nests' mix), as many as the main bank pays at their fed-roles prices,
@@ -279,10 +278,7 @@ function cycle.on_adopted(s,wave,tick,rules)
   elseif not clutch or clutch.buyer then
     list=brood.take_heirs(wave.base)
   end
-  if list and #list>0 then
-    wave_services().take(wave,list)
-    wave.funded=true
-  end
+  if list and #list>0 then wave_services().take(wave,list) end
 end
 
 -- The base's ready clutch, registered as a wave and on its way to its
@@ -318,17 +314,15 @@ local function form(row,base_id,clutch,list,tick,rules)
   for _,unit in ipairs(list) do group.add_member(unit) end
   local wave=services.register(group,base_id,tick)
   wave.clutch,wave.buyer,wave.mix,wave.mix_front=clutch.bought,clutch.buyer,clutch.preset,clutch.front
-  wave.funded=true
   row.wave=wave.id
   funnel.count('clutch_waves',1)
   services.start(wave,tick,rules)
 end
 
--- The hit is a Director attack on a player's building: the attacker belongs to
--- a funded wave.
+-- The hit is a Director attack on a player's building: the attacker is a unit the
+-- Director bought and goes with a wave.
 function cycle.strikes(unit,target)
-  local wave=roster.of(unit)
-  return wave~=nil and wave.funded==true and contacts.strikes(unit,target)
+  return roster.of(unit)~=nil and units.origin(unit)~=nil and contacts.strikes(unit,target)
 end
 
 -- Every 60 ticks, after the brood hatched: a base whose composition is

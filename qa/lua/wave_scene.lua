@@ -1,7 +1,7 @@
 -- Two bases play the wave Director through mod/control.lua: native groups are
 -- adopted, hold, merge and leave as chains, the field models answer in time and
 -- too late, a wave breaks a line and calls another, composed clutches hatch, a
--- funded wave starts the pause, a base whose every target is a killing ground
+-- clutch's hits start the pause, a base whose every target is a killing ground
 -- commits its wave, and a scout looks where a wave was lost. Units walk and
 -- fight in a small engine that decides nothing at random. checkpoints holds
 -- the whole saved state every 600 ticks and reached what the run came to, so

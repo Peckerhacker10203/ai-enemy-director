@@ -40,7 +40,7 @@ local function together(list)
   local wave=wave_of(list[1])
   for _,u in ipairs(list) do
     local own=wave_of(u)
-    assert(own and own.base==1 and own.funded,u.name..' '..u.unit_number..' is in no Director wave of its base')
+    assert(own and own.base==1,u.name..' '..u.unit_number..' is in no Director wave of its base')
     equal(own,wave,'the wave of '..u.name..' '..u.unit_number)
   end
   return wave
@@ -52,6 +52,13 @@ local function adopt()
   local group=save.group_of(natives,1,-3)
   save.handlers.on_unit_group_finished_gathering{group=group,tick=game.tick}
   return assert(storage.fed_waves.records[group.unique_id],'the native group was not adopted')
+end
+-- The wave carries a stocked fighter.
+local function brought(wave)
+  for _,u in ipairs(wave.group.members) do
+    if save.stock[u.unit_number] then return true end
+  end
+  return false
 end
 local function kill(u)
   local party=u.commandable.parent_group
@@ -82,7 +89,7 @@ save.load()
 save.resting.position=save.at(100,50)
 require('campaign.brood').release(save.resting,game.tick)
 assert(save.stock[save.marchers[1].unit_number].homing,'the fighters of base 2 are home')
-assert(not adopt().funded,'a wave took a part of the first clutch')
+assert(not brought(adopt()),'a wave took a part of the first clutch')
 save.step(save.tick+60)
 f.bury(save.east)
 play(15)
@@ -111,7 +118,7 @@ for _,u in ipairs{save.tanks[1],save.tanks[2],save.raider} do kill(u) end
 storage.fed_brood.assault_jobs={}
 f.bury(save.east)
 save.load()
-assert(not adopt().funded,'a wave took fighters that are not home')
+assert(not brought(adopt()),'a wave took fighters that are not home')
 table.remove(runners).force=f.player
 kill(table.remove(runners))
 adopt()
@@ -124,7 +131,7 @@ print('PASS a base whose only fighters lost their nest has a first clutch')
 start()
 storage.fed_brood.assault_jobs={}
 save.load()
-assert(not adopt().funded,'a wave took the first clutch without its raider')
+assert(not brought(adopt()),'a wave took the first clutch without its raider')
 kill(save.raider)
 local next_wave=adopt()
 equal(together{save.tanks[1],save.tanks[2],save.held},next_wave,'the wave of the first clutch')
@@ -154,17 +161,17 @@ save.load()
 play(15)
 local old=together{save.tanks[1],save.tanks[2],save.raider,save.held}
 equal(wave_of(siege[1]),nil,'the wave of a fighter whose tier is locked')
-assert(not adopt().funded,'a wave without fighters is funded')
+assert(not brought(adopt()),'a wave took a fighter whose tier is locked')
 save.fielded['tank-4']=true
 f.bury(save.east)
-assert(not adopt().funded,'a wave took a fighter whose nest just fell')
+assert(not brought(adopt()),'a wave took a fighter whose nest just fell')
 play(2)
 siege[2].commandable.distraction_command={type=defines.command.attack}
 local row=storage.fed_cycle.bases[1]
 row.clutch=nil
 local wave=adopt()
 equal(wave_of(siege[1]),wave,'the wave of a fighter whose tier is unlocked')
-assert(wave.funded and wave.mix=='nests' and not wave.mix_front,'the wave is no Director wave with its own mix')
+assert(brought(wave) and wave.mix=='nests' and not wave.mix_front,'the wave is no Director wave with its own mix')
 equal(wave_of(siege[2]),nil,'the wave of a fighter in a fight')
 equal(wave_of(other),nil,'the wave of a fighter of another base')
 siege[2].commandable.distraction_command=nil
@@ -178,7 +185,7 @@ save.standing(siege[2])
 row.clutch.due=game.tick
 wave=adopt()
 equal(row.clutch,nil,'the hatched clutch')
-assert(not wave.funded and wave.mix=='nests' and not wave.mix_front,'a wave took a survivor, or the mix of a clutch that died')
+assert(not brought(wave) and wave.mix=='nests' and not wave.mix_front,'a wave took a survivor, or the mix of a clutch that died')
 print('PASS a fighter whose tier is unlocked later joins the next wave of its base')
 
 -- A walk home that just ended, 40 tiles short, is walked again: the fighter is

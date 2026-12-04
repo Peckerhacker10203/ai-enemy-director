@@ -442,11 +442,11 @@ end
 print('PASS the budget pause holds a lone clutch through the real wiring')
 
 -- The pause after a heavy attack (5.2.11) through the real damage event: the
--- buildings a wave with units the Director bought hits, its support group
--- included, hold the budget to defense until the rest is over. A wave of
--- native units alone starts no pause, however hard it hits, and neither do
--- hits that are no attack: a defender on the attacker at its nest, and a wave
--- on a unit, a character or its own side.
+-- buildings hit by the units of a wave that the Director bought, its support
+-- group included, hold the budget to defense until the rest is over. A native
+-- unit starts no pause, however hard it hits, with bought units in its wave or
+-- without, and neither do hits that are no attack: a defender on the attacker at
+-- its nest, and a wave on a unit, a character or its own side.
 do
   local waves=require('campaign.waves')
   local budget=require('campaign.wave_budget')
@@ -478,15 +478,23 @@ do
     return paused(from+201)
   end
   assert(not strikes(units[1],building('wall'),1000),'a wave of native units started the pause')
-  w.funded=true
+  -- The Director bought all but one unit of the wave, and the defenders.
+  local native={unit_number=992,valid=true,type='unit',name='small-biter',position={x=20,y=0},surface=surface,force=enemy,
+    commandable={parent_group=w.group}}
+  w.members[992]=true
+  w.group.members[2]=native
+  local brood=storage.fed_brood
+  storage.fed_brood={stock={}}
+  for i=1,4 do storage.fed_brood.stock[units[i].unit_number]={unit=units[i],origin=nest.unit_number} end
+  assert(not strikes(native,building('wall'),1500),'a native unit beside bought ones started the pause')
   assert(not strikes(units[1],building('character'),2000),'a wave started the pause on a character')
   assert(not strikes(units[1],building('turret',enemy),3000),'a wave started the pause on its own side')
   assert(not strikes(units[3],building('wall'),4000),'a unit of no wave started the pause')
   assert(not strikes(nil,building('wall'),5000),'a hit without a cause started the pause')
-  assert(strikes(units[1],building('wall'),6000),'a wave with bought units started no pause')
+  assert(strikes(units[1],building('wall'),6000),'a bought unit of a wave started no pause')
   local rest=180+budget.rules(map_rules.get()).recovery_ticks
   assert(storage.fed_director.peak_tick==6200 and paused(6200+rest-1) and not paused(6200+rest),'the pause did not end with its rest')
-  assert(strikes(units[2],building('mining-drill'),20000),'the support group of such a wave started no pause')
+  assert(strikes(units[2],building('mining-drill'),20000),'a bought unit of a support group started no pause')
   -- A defender hits the attacker at its nest it was sent at.
   local s,attacker=storage.fed_combat or require('field.engagements').state(),building('character')
   local guard=units[4]
@@ -497,10 +505,11 @@ do
   g.command={type=defines.command.attack,target=attacker}
   assert(not strikes(guard,attacker,40000) and s.operations[907].hits==3,'a nest defense started the pause')
   s.operations[907]=nil
+  storage.fed_brood=brood
   for i=1,4 do units[i].commandable.parent_group=nil end
   waves.dissolve_all('disabled')
 end
-print('PASS hits of a wave with bought units pause the budget, native waves and nest defenses do not')
+print('PASS hits of bought units in a wave pause the budget, those of native units and nest defenders do not')
 
 -- A breach reaches the wave layer through the real wiring (5.2.6): the death
 -- event takes player turrets, walls and gates, a turret a wave member kills
