@@ -21,6 +21,7 @@ from engine_model_run import runtime_settings
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = '2.0.77'
+ARCHIVE_SHA256 = 'c4efc11529f74d37c96933e291e0db73fd9f5aa4738913d9301b24680b3e947f'
 PRODUCT = 'factorio-enemy-director'
 PLAYER_CASES = {'tech-progression', 'front-instruments', 'radar-car', 'settings', 'diagnostics', 'foot-search'}
 MAX_TICKS = {'front-instruments': 3500, 'radar-car': 5000, 'tech-progression': 11000, 'foot-search': 1500}
@@ -131,6 +132,13 @@ def mod_list(folder, *, qa=None, active=True, dlc=False, pin=None):
     write_json(folder/'mod-list.json', {'mods':entries})
 
 
+# The modules a scenario keeps beside its control.lua.
+def stage_scenario_modules(scenario, mod):
+    for path in scenario.glob('*.lua'):
+        if path.name not in ('control.lua', 'data.lua'):
+            shutil.copyfile(path, mod/path.name)
+
+
 def stage_scenario_prototypes(scenario, mods, qa_name, series):
     source = scenario / 'data.lua'
     if not source.is_file():
@@ -212,6 +220,8 @@ def run_phases(root, work, retained, package, player_save, case, config, previou
     else:
         mod, control = install_in_mod(mods, previous if migrating else package)
     directory = ROOT/'qa/scenarios'/case
+    if external:
+        stage_scenario_modules(directory, mod)
     qa_name = stage_scenario_prototypes(directory, mods, qa_name, '2.0')
     source = (directory/'control.lua').read_text()
     if case not in PLAYER_CASES:
@@ -330,7 +340,7 @@ def main():
     evidence.mkdir(parents=True)
     print(evidence,flush=True)
     snapshot = dict(engine_version=VERSION, archive_sha256=digest(args.engine), results=[], failures=[])
-    if snapshot['archive_sha256']!='c4efc11529f74d37c96933e291e0db73fd9f5aa4738913d9301b24680b3e947f':
+    if snapshot['archive_sha256']!=ARCHIVE_SHA256:
         raise ValueError('Unexpected official 2.0.77 archive hash')
     with tempfile.TemporaryDirectory(prefix='fed-gameplay20-') as temp:
         scratch = Path(temp)
