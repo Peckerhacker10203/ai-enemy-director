@@ -139,7 +139,7 @@ public sealed class Installation(string root)
     // The bundle before the previous one goes once the active one has worked, and a slot with a fault can still go back.
     private void RemoveLeftovers(InstallationState state)
     {
-        if (Confirmed(state.Current)) new Leftovers(Root,state,Marker).Remove();
+        Leftovers.Try(()=> { if (Confirmed(state.Current)) new Leftovers(Root,state,Marker).Remove(); });
     }
     private async Task<Slot?> PreviousForUpdate(InstallationState? state,CancellationToken token)
     {

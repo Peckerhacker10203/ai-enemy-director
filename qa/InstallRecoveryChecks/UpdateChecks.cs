@@ -289,7 +289,9 @@ static class UpdateChecks
 
         await pc.Release("runtime 4",[D1]);
         var fourth=await pc.Install();
-        pc.Works(fourth);
+        // The cleaning is no reason to keep the game from starting.
+        using (File.Open(pc.Works(fourth),FileMode.Open,FileAccess.Read,FileShare.None))
+            Check(await pc.Install()==fourth && Directory.Exists(pc.At(second.Directory)),"a fault in the cleaning stops nothing");
         // A file in use stays for the next time, and so does the receipt that names it.
         string held=pc.At(second.Directory,"weights",Laya);
         using (File.Open(held,FileMode.Open,FileAccess.Read,FileShare.Read))

@@ -45,7 +45,7 @@ internal sealed class Leftovers(string root, InstallationState state, Func<strin
         return parent.Exists && parent.LinkTarget==null ? [.. parent.GetDirectories().Where(d=>d.LinkTarget==null).Select(d=>d.FullName)] : [];
     }
 
-    private static void Try(Action remove)
+    internal static void Try(Action remove)
     {
         try { remove(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or ArgumentException) { }
