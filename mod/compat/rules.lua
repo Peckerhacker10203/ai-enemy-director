@@ -92,16 +92,21 @@ function rules.install(next_profile,existing)
     end
     -- Preserve the sighting and its age. A removed prototype cannot be a target.
     -- Weak points and dated defense sightings were measured with the old
-    -- weapon reaches; lost routes are only headings and stay. Hits still
-    -- carried home by a 0.20 combat-mod save belong to the old profile.
+    -- weapon reaches, and the repair and fire rates of their classes with the
+    -- old weapons; lost routes are only headings and stay. Hits still carried
+    -- home by a 0.20 combat-mod save belong to the old profile.
     for _,book in ipairs(bases.books(combat)) do
       forget_shooter(book.danger)
       book.routes,book.approved,book.industry,book.opening,book.returning_hits=nil,nil,nil,nil,nil
       book.weak_points,book.defenses=nil,{}
+      book.repair,book.fire=nil,nil
       for i=#book.cards,1,-1 do
         if not retained_card(book.cards[i]) then table.remove(book.cards,i) end
       end
     end
+  end
+  for _,wave in pairs(storage.fed_waves and storage.fed_waves.records or {}) do
+    if wave.notes then wave.notes.repair,wave.notes.fire={},nil end
   end
   return true
 end

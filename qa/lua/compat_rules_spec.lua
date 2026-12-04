@@ -52,6 +52,9 @@ local book={cards={radar,gone},routes={{shape='old'}},approved={shape='old'},
   weak_points={{id='1,1',position={x=1,y=1},span=30,seen=20}},defenses={{id=5,reach=18,seen=20}},
   lost_routes={{heading=30,seen=20}},danger={position={x=2,y=2},seen=20,turret_seen=true,source_class='gun'}}
 book.opening={seen=23,facility='old-machine'}
+book.repair,book.fire={gun={rate=90,tick=20}},{gun={rate=50,tick=20}}
+local told={repair={gun={rate=90,tick=20}},fire={gun={damage=500,ticks=600,tick=20}},deaths={['1,1']={physical=2}}}
+storage.fed_waves={records={[7]={id=7,notes=told},[8]={id=8}},groups={}}
 storage.fed_combat.origin_reports={{id=1,seen=23}}
 storage.fed_combat.bases={{id=1,anchor={x=0,y=0},surface=1,members={},book=book}}
 local trip={id=52,spec={kind='scout',payload=gone,front=plasma},sector=colony.sector,cost=1,group={valid=false},
@@ -68,6 +71,8 @@ assert(#book.cards==1 and radar.id==12 and radar.seen==23 and radar.position.x==
 assert(not book.routes and not book.approved and not book.industry and not trip.field_notes.approach)
 assert(not book.weak_points and #book.defenses==0 and #book.lost_routes==1,
   'a weapons change kept reach-based weak points or defense sightings, or dropped lost routes')
+assert(not book.repair and not book.fire and not next(told.repair) and not told.fire and told.deaths['1,1'].physical==2,
+  'a weapons change kept the rates of the old turrets, or a wave forgot its dead')
 assert(book.danger and not book.danger.turret_seen and not book.danger.source_class,'a weapons change kept a shooter identity')
 assert(not book.opening and not storage.fed_combat.origin_reports)
 local carried=trip.field_notes.cards
