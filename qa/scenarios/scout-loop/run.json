@@ -12,6 +12,6 @@
   {"name":"hatch-ground","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"medium","fed-dynamic-pauses":false}},
   {"name":"whole-run","inMod":true,"ticks":64000,"seconds":1800},
   {"name":"host-off","inMod":true,"ticks":64000,"seconds":1800},
-  {"name":"save-011","inMod":true,"phases":["save-011-old","save-011"],"previousPackage":true,
+  {"name":"save-011","inMod":true,"phases":["save-011-old","save-011"],"previousPackage":"0.11",
     "runtimeGlobalSettings":{"fed-difficulty":"nightmare","fed-dynamic-pauses":false}}
 ]

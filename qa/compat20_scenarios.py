@@ -189,6 +189,15 @@ def install_in_mod(mods, package):
     return mod, mod/'enemy-director-qa.lua'
 
 
+# The previous game ZIP a migration variant starts with: previousPackage names its series, such as "0.11", and true takes the first ZIP given.
+def previous_zip(variant, packages):
+    wanted = variant.get('previousPackage')
+    if not wanted:
+        return None
+    prefix = PRODUCT+'_'+('' if wanted is True else wanted+'.')
+    return next((package for package in packages or [] if package.name.startswith(prefix)), None)
+
+
 def scenario(root, scratch, evidence, package, player_save, case, config, previous=None):
     variant = config['name']
     work = scratch/(case+'-'+variant)
@@ -314,8 +323,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--engine',type=Path,default=ROOT/'out/factorio-headless_linux_2.0.77.tar.xz')
     parser.add_argument('--package',type=Path,default=client_package('2.0'))
-    parser.add_argument('--previous-package',type=Path,
-                        help='The previous 2.0 game ZIP that writes the checkpoints of migration variants')
+    parser.add_argument('--previous-package',type=Path,action='append',default=[],
+                        help='A previous 2.0 game ZIP that writes the checkpoints of migration variants; repeat for each series they name')
     archived = client_package('2.1')
     parser.add_argument('--next-package',type=Path,default=archived if archived.is_file() else None,
                         help='Optional archived 2.1 game ZIP for cross-edition resolution checks')
@@ -331,11 +340,11 @@ def main():
         parser.error('--case unpinned requires --next-package')
     for directory in sorted((ROOT/'qa/scenarios').iterdir()):
         config=directory/'run.json'
-        if args.previous_package or (args.case and directory.name not in args.case) or not config.is_file():
+        if (args.case and directory.name not in args.case) or not config.is_file():
             continue
         for variant in json.loads(config.read_bytes()):
-            if variant.get('previousPackage'):
-                parser.error(f"{directory.name}/{variant['name']} requires --previous-package")
+            if variant.get('previousPackage') and not previous_zip(variant, args.previous_package):
+                parser.error(f"{directory.name}/{variant['name']} requires --previous-package: {variant['previousPackage']}")
     evidence = args.output.resolve()/uuid4().hex
     evidence.mkdir(parents=True)
     print(evidence,flush=True)
@@ -349,11 +358,10 @@ def main():
         package = scratch/args.package.name
         shutil.copyfile(args.package, package)
         snapshot['package_sha256'] = digest(package)
-        previous = None
-        if args.previous_package:
-            previous = scratch/'previous'/args.previous_package.name
-            previous.parent.mkdir()
-            shutil.copyfile(args.previous_package, previous)
+        previous = [scratch/'previous'/path.name for path in args.previous_package]
+        (scratch/'previous').mkdir()
+        for path, copied in zip(args.previous_package, previous):
+            shutil.copyfile(path, copied)
         next_package = None
         if args.next_package:
             next_package = scratch/'next'/args.next_package.name
@@ -382,7 +390,7 @@ def main():
                 variants=json.loads(config.read_bytes()) if config.exists() else [dict(name=directory.name)]
                 for variant in variants:
                     future=pool.submit(scenario,root,scratch,evidence,package,player_save,directory.name,variant,
-                        previous)
+                        previous_zip(variant,previous))
                     pending[future]=directory.name+'/'+variant['name']
             for future in concurrent.futures.as_completed(pending):
                 try:
