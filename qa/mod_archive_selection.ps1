@@ -44,16 +44,19 @@ try {
     try { Get-DirectorReleaseTarget $project '2.0' } catch { $mismatch = $_.Exception.Message -match 'same major and update' }
     Check $mismatch 'Two tracks from different updates were accepted.'
     $install=[IO.Directory]::CreateDirectory((Join-Path $scratch 'installed')).FullName
-    $slot=[IO.Directory]::CreateDirectory((Join-Path $install 'bundles/compact-fixture')).FullName
-    $weights=[IO.Directory]::CreateDirectory((Join-Path $slot 'weights')).FullName
+    $slot=[IO.Directory]::CreateDirectory((Join-Path $install 'bundles/fixture')).FullName
     $binaryFiles=@('EnemyDirector.Host.dll','EnemyDirector.Host.deps.json','EnemyDirector.Host.runtimeconfig.json')
     foreach($file in $binaryFiles) {
         [IO.File]::WriteAllText((Join-Path $scratch $file),'fixture')
         [IO.File]::WriteAllText((Join-Path $slot $file),'fixture')
     }
-    [IO.File]::WriteAllText((Join-Path $install 'active.json'),'{"Current":{"Directory":"bundles/compact-fixture","ModelMode":"compact"}}')
-    [IO.File]::WriteAllText((Join-Path $weights 'd1-2B-Q4_K_M.gguf'),'old')
-    Check (-not (Test-CurrentHost $install $scratch)) 'Play skipped migration from a Liquid-only Compact slot.'
+    [IO.File]::WriteAllText((Join-Path $install 'active.json'),'{"Current":{"Directory":"bundles/fixture"}}')
+    Check (Test-CurrentHost $install $scratch) 'Play updates an installation that has the host of this package.'
+    foreach($mode in @('dual','compact')) {
+        [IO.File]::WriteAllText((Join-Path $install 'active.json'),'{"Current":{"Directory":"bundles/fixture","ModelMode":"'+$mode+'"}}')
+        [IO.File]::WriteAllText((Join-Path $slot 'EnemyDirector.Host.dll'),'host of an earlier release')
+        Check (-not (Test-CurrentHost $install $scratch)) "Play kept an earlier installation with the $mode mode."
+    }
     $mods=[IO.Directory]::CreateDirectory((Join-Path $scratch 'mods')).FullName
     $kit=[IO.Directory]::CreateDirectory((Join-Path $scratch 'kit')).FullName
     $current=New-GameZip $kit '0.8.3' '2.0'
