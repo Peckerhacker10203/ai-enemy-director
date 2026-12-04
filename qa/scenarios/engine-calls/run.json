@@ -9,6 +9,10 @@
   {"name":"moves","inMod":true},
   {"name":"lake","inMod":true},
   {"name":"island","inMod":true},
+  {"name":"turrets","inMod":true},
+  {"name":"wall","inMod":true},
+  {"name":"islet","inMod":true},
+  {"name":"fort","inMod":true},
   {"name":"joined","inMod":true},
   {"name":"returned","inMod":true},
   {"name":"ends","inMod":true}

@@ -12,6 +12,10 @@
 --   moves   a holding wave that a new turret reaches
 --   lake    a trail march with a lake between the wave and the end of its leg
 --   island  the same with water all around, and a turret on the other shore
+--   turrets  a wave that kills its target's turrets one by one, each a breach
+--   wall    the same with a wall around them
+--   islet   a target on an island, and the base's next wave
+--   fort    the same with a turret on the island
 --   joined  a Director clutch that joins its base's next wave, over the unit limit
 --   returned  a called clutch that loses its wave and waits at its nest again
 --   ends    waves whose group something else destroys, and one that dies
@@ -1053,6 +1057,146 @@ local function shore(name)
 end
 shore('lake')
 shore('island')
+
+-- turrets, wall -------------------------------------------------------------
+
+-- A base's wave kills the turrets of its target one by one, on its own plan.
+-- Each that falls, and each wall on the way, opens a breach its base calls for;
+-- the wave itself stays on its plan until the last of its turrets is dead.
+local function focused(name)
+  local row={limit=12000}
+  variants[name]=row
+
+  function row.setup(q)
+    q.o={x=4000,y=4000}
+    q.s=prepare(q.o,-64,-64,256,64)
+    local base=base_with_card(q,192)
+    base.book.defenses={}
+    q.turrets,q.falls={},{}
+    for i,y in ipairs{-8,0,8} do
+      local turret=build(q.s,'gun-turret',at(q.o,176,y))
+      q.turrets[i]=turret
+      base.book.defenses[i]={id=turret.unit_number,name=turret.name,type=turret.type,
+        position={x=turret.position.x,y=turret.position.y},reach=18,seen=game.tick}
+    end
+    if name=='wall' then
+      for x=168,200 do
+        for _,y in ipairs{-16,16} do build(q.s,'stone-wall',at(q.o,x+0.5,y+0.5)) end
+      end
+      for y=-15,15 do
+        for _,x in ipairs{168,200} do build(q.s,'stone-wall',at(q.o,x+0.5,y+0.5)) end
+      end
+    end
+    q.wave=adopted(q,'medium-biter',16,game.tick)
+  end
+
+  function row.died(q,event)
+    local e=event.entity
+    if e.type~='unit' then q.falls[#q.falls+1]={kind=e.type,id=e.unit_number,tick=event.tick} end
+  end
+
+  function row.update(q,tick)
+    local wave,left=q.wave,0
+    for _,turret in ipairs(q.turrets) do left=left+(turret.valid and 1 or 0) end
+    if not q.plan then
+      if wave.phase~='dispatched' then return end
+      q.plan,q.m.plan={},wave.plan
+      for _,step in ipairs(wave.steps) do
+        if step.type=='attack' then q.plan[#q.plan+1]=step.target_id end
+      end
+    end
+    if left>0 and q.falls[1] and (wave.phase~='dispatched' or wave.breach) then
+      q.m.left=q.m.left or {after=tick-q.falls[1].tick,phase=wave.phase,turrets=left}
+    end
+    if left>0 and not q.m.left then return end
+    local queue,killed=breach.state().queue,{}
+    for _,fall in ipairs(q.falls) do
+      if fall.kind=='ammo-turret' then killed[#killed+1]=fall.id end
+    end
+    q.m.falls,q.m.queued=#q.falls,queue[1] and queue[1].type
+    q.m.fought=tick-q.falls[1].tick
+    expect(q,not q.m.left,'the wave left its plan with turrets of it standing')
+    expect(q,#q.plan==3 and table.concat(q.plan,',')==table.concat(killed,','),
+      'planned '..table.concat(q.plan,',')..', killed '..table.concat(killed,','))
+    expect(q,q.m.queued==(name=='wall' and 'wall' or 'ammo-turret'),'the first breach is a '..tostring(q.m.queued))
+    -- The wave layer reads the queue once per 60 ticks.
+    expect(q,q.m.fought>120,'the wave killed the rest within '..q.m.fought..' ticks')
+    finish(q)
+  end
+end
+focused('turrets')
+focused('wall')
+
+-- islet, fort ---------------------------------------------------------------
+
+-- The best target of a base lies on an island: its first wave finds no way
+-- there and comes home whole, and the next takes the target it can walk to. With
+-- no turret seen there the wave stages at the target; with one it stages on the
+-- shore, and its strike finds no way.
+local function cut_off(name)
+  local row={limit=30000}
+  variants[name]=row
+
+  -- A card of the base at the point, with so many turrets it knows beside it.
+  local function card(q,book,x,y,rank,guns)
+    local e=build(q.s,'assembling-machine-1',at(q.o,x,y))
+    book.cards[#book.cards+1]={id=e.unit_number,name=e.name,kind=e.type,position={x=e.position.x,y=e.position.y},
+      seen=game.tick,purpose_rank=rank}
+    for i=1,guns do
+      local turret=build(q.s,'gun-turret',at(q.o,x,y+6-4*i))
+      book.defenses[#book.defenses+1]={id=turret.unit_number,name=turret.name,type=turret.type,
+        position={x=turret.position.x,y=turret.position.y},reach=18,seen=game.tick}
+    end
+    return e.unit_number
+  end
+
+  function row.setup(q)
+    q.o={x=4000,y=4000}
+    q.s=prepare(q.o,-64,-160,256,64)
+    local tiles={}
+    for x=106,149 do
+      for y=-102,-59 do
+        if math.max(math.abs(x-127.5),math.abs(y+80.5))>8 then tiles[#tiles+1]={name='water',position=at(q.o,x,y)} end
+      end
+    end
+    q.s.set_tiles(tiles)
+    local nest=build(q.s,'biter-spawner',q.o,'enemy')
+    engagements.on_spawned{entity=nest,tick=game.tick}
+    local book=assert(bases.of(storage.fed_combat,nest),'the nest has no base').book
+    book.cards,book.defenses={},{}
+    local guns=name=='fort' and 1 or 0
+    q.book,q.best,q.other=book,card(q,book,128,-80,5,guns),card(q,book,192,0,1,2*guns)
+    q.m.results,q.m.phases={},{}
+    q.wave=adopted(q,'medium-biter',16,game.tick)
+    q.units=q.wave.group.members
+    expect(q,q.wave.target.card and q.wave.target.card.id==q.best,'the first wave goes elsewhere')
+  end
+
+  function row.completed(q,event)
+    if event.unit_number==q.wave.id then
+      local result=result_names[event.result]
+      q.m.results[result]=(q.m.results[result] or 0)+1
+    end
+  end
+
+  function row.update(q,tick)
+    local wave,phases=q.wave,q.m.phases
+    if phases[#phases]~=wave.phase then phases[#phases+1]=wave.phase end
+    if waves.state().records[wave.id] then return end
+    local living=0
+    for _,u in ipairs(q.units) do living=living+(u.valid and 1 or 0) end
+    q.m.ended,q.m.living=tick-q.start,living
+    expect(q,living==#q.units and wave.phase=='done',living..' of '..#q.units..' units live, the wave ended as '..wave.phase)
+    expect(q,(q.m.results.fail or 0)>=3,'the order to the island did not fail')
+    expect(q,(phases[2]=='dispatched')==(name=='fort'),'the wave was '..phases[2]..' after it staged')
+    expect(q,q.book.unreachable and q.book.unreachable[wave.target.sector],'the base does not know that the sector is out of reach')
+    local next_card=adopted(q,'medium-biter',16,tick).target.card
+    expect(q,next_card and next_card.id==q.other,'the next wave does not go for the target it can walk to')
+    finish(q)
+  end
+end
+cut_off('islet')
+cut_off('fort')
 
 -- joined, returned ----------------------------------------------------------
 
