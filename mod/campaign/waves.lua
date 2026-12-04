@@ -40,9 +40,10 @@
 --   that was sent are done it looks around and takes its next target from where it
 --   stands (wave_orders.further), until nothing is left it can take; then it walks
 --   home. One wave looks around in a tick; the others wait for their turn in a short
---   stop, the lowest unique_id first. From the moment it stands behind a hole of a defense line it is inside
---   (wave.inside, breach.passed): it no longer regroups, a turret that repair keeps up
---   with ends only that attack, and no breach calls it away.
+--   stop, the lowest unique_id first. From the moment it stands behind a hole of a
+--   defense line it is inside (wave.inside, breach.passed): it no longer regroups, a
+--   turret that repair keeps up with ends only that attack, and no breach calls it
+--   away.
 -- * Attack chain (5.6, wave_chain): a wave that leaves with melee and ranged
 --   members has a support group that follows its front. wave.members and
 --   wave.slots count both groups. The wave's orders go to the front; the
@@ -52,10 +53,10 @@
 --   more than half its dispatch slots on its current step, else it
 --   regroups, or without a staging point walks home.
 -- * Release = dissolve: a released wave walks home to its base's nearest
---   living member nest, round the traps and turrets it knows of, and is destroyed there; with home out of reach, or when
---   the map is switched off, it is destroyed in place. destroy() only unlinks
---   the members, which then stand idle for vanilla to gather again.
---   set_autonomous() is never used.
+--   living member nest, round the traps and turrets it knows of, and is destroyed
+--   there; with home out of reach, or when the map is switched off, it is destroyed in
+--   place. destroy() only unlinks the members, which then stand idle for vanilla to
+--   gather again. set_autonomous() is never used.
 local retry=require('field.command_retry')
 local limits=require('field.command_limits')
 local ordered=require('field.ordered')
@@ -314,9 +315,9 @@ end
 local onward,inside
 
 -- Gives the wave its current step; an attack on a turret that no longer
--- stands is skipped, and for a wave that is inside the one through its hole. Once its steps are done a wave at a breach takes its
--- next breach order, and after that a wave that was sent goes on to its next target;
--- any other wave walks home.
+-- stands is skipped, and for a wave that is inside the one through its hole. Once its
+-- steps are done a wave at a breach takes its next breach order, and after that a wave
+-- that was sent goes on to its next target; any other wave walks home.
 function waves.advance(wave,tick)
   local step=wave.steps[wave.step]
   while step and (orders.gone(step) or step.through and inside(wave,tick)) do
@@ -1362,9 +1363,9 @@ end
 -- round-robin by unique_id get the full check (with the scan and the
 -- delivery), then every wave that fights is noted (a fight reads otherwise
 -- for 2 ticks of every 30, which every visit of a wave may meet), its fight without
--- headway is given up, and every focused wave's turret is watched. A marked wave stays in the round-robin, so
--- every wave gets a full check within ceil(n/4) slots. Returns the number of
--- distinct waves visited and the follow steps the watch gave.
+-- headway is given up, and every focused wave's turret is watched. A marked wave stays
+-- in the round-robin, so every wave gets a full check within ceil(n/4) slots. Returns
+-- the number of distinct waves visited and the follow steps the watch gave.
 function waves.poll(tick,rules)
   local s=waves.state()
   local visited,n={},0

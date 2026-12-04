@@ -20,10 +20,10 @@
 --   stand-off grows in 8-tile steps, at most to the direct one, up to the first outside
 --   the traps from which the approach loses the fewest slots in them. So a trap far
 --   before the goal does not make the way round it longer than it must be, and no
---   approach is longer than twice the straight line. A flank exists only on standable ground and when
---   its approach (anchor, flank, goal) is less exposed than the direct one: it enters
---   fewer seen turrets' reach, or as many with fewer tiles in traps; or when there is no
---   direct staging point.
+--   approach is longer than twice the straight line. A flank exists only on standable
+--   ground and when its approach (anchor, flank, goal) is less exposed than the direct
+--   one: it enters fewer seen turrets' reach, or as many with fewer tiles in traps; or
+--   when there is no direct staging point.
 -- * The way home (ruling T37-16) goes round by a flank of the same kind: the line from
 --   the base to where the wave stands, rotated around the wave, up to its whole length.
 --   Seen turrets count there as traps do.

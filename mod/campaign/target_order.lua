@@ -858,10 +858,10 @@ end
 
 -- The peripheral strike (point 4): of the base's next candidates for the
 -- wave's slots besides its own target (at most 3), the first whose
--- objective no seen turret covers and whose way enters no trap, else the first the wave wins with at
--- least a medium chance on the straight walk from where it stands. A lured
--- card, which the candidates hold last, only when it wins nowhere else, and a
--- sector no wave could walk to never. nil when none. Returns {target, corridor}.
+-- objective no seen turret covers and whose way enters no trap, else the first the wave
+-- wins with at least a medium chance on the straight walk from where it stands. A lured
+-- card, which the candidates hold last, only when it wins nowhere else, and a sector no
+-- wave could walk to never. nil when none. Returns {target, corridor}.
 function order.peripheral(s,wave,tick)
   local base=bases.get(s,wave.base)
   if not base then return end

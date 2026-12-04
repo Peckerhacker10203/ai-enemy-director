@@ -25,13 +25,13 @@
 --    slots lost in the traps the walk enters when those are more, - 2
 --    when a filed weak point leads to the card: the scout's weak point the
 --    card was seen through, or a breach the book holds as a weak point
---    within 24 tiles of the walk, neither a trap (ruling T37-12). The lowest score goes first;
---    ties go to the higher purpose rank, the nearer goal, the lower card id.
---    A lured card (5.7.6: alone and unguarded near a spot where a unit found
---    nothing else, targets.lured) comes after every other: it stands for its
---    sector, and is a target, only when nothing else is left. A sector a wave of
---    the base could not walk to, or attacked without headway, in the last 18,000 ticks
---    comes last of all (rulings T37-2 and T37-15): no path is checked in advance.
+--    within 24 tiles of the walk, neither a trap (ruling T37-12). The lowest score goes
+--    first; ties go to the higher purpose rank, the nearer goal, the lower card id. A
+--    lured card (5.7.6: alone and unguarded near a spot where a unit found nothing
+--    else, targets.lured) comes after every other: it stands for its sector, and is a
+--    target, only when nothing else is left. A sector a wave of the base could not walk
+--    to, or attacked without headway, in the last 18,000 ticks comes last of all
+--    (rulings T37-2 and T37-15): no path is checked in advance.
 -- 4. No witnessed target (no current card, or no base): the wave marches the
 --    pollution trail (wave_trail).
 --
@@ -187,8 +187,8 @@ local function open(loss,slots) return 2*loss<slots end
 
 -- The base's targets in the default order for a wave of the given slots:
 -- an outpost keeps first place while the decayed deaths in its sector, or the slots lost
--- in the traps on the way, are fewer than half the slots. Without slots no wave chooses, and the order
--- is that of the sectors alone.
+-- in the traps on the way, are fewer than half the slots. Without slots no wave
+-- chooses, and the order is that of the sectors alone.
 function targets.candidates(s,base_id,tick,slots)
   local base=bases.get(s,base_id)
   if not base then return {} end
