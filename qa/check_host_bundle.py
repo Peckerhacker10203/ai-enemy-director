@@ -310,7 +310,7 @@ def installed(bundle, client, cache, report, download_laya, factorio, other=None
             # before sending the first map handshake that starts both workers.
             host_log = host / "data/host.log"
             deadline = time.monotonic() + 30
-            while not (host_log.is_file() and "model processes idle" in host_log.read_text()):
+            while not (host_log.is_file() and "model idle" in host_log.read_text()):
                 if time.monotonic() >= deadline:
                     raise TimeoutError("Installed host did not reach idle before map handshake")
                 time.sleep(.1)

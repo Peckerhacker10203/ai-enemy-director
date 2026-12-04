@@ -1,8 +1,8 @@
 using EnemyDirector.Host;
 
-// Stands in for the two resident models: every question takes the time the check sets, on a clock the check
+// Stands in for the resident model: every question takes the time the check sets, on a clock the check
 // moves by hand, or waits until the check releases it. It answers with the first option.
-sealed class FakeModels(ManualClock clock) : IDecisionModels
+sealed class FakeModel(ManualClock clock) : IDecisionModel
 {
     private int calls;
     public int Calls => Volatile.Read(ref calls);
@@ -10,15 +10,22 @@ sealed class FakeModels(ManualClock clock) : IDecisionModels
     public double Millis;
     // While set, a question stays unanswered until this task completes or the bridge cancels it.
     public volatile Task? Hold;
+    // While set, a question finds no time left for its answer, as the queue decides it.
+    public volatile bool Late;
 
-    public string Status(string role) => "ready";
+    public string Status => "ready";
 
-    public async Task<string?> ChooseAsync(string role, string state, SortedDictionary<string, string> options,
+    public async Task<string?> ChooseAsync(bool urgent, string state, SortedDictionary<string, string> options,
         DecisionStages stages, CancellationToken token)
     {
         Interlocked.Increment(ref calls);
         double millis = Millis;
         stages.Queued();
+        if (Late)
+        {
+            stages.Late = true;
+            return null;
+        }
         stages.Started();
         if (Hold is { } hold) await hold.WaitAsync(token);
         clock.Advance(millis);
