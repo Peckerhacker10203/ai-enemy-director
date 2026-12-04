@@ -55,9 +55,9 @@
 --   staging point often lies behind the gap: the walk there counts like a plan until the
 --   wave has arrived. One that holds was sent through none.
 -- * The witness takes its move as its entry is processed: push with at least
---   half its dispatch slots, else widen toward the side with fewer seen
---   turrets, among the sides that have any (ties to the left); with no seen
---   turret on either side it pushes. A witness in focus fire takes no move:
+--   half its dispatch slots and 2 slots per seen turret around the hole, else
+--   widen toward the side with fewer seen turrets, among the sides that have any
+--   (ties to the left); with no seen turret on either side it pushes. A witness in focus fire takes no move:
 --   the fall of a turret of its set, or of a wall on the way to it, is part of
 --   its plan (ruling T37-1).
 -- * Open. A queue entry is open for 3,600 ticks while fewer than 4 waves
@@ -94,7 +94,7 @@ local bases=require('field.bases')
 local traps=require('field.traps')
 local ordered=require('field.ordered')
 local breach={queue_limit=16,process_ticks=60,base_cooldown=600,wave_cooldown=1800,waves_per_entry=4,
-  widen_radius=12,near=24,inward=32,open_ticks=3600,spot=3}
+  widen_radius=12,near=24,inward=32,open_ticks=3600,spot=3,push_slots=2}
 
 local QUEUE,PROCESS,BASE_COOLDOWN,WAVE_COOLDOWN=breach.queue_limit,breach.process_ticks,breach.base_cooldown,breach.wave_cooldown
 local PER_ENTRY,NEAR,INWARD,OPEN,SPOT=breach.waves_per_entry,breach.near,breach.inward,breach.open_ticks,breach.spot
@@ -329,9 +329,10 @@ end
 
 -- The witness's move: push, or the side it widens the breach to.
 function breach.move(wave,entry)
-  if 2*wave.slots>=(wave.dispatch_slots or wave.slots) then return 'push' end
   local left,right=sides(wave,entry)
-  if left==0 and right==0 then return 'push' end
+  if 2*wave.slots>=(wave.dispatch_slots or wave.slots) and wave.slots>=breach.push_slots*(left+right) or left+right==0 then
+    return 'push'
+  end
   return left>0 and (right==0 or left<=right) and 'left' or 'right'
 end
 

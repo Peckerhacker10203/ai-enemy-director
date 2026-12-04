@@ -557,18 +557,21 @@ do
 end
 print('PASS a widening wave takes the neighbouring turret its walk reaches through the least seen reach first')
 
--- The witness's move: push with at least half its dispatch slots, else widen
--- toward the side with fewer seen turrets among the sides that have any (facing
--- along its approach, map y south). Code decides it, with a host or without: the
--- witness takes it as its entry is processed and asks no model.
+-- The witness's move: push with at least half its dispatch slots and 2 slots per seen
+-- turret around the hole, else widen toward the side with fewer seen turrets among the
+-- sides that have any (facing along its approach, map y south). Code decides it, with a
+-- host or without: the witness takes it as its entry is processed and asks no model.
 do
   reset()
   local w,wg=wave_at(0,0,3,base.id,{dispatch_slots=6,staging={x=-20,y=0}})
   local t,right,left1,left2=turret(10,0),turret(10,8),turret(10,-15),turret(12,-20)
   saw(w,{t,right,left1,left2})
   local entry=kill(t,100,w.group.members[1])
-  assert(breach.move(w,entry)=='push','a wave with half its dispatch slots did not push')
-  w.slots=2
+  w.slots,w.dispatch_slots=6,12
+  assert(breach.move(w,entry)=='push','a wave with half its dispatch slots and 2 per turret did not push')
+  w.slots,w.dispatch_slots=5,5
+  assert(breach.move(w,entry)=='right','a wave with less than 2 slots per turret pushed between them')
+  w.slots,w.dispatch_slots=6,13
   assert(breach.move(w,entry)=='right','the wave did not widen toward the side with fewer seen turrets')
   assert(breach.move(w,{position=entry.position,turrets={entry.turrets[3]}})=='left'
     and breach.move(w,{position=entry.position,turrets={entry.turrets[1]}})=='right',
