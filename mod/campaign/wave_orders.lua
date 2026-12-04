@@ -305,7 +305,8 @@ end
 
 -- Focus fire (5.2.14 point 5) on the corridor: a per-entity attack
 -- (distraction none) on each turret of its set in the estimate's focus
--- order, then through its weak point if it has one, and the objective's
+-- order, then through its weak point if it has one (a step with through=true, which a
+-- wave that came in there skips), and the objective's
 -- attack_area (radius 16, by_enemy).
 function orders.focus_steps(wave,corridor)
   local steps,seen={},{}
@@ -318,7 +319,7 @@ function orders.focus_steps(wave,corridor)
   local w=corridor.weak_point
   if w then
     steps[#steps+1]={type='attack_area',destination={x=w.position.x,y=w.position.y},radius=w.radius,distraction='by_enemy',
-      plan=true}
+      plan=true,through=true}
   end
   steps[#steps+1]=planned(corridor.path[#corridor.path])
   return steps

@@ -1713,6 +1713,22 @@ do
       or not inside and wave.phase=='regrouping',(inside and 'inside' or 'outside')..' the repair abort gives '..wave.phase)
   end
 
+  -- Its plan goes through the hole after the turrets. A wave that stands behind it by then
+  -- does not turn back to tear at the wall.
+  for x,to in pairs{[200]=230,[150]=170} do
+    g,wave=behind({goal},{turret(97,'gun-turret',230,8)},12)
+    wave.corridor={kind='weak',staging={x=100,y=0},weak_point={position={x=170,y=0},radius=8},set={{id=97,name='gun-turret',position={x=230,y=8}}},
+      estimate={focus={97}},path={{x=0,y=0},{x=100,y=0},{x=170,y=0},{x=230,y=0}}}
+    wave.steps,wave.step=orders.focus_steps(wave,wave.corridor),1
+    waves.advance(wave,900)
+    assert(g.command.target==live[97])
+    live[97].valid=false
+    move(g,{x=x,y=0})
+    complete(g,960)
+    assert(g.command.type==defines.command.attack_area and g.command.destination.x==to and (wave.inside~=nil)==(x==200),
+      'at '..x..' it goes on at '..g.command.destination.x)
+  end
+
   -- What it destroyed behind the hole stays with its way in: a building, not a turret,
   -- and not before it is inside.
   g,wave=behind({goal})

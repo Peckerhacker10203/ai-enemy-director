@@ -169,6 +169,20 @@ do
   complete(g,300)
   complete(g,3600)
   assert(wave.phase=='dispatched' and way(wave)=='175,0:8','the dispatch leads through '..tostring(way(wave)))
+  -- A plan that goes through a hole leads it through that, not through one beside its way.
+  reset{card(200,0)}
+  book.defenses={gun(50,200,0)}
+  book.weak_points={gap(175,20),gap(160,2)}
+  g=group(5,0,8)
+  wave=gathered(g,0)
+  move(g,wave.staging.x,0)
+  complete(g,300)
+  for _,o in ipairs((order.options(s,wave,300))) do
+    if o.corridor and o.corridor.weak_point and o.corridor.weak_point.position.y==20 then orders.hold(wave,orders.take(wave,o)) end
+  end
+  assert(wave.corridor.weak_point,'the plan through the hole is not offered')
+  complete(g,3600)
+  assert(wave.phase=='dispatched' and way(wave)=='175,20:8','the plan leads through '..tostring(way(wave)))
   -- What it does not know of, a wave lost beside it made.
   reset{card(200,0)}
   g=group(5,0,8)

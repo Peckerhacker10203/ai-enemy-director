@@ -290,15 +290,15 @@ local function breach_steps(wave,order)
   return orders.strike(wave,{type='attack_area',destination=order.position,radius=breach.widen_radius,distraction='by_damage'})
 end
 
-local onward
+local onward,inside
 
 -- Gives the wave its current step; an attack on a turret that no longer
--- stands is skipped. Once its steps are done a wave at a breach takes its
+-- stands is skipped, and for a wave that is inside the one through its hole. Once its steps are done a wave at a breach takes its
 -- next breach order, and after that a wave that was sent goes on to its next target;
 -- any other wave walks home.
 function waves.advance(wave,tick)
   local step=wave.steps[wave.step]
-  while step and orders.gone(step) do
+  while step and (orders.gone(step) or step.through and inside(wave,tick)) do
     wave.step=wave.step+1
     step=wave.steps[wave.step]
   end
@@ -369,7 +369,7 @@ local function leave(wave,tick)
 end
 
 -- A wave that was sent is inside from the first look that finds it behind a hole.
-local function inside(wave,tick)
+inside=function(wave,tick)
   if not wave.inside and SENT[wave.phase] then wave.inside=breach.passed(storage.fed_combat,wave,tick) end
   return wave.inside~=nil
 end
@@ -386,8 +386,8 @@ onward=function(wave,tick)
   leave(wave,tick)
 end
 
--- The way its base sends the wave (wave.way): the hole it knows that the walk along the
--- points leads through. Without one the last stays.
+-- The way its base sends the wave (wave.way): the hole it knows that the straight walk
+-- along the points leads through. Without one the last stays.
 local function send_through(wave,points,tick)
   local p=breach.led(storage.fed_combat,wave,points,tick)
   if p then wave.way={position=p} end
@@ -399,7 +399,9 @@ end
 -- starts under the rules.
 local function launch(wave,tick,rules)
   wave.first_casualty=nil
-  if wave.corridor and not wave.breach then
+  local w=wave.corridor and wave.corridor.weak_point
+  if w and not wave.breach then wave.way={position={x=w.position.x,y=w.position.y}}
+  elseif wave.corridor and not wave.breach then
     local points={wave.group.position}
     for i=2,#wave.corridor.path do points[i]=wave.corridor.path[i] end
     send_through(wave,points,tick)
