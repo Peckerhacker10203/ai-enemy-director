@@ -1,11 +1,12 @@
 -- Run with the project's Lua 5.2 VM and mod/?.lua in package.path.
 package.path="mod/?.lua;"..package.path
 local requests,reports={},{}
--- Colony trips ask no model: the session records their outcome, and the
--- planner sends its menu through it.
+-- Colony trips and their planner ask no model: the session records their orders and
+-- their outcome.
 package.loaded["inference.map_session"]={
   request=function(...) requests[#requests+1]={...}; return true end,
   take=function() end,
+  assign=function() end,
   record=function(...) reports[#reports+1]={...} end
 }
 local fair_worms={["small-worm-turret"]=true}
@@ -327,12 +328,12 @@ do
   local supply=assert(job(mother,120,"supply"))
   storage.fed_link={roles={operation="ready"},session="test",outbox={},pending={}}
   storage.fed_director=require("campaign.wave_budget").new(0)
-  requests={}
   local offer={difficulty="hard",model_missions=true,recruit_limit=4,reserve=true}
-  planner.model_operation(offer,210,{difficulty="hard",brain="off"})
-  local offered=false
-  for _,r in ipairs(requests) do for _,c in ipairs(r[7]) do if c.id==supply.id then offered=true end end end
-  assert(offered,"parent outside the 512 combat observers never reaches the real Liquid planner")
+  local launch,started=colonies.launch,nil
+  colonies.launch=function(v) started=v.id return 90,1 end
+  planner.launch(offer,210,{difficulty="hard",brain="off"})
+  colonies.launch=launch
+  assert(started==supply.id,"parent outside the 512 combat observers never reaches the planner")
   storage.fed_link,storage.fed_director=nil,nil
   assert(colonies.launch(supply,rules,240));local convoy=colonies.active_groups()[1]
   for i=1,530 do notice(w.nest(4000+i,0)) end

@@ -179,7 +179,7 @@ local function planning(levels,difficulty,stocked)
   budget.advance(w.state,w.rules,240,w.s)
   function w.draft(tick)
     visits={}
-    planner.model_operation(assert(budget.offer(w.state,w.rules,tick,0,false)),tick,play)
+    planner.launch(assert(budget.offer(w.state,w.rules,tick,0,false)),tick,play)
     return table.concat(visits,',')
   end
   return w
@@ -215,7 +215,7 @@ do
   w.s.origin_reports={{id=10,goal=panel,seen=630}}
   local gated=assert(budget.offer(w.state,w.rules,630,0,false))
   gated.front_gate='no_credits'
-  planner.model_operation(gated,630,{brain='off',difficulty='medium',experience=false})
+  planner.launch(gated,630,{brain='off',difficulty='medium',experience=false})
   assert(#w.s.origin_reports==1,'a gated draft spent the industry sighting')
   assert(w.draft(690):sub(1,2)=='10','the next open draft did not take the sighting first')
 end

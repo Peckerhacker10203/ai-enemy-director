@@ -345,9 +345,6 @@ local function update(event)
   end
   -- Ready Director clutches leave their nests after the brood's work.
   if commanding and phase==0 then cycle.update(engagements.state(),event.tick,wave_rules) end
-  if not options.reference and not storage.fed_link.roles and next(state.booked)==nil and next(state.recon_booked)==nil then
-    return
-  end
   local live,live_recon = engagements.update(event.tick, rules),{}
   if rules.model_missions then
     local s=engagements.state()
@@ -398,7 +395,7 @@ local function update(event)
     end
   end
   budget.release_missing(state, live, live_recon)
-  if options.reference and phase~=2 then return end
+  if phase~=2 then return end
   local offer, gate = budget.offer(state, rules, event.tick, table_size(live), engagements.has_alarm(event.tick),
     table_size(live_recon), brood.scout_reserve(rules,planner.scout_nursery(event.tick)))
   local id,count,class
@@ -406,7 +403,7 @@ local function update(event)
     -- Reference play has no reconnaissance. It only defends its nests.
     if offer and not offer.front_gate then id,count=planner.try_operation(offer,event.tick) class="front" end
   else
-    id,count,class=planner.model_operation(offer,event.tick,options,gate)
+    id,count,class=planner.launch(offer,event.tick,options,gate)
   end
   if not id then return end
   local booked

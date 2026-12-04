@@ -317,7 +317,7 @@ rules.model_missions=true
 evolution=0.3
 budget.advance(storage.fed_director,rules,0)
 local credits=storage.fed_director.recon_credits
-assert(brood.choose_scouts(hatchery,0,rules),"a scout clutch starts")
+assert(brood.top_up_scouts(0,rules,hatchery),"a scout clutch starts")
 equal(credits-storage.fed_director.recon_credits,2,"a scout costs one recon credit")
 evolution=0.6
 brood.update(1200,rules,hatchery)
@@ -325,7 +325,7 @@ equal(#births,2,"both scouts hatch")
 equal(births[1].name,"fed-scout-biter-3","hatched at the tier of the evolution at hatching")
 rules.difficulty,evolution="nightmare",0.96
 storage.fed_director.recon_credits=2
-assert(brood.choose_scouts(hatchery,1200,rules),"a second scout clutch starts")
+assert(brood.top_up_scouts(1200,rules,hatchery),"a second scout clutch starts")
 brood.update(1800,rules,hatchery)
 equal(births[3].name,"fed-scout-biter-5","a Nightmare scout at evolution 0.96 is tier 5")
 rules.difficulty="hard"

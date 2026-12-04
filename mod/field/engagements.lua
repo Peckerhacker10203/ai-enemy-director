@@ -32,25 +32,15 @@ end
 local remember=registry.remember
 engagements.migrate=registry.migrate
 
--- A 0.20 operation menu or plan draft can still hold a retired option: a
--- raid, a lead, a joint order or a brood purchase.
-local RETIRED={objective=true,lead=true,joint=true}
-local function offers_retired(candidates)
-  for _,v in ipairs(candidates or {}) do
-    if RETIRED[v.kind] or v.source=='brood' then return true end
-  end
-  return false
-end
-
 -- 0.20 saves: raids, leads and joint operations retired (5.2.12). Each one
 -- in flight dissolves in place with its stagger reserve and its escort, its
 -- model questions are withdrawn and its booking leaves the front ledger, so
 -- no front slot or unit count stays committed; its credits were spent at
 -- launch. The joint order, the raid donor cursors, the raids' wall
 -- crossing requests, the rally of raid fronts and the pauses of raids near
--- fresh losses (repair_windows) go with them, and so do a menu awaiting its
--- answer and a draft awaiting its plan that offer a retired option, so no
--- answer reaches one.
+-- fresh losses (repair_windows) go with them. The operation menu and the draft
+-- that waited for a plan go too: code decides the missions of the colonies
+-- (spec 5.9.3), so the planner's next draft decides instead of an answer.
 function engagements.retire(s,director)
   if not s then return end
   local function dissolve(part)
@@ -82,11 +72,10 @@ function engagements.retire(s,director)
   end
   for _,entry in ipairs(s.nests) do entry.donor_cursor=nil end
   bridge.cancel("operation","rally")
+  bridge.cancel("operation","front")
   s.joint,s.corridors,s.rally,s.repair_windows=nil,nil,nil,nil
-  if offers_retired(s.proposed) then
-    s.proposed,s.proposed_order,s.proposed_wait_key,s.proposed_alarm=nil,nil,nil,nil
-  end
-  if s.awaiting_plan and offers_retired(s.awaiting_plan.candidates) then s.awaiting_plan=nil end
+  s.proposed,s.proposed_order,s.proposed_wait_key,s.proposed_alarm=nil,nil,nil,nil
+  s.awaiting_plan,s.liquid_waits=nil,nil
 end
 
 function engagements.on_spawned(event)
@@ -132,16 +121,11 @@ function engagements.on_damage(event)
   if not entry then return false end
   local burst=entry.damage_burst
   if not burst or event.tick-burst.started>ALARM_TICKS then
-    burst={started=event.tick,hits=0,damage=0}
+    burst={started=event.tick,hits=0}
     entry.damage_burst=burst
   end
   burst.hits=burst.hits+1
-  burst.damage=burst.damage+event.final_damage_amount
-  burst.remaining=event.final_health or n.health
-  if burst.held_at_damage then burst.damage_since_wait=burst.damage-burst.held_at_damage end
-  local last=s.alarm
-  local episode=last and last.nest==n and last.attacker==attacker and last.burst==burst and last.episode
-  s.alarm={nest=n,attacker=attacker,tick=event.tick,burst=burst,episode=episode or s.alarms+1}
+  s.alarm={nest=n,attacker=attacker,tick=event.tick,burst=burst}
   s.alarms = s.alarms+1
   return true
 end

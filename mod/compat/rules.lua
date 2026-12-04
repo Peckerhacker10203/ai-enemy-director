@@ -80,7 +80,6 @@ function rules.install(next_profile,existing)
     m.casualties,m.casualty_answered,m.casualty_retry,m.generation=nil,nil,nil,nil
   end
   if combat then
-    combat.proposed,combat.awaiting_plan,combat.liquid_waits=nil,nil,nil
     combat.origin_reports,combat.new_origin=nil,nil
     for _,group in ipairs{combat.operations or {},combat.missions or {}} do
       for _,op in pairs(group) do

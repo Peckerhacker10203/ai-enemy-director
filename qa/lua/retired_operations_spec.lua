@@ -1,8 +1,8 @@
 -- Retired operations (spec 5.2.12, 5.8 lost): every attack is a commanded
 -- wave. Raids, leads, joint and mass operations and mobilization are gone:
--- no planner menu offers them, idle units are never recruited for an attack,
--- and a delivered card is a wave target. Defense (relieve, screen) and
--- colony jobs stay. A defense operation whose units all died ends lost.
+-- the planner starts none, idle units are never recruited for an attack, and a
+-- delivered card is a wave target. Defense and relief (nest_defense_spec) and colony
+-- jobs (mission_drafts_spec) stay. A defense operation whose units all died ends lost.
 package.path='mod/?.lua;'..package.path
 local enemy={get_friend=function() return false end,get_cease_fire=function() return false end}
 local player={}
@@ -47,21 +47,16 @@ local session=require('inference.map_session')
 local combat=require('field.engagements')
 local bases=require('field.bases')
 local budget=require('campaign.wave_budget')
-local colonies=require('campaign.colonies')
-local menus={}
-session.request=function(role,_,_,_,_,_,options)
-  if role=='operation' then
-    local ids={}
-    for _,v in ipairs(options) do ids[#ids+1]=v.id end
-    menus[#menus+1]=ids
-  end
-  return true
-end
+local missions=require('field.missions')
+-- The missions the planner starts. None of them leaves here.
+local started={}
+missions.launch=function(_,v) started[#started+1]=v.id end
+session.request=function(role) error('the '..role..' model was asked for a mission') end
 local function reset()
   storage={fed_generation=1,fed_link={roles={operation='ready'},pending={},outbox={},session='test'}}
   storage.fed_director=budget.new(0)
   combat.on_spawned{spawner=nest}
-  menus,formed={},0
+  started,formed={},0
 end
 local function retired(id)
   for _,prefix in ipairs{'raid:','lead:','joint:','mass:'} do
@@ -71,7 +66,7 @@ end
 local offer={difficulty='medium',model_missions=true,recruit_limit=2,alternate_route=true,recon_open=true,reserve=true}
 
 -- A nest that sees a factory building and holds a delivered remote card
--- offers neither a raid nor a lead. The card is a wave target instead: a
+-- starts neither a raid nor a lead. The card is a wave target instead: a
 -- witnessed sector the base's waves aim at (regression, F10). An old card is
 -- still searched by a scout.
 do
@@ -85,22 +80,18 @@ do
   local book,base=bases.book(s,nest)
   assert(book.cards[1] and book.cards[1].delivered==100,'the remote card was not delivered')
   -- The draft rotates its one reconnaissance place: two drafts of the old
-  -- card offer both of its missions.
-  for _,tick in ipairs{210,3810,3870} do
-    planner.model_operation(offer,tick,{brain='off',difficulty='medium'})
-  end
+  -- card start both of its missions.
   local seen={}
-  for _,ids in ipairs(menus) do
-    for _,id in ipairs(ids) do
-      assert(not retired(id),'a planner menu offered a retired operation: '..id)
-      seen[id]=true
-    end
+  for _,tick in ipairs{210,3810,3870} do planner.launch(offer,tick,{brain='off',difficulty='medium'}) end
+  for _,id in ipairs(started) do
+    assert(not retired(id),'the planner started a retired operation: '..id)
+    seen[id]=true
   end
   assert(seen['search:1:30:100'],'the old card was not searched')
   local target=require('campaign.wave_targets').candidates(s,base.id,210)[1]
   assert(target and target.kind=='sector' and target.card.id==30,'a delivered card is no wave target')
 end
-print('PASS no menu offers a raid, lead, joint or mass operation; a delivered card is a wave target')
+print('PASS the planner starts no raid, lead, joint or mass operation; a delivered card is a wave target')
 
 -- Idle units are never recruited for an attack: reference play only defends,
 -- and the attack launch, the lead hand-over and the mobilization roster are
@@ -112,73 +103,14 @@ do
   -- Hard keeps the reserve that defends; without an alarm it sends nothing.
   assert(planner.try_operation(budget.offer(storage.fed_director,budget.rules{difficulty='hard'},660,0,false),660)==nil)
   assert(formed==0 and not next(combat.state().operations),'idle units were recruited for an attack')
-  -- A raid still on a 0.20 menu when the save loaded launches nothing when
-  -- chosen, even while its target is the attacker the nest is alarmed about.
-  local s=combat.state()
-  s.alarm={nest=nest,attacker=drill,tick=675,episode=1,burst={hits=2,damage=18,started=650,remaining=80}}
-  s.proposed={{id='raid:1:2',label='raid',kind='objective',nest=nest,target=drill,capacity=2},{id='wait',label='wait'}}
-  local take=session.take
-  session.take=function(role) if role=='operation' then session.take=take return 'raid:1:2' end end
-  assert(planner.model_operation(budget.offer(storage.fed_director,budget.rules{difficulty='hard'},675,0,false),675,
-    {brain='off',difficulty='hard'})==nil and formed==0,'a chosen 0.20 raid recruited idle units')
-  session.take=take
-  s.alarm=nil
+  assert(planner.launch(budget.offer(storage.fed_director,budget.rules{difficulty='hard'},690,0,false),690,
+    {brain='off',difficulty='hard'})==nil and formed==0,'the planner recruited idle units for an attack')
   assert(combat.launch==nil and combat.adopt==nil,'the attack launch or the lead hand-over is still there')
   for _,name in ipairs{'campaign.front_recruits','campaign.coordinated_operation','campaign.mobilization'} do
     assert(not pcall(require,name),name..' still loads')
   end
 end
 print('PASS idle units are never recruited for an attack; the retired modules do not load')
-
--- Defense stays: an attacker hitting a nest offers defend and screen, and a
--- nest without spare defenders gets relief from its neighbor. Colony jobs
--- are still offered.
-do
-  reset()
-  scan={}
-  local attacker=entity(60,'character',4,0)
-  attacker.health=63
-  local function hit(tick)
-    assert(combat.on_damage{entity=nest,cause=attacker,final_damage_amount=9,tick=tick,final_health=90})
-  end
-  hit(631) hit(650)
-  planner.model_operation(budget.offer(storage.fed_director,budget.rules{difficulty='hard'},690,0,true),690,{brain='off',difficulty='hard'})
-  local ids=table.concat(menus[#menus] or {},',')
-  assert(ids:find('defend:1:60',1,true) and ids:find('screen:1:60',1,true),'defense options went: '..ids)
-  -- The alarmed nest has no defender to spare; its neighbor relieves it.
-  reset()
-  local neighbor=entity(3,'unit-spawner',6,0,enemy)
-  neighbor.name='biter-spawner'
-  combat.on_spawned{spawner=neighbor}
-  local recruitment=require('field.recruitment')
-  local capacity=recruitment.capacity
-  recruitment.capacity=function(n,...) if n==nest then return 0 end return capacity(n,...) end
-  surface.find_entities_filtered=function(q)
-    if q.type=='unit-spawner' then return {nest,neighbor} end
-    if q.type=='unit' then
-      for _,u in ipairs(idle) do u.commandable.spawner=neighbor end
-      return idle
-    end
-    return {}
-  end
-  hit(1231) hit(1250)
-  planner.model_operation(budget.offer(storage.fed_director,budget.rules{difficulty='hard'},1290,0,true),1290,{brain='off',difficulty='hard'})
-  ids=table.concat(menus[#menus] or {},',')
-  assert(ids:find('relieve:1:3:60',1,true),'relief went: '..ids)
-  recruitment.capacity=capacity
-  for _,u in ipairs(idle) do u.commandable.spawner=nest end
-  surface.find_entities_filtered=function(q) if q.type=='unit' then return idle end return {} end
-  -- A colony job of the nest is offered.
-  reset()
-  local propose,valid=colonies.propose,colonies.valid
-  colonies.propose=function(_,n) return n==nest and {{id='supply:1:9',label='Supply a daughter',kind='colony',nest=nest}} or {} end
-  colonies.valid=function() return true end
-  planner.model_operation(budget.offer(storage.fed_director,budget.rules{difficulty='hard'},1830,0,false),1830,{brain='off',difficulty='hard'})
-  colonies.propose,colonies.valid=propose,valid
-  ids=table.concat(menus[#menus] or {},',')
-  assert(ids:find('supply:1:9',1,true),'colony jobs went: '..ids)
-end
-print('PASS defend, screen and relief, and colony jobs are still offered')
 
 -- A defense operation whose units all died ends lost: the death check comes
 -- before the ownership check, whatever the engine did to the emptied group.
@@ -297,37 +229,36 @@ do
 end
 print('PASS 0.20 raids, leads, joint orders, savings and lead counts retire in migration with no stuck credits')
 
--- A 0.20 menu still awaiting its answer offers a brood purchase for a lead,
--- and a 0.20 draft still awaiting its plan offers the lead itself. Migration
--- drops both, so the answer buys nothing and the draft is never submitted. A
--- menu without a retired option stays.
+-- A 0.20 menu still awaiting its answer, a 0.20 draft still awaiting its plan and the
+-- menus a model declined go in migration, whatever they offer: the planner decides in
+-- its next draft (spec 5.9.3), and an answer that still comes starts nothing.
 do
   reset()
   local s=combat.state()
-  local lead={id='lead:1:30',label='lead',kind='lead',source='intel',nest=nest,front='f',report={id=30,seen=100}}
-  local purchase={id='research-stagger',label='research',source='brood',kind='brood',nest=nest,lead=lead,front='f',
-    sector='nauvis/0,0'}
-  s.proposed={purchase,{id='wait',label='wait'}}
-  s.proposed_order,s.proposed_wait_key={order='operation:1:100',recommended={}},'key'
-  s.awaiting_plan={brief='brief',candidates={lead,{id='wait',label='wait'}},sector='nauvis/0,0',session='test',
+  local purchase={id='research-stagger',label='research',source='brood',kind='brood',nest=nest,front='f',sector='nauvis/0,0'}
+  local scout={id='scout:1:2:0',label='scout',kind='scout',source='intel',nest=nest,position={x=64,y=0}}
+  s.proposed={purchase,scout,{id='wait',label='wait'}}
+  s.proposed_order,s.proposed_wait_key,s.proposed_alarm={order='operation:1:100',recommended={}},'key',{tick=90}
+  s.awaiting_plan={brief='brief',candidates={scout,{id='wait',label='wait'}},sector='nauvis/0,0',session='test',
     generation=1,deadline=150}
+  s.liquid_waits={key={tick=90}}
+  local cancelled={}
+  local cancel,take=session.cancel,session.take
+  session.cancel=function(role,group) cancelled[role..'/'..group]=true end
   combat.retire(s,storage.fed_director)
-  assert(s.proposed==nil and s.proposed_order==nil and s.proposed_wait_key==nil,
-    'a 0.20 menu with a brood purchase for a lead stayed')
-  assert(s.awaiting_plan==nil,'a 0.20 draft offering a lead stayed')
+  session.cancel=cancel
+  assert(s.proposed==nil and s.proposed_order==nil and s.proposed_wait_key==nil and s.proposed_alarm==nil
+    and s.awaiting_plan==nil and s.liquid_waits==nil,'a 0.20 menu, draft or decline stayed')
+  assert(cancelled['operation/front'],'the question about the 0.20 menu stayed open')
   local credits=storage.fed_director.credits
-  local take=session.take
-  session.take=function(role) if role=='operation' then session.take=take return 'research-stagger' end end
-  planner.model_operation(offer,210,{brain='off',difficulty='medium'})
+  session.take=function(role) assert(role=='plan','the answer of the '..role..' model was read') end
+  planner.launch(offer,210,{brain='off',difficulty='medium'})
   session.take=take
+  assert(#started==1 and not started[1]:find('research'),'the planner did not decide on its own')
   assert(storage.fed_director.credits==credits and require('campaign.brood').status(nil,nil,210).queued==0,
-    'the answer to a retired brood purchase bought it')
-  local defense={{id='defend:1:60',label='defend',kind='defend',nest=nest},{id='wait',label='wait'}}
-  s.proposed=defense
-  combat.retire(s,storage.fed_director)
-  assert(s.proposed==defense,'migration dropped a menu without a retired option')
+    'a retired brood purchase was bought')
 end
-print('PASS a 0.20 menu or draft holding a brood purchase for a lead is dropped in migration')
+print('PASS a 0.20 menu or draft is dropped in migration, and code decides')
 
 -- A 0.20 plan request still open after migration: its answer names an
 -- intent the planner no longer offers. The planner installs no plan from
@@ -336,13 +267,13 @@ do
   for _,answer in ipairs{'research-stagger','save:4','pressure'} do
     reset()
     local link=storage.fed_link
-    link.plan_sector='nauvis/0,0'
+    link.plan_sector,link.pending['plan:front']='nauvis/0,0',{request='plan:front:200'}
     link.plan_purchases={[answer]={area='nauvis/0,0',source='brood'}}
     local take=session.take
     session.take=function(role)
       if role=='plan' then return answer end
     end
-    planner.model_operation(offer,210,{brain='off',difficulty='medium'})
+    planner.launch(offer,210,{brain='off',difficulty='medium'})
     session.take=take
     assert(link.plan==nil,'the 0.20 plan answer '..answer..' installed a plan')
     assert(link.plan_sector==nil and link.plan_purchases==nil,'the 0.20 plan request kept its sector or purchases')
@@ -350,11 +281,11 @@ do
   -- The planner's own reserve intent still installs its plan.
   reset()
   local link=storage.fed_link
-  link.plan_sector,link.plan_purchases='nauvis/0,0',{}
+  link.plan_sector,link.plan_purchases,link.pending['plan:front']='nauvis/0,0',{},{request='plan:front:200'}
   local take=session.take
   session.take=function(role) if role=='plan' then return 'reserve' end end
   storage.fed_director.credits=20
-  planner.model_operation(offer,210,{brain='off',difficulty='medium'})
+  planner.launch(offer,210,{brain='off',difficulty='medium'})
   session.take=take
   assert(link.plan and link.plan.id=='reserve','the reserve answer installed no plan')
 end

@@ -38,12 +38,12 @@ function directives.outcome(link,area,mission,outcome,tick,reference)
   changes[#changes+1]={area=area,tick=tick}
 end
 
--- The hold lasts while the probe the plan linked is out (5.9.2): when the
--- order chosen under it is not that probe, no probe is out and the hold ends
--- at once, with its plan.
-function directives.release_unfollowed(link,order)
+-- The hold lasts while the probe the plan linked is out (5.9.2): when a draft did
+-- not send it, no probe is out and the hold ends at once, with its plan.
+function directives.drafted(link,probe)
   local plan=link.plan
-  if order.hold and not order.followed and plan and plan.reference==order.hold then link.plan=nil end
+  if not plan or plan.stage~='recon' or plan.sent then return end
+  if probe then plan.sent=true else link.plan=nil end
 end
 
 -- A missing scout is not evidence of an opening. Release the bank when the
@@ -62,9 +62,7 @@ local function signature(candidates,link,area)
   if area then areas[area]=true end
   for _,v in ipairs(candidates) do
     if v.area then areas[v.area]=true end
-    if v.id~='wait' then
-      marks[#marks+1]=table.concat({v.id,v.front or '',v.capacity and math.floor(v.capacity/10) or ''},'|')
-    end
+    marks[#marks+1]=table.concat({v.id,v.front or '',v.capacity and math.floor(v.capacity/10) or ''},'|')
   end
   for _,change in ipairs(link.front_changes or {}) do
     if areas[change.area] then marks[#marks+1]='observed/'..change.area..'/'..change.tick end
@@ -106,32 +104,29 @@ end
 -- The longest a probe's follow-up holds main-bank credits.
 local HOLD_TICKS=3600
 
-function directives.accept(link,id,generation,tick,area,source,author,reference)
+function directives.accept(link,id,generation,tick,area,source,reference)
   local recent=link.assessments or {}
   local request=recent[#recent]
-  if (author==nil or author=='mother-brain') and request and request.session==link.session and request.generation==generation then
-    request.answered=true
-  end
-  link.plan={id=id,expires=tick+5400,sector=area,author=author or 'mother-brain',reference=reference or ('plan:'..generation..':'..tick)}
+  if request and request.session==link.session and request.generation==generation then request.answered=true end
+  link.plan={id=id,expires=tick+5400,sector=area,author='mother-brain',reference=reference}
   local plan=link.plan
-  if plan.author=='mother-brain' and id=='reserve' and storage and storage.fed_director then
-    plan.reserve_floor=reserve_floor(storage.fed_director.credits or 0)
+  local funds=storage.fed_director.credits
+  if id=='reserve' then
+    plan.reserve_floor=reserve_floor(funds)
     plan.enforced_until=tick+600
     plan.expires=plan.enforced_until-1
   end
-  -- Reconnaissance pays from recon credits and holds no main-bank reserve. Only
-  -- the Mother Brain's plan holds credits, for the follow-up of the probe it
-  -- linked: until the probe's outcome or the plan's expiry releases them
-  -- (outcome, refresh), at most HOLD_TICKS.
+  -- Reconnaissance pays from recon credits and holds no main-bank reserve. The
+  -- plan holds credits for the follow-up of the probe it linked: until the
+  -- probe's outcome or the plan's expiry releases them (outcome, refresh), at
+  -- most HOLD_TICKS.
   if id=='test-route' and source and source.goal then
     link.plan.stage,link.plan.goal='recon',source.goal
     link.plan.origin=source.origin
     plan.generation,plan.session=generation,link.session
     plan.expires=math.min(plan.expires,source.deadline or (tick+1800))
-    if plan.author=='mother-brain' and storage and storage.fed_director then
-      plan.reserve_floor=reserve_floor(storage.fed_director.credits or 0)
-      plan.enforced_until=math.min(plan.expires+1,tick+HOLD_TICKS)
-    end
+    plan.reserve_floor=reserve_floor(funds)
+    plan.enforced_until=math.min(plan.expires+1,tick+HOLD_TICKS)
   end
 end
 

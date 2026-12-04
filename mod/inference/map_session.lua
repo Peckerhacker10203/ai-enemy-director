@@ -25,7 +25,7 @@ function bridge.assign(group,order,tick,front)
     for i,v in ipairs(rows) do if v.finished then oldest=i break end end
     table.remove(rows,oldest)
   end
-  rows[#rows+1]={group=tostring(group),order=order.order,plan=order.plan,intent=order.intent,
+  rows[#rows+1]={group=tostring(group),plan=order.plan,intent=order.intent,
     source=order.source,selected=order.selected,followed=order.followed,stage=order.stage,tick=tick,front=front}
 end
 
@@ -48,7 +48,7 @@ function bridge.booked(group,count,tick)
   local row=assigned(group)
   if row then row.departure,row.recruits=tick,count end
   trace{event='departure',group=tostring(group),tick=tick,recruits=count,
-    order=row and row.order,plan=row and row.plan,chosen=row and row.selected}
+    plan=row and row.plan,chosen=row and row.selected}
 end
 
 -- Count synchronized game events only. Local UDP sends can differ on a joining peer.
@@ -556,7 +556,7 @@ function bridge.record(sector,outcome,tick,summary,front,scope,group,mission)
   end
   directives.outcome(s,sector,mission,outcome,tick,row and row.followed and row.plan)
   trace{event='outcome',tick=tick,sector=sector,outcome=outcome,summary=summary,
-    group=group and tostring(group),mission=mission,plan=row and row.plan,order=row and row.order}
+    group=group and tostring(group),mission=mission,plan=row and row.plan}
   if not s.episode_namespace or #s.outbox>=32 then return end
   local tail=s.outbox[#s.outbox]
   local order

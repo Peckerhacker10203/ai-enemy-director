@@ -78,7 +78,7 @@ end
 -- Drive the real planner in two save branches. An old save might hold a
 -- now-invalid remote LuaEntity: migrating must not even access that handle.
 local planner=require('campaign.operation_planner')
-local bridge=require('inference.map_session')
+local missions=require('field.missions')
 local budget=require('campaign.wave_budget')
 require('field.recruitment').capacity=function() return 2 end
 surface.find_entities_filtered=function() return {} end
@@ -100,15 +100,11 @@ local function branch(demolish,legacy,tick)
   end
   if demolish then e.valid=false end
   local actual={}
-  bridge.request=function(role,_,_,_,_,_,options)
-    assert(role=='operation')
-    for _,v in ipairs(options) do
-      assert(not v.target,'hidden structure became a direct entity target')
-      actual[#actual+1]=v.id..'/'..v.label..'/'..(v.position and v.position.x or '-')
-    end
-    return true
+  missions.launch=function(_,v)
+    assert(not v.target,'hidden structure became a direct entity target')
+    actual[#actual+1]=v.id..'/'..v.position.x
   end
-  planner.model_operation({difficulty='medium',model_missions=true,recruit_limit=2,alternate_route=true,recon_open=true},
+  planner.launch({difficulty='medium',model_missions=true,recruit_limit=2,alternate_route=true,recon_open=true},
     tick,{brain='off',difficulty='medium'})
   return table.concat(actual,';')
 end
@@ -117,7 +113,7 @@ end
 for _,legacy in ipairs{true,false} do
   local fresh=branch(false,legacy,210)
   local old=branch(false,legacy,3810)
-  assert(not fresh:find(':1:30',1,true) and old:find('search:1:30'),'a fresh card was offered or an ageing one not searched')
-  assert(fresh==branch(true,legacy,210) and old==branch(true,legacy,3810),'unseen demolition changed planner options')
+  assert(not fresh:find(':1:30',1,true) and old:find('search:1:30'),'a fresh card was a mission or an ageing one not searched')
+  assert(fresh==branch(true,legacy,210) and old==branch(true,legacy,3810),'unseen demolition changed what the planner starts')
 end
 print('PASS observed industrial targets, defensive works, bounded scout contacts and expiry')
