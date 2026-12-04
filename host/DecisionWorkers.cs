@@ -150,9 +150,12 @@ internal sealed class DecisionWorkers : IDecisionModels
                 UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(cfg.Server)!,
                 RedirectStandardOutput = true, RedirectStandardError = true
             };
+            // On a GPU a second thread only costs CPU time. d1 must read a whole prompt in one micro-batch, so that is as
+            // large as its context; Laya shortens a long prompt itself.
             foreach (var arg in new[] { "--model", Path.Combine(cfg.Weights, filename), "--alias", alias, "--host", "127.0.0.1",
-                "--port", port.ToString(CultureInfo.InvariantCulture), "--ctx-size", "1024", "--parallel", "1", "--threads", "2",
-                "-lv", "5", "--device", cpu ? "none" : cfg.Device, "--gpu-layers", cpu ? "0" : "99", "--api-key", key })
+                "--port", port.ToString(CultureInfo.InvariantCulture), "--ctx-size", "1024", "--ubatch-size", role == "operation" ? "1024" : "512",
+                "--parallel", "1", "--threads", cpu ? "2" : "1", "-lv", "5",
+                "--device", cpu ? "none" : cfg.Device, "--gpu-layers", cpu ? "0" : "99", "--api-key", key })
                 start.ArgumentList.Add(arg);
 
             int deviceSeen = 0, layersSeen = 0, allocationSeen = 0;
