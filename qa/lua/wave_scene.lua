@@ -386,10 +386,6 @@ gather(2,602,16,0)
 play(6000)
 gather(2,602,6,0)
 play(7800)
--- A probe for a lost wave waits its turn among the scouts of its base, and at the
--- slots the ledger opens (one credit in 1,800 ticks) the turn is never its own:
--- two credits more let one leave while the loss is open.
-storage.fed_director.recon_credits=storage.fed_director.recon_credits+2
 play(9000)
 gather(3,3,18,8)
 gather(2,602,8,0)
