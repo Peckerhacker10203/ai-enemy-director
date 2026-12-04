@@ -2,7 +2,7 @@
 
 No. The mod is complete without it: its own rules gather the waves, choose the targets, find the holes and send the scouts. The panel then says **Waiting for host**, and nothing is missing.
 
-A host program for Windows adds one small model, Liquid d1-2B. It may answer two questions: where a wave strikes, and what a group that defends a nest does. [[model_verdict]]. It stays in the mod so that it can be tested further.
+A host program for Windows adds one small model, Liquid d1-2B. It may answer two questions: where a wave strikes, and what a group that defends a nest does. In our tests the model made no difference that stands out from the spread of the runs. It stays in the mod so that it can be tested further.
 
 ## What changed in 0.30?
 

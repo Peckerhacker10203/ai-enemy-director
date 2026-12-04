@@ -28,14 +28,14 @@ The aliens on Nauvis attack together. Scouts follow your pollution and look for 
 
 ## What it changes, measured
 
-We played the same start saves three times: with the base game, with the mod alone and with the mod and its model. That makes [[runs]] runs of each, on [[seeds]] different factory layouts.
+We played the same start saves three times: with the base game, with the mod alone and with the mod and its model. That makes 50 runs of each, on 25 different factory layouts.
 
-- **The factory's line was broken** in [[broken_base]] runs with the base game, [[broken_alone]] with the mod alone and [[broken_model]] with the model.
-- **Destroyed inside the walls**, outposts included, in raw resources per run: [[inside_base]], [[inside_alone]] and [[inside_model]].
-- **Destroyed in all**, walls and turrets included: [[value_base]], [[value_alone]] and [[value_model]].
-- [[model_verdict]].
+- **The factory's line was broken** in 34 runs with the base game, 30 with the mod alone and 29 with the model.
+- **Destroyed inside the walls**, outposts included, in raw resources per run: 1,071, 2,501 and 2,506. Most of it falls in the outposts.
+- **Destroyed in all**, walls and turrets included: 3,702, 4,826 and 4,832.
+- The model made no difference that stands out from the spread of the runs.
 
-So the mod breaks your main line [[line_often]] the base game. The difference to look at is what happens after the wall is open. The test is one kind of factory at one stage of the game, Medium difficulty, 17 minutes per run, with a script that repairs and adds turrets. It says nothing about other stages, long games or your own defenses. [All figures and how we test](https://github.com/Peckerhacker10203/ai-enemy-director-WIP-/blob/main/docs/publication/Testing.md)
+So the mod breaks your main line about as often as the base game. The difference to look at is what happens after the wall is open. The test is one kind of factory at one stage of the game, Medium difficulty, 17 minutes per run, with a script that repairs and adds turrets. It says nothing about other stages, long games or your own defenses. [All figures and how we test](https://github.com/Peckerhacker10203/ai-enemy-director-WIP-/blob/main/docs/publication/Testing.md)
 
 ## Scouts and how to stop them
 

@@ -1,6 +1,6 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.30.21
-Date: 2026-12-04
+Date: 2026-12-05
   Major Features:
     - A major update. One of the two local models, the planner Mother Brain and part of the old
       logic are gone, and most of the attack logic is new.
@@ -48,7 +48,7 @@ Date: 2026-12-04
     - Attacks that were under way in a 0.20 save end. Their units join the next wave.
 ---------------------------------------------------------------------------------------------------
 Version: 0.30.20
-Date: 2026-12-04
+Date: 2026-12-05
   Major Features:
     - A major update. One of the two local models, the planner Mother Brain and part of the old
       logic are gone, and most of the attack logic is new.

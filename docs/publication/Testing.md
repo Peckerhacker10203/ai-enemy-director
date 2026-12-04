@@ -14,17 +14,33 @@ This is the test behind the figures in the README. It asks what the mod changes 
 
 **The three arms.** For each seed, the base game alone makes the map and saves it. Then the base game, the mod alone and the mod with its model all start from this one save.
 
-**The size.** [[seeds]] seeds on Factorio [[engines]], which makes [[runs]] runs of each arm. Every seed has its own layout: which side is weak, where the outposts and the enemy bases lie, and the ground.
+**The size.** 25 seeds on Factorio 2.0.77 and 2.1.25, which makes 50 runs of each arm. The base game and the mod alone played 25 more seeds on each engine, and the gains between these two use all 100 pairs. Every seed has its own layout: which side is weak, where the outposts and the enemy bases lie, and the ground.
 
 **What is counted.** First whether an alien fought behind the line of the factory, and how many groups followed the first one. Then the value of the destroyed buildings, in the raw resources they cost: ore, coal, stone and wood.
 
-[[table_arms]]
+|  | Base game | Mod alone | Mod with the model |
+| --- | ---: | ---: | ---: |
+| Runs in which the factory's line was broken | 34 of 50 | 30 of 50 | 29 of 50 |
+| Groups that came in after the first one, all runs | 14 | 6 | 9 |
+| Production and power destroyed inside the factory, per run | 78 | 123 | 78 |
+| Destroyed inside the walls, outposts included, per run | 1,071 | 2,501 | 2,506 |
+| Destroyed in all, walls and turrets included, per run | 3,702 | 4,826 | 4,832 |
 
 The next table compares the arms in pairs of the same seed. Each field shows the gain of the second arm over the first, and in brackets the 95% interval of a bootstrap over the seeds. When the interval holds zero, the test cannot tell the two apart.
 
-[[table_gains]]
+|  | Base game → mod alone | Base game → mod with the model | Mod alone → mod with the model |
+| --- | --- | --- | --- |
+| Runs with the main line broken | −13% (−28% to +4%) | −15% (−32% to +6%) | −3% (−21% to +14%) |
+| Groups inside the main place after the first | −19% (−53% to +32%) | −36% (−74% to +42%) | +50% (−17% to +200%) |
+| Value inside the main place | +307% (+73% to +1497%) | +35% (−53% to +692%) | −32% (−64% to +10%) |
+| Production inside the main place | +214% (+13% to +1886%) | −43% (−89% to more than nothing) | −68% (−93% to −12%) |
+| Power inside the main place | +161% (+17% to +1204%) | +43% (−28% to +1048%) | +2% (−31% to +57%) |
+| Value inside all places | +140% (+99% to +194%) | +134% (+90% to +198%) | +0% (−12% to +14%) |
+| Whole value | +27% (+17% to +39%) | +31% (+16% to +47%) | +0% (−9% to +10%) |
 
-**The model in these runs.** Waves asked it [[model_asked]] times, and [[model_answered]] answers came in time. A typical answer took [[model_p50]] ms on our test PC. An earlier version of the question offered every target the base knew. The model then sent one wave in five to a better defended place, and the mod destroyed 12% less with it than alone (interval -23% to -2%, 25 other seeds on each engine). That is why it now chooses only among targets that are no better defended than the one of the rule.
+In one row the model stands out: less production was destroyed inside the factory with it. That row rests on the 8 runs of 50 in which the two arms differ there at all, so it is weak evidence. The value inside all walls and the whole value are equal.
+
+**The model in these runs.** Waves asked it 72 times, and 70 answers came in time. A typical answer took 126 ms on our test PC. An earlier version of the question offered every target the base knew. The model then sent one wave in five to a better defended place, and the mod destroyed 12% less with it than alone (interval -23% to -2%, 25 other seeds on each engine). That is why it now chooses only among targets that are no better defended than the one of the rule.
 
 **What the test does not show.** It is one kind of factory at one stage of the game and one difficulty. It says nothing about the first hours, megabases, Space Age weapons or games of many hours. A script is no human player. The figures are sums over many runs, and single runs differ a lot.
 
@@ -48,6 +64,13 @@ python3 qa/war_runs.py --engine factorio-headless_linux_2.1.25.tar.xz --package 
 ## Cost per tick
 
 [[cost_per_tick]]
+
+[`qa/megabase_save.py`](../../qa/megabase_save.py) with `--paired` runs a supplied save by turns without and with the mod, and compares the time of a whole update. [`qa/work_phase_times.py`](../../qa/work_phase_times.py) measures the script time of the Director itself, slot by slot. Both run on a quiet machine:
+
+```sh
+python3 qa/megabase_save.py --engine factorio-headless_linux_2.1.25.tar.xz --package factorio-enemy-director_0.30.21.zip --save factory.zip --output out/update-time --paired --ticks 3600 --runs 4
+python3 qa/work_phase_times.py --engine factorio-headless_linux_2.1.25.tar.xz --package factorio-enemy-director_0.30.21.zip --save factory.zip --output out/script-time --ticks 30000
+```
 
 ## 1. Lua specs
 

@@ -27,15 +27,21 @@ We played the same start saves three times: with the base game, with the mod alo
 ![Bars for the base game, the mod alone and the mod with the model: runs in which the factory's line was broken, groups that followed, and the value destroyed inside and in all.](docs/publication/gallery/comparison.png)
 *Base game, mod alone and mod with the model, on the same maps.*
 
-[[table_arms]]
+|  | Base game | Mod alone | Mod with the model |
+| --- | ---: | ---: | ---: |
+| Runs in which the factory's line was broken | 34 of 50 | 30 of 50 | 29 of 50 |
+| Groups that came in after the first one, all runs | 14 | 6 | 9 |
+| Production and power destroyed inside the factory, per run | 78 | 123 | 78 |
+| Destroyed inside the walls, outposts included, per run | 1,071 | 2,501 | 2,506 |
+| Destroyed in all, walls and turrets included, per run | 3,702 | 4,826 | 4,832 |
 
 Value is counted in raw resources: the ore, coal, stone and wood in what was destroyed.
 
-- **The mod breaks the main line [[line_often]] the base game.** The difference to look at is what happens after the wall is open.
-- **Inside the walls**, outposts included, the change from the base game to the mod alone is [[range_inside_alone]]. For everything that was destroyed it is [[range_value_alone]].
-- [[model_verdict]].
+- **The mod breaks the main line about as often as the base game.** The difference to look at is what happens after the wall is open.
+- **Inside the walls**, outposts included, the change from the base game to the mod alone is +140% (+99% to +194%). For everything that was destroyed it is +27% (+17% to +39%). Most of what falls inside falls in the outposts. The base game and the mod alone played 50 layouts on each version, so these two figures rest on 100 pairs of runs.
+- The model made no difference that stands out from the spread of the runs.
 
-The figures in brackets are 95% intervals, so they show how much is chance. The test has [[seeds]] different factory layouts on Factorio [[engines]], and each run lasts about 17 minutes. It is one kind of factory at one stage of the game, with a player who has just reached chemical science, on Medium difficulty. A script plays the defender: it repairs, rebuilds and adds gun turrets. The test says nothing about other stages, other difficulties, long games or your own defenses. [How we test](docs/publication/Testing.md)
+The figures in brackets are 95% intervals, so they show how much is chance. The table shows the 25 factory layouts that all three played, on Factorio 2.0.77 and 2.1.25, and each run lasts about 17 minutes. It is one kind of factory at one stage of the game, with a player who has just reached chemical science, on Medium difficulty. A script plays the defender: it repairs, rebuilds and adds gun turrets. The test says nothing about other stages, other difficulties, long games or your own defenses. [How we test](docs/publication/Testing.md)
 
 ## Scouts come first
 
