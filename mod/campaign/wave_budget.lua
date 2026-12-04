@@ -18,6 +18,7 @@ local min_wave_spacing = 300
 local opening_size = 6
 local recruitment=require('field.recruitment')
 local open_ground=require('field.open_ground')
+local bases=require('field.bases')
 local colonies=require('campaign.colonies')
 director.income_period=income_period
 
@@ -148,7 +149,8 @@ end
 
 -- Remember local sightings across batches. With 512 registered nests the
 -- running map revisits every location within 7,680 ticks. A stopped director
--- cannot use old sightings to collect income when it resumes.
+-- cannot use old sightings to collect income when it resumes. A nest that went
+-- without its death event leaves its base here.
 local function observe_nests(state,registry,rules,tick,payday)
   local nests=registry and registry.nests
   if not nests or #nests==0 then return 0 end
@@ -159,6 +161,7 @@ local function observe_nests(state,registry,rules,tick,payday)
     local entry=nests[slot]
     local n=entry.nest
     entry.census,entry.air=nil,nil
+    if not n.valid then bases.remove(registry,entry.id) end
     if usable(n) then
       sampled[n.unit_number]=true
       if n.surface.get_pollution then

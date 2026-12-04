@@ -1,4 +1,5 @@
 package.path='mod/?.lua;'..package.path
+table_size=function(t) local size=0 for _ in pairs(t) do size=size+1 end return size end
 local budget=require('campaign.wave_budget')
 local rules=budget.rules{difficulty='nightmare',economy={start_credits=12,credit_cap=180,income=2,
   pollution_income=12,loss_income=8,active_limit=180,recruit_max=60,max_fronts=3}}
@@ -150,6 +151,26 @@ do
   assert(peak(1)==14 and peak(120)==14,'pollution disappeared when the census aligned with payday')
 end
 
+-- A nest that went without its death event (a script's destroy(), the map editor)
+-- leaves its base when the census meets it, and a base without a nest is none.
+do
+  local bases=require('field.bases')
+  local sites={nests={},index={}}
+  for id=1,9 do
+    local nest={valid=true,active=true,name='biter-spawner',unit_number=id,force=enemy,surface=surface,position={x=id<9 and id or 9000,y=0}}
+    sites.nests[id],sites.index[id]={id=id,nest=nest},id
+  end
+  bases.migrate(sites)
+  assert(table_size(sites.bases)==2)
+  sites.nests[3].nest.valid,sites.nests[9].nest.valid=false,false
+  local bank=budget.new(0,rules)
+  budget.advance(bank,rules,120,sites)
+  assert(#sites.bases[1].members==7 and not sites.nests[3].base,'a nest that is gone stays in its base')
+  assert(sites.bases[2],'the census met more nests than its batch')
+  budget.advance(bank,rules,240,sites)
+  assert(not sites.bases[2] and sites.bases[1],'a base whose only nest is gone stands')
+end
+
 local polluted,clean=budget.new(0,rules),budget.new(0,rules)
 polluted.credits,clean.credits=0,0
 pollute=0;advance(clean,rules,1800,registry)
@@ -194,7 +215,6 @@ dofile('mod/settings.lua')
 settings.global['fed-wave-start'].value=5
 storage={}
 game.tick=0;game.connected_players={};game.is_multiplayer=function() return false end
-table_size=function(t) local size=0 for _ in pairs(t) do size=size+1 end return size end
 dofile('mod/control.lua')
 initialize()
 assert(api.status().credits==5)
