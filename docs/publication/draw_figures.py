@@ -412,7 +412,7 @@ def decisions():
         text(d, x, 230, heading, 24, weight="SemiBold", color=AMBER)
     rules = ("Rules of the mod", "Rules of the mod")
     rows = [
-        ("Where a wave strikes, or if it waits", "Asked once, when it stands before the defence", ("Rules of the mod", "d1-2B, or the rules")),
+        ("Where a wave strikes, or if it waits", "Asked once, when it stands before the defense", ("Rules of the mod", "d1-2B, or the rules")),
         ("What a group that defends a nest does", "Go on, wait outside or bring the wounded home",
          ("It defends the nest", "d1-2B, or it defends")),
         ("How a wave attacks, and what it does at a hole", "Which turrets fall first, widen the hole or go in", rules),
@@ -439,7 +439,7 @@ def role_roster():
     roles = lua("mod/campaign/roles.lua")
     names = {"physical": "bullets", "laser": "lasers", "fire": "fire", "explosion": "explosions", "electric": "Tesla"}
     image, d = panel("Role units and what stops them",
-                     "Enemy bases hatch them for their attacks. Colour tells the role, a darker shade the tier.")
+                     "Enemy bases hatch them for their attacks. Color tells the role, a darker shade the tier.")
     plate(d, (29, 205, 1250, 690), RECESS, recessed=True)
     columns = (50, 300, 560, 880, 1065)
     for x, heading in zip(columns, ("Role", "Small to Nightmare", "What it does", "Strong to", "Weak to")):
