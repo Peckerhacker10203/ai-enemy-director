@@ -87,7 +87,8 @@ function measure.new(s,q,tick,ticks)
   return {seed=s.map_gen_settings.seed,start=tick,ticks=ticks,mods=script.active_mods,sides=kinds,
     places=q.places,nests=q.nests,
     destroyed={total=0,class={},name={},place={}},value={total=0,class={}},other_deaths={},
-    inside={units=0,places={},buildings=0,value=0,class={}},
+    inside={units=0,places={},buildings=0,value=0,class={},
+      main={buildings=0,value=0,class={}},outposts={buildings=0,value=0,class={}}},
     hits={damage=0},aliens={lost=0,health=0,name={},by={},where={},nests=0,worms=0},
     groups={},member={},behind={},losses={},samples={}}
 end
@@ -182,10 +183,14 @@ local function building_died(q,r,event,target)
   count(r.destroyed.place,at)
   r.value.total=r.value.total+worth
   count(r.value.class,class,worth)
-  if class~='turrets' and class~='walls' and within(q,target.position,0) then
-    r.inside.buildings=r.inside.buildings+1
-    r.inside.value=r.inside.value+worth
-    count(r.inside.class,class,worth)
+  local place=class~='turrets' and class~='walls' and within(q,target.position,0)
+  if place then
+    -- The same loss, in the total of all places and in that of its own kind of place.
+    for _,inside in ipairs{r.inside,place.name=='main' and r.inside.main or r.inside.outposts} do
+      inside.buildings=inside.buildings+1
+      inside.value=inside.value+worth
+      count(inside.class,class,worth)
+    end
   end
   local g,id=group_of(r,event.cause)
   if g then
