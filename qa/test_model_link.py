@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import socket
 import struct
@@ -177,6 +178,8 @@ class LinkTests(unittest.TestCase):
                 pass
 
     def test_the_host_ends_with_the_game_also_when_this_side_is_gone(self):
+        # The folder of the host goes too.
+        self.enterContext(mock.patch.dict(os.environ, TMPDIR=str(self.log.parent)))
         for gone in (False, True):
             with self.subTest(gone=gone), self.link() as link:
                 self.game(link)
@@ -186,6 +189,7 @@ class LinkTests(unittest.TestCase):
                     link.answers.join(30)
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as port:
                 port.bind(('127.0.0.1', link.settings['fed-host-port']))
+        self.assertEqual([path.name for path in self.log.parent.iterdir()], [self.log.name])
         link.result = None
         with self.assertRaisesRegex(RuntimeError, 'lost'):
             link.record(director())

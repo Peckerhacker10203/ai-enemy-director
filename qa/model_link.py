@@ -126,9 +126,11 @@ def serve(pipe):
                 except OSError:
                     return
 
-        with (folder/'host.log').open('wb') as log:
-            host = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        host = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        log = []
+        reader = Thread(target=lambda: log.append(host.stdout.read()), daemon=True)
+        reader.start()
         try:
             pipe.write(START, json.dumps(dict(host_port=host_port, game_port=game_port)).encode())
             Thread(target=replies, daemon=True).start()
@@ -147,8 +149,9 @@ def serve(pipe):
             if host.poll() is None:
                 host.terminate()
             host.wait(20)
-        log = (folder/'host.log').read_text(encoding='utf-8', errors='replace')
-        pipe.write(STOP, json.dumps(dict(ended=ended, log=log)).encode())
+        # The model server of the host holds this output too, so its end is the end of both.
+        reader.join(20)
+        pipe.write(STOP, json.dumps(dict(ended=ended, log=b''.join(log).decode('utf-8', 'replace'))).encode())
 
 
 def percentile(values, share):
