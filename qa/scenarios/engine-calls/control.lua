@@ -8,7 +8,7 @@
 --   fight   a commanded wave with its support group against walls and turrets
 --   repair  waves that stop attacking a turret repaired as fast as they hit it, and go on
 --   walled  a wave whose turret stands behind walls that take it long to tear down
---   holds   a wave below its target size that holds in sight of a turret
+--   holds   a wave that holds in sight of a turret for another one that never comes
 --   moves   a holding wave that a new turret reaches
 --   lake    a trail march with a lake between the wave and the end of its leg
 --   island  the same with water all around, and a turret on the other shore
@@ -16,8 +16,8 @@
 --   wall    the same with a wall around them
 --   islet   a target on an island, and the base's next wave
 --   fort    the same with a turret on the island
---   alone   the same for the clutches of a base to which no engine group comes
---   razed   a small wave at an outpost without a defense, and what lies beyond it
+--   alone   the clutches of a base to which no engine group comes, and an open hole
+--   razed   a small wave at an outpost without a defense, and the guarded group beyond it
 --   inside  a wave that breaks a wall line, and the buildings behind it
 --   trap    a gap with hidden guns that kills two waves, and the waves after them
 --   far     a trap near the nest and the target far behind it
@@ -46,7 +46,6 @@ local traps=require('field.traps')
 local intel=require('field.intelligence')
 local adoption=require('campaign.wave_adoption')
 local roster=require('campaign.wave_roster')
-local targets=require('campaign.wave_targets')
 local chain=require('campaign.wave_chain')
 local waves=require('campaign.waves')
 local brood=require('campaign.brood')
@@ -67,8 +66,12 @@ local function expect(q,condition,message)
   return condition
 end
 
+local variants={}
+
 local function finish(q)
   q.done=true
+  local restore=variants[q.variant].restore
+  if restore then restore() end
   q.m.failures=q.failures
   log('ENGINE-CALLS '..q.variant..' '..helpers.table_to_json(q.m))
   if #q.failures>0 then error(NAME..' '..q.variant..': '..table.concat(q.failures,'; ')) end
@@ -121,8 +124,6 @@ local function lone_wave(s,p)
   local group=group_at(s,p,{'small-biter'})
   return {id=-1,group=group,members={[group.members[1].unit_number]=true},steps={}}
 end
-
-local variants={}
 
 -- reads ---------------------------------------------------------------------
 
@@ -750,14 +751,13 @@ end
 local repair={limit=3000}
 variants.repair=repair
 local FRONTS,ABORT,AFTER=15,900,30
+local issue=orders.issue
 
--- Every order a wave is given, with its tick.
+-- Every order a wave is given, with its tick, until the scene ends (finish).
 function repair.setup(q)
   q.o={x=2000,y=2000}
   q.s=prepare(q.o,-64,-48,448,248)
   q.rows,q.by_turret,q.issued={},{},{}
-  local issue=orders.issue
-  q.restore=function() orders.issue=issue end
   orders.issue=function(wave,step)
     local list=q.issued[wave.id] or {}
     q.issued[wave.id]=list
@@ -765,6 +765,8 @@ function repair.setup(q)
     return issue(wave,step)
   end
 end
+
+function repair.restore() orders.issue=issue end
 
 local function open_front(q,i,tick)
   local p=at(q.o,(i-1)%5*96,math.floor((i-1)/5)*96)
@@ -829,7 +831,6 @@ function repair.update(q,tick)
     end
   end
   if open then return end
-  q.restore()
   q.m.fronts={}
   local filed,got=0,0
   for k,row in ipairs(q.rows) do
@@ -922,12 +923,20 @@ local function base_with_card(q,x)
   return base
 end
 
+-- Once the scene's wave is well on its way, a second wave of its base sets out to the
+-- same staging point: the one thing for which a wave holds there.
+local function followed(q,count,tick)
+  if not q.other and q.wave.phase=='staging' and q.wave.group.position.x>q.o.x+90 then q.other=adopted(q,'medium-biter',count,tick) end
+  return q.other
+end
+
 -- holds ---------------------------------------------------------------------
 
 -- A unit sees 30 tiles far, and a wave may hold 30 tiles from a gun turret (reach
 -- 18 and 12 more). One turret covers the wave's target; the wave stops 11 tiles
--- before its staging point, beside the other. It holds there to its deadline
--- without a fight.
+-- before its staging point, beside the other. It holds there for a second wave of its
+-- base, to its deadline and without a fight: the scene takes that wave away before it
+-- arrives, and the next one sets out in the same tick.
 local holds={limit=8000}
 variants.holds=holds
 
@@ -944,7 +953,7 @@ function holds.setup(q)
     q.turret=turret
   end
   q.m.lost,q.m.fights=0,0
-  q.wave=adopted(q,'medium-biter',6,game.tick)
+  q.wave=adopted(q,'medium-biter',10,game.tick)
 end
 
 function holds.died(q,event)
@@ -953,6 +962,12 @@ end
 
 function holds.update(q,tick)
   local wave=q.wave
+  local other=followed(q,10,tick)
+  if other and other.group.valid and other.group.position.x>q.o.x+90 then
+    for _,u in ipairs(other.group.members) do u.destroy() end
+    q.other=adopted(q,'medium-biter',10,tick)
+    q.m.others=(q.m.others or 1)+1
+  end
   if not q.holding then
     if wave.phase~='holding' then return end
     q.holding=tick
@@ -966,6 +981,7 @@ function holds.update(q,tick)
   if state~='moving' and state~='finished' then q.m.fights=q.m.fights+1 end
   if wave.phase=='holding' and wave.group.valid then return end
   q.m.held,q.m.phase=tick-q.holding,wave.phase
+  expect(q,q.other and q.other.phase=='staging','the other wave did not stay on its way')
   expect(q,wave.phase=='dispatched' and tick>=wave.hold_deadline,'the wave held '..q.m.held..' ticks and is '..wave.phase)
   expect(q,q.m.lost==0,q.m.lost..' units died while the wave held')
   expect(q,q.m.fights==0,'the wave fought for '..q.m.fights..' ticks while it held')
@@ -974,7 +990,7 @@ end
 
 -- moves ---------------------------------------------------------------------
 
--- A turret goes up beside a wave that holds. Its members see it, and the wave
+-- A turret goes up beside a wave that holds for another one. Its members see it, and the wave
 -- takes a staging point out of its reach, without a fight on the way.
 local moves={limit=3000}
 variants.moves=moves
@@ -983,11 +999,12 @@ function moves.setup(q)
   q.o={x=4000,y=4000}
   q.s=prepare(q.o,-64,-64,224,64)
   base_with_card(q,192)
-  q.wave=adopted(q,'medium-biter',8,game.tick)
+  q.wave=adopted(q,'medium-biter',10,game.tick)
 end
 
 function moves.update(q,tick)
   local wave,turret=q.wave,q.turret
+  followed(q,10,tick)
   if not turret then
     if wave.phase~='holding' then return end
     q.from=wave.staging
@@ -1058,7 +1075,7 @@ local function shore(name)
     if name=='island' then build(q.s,'gun-turret',at(q.o,52,10)) end
     plume(q)
     q.m.results,q.m.phases,q.m.east={},{},0
-    q.wave=adopted(q,'medium-biter',6,game.tick)
+    q.wave=adopted(q,'medium-biter',10,game.tick)
     q.units=q.wave.group.members
     expect(q,q.wave.march,'the wave does not march')
     local leg=q.wave.steps[1].destination
@@ -1269,53 +1286,84 @@ local function new_cycle(q)
   storage.fed_cycle={bases={[q.base.id]={}},bought=0,alone=0,ended={},outcomes={}}
 end
 
--- The base's clutches go alone. Its scouts come from the hatchlings too, as it has no
--- other unit, so a clutch goes with those at home. The first finds no way to the island
--- and comes home before it was ever sent. The base buys the next ones all the same, and they
--- attack the target they can walk to, which is built again once the wave that felled
--- it has left: a wave goes on as long as something stands around it. Once the island
--- has been out of reach for long enough the base may try it again.
-local alone={limit=60000}
+-- No engine group comes to the base. Its first clutch waits at the nests: it never leaves
+-- alone. Then a wall falls, and the clutch goes in through the open hole without a wave and
+-- destroys what stands behind it. The base buys the next clutch, which waits again, and the
+-- first engine group takes it along.
+local alone={limit=30000}
 variants.alone=alone
-local FIRST,STRIKES=8,3
+local FIRST,WAITS=8,4000
+local GATE=120
 
 function alone.setup(q)
-  island_and_shore(q,0)
+  q.o={x=4000,y=4000}
+  q.s=prepare(q.o,-64,-64,256,64)
+  q.base=base_with_card(q,160)
+  q.base.book.defenses={}
+  q.goal=q.s.find_entities_filtered{name='assembling-machine-1'}[1]
+  for y=-40,39 do build(q.s,'stone-wall',at(q.o,GATE+.5,y+.5)) end
   new_cycle(q)
   hatched(q,at(q.o,16,0),FIRST)
   storage.fed_director.maturity,storage.fed_director.credits=100,100
-  q.seen,q.m.waves,q.m.felled,q.strikes={},{},0,0
+  q.m.farthest=0
 end
 
 function alone.update(q,tick)
-  local out=false
-  for id,wave in pairs(waves.state().records) do
-    out=out or wave.phase=='dispatched'
-    local row=q.seen[id]
-    if not row then
-      row={began=tick-q.start,alone=wave.waited==true,members=table_size(wave.members),stayed=#brood.free(q.base.id,true),
-        east=wave.target.card~=nil and wave.target.card.position.x>q.o.x+160}
-      q.seen[id],q.m.waves[#q.m.waves+1]=row,row
+  local now=tick-q.start
+  if now<WAITS then
+    expect(q,not next(waves.state().records),'a clutch left alone after '..now..' ticks')
+    for _,u in ipairs(brood.free(q.base.id,true)) do
+      q.m.farthest=math.max(q.m.farthest,round(((u.position.x-q.o.x)^2+(u.position.y-q.o.y)^2)^.5))
     end
-    if wave.sent and not row.sent then
-      row.sent=tick-q.start
-      if row.east then q.strikes=q.strikes+1 end
+    if #q.failures>0 then finish(q) end
+    return
+  end
+  if not q.m.opened then
+    q.m.waited,q.m.opened=#brood.free(q.base.id,true),now
+    -- A scout is taken from the hatchlings too, as the base has no other unit.
+    expect(q,q.m.waited>=FIRST-2 and q.m.farthest<=32,q.m.waited..' hatchlings wait, '..q.m.farthest..' tiles from the nest')
+    -- One unit of a wave is there as the wall falls, and no more.
+    local group=group_at(q.s,at(q.o,GATE-4,0),{'small-biter'})
+    local witness=waves.register(group,q.base.id,tick)
+    witness.phase,witness.dispatch_slots,witness.sent='dispatched',witness.slots,true
+    local unit=group.members[1]
+    for _,wall in ipairs(q.s.find_entities_filtered{name='stone-wall',area={at(q.o,GATE,-3),at(q.o,GATE+1,3)}}) do
+      wall.die('enemy',unit)
     end
+    expect(q,#breach.state().queue>0,'the fall of the wall is no breach')
+    unit.destroy()
+    q.witness=witness.id
+    return
   end
-  if not (out or q.other.valid) then
-    q.m.felled=q.m.felled+1
-    q.other=card(q,192,0,1,0)
+  if not q.wave then
+    for id,wave in pairs(waves.state().records) do
+      if id~=q.witness then q.wave,q.units=wave,wave.group.members end
+    end
+    if not q.wave and now<q.m.opened+600 then return end
+    q.m.went=now
+    if not expect(q,q.wave,'the clutch did not go for the open hole') then return finish(q) end
+    expect(q,#q.units==q.m.waited,#q.units..' of '..q.m.waited..' units go for the hole')
+    -- The hole stays open for 3,600 ticks and would draw the next clutch as well.
+    breach.state().queue={}
+    return
   end
-  if q.strikes<STRIKES then return end
-  local first=q.m.waves[1]
-  q.m.home=#brood.free(q.base.id,true)
-  expect(q,not first.east and not first.sent and first.stayed==0,'the first clutch did not set out for the island')
-  expect(q,next(q.base.book.unreachable or {}),'the base does not know that the island is out of reach')
-  for i,row in ipairs(q.m.waves) do
-    expect(q,row.alone,'wave '..i..' is no clutch that goes alone')
-    expect(q,i==1 or row.east or row.began-first.began>=targets.unreachable_ticks,'wave '..i..' set out for the island again')
+  if not q.m.ended then
+    if q.wave.inside then q.m.inside=q.m.inside or now end
+    if waves.state().records[q.wave.id] then return end
+    q.m.ended,q.m.phase=now,q.wave.phase
+    expect(q,q.m.inside and not q.goal.valid,'the clutch did not get in and destroy the target')
+    return
   end
-  expect(q,q.m.felled>=STRIKES-1,q.m.felled..' of '..STRIKES-1 ..' strikes destroyed the target')
+  -- The next clutch hatches and waits.
+  local row=storage.fed_cycle.bases[q.base.id]
+  expect(q,not next(waves.state().records),'the next clutch left alone')
+  if #q.failures>0 then return finish(q) end
+  if not (row.clutch and row.clutch.ready) or now<q.m.ended+WAITS then return end
+  q.m.next=#brood.free(q.base.id,true)
+  card(q,160,0,1,0)
+  local wave=adopted(q,'medium-biter',10,tick)
+  q.m.taken=#wave.group.members-10
+  expect(q,q.m.next>0 and q.m.taken==q.m.next and not row.clutch,'the first engine group took '..q.m.taken..' of '..q.m.next..' hatchlings along')
   finish(q)
 end
 
@@ -1326,7 +1374,8 @@ end
 -- reported, with one building in sight of the outpost. It razes all of them: a strike
 -- is done when its targets are gone, not when the engine reports it as completed, and
 -- a wave does not stop at its first target. A third group stands before turrets it
--- cannot beat, which it sees on its way there: it turns away and comes home whole.
+-- cannot beat. Nobody turns back, so it goes there too, but only once nothing that no
+-- turret covers is left.
 local razed={limit=12000}
 variants.razed=razed
 local OUTPOST={{'assembling-machine-1',192,0},{'solar-panel',198,4},{'small-electric-pole',188,-6},{'iron-chest',197,-6},
@@ -1350,21 +1399,28 @@ function razed.setup(q)
   q.units=q.wave.group.members
 end
 
+function razed.damaged(q,event)
+  for _,e in ipairs(q.guarded) do
+    if event.entity==e then q.m.guarded=q.m.guarded or event.tick-q.start end
+  end
+end
+
 function razed.update(q,tick)
   local wave=q.wave
   if wave.phase=='dispatched' then q.m.sent=q.m.sent or tick-q.start end
-  if wave.phase=='home' then q.m.left=q.m.left or tick-q.start end
-  if waves.state().records[wave.id] then return end
   local standing,living={},0
   for i,e in ipairs(q.outpost) do
     if e.valid then standing[#standing+1]=OUTPOST[i][1]..' '..round(e.health) end
   end
+  if #standing==0 then q.m.razed=q.m.razed or tick-q.start end
+  if waves.state().records[wave.id] then return end
   for _,u in ipairs(q.units) do living=living+(u.valid and 1 or 0) end
   q.m.ended,q.m.living=tick-q.start,living
   q.m.went=wave.aside
-  expect(q,#standing==0,'the wave went home with '..table.concat(standing,', ')..' standing')
-  for _,e in ipairs(q.guarded) do expect(q,e.valid and e.health==e.max_health,'the wave went at the guarded '..(e.valid and e.name or 'building')) end
-  expect(q,wave.phase=='done' and living==#q.units,living..' of '..#q.units..' units live, the wave ended as '..wave.phase)
+  expect(q,#standing==0,'the wave ended with '..table.concat(standing,', ')..' standing')
+  expect(q,q.m.guarded and q.m.razed and q.m.guarded>q.m.razed,'the wave went at the guarded group at '..tostring(q.m.guarded)
+    ..', the last building without a guard fell at '..tostring(q.m.razed))
+  expect(q,wave.phase=='dead' and living==0,living..' of '..#q.units..' units live, the wave ended as '..wave.phase)
   finish(q)
 end
 
@@ -1642,7 +1698,7 @@ end
 -- The closed wall has a hole its base knows, and the target with one turret lies so far
 -- behind it that the waves stage behind the wall. One wave was lost at the hole. The next
 -- is inside as it leaves its staging point, and what it destroys counts for the hole. So it
--- is for a small wave that holds there until a larger one comes, and goes on with it.
+-- is for a small wave that holds there while a larger one is on its way, and goes on with it.
 local staged={limit=40000}
 variants.behind=staged
 
@@ -1656,7 +1712,7 @@ local function staged_next(q)
   q.goal=card(q,248,0,1,1)
   q.row={phases={}}
   q.m.waves[#q.m.waves+1]=q.row
-  q.wave=adopted(q,'medium-biter',#q.m.waves==1 and 24 or 4,game.tick)
+  q.wave=adopted(q,'medium-biter',#q.m.waves==1 and 24 or 10,game.tick)
 end
 
 function staged.setup(q)
@@ -1679,9 +1735,9 @@ end
 function staged.update(q,tick)
   local wave,row,book,n=q.wave,q.row,q.base.book,#q.m.waves
   if row.phases[#row.phases]~=wave.phase then row.phases[#row.phases+1]=wave.phase end
+  if n==2 then followed(q,20,tick) end
   if wave.phase=='holding' and not row.held then
     row.held={tick=tick-q.start,x=round(wave.group.position.x-q.o.x),inside=wave.inside~=nil}
-    q.other=adopted(q,'medium-biter',20,tick)
   end
   if wave.phase=='merged' then q.wave,row.merged=q.other,tick-q.start return end
   if wave.phase=='dispatched' and not row.left then
@@ -1704,10 +1760,14 @@ end
 
 -- held ----------------------------------------------------------------------
 
--- The wave's target gets back at once what it loses. The wave gives it up, razes the
--- chest beside it and comes home, and the next wave of its base goes elsewhere.
+-- The wave's target gets back at once what it loses. The wave gives it up and razes the
+-- chest beside it. Then nothing else is left, and it goes at the target again and gives it
+-- up again, until the player takes it away. The wave comes home, and the next one of its
+-- base goes elsewhere, though the target stands again.
 local held={limit=12000}
 variants.held=held
+-- More than the 1,200 ticks after which the wave gives the target up once more.
+local AGAIN=1500
 
 function held.setup(q)
   q.o={x=4000,y=4000}
@@ -1724,7 +1784,9 @@ end
 
 function held.damaged(q,event)
   if event.entity~=q.goal then return end
-  q.m.first,q.m.last=q.m.first or event.tick-q.start,event.tick-q.start
+  local now=event.tick-q.start
+  q.m.first=q.m.first or now
+  if not q.chest.valid then q.m.again=q.m.again or now end
   event.entity.health=event.entity.max_health
 end
 
@@ -1734,14 +1796,20 @@ function held.update(q,tick)
     q.m.noted=tick-q.start
     expect(q,not next(q.base.book.unreachable or {}),'the base knew it before the wave was back')
   end
+  if q.m.again and not q.m.taken and tick-q.start>=q.m.again+AGAIN then
+    q.m.taken=tick-q.start
+    expect(q,wave.phase=='dispatched' and q.goal.valid,'the wave is '..wave.phase..' as it fights on at the target')
+    q.goal.destroy()
+  end
   if waves.state().records[wave.id] then return end
   local living=0
   for _,u in ipairs(q.units) do living=living+(u.valid and 1 or 0) end
   q.m.ended,q.m.phase,q.m.living=tick-q.start,wave.phase,living
   expect(q,q.m.first and q.m.noted and q.m.noted-q.m.first>=1200 and q.m.noted-q.m.first<1500,'the wave did not give up after 1,200 ticks')
-  expect(q,q.goal.valid and not q.chest.valid,'the wave did not go on to the chest')
+  expect(q,q.m.again and q.m.again>q.m.noted and q.m.taken and not q.chest.valid,'the wave did not go on to the chest and then back to the target')
   expect(q,wave.phase=='done' and living==#q.units,living..' of '..#q.units..' units live, the wave ended as '..wave.phase)
   expect(q,next(q.base.book.unreachable or {}),'the base did not learn of it')
+  card(q,128,0,1,0)
   local after=adopted(q,'small-biter',12,tick)
   expect(q,after.target.card and after.target.card.id==q.other.unit_number,'the next wave goes for it again')
   finish(q)
@@ -1803,12 +1871,12 @@ function joined.update(q,tick)
   finish(q)
 end
 
--- The wave is gone when the clutch gets to the staging point. The clutch walks
+-- The wave, large enough to go at once, is gone when the clutch gets to the staging point. The clutch walks
 -- back, its units wait at their nest, and the base's next wave takes them along.
 local returned={limit=6000}
 variants.returned=returned
 
-function returned.setup(q) calling(q,5) end
+function returned.setup(q) calling(q,24) end
 
 function returned.update(q,tick)
   local clutch=called(q,tick)
