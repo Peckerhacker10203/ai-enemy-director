@@ -1093,7 +1093,9 @@ function hatch_ground.update(q,tick)
     spacing=q.nest.prototype.spawning_spacing,nest_radius=q.nest.prototype.radius},ticks=tick-q.start}
 end
 
--- 8. A 0.11 save with an in-flight scout and booked fronts loads and continues.
+-- 8. A 0.11 save with an in-flight scout and a booked raid loads: the scout goes on and
+-- brings its report home, and the raid, which no longer exists, dissolves and gives its
+-- front slot back.
 -- Phase save-011-old runs on the 0.11 game package and writes the checkpoint. There a
 -- host chose the missions from a menu, so the scene answers as it did.
 -- The operation menu the Director currently waits on.
@@ -1161,7 +1163,7 @@ function save_old.update(q,tick)
     local op,mid=mission(q.scout)
     if op and d.booked[mid] and d.booked[q.raid_id] then
       check(op.field_notes and op.field_notes.stage=='out','the scout is not in flight')
-      storage.qa_save={mission=mid,raid=q.raid_id,nest=q.nest.unit_number,booked=table_size(d.booked),tick=tick}
+      storage.qa_save={mission=mid,raid=q.raid_id,raid_group=s.operations[q.raid_id].group,nest=q.nest.unit_number,booked=table_size(d.booked),tick=tick}
       q.stage='saved'
       if checkpoint=='save-011-old' then
         game.server_save('qa-save-011-old')
@@ -1184,19 +1186,18 @@ function save_new.setup(tick)
   check(op and op.deadline and op.field_notes and type(op.field_notes.cards)=='table' and op.field_notes.card==nil,
     'the in-flight scout was not migrated',op and op.field_notes)
   check(bases.of(s,op.nest),'the origin nest has no base after migration')
-  check(s.operations[saved.raid],'the booked raid did not survive the load')
+  check(saved.raid_group and not s.operations[saved.raid] and not saved.raid_group.valid and d.booked[saved.raid]==nil,
+    'the raid was not dissolved, or it still holds its front slot',{booked=d.booked})
   return {saved=saved,stage='moved',op=op,mid=saved.mission,scout=op.scout}
 end
 function save_new.update(q,tick)
   local s=engagements.state()
   local d=storage.fed_director
-  local raid=q.saved.raid
   if q.stage=='moved' then
     if tick-q.start<30 then return end
     follow(q)
     check(d.recon_booked[q.mid] and not d.booked[q.mid],'the scout booking did not move to the recon ledger',
       {fronts=d.booked,recon=d.recon_booked})
-    if s.operations[raid] then check(d.booked[raid],'the raid lost its front booking',d.booked) end
     q.stage='trip'
   elseif q.stage=='trip' then
     if follow(q) then
@@ -1206,9 +1207,8 @@ function save_new.update(q,tick)
     local status=counts()
     check(kind_count(status,'recon_returned','scout')==1,'the migrated scout did not return home',status)
     check(d.recon_booked[q.mid]==nil and d.booked[q.mid]==nil,'the finished scout left a stuck booking',{d.booked,d.recon_booked})
-    if not s.operations[raid] then check(d.booked[raid]==nil,'the finished raid left a stuck booking',d.booked) end
     check(q.scout.valid,'the migrated carrier died at home')
-    pass{mission=q.saved.mission,raid=raid,raid_live=s.operations[raid]~=nil,cards_delivered=status.cards_delivered,ticks=tick-q.start}
+    pass{mission=q.saved.mission,cards_delivered=status.cards_delivered,ticks=tick-q.start}
   end
 end
 
