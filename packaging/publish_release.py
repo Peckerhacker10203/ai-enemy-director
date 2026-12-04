@@ -41,6 +41,9 @@ def notes(repo, version, changelog):
         elif line.lstrip().startswith("- "):
             require(categories, "Every changelog item must follow a category")
             categories[-1][1].append(line.strip())
+        elif re.match(r" {6}\S", line) and categories and categories[-1][1]:
+            # A long item goes on in lines that are aligned under its text.
+            categories[-1][1][-1] += " " + line.strip()
     require(categories, "Release notes must contain at least one changelog item")
     require(all(items for _, items in categories), "Every changelog category must contain an item")
     changes = "\n\n".join(f"### {name}\n\n" + "\n".join(items) for name, items in categories)

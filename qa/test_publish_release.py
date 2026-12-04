@@ -107,6 +107,14 @@ class PublicationTests(unittest.TestCase):
                 self.assertTrue(section.startswith(
                     "### Major Features\n\n- Scouts.\n- Raids.\n\n### Bugfixes\n\n- Fixed arrival.\n\n**Joining"), section)
 
+    def test_notes_keep_the_whole_text_of_an_item_of_several_lines(self):
+        entry = ("---" * 20 + "\nVersion: 0.8.2\nDate: 2026-11-28\n  Features:\n    - Scouts that\n      go home\n"
+                 "      again.\n    - Waves.\n")
+        for newline in ("\n", "\r\n"):
+            with self.subTest(newline=repr(newline)):
+                section = publisher.notes("owner/repo", "0.8.2", entry.replace("\n", newline))
+                self.assertTrue(section.startswith("### Features\n\n- Scouts that go home again.\n- Waves.\n\n"), section)
+
     def test_notes_reject_items_outside_a_category_and_empty_categories(self):
         head = "---" * 20 + "\nVersion: 0.8.2\nDate: 2026-11-28\n"
         with self.assertRaisesRegex(ValueError, "follow a category"):
