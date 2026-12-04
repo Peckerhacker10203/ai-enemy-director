@@ -31,15 +31,16 @@
 --   to merge; at another sector it turns there first (cycle.retarget takes
 --   the turn) and goes once it stands at that sector's staging point; a turn
 --   that ends at another target (no staging point there, its card gone)
---   leaves the wave to the default. A hold answer holds only while the other
---   wave still walks here and never past the hold deadline. An answer no
---   longer valid (the wave it held for arrived, the sector or outpost left
---   the base's knowledge) gives way to the default. An answer decides only
---   the staging decision it was asked for: once the wave goes (except to
---   walk to its turn), is called away (to a breach) or its sector left the
---   book, the question closes and the answer and its turn are spent, so a
---   wave that regroups later holds by the default rules (a reserve to its
---   deadline).
+--   leaves the wave to the default. A wave whose card goes as it is sent
+--   keeps its answer when it turns to another card of that sector. A hold
+--   answer holds only while the other wave still walks here and never past
+--   the hold deadline. An answer no longer valid (the wave it held for
+--   arrived, the sector or outpost left the base's knowledge) gives way to
+--   the default. An answer decides only the staging decision it was asked
+--   for: once the wave goes (except to walk to its turn), is called away (to
+--   a breach) or its sector left the book, the question closes and the answer
+--   and its turn are spent, so a wave that regroups later holds by the
+--   default rules (a reserve to its deadline).
 -- * Commit (5.2.7): while every candidate of the base is a killing ground, a
 --   wave holds to its full size or its hold deadline, then goes at its
 --   target. Until then its menu would offer no go, so it is not asked and
@@ -76,12 +77,12 @@
 --
 -- Shapes: storage.fed_questions = {open={[group]={role, request, expires,
 -- default}}, passed=tick, waves={[wave id]=q}}. q holds queued, asked,
--- choice, turn, turned and go for the wave question; aim, the target whose
--- plan is still to choose (nil once chosen), menu ({[option id]={[turret
--- id]=true}} while the question is open, the turrets each option but the
--- default counted) and passed (the tick of the last pass the wave waited in)
--- for the plan question. grounds={tick=, of={[base id]=targets.commit}}, the
--- commits judged at the tick.
+-- choice, turn, turned, go and went (the tick an answer sent it) for the wave
+-- question; aim, the target whose plan is still to choose (nil once chosen),
+-- menu ({[option id]={[turret id]=true}} while the question is open, the
+-- turrets each option but the default counted) and passed (the tick of the
+-- last pass the wave waited in) for the plan question. grounds={tick=,
+-- of={[base id]=targets.commit}}, the commits judged at the tick.
 local orders=require('campaign.wave_orders')
 local order=require('campaign.target_order')
 local composition=require('campaign.composition')
@@ -555,8 +556,18 @@ function decisions.hold(s,wave,tick,least)
     end
   end
   -- A wave that goes spends its answer, unless it goes to take its turn.
-  if q and not hold and not q.turn then q.choice,q.go=nil,nil end
+  if q and not hold and not q.turn then
+    q.went=sent_at(q,wave.target) and tick or nil
+    q.choice,q.go=nil,nil
+  end
   return hold
+end
+
+-- The wave turned to another card of its target's sector as it went: an answer that
+-- sent it there at this tick holds for that card too.
+function decisions.again(wave,tick)
+  local q=state().waves[wave.id]
+  if q and q.went==tick then q.turned,q.choice=true,'wave:'..wave.id..':go:'..wave.target.sector end
 end
 
 -- The target a wave's answer turned it to, once: nil without one.

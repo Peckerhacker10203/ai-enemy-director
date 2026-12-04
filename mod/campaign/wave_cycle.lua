@@ -418,6 +418,7 @@ function cycle.retarget(s,wave,tick)
   end
   if fresh then
     wave.target={kind='sector',card=fresh,sector=target.sector,goal=point(fresh.position)}
+    decisions.again(wave,tick)
   else
     decisions.leave(wave)
     wave.target=targets.candidates(s,wave.base,tick,wave.slots)[1]
