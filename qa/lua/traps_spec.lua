@@ -175,6 +175,14 @@ do
   assert(breach.led(s,wave,points,10).x==150)
   notes.of(wave).closed={['150,0']=5}
   assert(not breach.led(s,wave,points,10),'the wave is led through a hole it saw closed')
+  -- A trap is a way in as long as it is known, also when nothing else tells of it.
+  traps.file(book,{x=120,y=0},5,10)
+  assert(breach.led(s,wave,points,10).x==120,'a way through a trap is none')
+  -- Of the holes on several legs the one nearest to the way.
+  book.traps,book.breaches=nil,{hole(50,4),hole(100,60)}
+  notes.of(wave).closed=nil
+  assert(breach.led(s,wave,{{x=0,y=0},{x=100,y=0},{x=100,y=200}},10).y==60)
+  assert(breach.led(s,wave,{{x=100,y=200},{x=100,y=0},{x=0,y=0}},10).y==60,'the last leg counts more than the nearest hole')
   -- A plan that goes through a hole leads it through that, not through one beside its way.
   reset{card(200,0)}
   book.defenses={gun(50,200,0)}
@@ -278,6 +286,10 @@ do
   assert(not book.traps,'less than half its slots make a trap')
   came_back(5,nil,nil,12)
   assert(at(book.traps)=='300,0:9','the dispatch slots do not count: '..at(book.traps))
+  -- A wave on a march was never sent with a number of slots.
+  local marched=came_back(0)
+  marched.inside.slots,marched.slots=10,5
+  assert(notes.deliver(s,marched,350) and at(book.traps)=='300,0:5','the slots it came in with do not count')
   came_back(4,true)
   assert(not book.traps,'a wave that destroyed a building came out of a trap')
   for _,phase in ipairs{'dispatched','breach'} do
@@ -446,6 +458,18 @@ do
   staging,wave=plan()
   assert(staging==156 and wave.corridor.kind~='direct','close behind a trap the wave takes '..wave.corridor.kind)
   assert(wave.corridor.exposure==5)
+  -- Without a direct way the flank with the fewest steps in it, here the right one.
+  local find=f.map.find_non_colliding_position
+  f.map.find_non_colliding_position=function(_,p) return math.abs(p.y)>1 and {x=p.x,y=p.y} or nil end
+  traps.file(book,{x=195,y=-8},1,10)
+  wave=waves.register(group(5,0,8),base.id,0)
+  wave.target={kind='sector',card=goal,goal=goal.position}
+  for _,y in ipairs{-8,8} do
+    book.traps={{position={x=195,y=y},seen=0,lost=5}}
+    local c=orders.approach(s,wave)
+    assert(c.staging.y*y<0,'the flank through more of the trap: '..c.staging.x..','..c.staging.y)
+  end
+  f.map.find_non_colliding_position=find
   -- A trap at the base itself moves no staging point.
   reset{goal}
   traps.file(book,{x=10,y=0},5,0)
@@ -480,6 +504,11 @@ do
   assert(order.further(s,wave,rows(),nil,10).target.card==far,'the wave goes on through a trap')
   wave.target={kind='sector',card=goal,goal=goal.position}
   assert(order.peripheral(s,wave,10).target.card==far,'the peripheral strike leads through a trap')
+  -- Also when its sector comes first.
+  book.traps[1].lost=1
+  deaths.record(s,base.id,contacts.sector(far.position),'physical',10,10)
+  assert(targets.candidates(s,base.id,10,8)[2].card==near and order.peripheral(s,wave,10).target.card==far,
+    'the peripheral strike leads through the trap before the best sector')
   wave.inside={position={x=140,y=25},tick=10,slots=8}
   assert(order.further(s,wave,rows(),true,10).target.card==near,'a wave inside shuns the trap behind it')
   wave.inside=nil

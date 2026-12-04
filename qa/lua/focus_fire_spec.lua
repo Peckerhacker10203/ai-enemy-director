@@ -1576,7 +1576,7 @@ do
   local function known(px,py,tick) return function() base.book.breaches={{position={x=px,y=py},tick=tick or 900,type='wall',near={}}} end end
   local function gap(span) return function() base.book.weak_points={{id='g',position={x=170,y=0},span=span,seen=900}} end end
   local way=passes(200,0,known(170,0))
-  assert(way and way.position.x==170 and way.position.y==0 and way.tick==1000 and not way.razed,'a wave behind a hole its base knows is not inside')
+  assert(way and way.position.x==170 and way.position.y==0 and way.tick==1000 and way.slots==12 and not way.razed,'a wave behind a hole its base knows is not inside')
   -- It files the breach it came in through anew, as the one it was (ruling T37-13), but
   -- no scout's gap.
   local function through(setup)
@@ -1808,6 +1808,12 @@ do
   move(g,{x=0,y=0})
   waves.poll(3360,{})
   assert(base.book.unreachable[sector].seen==2130,'the wave told its base nothing')
+
+  -- A wave called to a hole says nothing about the sector behind it.
+  g,wave,e,e2=razing()
+  wave.breach={entry=1,point={x=180,y=0},from={x=60,y=0},tick=900,type='turret',done={},pushed=true}
+  fights(g,915,2130)
+  assert(g.command.target==e2 and not notes.of(wave).unreachable,'a fight at a hole counts as a sector out of reach')
 
   -- Headway: a new low, or the end of something else in the way.
   for _,how in ipairs{'low','other','ends'} do

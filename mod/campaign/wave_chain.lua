@@ -389,7 +389,7 @@ end
 function chain.settle(s,wave)
   local support,front=wave.support,wave.group
   if #units_in(wave,support.group)==0 then
-    return chain.finish(s,wave,wave.group.valid and 'rejoin' or 'dissolved')
+    return chain.finish(s,wave,'rejoin')
   end
   if #units_in(wave,front)>0 then return end
   wave.group,wave.support=support.group,nil

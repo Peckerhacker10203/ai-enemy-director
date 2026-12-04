@@ -239,7 +239,7 @@ function intel.note_closed(notes,book,unit,tick)
   end
   for _,b in ipairs(book and book.breaches or {}) do
     local known=intel.closed(notes,b)
-    closed[place(b)]=known or b.tick<tick and contacts.closed(unit,b.position) and tick or nil
+    closed[place(b)]=known or contacts.closed(unit,b.position) and tick or nil
   end
   notes.closed=next(closed) and closed
 end

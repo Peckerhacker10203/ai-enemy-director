@@ -97,7 +97,7 @@ do
   assert(wave.registration==registered and waves.state().registrations[registered]==7)
   local extra=unit('fed-swarm-biter-1')
   waves.unit_added{group=wave.group,unit=extra}
-  assert(wave.slots==4.5 and wave.members[extra.unit_number],'an added member was not tracked')
+  assert(wave.slots==4.5 and wave.members[extra.unit_number]==extra,'an added member was not tracked')
 end
 print('PASS unknown units count one slot and role units their table slots')
 
@@ -461,6 +461,7 @@ do
     waves.poll(30,{})
     local new=made[1]
     assert(#made==1 and s.records[43]==wave and wave.group==new,how..': the living wave has no new group')
+    for i,u in ipairs(units) do assert(new.list[i]==u,how..': the members join in no order') end
     assert(#new.list==3 and wave.slots==3 and table_size(wave.members)==3,how..': the wave lost living members')
     assert(wave.phase=='dispatched' and wave.step==2 and wave.dispatch_slots==3 and wave.target.goal.x==-300 and wave_notes.of(wave)==own,
       how..': the wave lost what it was doing')
@@ -496,6 +497,16 @@ do
     waves.poll(30,{})
     assert(#made==0 and not s.records[43] and waves.status().cycle.outcomes.destroyed==1 and losses==1,
       'a wave without a living member is not dead')
+  end
+
+  -- With many waves the next slot finds it, whichever waves it visits.
+  do
+    local s,wave,g,units=sent(43)
+    for i=1,10 do waves.register(group(i),1,0) end
+    s.cursor=0
+    gone(g,units)
+    waves.poll(30,{})
+    assert(wave.group==made[1],'the lost group waits for its turn')
   end
 
   -- A wave that waits for the re-issue of its order waits on.

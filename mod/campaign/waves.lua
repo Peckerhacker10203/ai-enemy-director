@@ -1080,13 +1080,15 @@ end
 -- What lives of a wave whose group is gone, and stands in no other, forms its new
 -- group. True when there is one.
 local function reform(wave)
-  local units=not wave.group.valid and roster.free(wave) or {}
-  if #units==0 then return false end
+  if wave.group.valid then return false end
+  local units=roster.free(wave)
+  local first=units[1]
+  if not first then return false end
   local s=waves.state()
   for id,key in pairs(s.groups) do
     if key==wave.id and not (wave.support and wave.support.id==id) then s.groups[id]=nil end
   end
-  wave.group=game.surfaces.nauvis.create_unit_group{position=units[1].position,force=units[1].force}
+  wave.group=game.surfaces.nauvis.create_unit_group{position=first.position,force=first.force}
   wave.registration=script.register_on_object_destroyed(wave.group)
   s.groups[wave.group.unique_id],s.registrations[wave.registration]=wave.id,wave.id
   take(wave,units)
@@ -1202,7 +1204,6 @@ end
 -- about the target's sector, and neither does the hole it was called to.
 local function lift(wave,tick)
   local focus,target=wave.focus,wave.target
-  wave.siege=nil
   if target and target.sector and not wave.breach and not (focus and focus.raze and not (target.card and target.card.id==focus.id)) then
     bases.note_unreachable(notes.of(wave),target.sector,tick)
   end

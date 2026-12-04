@@ -1209,6 +1209,9 @@ print('PASS a wave its support group took over records its composition once')
 for _,how in ipairs{'dead','deleted','failed'} do
   local wave,g,support=marching()
   local command,id=g.command,support.unique_id
+  -- The waves behind it are visited first.
+  for _=1,5 do waves.register(mixed(0,0,1,0),base.id,400) end
+  waves.state().cursor,waves.state().marked=wave.id,{}
   if how=='dead' then for _,u in ipairs{table.unpack(support.members)} do die(u,400) end
   else delete(support) end
   if how=='failed' then

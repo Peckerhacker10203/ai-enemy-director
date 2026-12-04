@@ -273,7 +273,10 @@ do
   assert(not small.valid and destroyed==before+1 and not waves.state().records[donor.id] and donor.phase=='merged',
     'the donor was not unlinked')
   assert(host.slots==8 and #big.members==8,'the host did not take the donor units')
-  for i=1,3 do assert(big.members[5+i].unit_number==moved_units[i],'the units did not move by unit number') end
+  for i=1,3 do
+    assert(big.members[5+i].unit_number==moved_units[i],'the units did not move by unit number')
+    assert(host.members[moved_units[i]]==big.members[5+i],'the host does not track a unit it took')
+  end
   assert(host.hold_from==0 and host.hold_deadline==3600,'the merged wave did not keep the earlier deadline')
   assert(host.phase=='holding' and big.command.type==defines.command.stop)
   -- A larger arrival takes the holding wave in.

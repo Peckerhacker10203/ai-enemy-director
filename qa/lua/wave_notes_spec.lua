@@ -346,7 +346,11 @@ do
   -- A wave that takes over another's units knows what that one saw.
   local host=wave_at(11,60,1)
   notes.of(host).breaches={row(70,250),row(80,150)}
+  notes.of(host).closed={['70,0']=90,['75,0']=400}
+  own.closed['75,0']=90
   notes.absorb(s,host,wave)
+  assert(notes.of(host).closed['75,0']==400 and notes.of(host).closed['70,0']==200,'the merge kept the older look')
+  notes.of(host).closed,own.closed['75,0']=nil,nil
   observer=nil
   assert(#notes.of(host).breaches==1 and notes.of(host).breaches[1].tick==250,'the merge kept a closed breach, or lost a newer one')
   move(wave.group,10)
