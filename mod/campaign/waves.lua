@@ -936,7 +936,8 @@ end
 
 -- The outcome a wave dissolved in place reports to the cycle: under one
 -- slot it was destroyed, with its home out of reach it is at its end
--- (done), and a switch of the map rules ends it without a verdict.
+-- (done), both with a loss record of its dead, and a switch of the map rules
+-- ends it without a verdict.
 local DISSOLVED={small='destroyed',home_unreachable='done'}
 
 -- Dissolve in place: the wave's groups are unlinked where they stand. A called
@@ -945,6 +946,7 @@ local DISSOLVED={small='destroyed',home_unreachable='done'}
 function waves.dissolve(wave,reason)
   count(reason)
   chain.finish(waves.state(),wave,'dissolved')
+  if DISSOLVED[reason] then notes.file_loss(storage.fed_combat,wave,game.tick) end
   local returning=wave.clutch and reason=='home_unreachable' and roster.units(wave)
   if not returning then cycle.on_outcome(storage.fed_combat,wave,DISSOLVED[reason] or 'dissolved',game.tick) end
   wave.phase='released'

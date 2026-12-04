@@ -421,9 +421,9 @@ function notes.absorb(s,into,from)
   end
 end
 
--- A wave that never came back, sent out or not: the slots the base has not been
--- told are dead count as deaths in the sector it was sent to. Nothing else
--- reaches the base, not even how they died.
+-- A wave that never came back, sent out or not, or that was dissolved on its way:
+-- the slots the base has not been told are dead count as deaths in the sector it was
+-- sent to. Nothing else reaches the base, not even how they died.
 function notes.file_loss(s,wave,tick)
   local sector,slots=sent_to(wave),0
   local rows=notes.of(wave).deaths
