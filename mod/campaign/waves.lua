@@ -352,30 +352,36 @@ local function launch(wave,tick,rules)
   leave(wave,tick)
 end
 
+-- The wave goes at its target's goal with what it has: an attack_area there.
+-- Only a wave without a base, or whose base is gone, attacks so: it has no line to
+-- stage on.
+local function attack(wave,target,tick)
+  wave.target,wave.phase,wave.dispatch_slots=target,'dispatched',wave.slots
+  wave.steps,wave.step={{type='attack_area',destination=target.goal,radius=orders.attack_radius,distraction='by_enemy'}},1
+  leave(wave,tick)
+end
+
+-- No corridor leads from the wave's base to its target.
+local function no_corridor(wave,tick)
+  if bases.get(storage.fed_combat,wave.base) then return waves.release(wave,'no_staging') end
+  attack(wave,wave.target,tick)
+end
+
 -- A holding wave goes with its next step: a reserve walks home, a wave the
 -- operation model turned or whose card left its base's book turns first
 -- (cycle.retarget; checked is true when the caller just did that), a wave
--- that waited to merge takes the default plan of a wave that goes (with no
--- corridor left it is released), then it leaves.
+-- that waited to merge takes the default plan of a wave that goes, then it leaves.
 local function go(wave,tick,rules,checked)
   if wave.reserve then return walk_home(wave,tick) end
   if not checked and not on_target(wave,tick) then return end
   if wave.merging then
     local steps=orders.plan_default(storage.fed_combat,wave,tick,true)
-    if not steps then return waves.release(wave,'no_staging') end
+    if not steps then return no_corridor(wave,tick) end
     orders.hold(wave,steps)
   end
   wave.phase='dispatched'
   wave.step=wave.step+1
   launch(wave,tick,rules)
-end
-
--- The wave goes at its target's goal with what it has: an attack_area there.
--- Only a wave without a base, which has no line to stage on, attacks so.
-local function attack(wave,target,tick)
-  wave.target,wave.phase,wave.dispatch_slots=target,'dispatched',wave.slots
-  wave.steps,wave.step={{type='attack_area',destination=target.goal,radius=orders.attack_radius,distraction='by_enemy'}},1
-  leave(wave,tick)
 end
 
 local STAGED={staging=true,holding=true,regrouping=true}
@@ -557,7 +563,7 @@ local function march(wave,result,tick)
   end
   if not result.target then return walk_home(wave,tick) end
   wave.march=nil
-  if wave.base then return stage(wave,result.target,tick,rules_now(tick)) end
+  if bases.get(storage.fed_combat,wave.base) then return stage(wave,result.target,tick,rules_now(tick)) end
   attack(wave,result.target,tick)
 end
 
@@ -642,12 +648,12 @@ end
 -- book turns first (R90); it holds on its plan while wave_decisions says so
 -- (its wave and plan questions, else the default: below target size before
 -- the deadline, or while its plan waits to merge), then goes on it; with no
--- corridor left the wave is released.
+-- corridor left the wave is released, or attacks when its base is gone.
 local function at_staging(wave,tick,rules)
   if not on_target(wave,tick) then return end
   wave.aim=wave.target
   local d=decisions.at_staging(storage.fed_combat,wave,tick,base_slots(rules))
-  if not d.staged then return waves.release(wave,'no_staging') end
+  if not d.staged then return no_corridor(wave,tick) end
   if d.hold then return stay(wave,tick,rules,true) end
   go(wave,tick,rules,true)
 end
