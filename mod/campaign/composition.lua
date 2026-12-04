@@ -26,7 +26,8 @@
 --   succeeds, which ends every run (brood_trials).
 -- * The menu: the three best-ranked offered presets besides the nests' mix
 --   that the swarm may field now, plus the nests' mix, in rank order, each
---   labelled with its witnessed reason. A preset can be fielded while one of
+--   labelled with its witnessed reason in numbers and in words (5.9.3: the
+--   turrets, and the share that speaks for a shield). A preset can be fielded while one of
 --   its roles has a fielded tier. Ids are mix:<base>:<preset>; the default is
 --   the first option. Its front is the sector of the base's default target.
 -- * A role's fielded tier is its highest tier that the fairness rule fields now
@@ -46,6 +47,7 @@ local bases=require('field.bases')
 local contacts=require('field.contact_map')
 local trail=require('field.trail')
 local weapons=require('compat.weapons')
+local words=require('inference.number_words')
 local composition={}
 
 local NESTS,RECENT,MENU='nests',0.5,3
@@ -181,33 +183,40 @@ function composition.seen(p)
 end
 
 local function shield(p,class,weapon,damage,killer)
-  local parts={}
+  local parts,share={},nil
   if turret_share(p,class) then
     parts[#parts+1]=string.format('%s are %d of %d seen turrets',weapon,p.turrets[class],p.exposure)
+    share=words.share(p.turrets[class],p.exposure)
   end
   if kill_share(p,damage) then
     -- The share holds, so the kills name at least one of the recent losses.
     parts[#parts+1]=string.format('%s killed %d of %d recent losses',killer,math.max(1,rounded(p.kills[damage])),
       rounded(p.deaths))
+    share=share or words.share(p.kills[damage],p.deaths)
   end
-  return table.concat(parts,' and ')
+  return table.concat(parts,' and '),weapon..': '..share..' of them'
 end
 
+-- Per preset its witnessed reason and the words for it.
 local reasons={
   shore=function() return 'water seen' end,
   ['siege-line']=function(p)
     local parts=seen_turrets(p)
     if p.walls then parts[#parts+1]='walls' end
-    return listing(parts)..' seen'
+    return listing(parts)..' seen',
+      'turrets: '..words.turrets(p.exposure)..'; guns: '..words.share(p.turrets.gun or 0,p.exposure)
   end,
-  flood=function(p) return (seen_turrets(p)[1] or 'no turrets')..' seen and no recent losses' end,
+  flood=function(p)
+    return (seen_turrets(p)[1] or 'no turrets')..' seen and no recent losses','turrets: '..words.turrets(p.exposure)
+  end,
   ['laser-shield']=function(p) return shield(p,'laser','lasers','laser','lasers') end,
   ['fire-shield']=function(p) return shield(p,'flame','flamethrowers','fire','fire') end,
 }
 
 local function label(preset,p)
   if preset.id==NESTS then return "Nests' mix: the base's own spawn by evolution" end
-  return preset.name..': '..reasons[preset.id](p)..' at the '..p.heading..' approach'
+  local reason,word=reasons[preset.id](p)
+  return preset.name..': '..reason..' at the '..p.heading..' approach'..(word and ' ('..word..')' or '')
 end
 
 -- The unit of each role's fielded tier, looked up once per role.

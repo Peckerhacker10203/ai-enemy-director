@@ -333,19 +333,7 @@ local function model_order(op, options, tick)
   if #options<2 then bridge.cancel("tactic",group) op.mask=nil return end
   if mask~=op.mask then bridge.cancel("tactic",group)
   elseif tick-(op.asked or 0)<120 then return end
-  local condition=battle.condition(op,tick)
-  local prompt="Current order "..op.phase..". "..condition
-  local danger=op.known_danger
-  local advice=orders.field_advice(offered)
-  if advice then prompt=prompt..' '..advice end
-  if danger and tick-danger.seen<=1800 and op.scout.valid then
-    local p,q=op.scout.position,danger.position
-    if (p.x-q.x)^2+(p.y-q.y)^2<=24^2 then
-      prompt=prompt..(danger.source_class and (" A survivor reported "..danger.source_class.." fire here.")
-        or danger.turret_seen and " A survivor saw turret fire here." or " A survivor reported damage here; source unknown.")
-    end
-  end
-  if bridge.request("tactic",group,op.generation,tick,75,prompt,
+  if bridge.request("tactic",group,op.generation,tick,75,battle.report(op,offered,tick),
     public,op.sector) then op.mask,op.asked=mask,tick end
 end
 

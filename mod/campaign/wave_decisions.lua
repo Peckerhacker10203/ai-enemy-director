@@ -12,6 +12,9 @@
 --   synchronized input, so every peer computes the same cap.
 -- * A question is asked only with at least two options; a subject whose
 --   question is not asked takes its default.
+-- * Words (5.9.3): the host asks each kind its own question with its rule of
+--   thumb. A label names what that rule compares in words (number_words), beside
+--   or before the numbers: a label cut to fit the datagram keeps its words.
 -- * Waves: every wave of a base that reaches the staging point of a
 --   witnessed target (a sector target, or what its pollution trail found, a
 --   card or a turret) waits for its one wave question. Waiting waves are asked as
@@ -66,6 +69,7 @@ local order=require('campaign.target_order')
 local composition=require('campaign.composition')
 local targets=require('campaign.wave_targets')
 local session=require('inference.map_session')
+local words=require('inference.number_words')
 local bases=require('field.bases')
 local traps=require('field.traps')
 local ordered=require('field.ordered')
@@ -113,8 +117,9 @@ function decisions.capacity()
 end
 
 -- Asks the question of the kind about the subject key with the options
--- ({id, label}) unless the capacity is taken, the subject is asked already, the menu offers no choice or the host cannot take it. Returns
--- the request, or nil when nothing was asked.
+-- ({id, label}) unless the capacity is taken, the subject is asked already,
+-- the menu offers no choice or the host cannot take it. Returns the request,
+-- or nil when nothing was asked.
 function decisions.ask(kind,key,options,default,tick)
   local group=kind..':'..key
   local root=state()
@@ -205,7 +210,6 @@ local function incoming(wave)
 end
 
 local function losses(n)
-  n=math.floor(n+0.5)
   if n==0 then return 'no recent losses' end
   return n..' recent loss'..(n==1 and '' or 'es')
 end
@@ -217,12 +221,14 @@ local function way(base,wave,target,seen,tick)
   return order.weak_points(base,wave,target,seen,tick)[1] and ', an open hole on the way' or ''
 end
 
--- "Attack the sector with 3 seen gun turrets, 12 recent losses, 34 slots now",
--- for a target of the base and the turrets the wave counts as standing. With turrets of
--- every class it stays below the 240 characters the host reads.
+-- "Attack the sector (turrets: some; losses: some; large wave): 3 seen gun turrets, 12
+-- recent losses, 34 slots now", for a target of the base and the turrets the wave counts as
+-- standing. With turrets of every class it stays below the 240 characters the host reads.
 local function attack(s,wave,base,noun,target,seen,tick)
   local picture=composition.approach(s,base,target,seen,tick)
-  return string.format('Attack the %s with %s, %s%s, %d slots now',noun,composition.seen(picture),losses(picture.deaths),
+  local lost=math.floor(picture.deaths+0.5)
+  return string.format('Attack the %s (turrets: %s; losses: %s; %s): %s, %s%s, %d slots now',noun,
+    words.turrets(picture.exposure),words.losses(lost),words.slots(wave.slots),composition.seen(picture),losses(lost),
     way(base,wave,target,seen,tick),wave.slots)
 end
 
@@ -247,8 +253,9 @@ local function wave_options(s,wave,tick)
       options[#options+1]={id=key..'outpost:'..outpost.card.id,label=attack(s,wave,base,'outpost',outpost,seen,tick)}
     end
     if incoming(wave) then
+      local left=math.floor((wave.hold_deadline-tick)/60)
       options[#options+1]={id=key..'hold',
-        label=string.format('Hold for the wave of this base on its way here: %d s left',math.floor((wave.hold_deadline-tick)/60))}
+        label=string.format('Hold for the wave of this base on its way here: %d s left (%s)',left,words.seconds(left))}
     end
     if #options>1 then
       local open=own.card and targets.outpost(base.book,own.card,tick,seen)

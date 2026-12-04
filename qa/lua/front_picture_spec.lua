@@ -102,7 +102,7 @@ do
   assert(offered()=='siege-line,nests',offered())
   local options,default=composition.options(s,3,100)
   assert(ids(options)=='mix:3:siege-line,mix:3:nests' and default=='mix:3:siege-line',ids(options))
-  assert(options[1].label=='Siege line: 6 gun turrets and walls seen at the east approach',options[1].label)
+  assert(options[1].label=='Siege line: 6 gun turrets and walls seen at the east approach (turrets: many; guns: nearly all)',options[1].label)
   assert(options[1].preset=='siege-line' and options[2].preset=='nests')
   assert(options[2].label=="Nests' mix: the base's own spawn by evolution",options[2].label)
   -- Walls belong to the sector of the card that saw them.
@@ -191,8 +191,8 @@ do
   assert(preset=='shore' and chosen_front==SECTOR and reads==1,
     'the composition read the targets '..reads..' times for front '..tostring(chosen_front))
   assert(options[1].label=='Shore: water seen at the east approach',options[1].label)
-  assert(options[2].label=='Siege line: 1 flamethrower turret, 1 laser turret and walls seen at the east approach',options[2].label)
-  assert(options[3].label=='Laser shield: lasers are 1 of 2 seen turrets at the east approach',options[3].label)
+  assert(options[2].label=='Siege line: 1 flamethrower turret, 1 laser turret and walls seen at the east approach (turrets: few; guns: none)',options[2].label)
+  assert(options[3].label=='Laser shield: lasers are 1 of 2 seen turrets at the east approach (lasers: half of them)',options[3].label)
   -- Trial evidence first: a laser shield that destroyed a target here leads.
   assert(composition.record(s,3,SECTOR,'laser-shield','success',100))
   options,default=composition.options(s,3,120)
@@ -209,26 +209,26 @@ do
   deaths.record(s,3,SECTOR,'laser',3,0)
   deaths.record(s,3,SECTOR,'physical',2,0)
   options=composition.options(s,3,100)
-  assert(options[2].label=='Laser shield: lasers are 2 of 4 seen turrets and lasers killed 3 of 5 recent losses at the east approach',
+  assert(options[2].label=='Laser shield: lasers are 2 of 4 seen turrets and lasers killed 3 of 5 recent losses at the east approach (lasers: half of them)',
     options[2].label)
   front()
   deaths.record(s,3,SECTOR,'fire',3,0)
   deaths.record(s,3,SECTOR,'physical',2,0)
-  assert(composition.options(s,3,100)[1].label=='Fire shield: fire killed 3 of 5 recent losses at the east approach')
+  assert(composition.options(s,3,100)[1].label=='Fire shield: fire killed 3 of 5 recent losses at the east approach (flamethrowers: most of them)')
   front{defenses={gun(1,45)}}
-  assert(composition.options(s,3,100)[1].label=='Flood: 1 gun turret seen and no recent losses at the east approach')
+  assert(composition.options(s,3,100)[1].label=='Flood: 1 gun turret seen and no recent losses at the east approach (turrets: few)')
   front()
-  assert(composition.options(s,3,100)[1].label=='Flood: no turrets seen and no recent losses at the east approach')
+  assert(composition.options(s,3,100)[1].label=='Flood: no turrets seen and no recent losses at the east approach (turrets: none)')
   front{cards={card(60,0,-200,'G0L0F0W1')}}
-  assert(composition.options(s,3,100)[1].label=='Siege line: walls seen at the north approach')
+  assert(composition.options(s,3,100)[1].label=='Siege line: walls seen at the north approach (turrets: none; guns: none)')
   front{cards={card(60,-150,150,'G0L0F0W1')}}
-  assert(composition.options(s,3,100)[1].label=='Siege line: walls seen at the south-west approach')
+  assert(composition.options(s,3,100)[1].label=='Siege line: walls seen at the south-west approach (turrets: none; guns: none)')
   -- Two half-lives on, half a loss is left, a quarter by lasers: the share
   -- holds, and the label names at least one loss for it.
   front()
   deaths.record(s,3,SECTOR,'laser',1,0)
   deaths.record(s,3,SECTOR,'physical',1,0)
-  assert(composition.options(s,3,36000)[1].label=='Laser shield: lasers killed 1 of 1 recent losses at the east approach',
+  assert(composition.options(s,3,36000)[1].label=='Laser shield: lasers killed 1 of 1 recent losses at the east approach (lasers: half of them)',
     composition.options(s,3,36000)[1].label)
 end
 print('PASS at most four options with their witnessed reasons; the top-ranked preset is the default')

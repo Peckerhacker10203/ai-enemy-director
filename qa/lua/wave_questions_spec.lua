@@ -219,7 +219,8 @@ print('PASS a map rule change abandons the pending requests and the plan')
 -- sector (the default), at most one alternative sector, an outpost of the
 -- base, and hold only while another wave of the base walks to the same
 -- staging point before the hold deadline. Labels name the seen turrets on
--- the approach, the sector's recent losses and the wave's slots now.
+-- the approach, the sector's recent losses and the wave's slots now, first in
+-- words and then in numbers.
 do
   world{cards={card(60,200,0,3),card(61,0,-200,1),card(62,0,300,1),card(63,0,-210,1)}}
   deaths.record(s,3,EAST,'physical',12,tick)
@@ -230,8 +231,8 @@ do
   local packet=sent('wave:900')
   equal(ids(packet.options),'wave:900:go:'..EAST..',wave:900:go:'..NORTH,'menu without outpost or hold')
   equal(packet.options[1].id,'wave:900:go:'..EAST,'the default leads')
-  equal(packet.options[1].label,'Attack the sector with 3 seen gun turrets, 12 recent losses, 34 slots now','default label')
-  equal(packet.options[2].label,'Attack the sector with no seen turrets, no recent losses, 34 slots now','alternative label')
+  equal(packet.options[1].label,'Attack the sector (turrets: some; losses: some; large wave): 3 seen gun turrets, 12 recent losses, 34 slots now','default label')
+  equal(packet.options[2].label,'Attack the sector (turrets: none; losses: none; large wave): no seen turrets, no recent losses, 34 slots now','alternative label')
   -- An outpost of the base and a wave on its way to the same staging point
   -- complete the menu.
   world{cards={card(60,200,0,3),card(61,0,-200,1),card(62,0,300,1)}}
@@ -241,8 +242,8 @@ do
   decisions.at_staging(s,holding,tick)
   packet=sent('wave:901')
   equal(ids(packet.options),'wave:901:go:'..EAST..',wave:901:go:'..NORTH..',wave:901:outpost:62,wave:901:hold','full menu')
-  equal(packet.options[3].label,'Attack the outpost with no seen turrets, no recent losses, 10 slots now','outpost label')
-  equal(packet.options[4].label,'Hold for the wave of this base on its way here: 66 s left','hold label')
+  equal(packet.options[3].label,'Attack the outpost (turrets: none; losses: none; small wave): no seen turrets, no recent losses, 10 slots now','outpost label')
+  equal(packet.options[4].label,'Hold for the wave of this base on its way here: 66 s left (long)','hold label')
   -- A target near a lure is no choice, whether a sector or an outpost, nor is
   -- one that became it while the reply was on its way.
   world{cards={card(60,200,0,3),card(61,0,-200,1),card(62,0,300,1)}}
@@ -585,7 +586,7 @@ do
   assert(link.pending['operation:wave:955'],'the wave at a turret was not asked')
   local packet=sent('wave:955')
   equal(packet.options[1].id,'wave:955:go:'..EAST,'the default of the wave at a turret')
-  equal(packet.options[1].label,'Attack the sector with 2 seen gun turrets, no recent losses, 30 slots now','the label at a turret')
+  equal(packet.options[1].label,'Attack the sector (turrets: few; losses: none; large wave): 2 seen gun turrets, no recent losses, 30 slots now','the label at a turret')
 end
 print('PASS a wave whose march ended at a turret is asked too')
 
@@ -600,16 +601,49 @@ do
   w.notes={defenses={}}
   decisions.at_staging(s,w,tick)
   local packet=sent('wave:956')
-  equal(packet.options[1].label,'Attack the sector with 3 seen gun turrets, no recent losses, an open hole on the way, 30 slots now','the label with a hole')
-  equal(packet.options[2].label,'Attack the sector with no seen turrets, no recent losses, a known trap on the way, 30 slots now','the label with a trap')
+  equal(packet.options[1].label,'Attack the sector (turrets: some; losses: none; large wave): 3 seen gun turrets, no recent losses, an open hole on the way, 30 slots now',
+    'the label with a hole')
+  equal(packet.options[2].label,'Attack the sector (turrets: none; losses: none; large wave): no seen turrets, no recent losses, a known trap on the way, 30 slots now',
+    'the label with a trap')
   base.book.traps=nil
   local other=wave(957,30)
   other.notes={defenses={},closed={['100,5']=tick+1,['5,-100']=tick+1}}
   storage.fed_link.pending,storage.fed_questions.open={},{}
   decisions.at_staging(s,other,tick)
-  equal(sent('wave:957').options[1].label,'Attack the sector with 3 seen gun turrets, no recent losses, 30 slots now','the label with a closed hole')
+  equal(sent('wave:957').options[1].label,'Attack the sector (turrets: some; losses: none; large wave): 3 seen gun turrets, no recent losses, 30 slots now',
+    'the label with a closed hole')
 end
 print('PASS a wave question names a known trap or an open hole on the way')
+
+-- The largest menu fits the datagram, and when its labels are cut to fit, the words that
+-- decide stay: they lead each label.
+do
+  local lines={}
+  for class,name in ipairs{'gun-turret','laser-turret','flamethrower-turret','railgun-turret','tesla-turret'} do
+    for i=1,12 do
+      for n,at in ipairs{{60+i,5},{5,-60-i},{5,60+i}} do
+        lines[#lines+1]={id=class*1000+n*100+i,name=name,type=class==1 and 'ammo-turret' or class==3 and 'fluid-turret' or 'electric-turret',
+          position={x=at[1],y=at[2]},reach=18,seen=0}
+      end
+    end
+  end
+  world{cards={card(60,200,0,3),card(61,0,-200,1),card(62,0,300,1)},defenses=lines}
+  outposts[62]=true
+  for _,sector in ipairs{EAST,NORTH,SOUTH} do deaths.record(s,3,sector,'physical',120,tick) end
+  local w=wave(99999901,24)
+  wave(99999902,6,nil,{phase='staging',staging={x=45,y=3}})
+  link.world,link.session=string.rep('w',36),string.rep('s',32)
+  decisions.at_staging(s,w,tick)
+  local packet=sent('wave:99999901')
+  equal(#packet.options,4,'the largest menu')
+  assert(#helpers.table_to_json(packet)<=1200,'the largest menu does not fit the datagram')
+  for i,noun in ipairs{'sector','sector','outpost'} do
+    local label=packet.options[i].label
+    equal(label:match('^(.-%))'),'Attack the '..noun..' (turrets: very many; losses: very many; medium wave)','label '..i)
+  end
+  equal(packet.options[4].label,'Hold for the wave of this base on its way here: 66 s left (long)','the hold label of the largest menu')
+end
+print('PASS the largest wave menu fits the datagram with the words that decide')
 
 -- The hold deadline bounds the wait for a reply: a wave reaching its
 -- staging point at or after its deadline is not asked and takes the default
@@ -653,7 +687,7 @@ do
   outposts[61]=true
   local w=wave(980,10,base.book.cards[2])
   decisions.at_staging(s,w,tick)
-  equal(sent('wave:980').options[1].label,'Attack the outpost with no seen turrets, no recent losses, 10 slots now',
+  equal(sent('wave:980').options[1].label,'Attack the outpost (turrets: none; losses: none; small wave): no seen turrets, no recent losses, 10 slots now',
     'the default label of an outpost target')
 end
 print('PASS the default option names an outpost target as an outpost')

@@ -344,19 +344,19 @@ do
     local options=sent(wave).options
     return wave,options[1].label,options[2].id..' '..options[2].label
   end
-  local far='wave:%d:%s Attack the %s with %s, 5 recent losses, 14 slots now'
+  local far='wave:%d:%s Attack the %s (turrets: %s; losses: few; medium wave): %s, 5 recent losses, 14 slots now'
   local wave,own,other=menu({})
-  equal(own,'Attack the outpost with no seen turrets, no recent losses, 14 slots now','the label of an outpost')
-  equal(other,far:format(wave.id,'outpost:70','outpost','no seen turrets'),'the label of another outpost')
+  equal(own,'Attack the outpost (turrets: none; losses: none; medium wave): no seen turrets, no recent losses, 14 slots now','the label of an outpost')
+  equal(other,far:format(wave.id,'outpost:70','outpost','none','no seen turrets'),'the label of another outpost')
   wave,own,other=menu({turret(101,'gun-turret',190,0),turret(102,'gun-turret',210,5)})
-  equal(own,'Attack the sector with 2 seen gun turrets, no recent losses, 14 slots now','the label of a defended sector')
-  equal(other,far:format(wave.id,'outpost:70','outpost','no seen turrets'),'the label far from the turrets')
+  equal(own,'Attack the sector (turrets: few; losses: none; medium wave): 2 seen gun turrets, no recent losses, 14 slots now','the label of a defended sector')
+  equal(other,far:format(wave.id,'outpost:70','outpost','none','no seen turrets'),'the label far from the turrets')
   wave,own,other=menu({turret(101,'gun-turret',0,290)})
-  equal(own,'Attack the outpost with no seen turrets, no recent losses, 14 slots now','the label of the open target')
-  equal(other,far:format(wave.id,'go:'..contacts.sector{x=0,y=300},'sector','1 seen gun turret'),'the label of a defended alternative')
+  equal(own,'Attack the outpost (turrets: none; losses: none; medium wave): no seen turrets, no recent losses, 14 slots now','the label of the open target')
+  equal(other,far:format(wave.id,'go:'..contacts.sector{x=0,y=300},'sector','few','1 seen gun turret'),'the label of a defended alternative')
   -- 40 tiles off, out of reach of the card and of the walk there.
   wave,own,other=menu({turret(101,'gun-turret',40,310)})
-  equal(other,far:format(wave.id,'go:'..contacts.sector{x=0,y=300},'sector','no seen turrets'),'the label 40 tiles from a turret')
+  equal(other,far:format(wave.id,'go:'..contacts.sector{x=0,y=300},'sector','none','no seen turrets'),'the label 40 tiles from a turret')
   wave=menu({})
   notes.of(wave).defenses={turret(101,'gun-turret',0,290)}
   reply(wave,'outpost:70',310)

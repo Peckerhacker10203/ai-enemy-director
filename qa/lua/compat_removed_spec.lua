@@ -86,8 +86,8 @@ print('PASS a pre-0.30 save forgets trials and weapon knowledge once and keeps d
 assert(contacts.blocking_wall==nil and require('field.battle').wall_hit==nil,'the wall-blocking evidence survived')
 local battle=require('field.battle')
 local function report(source_class)
-  return battle.condition({group={valid=true,members={}},cost=0,battle={last_hurt=100,source_class=source_class,
-    source_name='turret',damage_kind='physical'}},150)
+  return battle.report({group={valid=true,members={}},cost=0,phase='defend',battle={last_hurt=100,source_class=source_class,
+    source_name='turret',damage_kind='physical'}},{},150)
 end
 assert(not report('gun'):find('Impact:',1,true),'a combat mod added the impact line to a gun report')
 assert(report('railgun'):find('Impact: physical; witness saw turret (railgun).',1,true),'the railgun impact line is gone')
