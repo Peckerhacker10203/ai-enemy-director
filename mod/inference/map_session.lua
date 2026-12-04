@@ -69,7 +69,7 @@ end
 -- 5.2.13) use groups '<kind>:<subject>' of these kinds; no other request
 -- does. Per kind it counts how many were asked, answered in time, decided by
 -- default and answered late.
-local QUESTIONS={wave=true,mix=true}
+local QUESTIONS={wave=true}
 local function question(group)
   local kind=group:match('^(%l+):')
   return QUESTIONS[kind] and kind or nil

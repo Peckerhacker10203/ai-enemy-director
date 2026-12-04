@@ -298,10 +298,10 @@ class ReplicaTest(unittest.TestCase):
         guest = Peer(False, host)
         ask = """
             local decisions=require('campaign.wave_decisions')
-            local options={{id='mix:3:flood',label='Flood'},{id='mix:3:nests',label="Nests' mix"}}
-            local first=decisions.ask('mix',3,options,'mix:3:flood',game.tick)
-            local second=decisions.ask('mix',4,{{id='mix:4:flood',label='Flood'},{id='mix:4:nests',label="Nests' mix"}},
-              'mix:4:flood',game.tick)
+            local options={{id='wave:3:go:nauvis/6,0',label='Attack the sector'},{id='wave:3:hold',label='Hold'}}
+            local first=decisions.ask('wave',3,options,'wave:3:go:nauvis/6,0',game.tick)
+            local second=decisions.ask('wave',4,{{id='wave:4:go:nauvis/6,0',label='Attack the sector'},{id='wave:4:hold',label='Hold'}},
+              'wave:4:go:nauvis/6,0',game.tick)
             return decisions.capacity(),first~=nil,second~=nil
         """
         for machine in (host, guest):
@@ -309,7 +309,7 @@ class ReplicaTest(unittest.TestCase):
             machine.g.advance(10)
             self.assertEqual(machine.lua.execute(ask), (1, True, False))
         observe = next(p for _, p in reversed(host.packets) if p["kind"] == "observe")
-        choice = dict(kind="choice", option="mix:3:nests", medianMs=1250,
+        choice = dict(kind="choice", option="wave:3:hold", medianMs=1250,
                       **{k: observe[k] for k in ("v", "world", "session", "request", "role", "group",
                                                  "generation", "tick", "expires")})
         for machine in (host, guest):
@@ -317,8 +317,8 @@ class ReplicaTest(unittest.TestCase):
             machine.g.advance(20)
             self.assertEqual(machine.lua.execute("""
                 local decisions=require('campaign.wave_decisions')
-                return decisions.capacity(),decisions.mix(3,game.tick)
-            """), (4, "nests"))
+                return decisions.capacity(),(decisions.answer('wave',3,game.tick))
+            """), (4, "wave:3:hold"))
             self.assertEqual(machine.lua.execute(ask)[0], 4)
         self.assertEqual(plain(host.g.storage), plain(guest.g.storage))
         self.assertFalse(guest.packets or guest.reads)
@@ -391,7 +391,7 @@ class ReplicaTest(unittest.TestCase):
                                                   (5000, "tick%225==0 and 2 or 0", ""))]
         reached = {key for key, value in machines[0].globals().reached.items() if value}
         self.assertLessEqual({"staging", "holding", "merged", "dispatched", "chain", "split", "called", "regrouping", "home",
-                              "breach", "wave answered", "wave late", "mix answered", "clutch wave", "pause", "commit", "trip probe", "probe home"}, reached)
+                              "breach", "wave answered", "wave late", "clutch wave", "pause", "commit", "trip probe", "probe home"}, reached)
         runs = [list(m.globals().checkpoints.values()) for m in machines]
         self.assertEqual(len(runs[0]), 24)
         for name in ("fed_waves", "fed_breaches", "fed_director", "fed_brood", "fed_combat", "fed_cycle", "fed_questions"):

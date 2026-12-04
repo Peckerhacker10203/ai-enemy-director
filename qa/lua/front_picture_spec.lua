@@ -16,17 +16,11 @@ for _,role in ipairs{'tank','runner','swarm','artillery','spitter','mirror','cer
 local every_role=allowed
 package.loaded['campaign.brood_technology']={allowed=function() return allowed end}
 local composition=require('campaign.composition')
-local decisions=require('campaign.wave_decisions')
 local trials=require('campaign.brood_trials')
 local deaths=require('campaign.death_memory')
 local contacts=require('field.contact_map')
 
 local function joined(list) return table.concat(list,',') end
-local function ids(options)
-  local list={}
-  for i,o in ipairs(options) do list[i]=o.id end
-  return joined(list)
-end
 
 -- One base (id 3) whose current card stands 200 tiles east of its anchor.
 local s={nests={},index={}}
@@ -54,6 +48,7 @@ local function ranked(tick)
   tick=tick or 100
   return joined(composition.ranked(s,3,SECTOR,composition.picture(s,3,SECTOR,tick),tick))
 end
+local function choice(tick) return (composition.choose(s,3,tick or 100)) end
 
 -- The presets and their shares (5.5.2), in table order.
 do
@@ -98,13 +93,8 @@ do
   local classes=0
   for _ in pairs(p.turrets) do classes=classes+1 end
   assert(classes==1,'the picture counts a class it did not see')
-  assert(p.walls and not p.water and p.deaths==0 and next(p.kills)==nil and p.heading=='east','the picture is wrong')
+  assert(p.walls and not p.water and p.deaths==0 and next(p.kills)==nil,'the picture is wrong')
   assert(offered()=='siege-line,nests',offered())
-  local options,default=composition.options(s,3,100)
-  assert(ids(options)=='mix:3:siege-line,mix:3:nests' and default=='mix:3:siege-line',ids(options))
-  assert(options[1].label=='Siege line: 6 gun turrets and walls seen at the east approach (turrets: many; guns: nearly all)',options[1].label)
-  assert(options[1].preset=='siege-line' and options[2].preset=='nests')
-  assert(options[2].label=="Nests' mix: the base's own spawn by evolution",options[2].label)
   -- Walls belong to the sector of the card that saw them.
   front{cards={card(60,200,0,'G0L0F0W0'),card(61,-200,0,'G0L0F0W1')},defenses={gun(1,45),gun(2,70)}}
   assert(not composition.picture(s,3,SECTOR,100).walls,'walls of another sector reached this front')
@@ -169,69 +159,29 @@ do
 end
 print('PASS each preset is offered on its witnessed condition, the nests\' mix always')
 
--- The menu (5.5.3): at most four options, the three best-ranked offered
--- presets plus the nests' mix, each labelled with its witnessed reason; the
--- default is the top-ranked preset, which leads.
+-- The choice (5.5.3): the top-ranked preset at the front of the base's default target,
+-- from one reading of the base's targets.
 do
   front{walls=true,defenses={laser(1,100),flame(2,150)},water={[SECTOR]={seen=40}}}
   assert(offered()=='shore,siege-line,laser-shield,fire-shield,nests',offered())
-  local options,default,menu_front=composition.options(s,3,100)
-  assert(ids(options)=='mix:3:shore,mix:3:siege-line,mix:3:laser-shield,mix:3:nests',ids(options))
-  -- The host asks the composition question about a menu of mix options.
-  dofile('qa/lua/host_contract.lua')(options,'composition menu','mix')
-  assert(default=='mix:3:shore' and decisions.composition(s,3,100)=='shore')
-  -- The menu's front is the sector of the base's default target. The menu
-  -- and its front come from one reading of the base's targets.
-  assert(menu_front==SECTOR,'the menu front is '..tostring(menu_front))
   local targets=require('campaign.wave_targets')
   local candidates,reads=targets.candidates,0
   targets.candidates=function(...) reads=reads+1 return candidates(...) end
-  local preset,chosen_front=decisions.composition(s,3,100)
+  local preset,chosen_front=composition.choose(s,3,100)
   targets.candidates=candidates
   assert(preset=='shore' and chosen_front==SECTOR and reads==1,
-    'the composition read the targets '..reads..' times for front '..tostring(chosen_front))
-  assert(options[1].label=='Shore: water seen at the east approach',options[1].label)
-  assert(options[2].label=='Siege line: 1 flamethrower turret, 1 laser turret and walls seen at the east approach (turrets: few; guns: none)',options[2].label)
-  assert(options[3].label=='Laser shield: lasers are 1 of 2 seen turrets at the east approach (lasers: half of them)',options[3].label)
+    'the choice read the targets '..reads..' times and took '..tostring(preset)..' for front '..tostring(chosen_front))
   -- Trial evidence first: a laser shield that destroyed a target here leads.
   assert(composition.record(s,3,SECTOR,'laser-shield','success',100))
-  options,default=composition.options(s,3,120)
-  assert(ids(options)=='mix:3:laser-shield,mix:3:shore,mix:3:siege-line,mix:3:nests',ids(options))
-  assert(default=='mix:3:laser-shield' and decisions.composition(s,3,120)=='laser-shield')
+  assert(ranked(120)=='laser-shield,shore,siege-line,fire-shield,nests' and choice(120)=='laser-shield',ranked(120))
   -- Evidence of another front or another base is not this front's.
   front{walls=true,defenses={laser(1,100),flame(2,150)},water={[SECTOR]={seen=40}}}
   assert(composition.record(s,3,'nauvis/9,9','laser-shield','success',100))
   s.bases[4]={id=4,anchor={x=0,y=0},surface=1,members={},book={cards={},defenses={}}}
   assert(composition.record(s,4,SECTOR,'fire-shield','success',100))
-  assert(ranked()=='shore,siege-line,laser-shield,fire-shield,nests',ranked())
-  -- Labels name the rounded recent losses and the killing damage.
-  front{defenses={laser(1,45),laser(2,70),gun(3,95),gun(4,120)}}
-  deaths.record(s,3,SECTOR,'laser',3,0)
-  deaths.record(s,3,SECTOR,'physical',2,0)
-  options=composition.options(s,3,100)
-  assert(options[2].label=='Laser shield: lasers are 2 of 4 seen turrets and lasers killed 3 of 5 recent losses at the east approach (lasers: half of them)',
-    options[2].label)
-  front()
-  deaths.record(s,3,SECTOR,'fire',3,0)
-  deaths.record(s,3,SECTOR,'physical',2,0)
-  assert(composition.options(s,3,100)[1].label=='Fire shield: fire killed 3 of 5 recent losses at the east approach (flamethrowers: most of them)')
-  front{defenses={gun(1,45)}}
-  assert(composition.options(s,3,100)[1].label=='Flood: 1 gun turret seen and no recent losses at the east approach (turrets: few)')
-  front()
-  assert(composition.options(s,3,100)[1].label=='Flood: no turrets seen and no recent losses at the east approach (turrets: none)')
-  front{cards={card(60,0,-200,'G0L0F0W1')}}
-  assert(composition.options(s,3,100)[1].label=='Siege line: walls seen at the north approach (turrets: none; guns: none)')
-  front{cards={card(60,-150,150,'G0L0F0W1')}}
-  assert(composition.options(s,3,100)[1].label=='Siege line: walls seen at the south-west approach (turrets: none; guns: none)')
-  -- Two half-lives on, half a loss is left, a quarter by lasers: the share
-  -- holds, and the label names at least one loss for it.
-  front()
-  deaths.record(s,3,SECTOR,'laser',1,0)
-  deaths.record(s,3,SECTOR,'physical',1,0)
-  assert(composition.options(s,3,36000)[1].label=='Laser shield: lasers killed 1 of 1 recent losses at the east approach (lasers: half of them)',
-    composition.options(s,3,36000)[1].label)
+  assert(ranked()=='shore,siege-line,laser-shield,fire-shield,nests' and choice()=='shore',ranked())
 end
-print('PASS at most four options with their witnessed reasons; the top-ranked preset is the default')
+print('PASS the clutch takes the top-ranked preset for the front of the default target')
 
 -- The shield that fits most of the seen turrets goes before the siege line (5.5.3); trials
 -- still go first, and without a siege line the table order holds.
@@ -250,49 +200,41 @@ do
 end
 print('PASS the shield that fits most of the seen turrets goes before the siege line')
 
--- The menu offers a preset only while the swarm may field one of its roles
--- now (a fair role-tier its evolution unlocks); the nests' mix always.
+-- A preset is chosen only while the swarm may field one of its roles now (a fair
+-- role-tier its evolution unlocks); the nests' mix always.
 do
   -- Early game: no hostile force can counter any role-tier, so none is fielded.
   allowed={}
   front()
   assert(offered()=='flood,nests',offered())
-  assert(ids(composition.options(s,3,100))=='mix:3:nests','Flood was offered without a fieldable swarm or runner')
-  assert(decisions.composition(s,3,100)=='nests')
+  assert(choice()=='nests','Flood was chosen without a fieldable swarm or runner')
   allowed={['runner-1']=true}
-  assert(ids(composition.options(s,3,100))=='mix:3:flood,mix:3:nests','one fieldable role did not offer Flood')
+  assert(choice()=='flood','one fieldable role did not allow Flood')
   -- A preset without a fieldable role leaves its place to the next one: the normal
-  -- spitter alone serves Shore and the siege line, and both shields wait.
+  -- spitter alone serves Shore, the tank the siege line.
   front{walls=true,defenses={laser(1,100),flame(2,150)},water={[SECTOR]={seen=40}}}
   allowed={['spitter-1']=true}
-  assert(ids(composition.options(s,3,100))=='mix:3:shore,mix:3:siege-line,mix:3:nests',
-    ids(composition.options(s,3,100)))
-  -- With tank tier 1 fair, the shields field their tanks.
-  allowed={['spitter-1']=true,['tank-1']=true}
-  assert(ids(composition.options(s,3,100))=='mix:3:shore,mix:3:siege-line,mix:3:laser-shield,mix:3:nests',
-    ids(composition.options(s,3,100)))
-  -- Without the normal spitter Shore has no fieldable role (artillery is not fair) and
-  -- leaves its place to the fire shield.
+  assert(choice()=='shore',choice())
   allowed={['tank-1']=true}
-  assert(ids(composition.options(s,3,100))=='mix:3:siege-line,mix:3:laser-shield,mix:3:fire-shield,mix:3:nests',
-    ids(composition.options(s,3,100)))
+  assert(choice()=='siege-line',choice())
+  allowed={['ceramic-1']=true}
+  assert(choice()=='fire-shield',choice())
   allowed=every_role
 end
-print('PASS the menu offers only presets the swarm may field now, the nests\' mix always')
+print("PASS only a preset the swarm may field now is chosen, the nests' mix always")
 
 -- No witnessed front, no fitting preset: the nests' mix alone.
 do
   front{cards={}}
-  local options,default,menu_front=composition.options(s,3,100)
-  assert(ids(options)=='mix:3:nests' and default=='mix:3:nests' and decisions.composition(s,3,100)=='nests')
-  assert(menu_front==nil,'a base without a witnessed target has a menu front')
-  front{cards={card(60,200,0,'G0L0F0W1',0)}}
-  assert(ids(composition.options(s,3,36001))=='mix:3:nests','a card older than the target window made a front')
+  local preset,chosen_front=composition.choose(s,3,100)
+  assert(preset=='nests' and chosen_front==nil,'a base without a witnessed target chose '..tostring(preset)..' for a front')
+  front{cards={card(60,200,0,'G0L0F0W0',0)}}
+  assert(choice(36001)=='nests','a card older than the target window made a front')
   assert(composition.picture(s,3,'nauvis/9,9',100)==nil,'a sector without a current card has a picture')
-  assert(composition.picture(s,99,SECTOR,100)==nil and ids(composition.options(s,99,100))=='mix:99:nests',
+  assert(composition.picture(s,99,SECTOR,100)==nil and composition.choose(s,99,100)=='nests',
     'a base outside the registry has a front')
 end
-print('PASS without a witnessed front only the nests\' mix is offered')
+print("PASS without a witnessed front the nests' mix is chosen")
 
 -- Rotation (5.5.5): two consecutive failures of the top preset put the
 -- second-ranked one first until it fails twice or a wave succeeds.
@@ -305,14 +247,12 @@ do
   assert(ranked(now)=='siege-line,laser-shield,nests','one failure rotated the top preset')
   assert(composition.record(s,3,SECTOR,'siege-line','failure',200))
   assert(ranked(now)=='laser-shield,nests,siege-line',ranked(now))
-  assert(composition.options(s,3,now)[1].id=='mix:3:laser-shield' and decisions.composition(s,3,now)=='laser-shield')
+  assert(choice(now)=='laser-shield')
   assert(composition.record(s,3,SECTOR,'laser-shield','failure',300))
   assert(ranked(now)=='laser-shield,nests,siege-line','one failure ended the second preset\'s turn')
   assert(composition.record(s,3,SECTOR,'laser-shield','failure',400))
   assert(ranked(now)=='nests,siege-line,laser-shield',ranked(now))
-  local options,default=composition.options(s,3,now)
-  assert(ids(options)=='mix:3:nests,mix:3:siege-line,mix:3:laser-shield' and default=='mix:3:nests'
-    and decisions.composition(s,3,now)=='nests','the menu after both turns: '..ids(options))
+  assert(choice(now)=='nests','the choice after both turns: '..choice(now))
   -- A wave succeeds: the rotation ends and the evidence orders again.
   front{walls=true,defenses=turrets}
   assert(composition.record(s,3,SECTOR,'siege-line','failure',100))
@@ -334,7 +274,7 @@ do
   assert(composition.record(s,3,SECTOR,'siege-line','failure',100))
   assert(composition.record(s,3,SECTOR,'siege-line','failure',200))
   assert(ranked(300)=='laser-shield,nests,siege-line',ranked(300))
-  assert(decisions.composition(s,3,300)=='laser-shield','the rotation stopped without past experience')
+  assert(choice(300)=='laser-shield','the rotation stopped without past experience')
   settings.global['fed-experience'].value=true
   -- Only a known preset, a wave outcome and a registered base are recorded.
   front{walls=true,defenses=turrets}

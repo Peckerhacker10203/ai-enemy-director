@@ -5,10 +5,9 @@
 -- operations, which retired (spec 5.2.12): no option uses them.
 --
 -- The host chooses the model's question (spec 5.9.3): every tactic request is
--- the battle question, an operation menu of mix: options the mix question and
--- any other the wave question. So an operation menu offers only options of its
--- kind, and the model is asked the kind's question below, word for word the
--- host's (host_contract_spec checks them against host/DecisionQuestion.cs). The
+-- the battle question and every operation request the wave question, so an
+-- operation menu offers only wave options. The questions below are word for word
+-- the host's (host_contract_spec checks them against host/DecisionQuestion.cs). The
 -- host keeps at most so many questions of a map open per role and drops the
 -- rest unanswered (lanes; host_contract_spec checks them against
 -- host/Bridge.cs).
@@ -25,7 +24,6 @@ local ESCORT=' Escort [^.]+%. %d+/%d+ home, %d+/%d+ wounded home, %d+ deaths%.$'
 
 local contract={questions={
   wave='Which target should this wave attack now, or should it wait? Prefer few turrets and few losses. Wait only when the wave is too small for the defense.',
-  mix='Which mix beats the seen defense? Lasers call for laser-resistant units, flamethrowers for fire-resistant units, a line of gun turrets for tanks and artillery, water for spitters and artillery, an undefended front for a flood.',
   battle='Which order should this group take now? Return or escort the wounded home when most of the group is dead or badly hurt. Wait outside when fire burns and most of the group is fit to fight. Protect the nest when most of the group is fit to fight and no fire burns.',
 },lanes={operation=16,tactic=32}}
 
@@ -45,6 +43,6 @@ return setmetatable(contract,{__call=function(_,options,where,kind)
     assert(#id<=96 and id:match('^[%w%-_.:/,]+$'),where..': option id outside the host filter: '..id)
     assert(not (id:find('^raid:') or id:find('^joint:') or id:find('^mass:')),where..': an option uses a retired raid prefix: '..id)
     assert(not (v.label or ''):find('Low-risk attack.',1,true),where..': a label claims a low-risk attack: '..id)
-    assert(not kind or id:sub(1,#kind+1)==kind..':',where..': an option of another kind changes the host\'s question: '..id)
+    assert(not kind or id:sub(1,#kind+1)==kind..':',where..': an option is not of the kind the host asks about: '..id)
   end
 end})

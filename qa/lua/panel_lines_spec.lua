@@ -151,8 +151,7 @@ local exported
 helpers={table_to_json=function(value) exported=value return '{}' end,write_file=function() end}
 director_status={status='ready',difficulty='medium',
   waves={commanded=7,holding=2,engaged=3,breaches=1,released={small=2},cycle={}},
-  questions={asked={wave=10,mix=4},answered={wave=7,mix=3},
-    late={wave=1,mix=0},defaulted={wave=4,mix=2},
+  questions={asked={wave=10},answered={wave=7},late={wave=1},defaulted={wave=4},
     latency={operation={p50=900,p95=2400},tactic={p50=700,p95=1500}}},
   work={nests_observed=12,waves_polled=30,breach_entries=2,follow_steps=5},
   funnel={recon_launched=9,raids_launched=14,raids_ended=13,
@@ -168,7 +167,7 @@ local questions=assert(exported.questions,'the report lost the question counts')
 for _,field in ipairs{'asked','answered','late','defaulted','latency'} do
   assert(same(questions[field],director_status.questions[field]),'the question counts lost '..field)
 end
-assert(questions.model_decided_share==10/(10+6),'the model-decided share is not answered over answered and defaulted: '
+assert(questions.model_decided_share==7/(7+4),'the model-decided share is not answered over answered and defaulted: '
   ..tostring(questions.model_decided_share))
 -- The same from the status the question layer gives.
 do
@@ -180,7 +179,7 @@ do
   director_status.questions=require('campaign.wave_decisions').status()
   report.export(viewer)
   local q=exported.questions
-  assert(q.asked.wave==4 and q.answered.wave==3 and q.late.wave==2 and q.defaulted.wave==1 and q.asked.mix==0,
+  assert(q.asked.wave==4 and q.answered.wave==3 and q.late.wave==2 and q.defaulted.wave==1,
     'the report does not read the counts of the question layer')
   assert(q.latency.operation.p50==1000 and q.latency.operation.p95==2000 and q.model_decided_share==.75,
     'the report does not read the latency and the share of the question layer')

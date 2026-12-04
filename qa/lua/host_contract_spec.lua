@@ -11,7 +11,7 @@ do
   file:close()
   local host={}
   for name,text in source:gmatch('internal const string (%w+) = "(.-)";') do host[name]=text end
-  local asked={wave='Wave',mix='Mix',battle='Battle'}
+  local asked={wave='Wave',battle='Battle'}
   for kind,text in pairs(contract.questions) do
     assert(asked[kind],'the contract lists a question for an unknown kind: '..kind)
     assert(host[asked[kind]]==text,kind..' menus: the host asks '..tostring(host[asked[kind]])..', not '..text)
@@ -31,8 +31,8 @@ do
 end
 print('PASS the contract lists the host\'s lane limits')
 
--- A question kind's menu offers only options of its kind: another kind's
--- option would change the host's question.
+-- A question kind's menu offers only options of its kind: the host asks its
+-- question about every option.
 do
   local wave={{id='wave:901:go:nauvis/6,0',label='Attack the sector'},{id='wave:901:hold',label='Hold'}}
   contract(wave,'wave menu','wave')

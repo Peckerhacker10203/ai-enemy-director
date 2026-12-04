@@ -363,7 +363,7 @@ end
 do
   boot()
   local questions=assert(iface.status().questions,'the status lacks the questions')
-  assert(questions.asked.wave==0 and questions.defaulted.mix==0 and questions.latency)
+  assert(questions.asked.wave==0 and questions.defaulted.wave==0 and questions.latency)
   require('inference.map_session').tally('wave','asked')
   assert(iface.status().questions.asked.wave==1,'the status does not show the asked questions')
   local state=defines.group_state

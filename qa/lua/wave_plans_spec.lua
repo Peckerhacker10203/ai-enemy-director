@@ -635,14 +635,12 @@ print('PASS no question reads or asks a wave whose group is gone')
 do
   local two={{id='a',label='A'},{id='b',label='B'}}
   local asks={}
-  for _,row in ipairs{'wave','mix'} do
-    asks[#asks+1]={name=row,role='operation',group=row..':77',
-      ask=function(tick) assert(decisions.ask(row,77,two,'a',tick)) end,
-      read=function(tick)
-        local choice,how=decisions.answer(row,77,tick)
-        return how=='answered' and choice or nil
-      end}
-  end
+  asks[#asks+1]={name='wave',role='operation',group='wave:77',
+    ask=function(tick) assert(decisions.ask('wave',77,two,'a',tick)) end,
+    read=function(tick)
+      local choice,how=decisions.answer('wave',77,tick)
+      return how=='answered' and choice or nil
+    end}
   for _,row in ipairs{{'tactic','9',75},{'operation','front',180},{'operation','rally',150},{'plan','front',1800}} do
     asks[#asks+1]={name=row[1]..' '..row[2],role=row[1],group=row[2],
       ask=function(tick) assert(session.request(row[1],row[2],1,tick,row[3],'State',two)) end,
@@ -715,7 +713,7 @@ do
   local kinds={}
   for kind in pairs(decisions.status().asked) do kinds[#kinds+1]=kind end
   table.sort(kinds)
-  equal(table.concat(kinds,' '),'mix wave','the question kinds')
+  equal(table.concat(kinds,' '),'wave','the question kinds')
 end
 print('PASS no question about a plan exists')
 
