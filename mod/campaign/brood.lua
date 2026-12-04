@@ -555,7 +555,8 @@ end
 -- home in time leaves the stock as a plain, harmless unit, so the minimum
 -- stock hatches a replacement.
 local function bring_home(s,tick)
-  for id,record in pairs(s.stock) do
+  for _,id in ipairs(ordered.keys(s.stock)) do
+    local record=s.stock[id]
     local u,homing=record.unit,record.homing
     if homing and u.valid then
       local d=distance2(u.position,homing.tile)
@@ -613,7 +614,8 @@ local function rehome(s,id,record,tick)
 end
 
 local function prune(s,kept,tick)
-  for id,record in pairs(s.stock) do
+  for _,id in ipairs(ordered.keys(s.stock)) do
+    local record=s.stock[id]
     local u=record.unit
     local branch=u.valid and units.branch(u.name)
     if branch and u.force==game.forces.enemy and not kept(branch) then

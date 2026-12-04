@@ -115,3 +115,23 @@ update(3030)
 assert(#packets==prev+1 and option(packets[#packets],'withdraw'),
   'A safer route opened during contact, but the initial blocked inspection silenced Laya')
 assert(reaction.status().reopened==1,'Missing reopened contact in the support counters')
+
+-- The order of pairs is no contract: the incidents ask in the order of their keys.
+do
+  local ascending=pairs
+  dofile('qa/lua/descending_pairs.lua')
+  storage.fed_turret_fire=nil
+  local from=#packets
+  local guns={}
+  for i,y in ipairs{96,32,64} do
+    guns[i]=f.entity('ammo-turret','gun-turret',0,y,f.player)
+    guns[i].prototype.attack_parameters={range=18}
+    local u=fighter(12)
+    u.position.y=y
+    reaction.hit{tick=4000,entity=u,cause=guns[i],final_health=u.health,final_damage_amount=5}
+  end
+  update(4015)
+  pairs=ascending
+  assert(#packets==from+3,'the incidents did not ask: '..#packets-from)
+  assert(packets[from+1].key<packets[from+2].key and packets[from+2].key<packets[from+3].key,'the incidents asked out of order')
+end
