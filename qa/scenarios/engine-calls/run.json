@@ -16,6 +16,9 @@
   {"name":"alone","inMod":true,"ticks":61000,"seconds":600},
   {"name":"razed","inMod":true},
   {"name":"inside","inMod":true},
+  {"name":"trap","inMod":true},
+  {"name":"hole","inMod":true},
+  {"name":"held","inMod":true},
   {"name":"joined","inMod":true},
   {"name":"returned","inMod":true},
   {"name":"ends","inMod":true}

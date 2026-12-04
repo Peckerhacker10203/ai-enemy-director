@@ -597,13 +597,17 @@ local function known(book,from,to,tick)
 end
 
 -- The hole the base of the wave knows and the walk along the points leads through, the
--- nearest to it; nil when none.
+-- nearest to it, less those the wave saw closed; nil when none.
 function breach.led(s,wave,points,tick)
   local base=bases.get(s,wave.base)
   local best,off
   for i=1,base and #points-1 or 0 do
     local from,to=points[i],points[i+1]
-    local place,d=nearest(known(base.book,from,to,tick),from,to)
+    local places=known(base.book,from,to,tick)
+    for j=#places,1,-1 do
+      if places[j].breach and intel.closed(wave.notes or {},places[j].breach) then table.remove(places,j) end
+    end
+    local place,d=nearest(places,from,to)
     if place and (not best or d<off) then best,off=place,d end
   end
   return best and point(best.position)

@@ -169,6 +169,12 @@ do
   complete(g,300)
   complete(g,3600)
   assert(wave.phase=='dispatched' and way(wave)=='175,0:8','the dispatch leads through '..tostring(way(wave)))
+  -- It knows better than its base: it saw the hole closed.
+  book.weak_points,book.breaches=nil,{hole(150,0)}
+  local points={{x=0,y=0},{x=200,y=0}}
+  assert(breach.led(s,wave,points,10).x==150)
+  notes.of(wave).closed={['150,0']=5}
+  assert(not breach.led(s,wave,points,10),'the wave is led through a hole it saw closed')
   -- A plan that goes through a hole leads it through that, not through one beside its way.
   reset{card(200,0)}
   book.defenses={gun(50,200,0)}

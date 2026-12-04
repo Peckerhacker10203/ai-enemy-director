@@ -19,6 +19,9 @@
 --   alone   the same for the clutches of a base to which no engine group comes
 --   razed   a small wave at an outpost without a defense, and what lies beyond it
 --   inside  a wave that breaks a wall line, and the buildings behind it
+--   trap    a gap with hidden guns that kills two waves, and the waves after them
+--   hole    a wall a wave opens, the next wave, and the one after it is closed
+--   held    a wave at a building that takes no harm, and the next wave
 --   joined  a Director clutch that joins its base's next wave, over the unit limit
 --   returned  a called clutch that loses its wave and waits at its nest again
 --   ends    waves whose groups a script takes away, once and twice, and one that dies
@@ -37,6 +40,8 @@ local order=require('campaign.target_order')
 local orders=require('campaign.wave_orders')
 local notes=require('campaign.wave_notes')
 local losses=require('campaign.death_memory')
+local traps=require('field.traps')
+local intel=require('field.intelligence')
 local adoption=require('campaign.wave_adoption')
 local roster=require('campaign.wave_roster')
 local targets=require('campaign.wave_targets')
@@ -1386,6 +1391,214 @@ function line.update(q,tick)
   expect(q,wave.phase==(living>0 and 'done' or 'dead'),'the wave ended as '..wave.phase)
   for _,phase in ipairs(m.phases) do expect(q,phase~='regrouping','the wave fell back from inside') end
   expect(q,#m.targets>=3,'the wave went for '..#m.targets..' targets')
+  finish(q)
+end
+
+-- trap ----------------------------------------------------------------------
+
+-- The base knows an assembler with one turret, and a gap in the wall on its way there.
+-- In the gap stand guns that nobody has seen. Two waves go in and die. The next one
+-- takes another way, and so does one 200,000 ticks later, when the gap looks open again
+-- and all that the base held of the losses is gone but the trap.
+local trap={limit=40000}
+variants.trap=trap
+local GAP,GUNS=152,8
+local TRAPPED=4
+
+-- The base learns of the assembler, the turret beside it and the gap as they are now.
+local function trap_seen(q)
+  local book=q.base.book
+  book.cards,book.defenses={},{}
+  q.goal=card(q,224,0,1,0)
+  local turret=q.s.find_entity('gun-turret',at(q.o,228,8)) or build(q.s,'gun-turret',at(q.o,228,8))
+  turret.health=turret.max_health
+  book.defenses={{id=turret.unit_number,name=turret.name,type=turret.type,position={x=turret.position.x,y=turret.position.y},
+    reach=18,seen=game.tick}}
+  book.weak_points={{id='gap',position=at(q.o,GAP,0),span=30,seen=game.tick}}
+  q.wave=adopted(q,'small-biter',16,game.tick)
+  q.units,q.row=q.wave.group.members,{way=q.wave.way and round(q.wave.way.position.x-q.o.x),near=1000}
+  q.m.waves[#q.m.waves+1]=q.row
+end
+
+function trap.setup(q)
+  q.o,q.m.waves={x=4000,y=4000},{}
+  q.s=prepare(q.o,-64,-160,288,160)
+  local nest=build(q.s,'biter-spawner',q.o,'enemy')
+  engagements.on_spawned{entity=nest,tick=game.tick}
+  q.base=assert(bases.of(storage.fed_combat,nest),'the nest has no base')
+  for y=-24,23 do
+    if y<-3 or y>2 then build(q.s,'stone-wall',at(q.o,GAP+.5,y+.5)) end
+  end
+  for x=GAP+1,GAP+15 do
+    for _,y in ipairs{-24,23} do build(q.s,'stone-wall',at(q.o,x+.5,y+.5)) end
+  end
+  for i=1,GUNS do build(q.s,'gun-turret',at(q.o,GAP+10,4*i-2*GUNS-2)).insert{name='firearm-magazine',count=200} end
+  trap_seen(q)
+end
+
+function trap.update(q,tick)
+  local wave,row,book=q.wave,q.row,q.base.book
+  -- What it came for counts; on its straight way home it meets the guns from behind.
+  for _,u in ipairs(q.goal.valid and q.units or {}) do
+    if u.valid then row.near=math.min(row.near,math.sqrt((u.position.x-q.o.x-GAP)^2+(u.position.y-q.o.y)^2)) end
+  end
+  if waves.state().records[wave.id] then return end
+  local n=#q.m.waves
+  row.near,row.ended,row.phase,row.razed,row.traps=round(row.near),tick-q.start,wave.phase,not q.goal.valid,#(book.traps or {})
+  expect(q,#(book.traps or {})==(n<2 and 0 or 1),'after wave '..n..' the base knows '..#(book.traps or {})..' traps')
+  if n<=2 then expect(q,row.near<4 and row.way==GAP and row.phase=='dead','wave '..n..' did not die in the gap')
+  -- The wave holds 24 tiles before the trap, and its units stand some tiles apart.
+  else expect(q,row.near>traps.radius-8 and not row.way and row.razed,'wave '..n..' came as near as '..row.near..' to the trap') end
+  if n==TRAPPED then
+    q.m.trap={lost=round(book.traps[1].lost),old=tick-book.traps[1].seen}
+    return finish(q)
+  end
+  for _,u in ipairs(q.units) do
+    if u.valid then u.destroy() end
+  end
+  if n==3 then
+    book.traps[1].seen=book.traps[1].seen-200000
+    book.deaths,book.lost_ways={},nil
+  end
+  trap_seen(q)
+end
+
+-- hole ----------------------------------------------------------------------
+
+-- A closed wall with two turrets well behind it. The first wave opens it and comes home. The
+-- next one is sent through that hole, comes in there, and destroys what was built
+-- inside since. Then the wall is closed again: the third sees it and goes on without it.
+local hole={limit=40000}
+variants.hole=hole
+local LINE=176
+
+local function walls_of(q) return q.s.find_entities_filtered{name='stone-wall'} end
+
+local function hole_next(q)
+  local book=q.base.book
+  book.cards,book.defenses={},{}
+  q.goal=card(q,208,0,1,0)
+  -- Nearer than 24 tiles they would stand at the hole again, and it would be none.
+  for i,y in ipairs{-16,16} do
+    local p=at(q.o,LINE+20,y)
+    local turret=q.s.find_entity('gun-turret',p) or build(q.s,'gun-turret',p)
+    turret.insert{name='firearm-magazine',count=10}
+    book.defenses[i]={id=turret.unit_number,name=turret.name,type=turret.type,position={x=p.x,y=p.y},reach=18,seen=game.tick}
+  end
+  q.walls=#walls_of(q)
+  q.wave=adopted(q,'medium-biter',24,game.tick)
+  q.row={breaches=#(book.breaches or {})}
+  q.m.waves[#q.m.waves+1]=q.row
+end
+
+function hole.setup(q)
+  q.o,q.m.waves={x=4000,y=4000},{}
+  q.s=prepare(q.o,-64,-96,288,96)
+  local nest=build(q.s,'biter-spawner',q.o,'enemy')
+  engagements.on_spawned{entity=nest,tick=game.tick}
+  q.base=assert(bases.of(storage.fed_combat,nest),'the nest has no base')
+  for x=LINE,264 do
+    for _,y in ipairs{-40,40} do build(q.s,'stone-wall',at(q.o,x+.5,y+.5)) end
+  end
+  for y=-39,39 do
+    for _,x in ipairs{LINE,264} do build(q.s,'stone-wall',at(q.o,x+.5,y+.5)) end
+  end
+  q.all={}
+  for i,e in ipairs(walls_of(q)) do q.all[i]={x=e.position.x,y=e.position.y} end
+  hole_next(q)
+end
+
+-- The breaches of the wall that the list holds.
+local function holes(list)
+  local found={}
+  for _,b in ipairs(list or {}) do
+    if b.type=='wall' then found[#found+1]=b end
+  end
+  return found
+end
+
+function hole.update(q,tick)
+  local wave,row,book=q.wave,q.row,q.base.book
+  if wave.inside and not row.inside then
+    row.inside={x=round(wave.inside.position.x-q.o.x),y=round(wave.inside.position.y-q.o.y),tick=tick-q.start}
+  end
+  if wave.way and not row.way then row.way=round(wave.way.position.y-q.o.y) end
+  if #q.m.waves==3 and not row.saw then
+    local shut=true
+    for _,b in ipairs(holes(book.breaches)) do shut=shut and intel.closed(notes.of(wave),b)~=nil end
+    if shut then
+      row.saw,row.offered=tick-q.start,0
+      for _,w in ipairs(order.weak_points(q.base,wave,wave.target,order.seen(storage.fed_combat,wave),tick)) do
+        if math.abs(w.x-q.o.x-LINE)<2 then row.offered=row.offered+1 end
+      end
+    end
+  end
+  if waves.state().records[wave.id] then return end
+  local n=#q.m.waves
+  row.ended,row.phase,row.razed,row.fell=tick-q.start,wave.phase,not q.goal.valid,q.walls-#walls_of(q)
+  expect(q,row.razed and wave.phase=='done','wave '..n..' ended as '..wave.phase..' with the target '..(row.razed and 'gone' or 'standing'))
+  expect(q,#holes(book.breaches)>0,'the base knows no hole after wave '..n)
+  if n==1 then
+    expect(q,row.fell>0 and not row.way,'the first wave found a way in')
+    q.first=holes(book.breaches)[1]
+  elseif n==2 then
+    expect(q,row.way and math.abs(row.way-(q.first.position.y-q.o.y))<=4,'the second wave was not sent through the hole')
+    expect(q,row.inside and math.abs(row.inside.y-(q.first.position.y-q.o.y))<=4,'the second wave did not come in through it')
+    for _,p in ipairs(q.all) do
+      if not q.s.find_entity('stone-wall',p) then build(q.s,'stone-wall',p) end
+    end
+    q.closed=tick
+  else
+    expect(q,row.saw and row.offered==0 and not row.way,'the third wave plans with a hole it saw closed')
+    expect(q,row.fell>0,'the third wave came in without a hole')
+    for _,b in ipairs(holes(book.breaches)) do expect(q,b.tick>q.closed,'the base still knows the hole that was closed') end
+    return finish(q)
+  end
+  hole_next(q)
+end
+
+-- held ----------------------------------------------------------------------
+
+-- The wave's target gets back at once what it loses. The wave gives it up, razes the
+-- chest beside it and comes home, and the next wave of its base goes elsewhere.
+local held={limit=12000}
+variants.held=held
+
+function held.setup(q)
+  q.o={x=4000,y=4000}
+  q.s=prepare(q.o,-64,-64,224,224)
+  q.base=base_with_card(q,128)
+  q.base.book.defenses={}
+  q.goal=q.s.find_entity('assembling-machine-1',at(q.o,128,0)) or q.s.find_entities_filtered{name='assembling-machine-1'}[1]
+  q.chest=build(q.s,'iron-chest',at(q.o,134,4))
+  q.other=card(q,0,160,0,0)
+  q.wave=adopted(q,'small-biter',12,game.tick)
+  q.units=q.wave.group.members
+  expect(q,q.wave.target.card.id==q.goal.unit_number,'the wave was sent elsewhere')
+end
+
+function held.damaged(q,event)
+  if event.entity~=q.goal then return end
+  q.m.first,q.m.last=q.m.first or event.tick-q.start,event.tick-q.start
+  event.entity.health=event.entity.max_health
+end
+
+function held.update(q,tick)
+  local wave,own=q.wave,next(notes.of(q.wave).unreachable or {})
+  if own and not q.m.noted then
+    q.m.noted=tick-q.start
+    expect(q,not next(q.base.book.unreachable or {}),'the base knew it before the wave was back')
+  end
+  if waves.state().records[wave.id] then return end
+  local living=0
+  for _,u in ipairs(q.units) do living=living+(u.valid and 1 or 0) end
+  q.m.ended,q.m.phase,q.m.living=tick-q.start,wave.phase,living
+  expect(q,q.m.first and q.m.noted and q.m.noted-q.m.first>=1200 and q.m.noted-q.m.first<1500,'the wave did not give up after 1,200 ticks')
+  expect(q,q.goal.valid and not q.chest.valid,'the wave did not go on to the chest')
+  expect(q,wave.phase=='done' and living==#q.units,living..' of '..#q.units..' units live, the wave ended as '..wave.phase)
+  expect(q,next(q.base.book.unreachable or {}),'the base did not learn of it')
+  local after=adopted(q,'small-biter',12,tick)
+  expect(q,after.target.card and after.target.card.id==q.other.unit_number,'the next wave goes for it again')
   finish(q)
 end
 
