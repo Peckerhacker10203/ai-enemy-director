@@ -52,6 +52,13 @@ function crossing.note(track,p)
   return true
 end
 
+-- The same track for a party that splits off.
+function crossing.copy(track)
+  local own={}
+  for i,q in ipairs(track) do own[i]={x=q.x,y=q.y,bend=q.bend} end
+  return own
+end
+
 -- The direction of the points' main axis, or nil: fewer than two, or no direction.
 local function axis(list)
   if #list<2 then return end

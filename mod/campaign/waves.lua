@@ -75,6 +75,7 @@ local decisions=require('campaign.wave_decisions')
 local cycle=require('campaign.wave_cycle')
 local funnel=require('field.funnel')
 local breach=require('field.breach')
+local crossing=require('field.line_crossing')
 local contacts=require('field.contact_map')
 local seen_turret=require('field.seen_turret')
 local order=require('campaign.target_order')
@@ -386,15 +387,16 @@ end
 -- ranged members, with a head start of its support group.
 local function leave(wave,tick)
   dispatched(wave)
-  if not wave.inside then breach.track(wave) end
+  inside(wave,tick,true)
   if chain.depart(waves.state(),wave,tick) then recount(wave) end
   waves.advance(wave,tick)
 end
 
--- A wave that was sent is inside from the first look that finds it behind a hole.
-inside=function(wave,tick)
+-- A wave that was sent is inside from the first look that finds it behind a hole: as it
+-- leaves, when it came through one on the walk to its staging point.
+inside=function(wave,tick,leaves)
   if not wave.inside and SENT[wave.phase] then
-    wave.inside=breach.passed(storage.fed_combat,wave,tick)
+    wave.inside=breach.passed(storage.fed_combat,wave,tick,leaves)
     if wave.inside then wave.track=nil end
   end
   return wave.inside~=nil
@@ -464,6 +466,7 @@ local function launch(wave,tick,rules)
       second.breach_sector=wave.breach_sector
     end
     if wave.way then second.way={position=wave.way.position,slots=second.slots} end
+    second.track=wave.track and crossing.copy(wave.track)
     leave(second,tick)
   end
   wave.dispatch_slots=wave.slots
@@ -1412,7 +1415,8 @@ function waves.poll(tick,rules)
   for _,id in ipairs(ids) do
     local wave=s.records[id]
     if wave and wave.group.valid then
-      if SENT[wave.phase] and not wave.inside then breach.track(wave) else wave.track=nil end
+      if wave.phase=='home' then wave.track=nil
+      elseif not wave.inside then breach.track(wave) end
       local fighting=attacking(wave.group)
       if fighting then wave.fought=tick end
       if fighting and stuck(wave,tick) then lift(wave,tick)

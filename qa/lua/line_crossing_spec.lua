@@ -135,4 +135,7 @@ track={}
 for x=0,30,2 do crossing.note(track,{x=x,y=0}) end
 for x=28,-400,-2 do crossing.note(track,{x=x,y=0}) end
 assert(#track==64 and track[2].x==30,'the track forgot where the party turned back: '..track[2].x)
+local own=crossing.copy(track)
+for x=-402,-600,-2 do crossing.note(own,{x=x,y=0}) end
+assert(own[2].x==30 and own[64].x==-600 and track[64].x==-400,'a copied track is not its own')
 print('PASS a party is behind a line when it crossed it, and came through a hole when it crossed there')

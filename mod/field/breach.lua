@@ -609,8 +609,9 @@ function breach.led(s,wave,points,tick)
   return best and point(best.position)
 end
 
--- Every slot of a wave that was sent and is not inside: where it walks (wave.track,
--- line_crossing), judged=true once breach.passed looked at it as it is.
+-- Every slot of a wave that is neither inside nor on its way home, from its adoption on:
+-- where it walks (wave.track, line_crossing), judged=true once breach.passed looked at it
+-- as it is.
 function breach.track(wave)
   local track=wave.track or {}
   wave.track=track
@@ -639,12 +640,12 @@ end
 -- traps included. It may learn of the hole long after. The nearest 3 to the track are
 -- looked at. Of them it came in through the first whose width it crossed the line in;
 -- else it is inside through some other hole of that line, which is evidence for none
--- (beside=true). A wave in focus fire is still at the line. A breach goes into the wave's
--- notes as it was open now (ruling T37-13).
-function breach.passed(s,wave,tick)
+-- (beside=true). A wave in focus fire is still at the line, but not one that leaves for it
+-- now (leaves). A breach goes into the wave's notes as it was open now (ruling T37-13).
+function breach.passed(s,wave,tick,leaves)
   breach.track(wave)
   local track=wave.track
-  if track.judged or suppresses(wave) then return end
+  if track.judged or not leaves and suppresses(wave) then return end
   track.judged=true
   local base,own=bases.get(s,wave.base),notes.of(wave)
   local places,close={},around(track)

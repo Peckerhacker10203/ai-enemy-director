@@ -426,6 +426,153 @@ do
 end
 print('PASS a wave known to have destroyed something behind a hole is no evidence for a trap')
 
+-- A hole on the walk to its staging point: the wave holds behind the line and is inside as
+-- soon as it leaves, not before (review 7). What it destroys then counts for the hole.
+do
+  local wall={}
+  for y=-30,30 do if math.abs(y)>2 then wall[#wall+1]=f.entity('wall','stone-wall',100,y,f.player) end end
+  local tick
+  local function known(x)
+    reset{card(x or 200,0)}
+    tick=0
+    book.breaches={hole(100,0)}
+  end
+  local function poll()
+    tick=tick+15
+    game.tick=tick
+    waves.poll(tick,{})
+  end
+  -- A wave gathers and walks over the places to its staging point, 2 tiles in a slot.
+  local function comes(count,...)
+    local g=group(5,0,count or 8)
+    local wave=gathered(g,tick)
+    assert(wave.phase=='staging' and wave.staging.x>100 and wave.way.position.x==100,'the wave stages before the hole')
+    local way={...}
+    way[#way+1]=wave.staging
+    for _,q in ipairs(way) do
+      repeat
+        local p=g.position
+        local d=math.max(1,math.sqrt((p.x-q.x)^2+(p.y-q.y)^2)/2)
+        move(g,p.x+(q.x-p.x)/d,p.y+(q.y-p.y)/d)
+        poll()
+        assert(not wave.inside,'a wave on the walk to its staging point is inside')
+      until d==1
+    end
+    return g,wave
+  end
+  local function holds(...)
+    local g,wave=comes(...)
+    complete(g,tick)
+    for _=1,4 do poll() end
+    assert(wave.phase=='holding' and not wave.inside and not wave.way,'a wave that holds is inside')
+    return g,wave
+  end
+  local function leaves(wave)
+    tick=tick+3600
+    complete(wave.group,tick)
+  end
+  local function came_in(wave,slots)
+    local way=wave.inside
+    return wave.phase=='dispatched' and way and way.position.x==100 and way.position.y==0 and way.slots==slots and not way.beside
+  end
+
+  -- One wave dies on its walk through the hole. The next goes through, destroys a building,
+  -- fights on with half its slots and comes home. The third dies as the first: no trap.
+  local function dies()
+    local g=group(5,0,8)
+    gathered(g,tick)
+    die(g,8,tick)
+  end
+  known()
+  dies()
+  assert(at(book.lost_ways)=='100,0:8')
+  tick=1000
+  local g,wave=holds()
+  leaves(wave)
+  assert(came_in(wave,8) and not wave.track,'a wave that held behind the hole is not inside')
+  waves.hit{entity=f.entity('assembling-machine','assembling-machine-1',205,5,f.player),cause=g.members[1],final_health=0,
+    final_damage_amount=50,tick=tick}
+  die(g,4,tick)
+  assert(wave.phase=='dispatched' and wave.inside.razed,'with half its slots a wave inside is '..wave.phase)
+  waves.release(wave,'test')
+  move(g,10,0)
+  while wave.phase=='home' do
+    tick=tick+15
+    complete(g,tick)
+  end
+  assert(wave.phase=='done' and #book.lost_ways==0,'after a success behind the hole: '..at(book.lost_ways))
+  book.cards={card(200,0)}
+  dies()
+  assert(not book.traps and at(book.lost_ways)=='100,0:8','a hole a wave destroyed something behind is a trap: '..at(book.traps))
+
+  -- Its way bends through the hole, more than 64 places before the staging point.
+  known(370)
+  g,wave=holds(8,{x=60,y=60},{x=98,y=0},{x=102,y=0},{x=140,y=-60})
+  assert(#wave.track<=64)
+  leaves(wave)
+  assert(came_in(wave,8),'a wave that came round to the hole is not inside')
+
+  -- It merges behind the hole, as the larger and as the smaller one.
+  for _,counts in ipairs{{6,5},{5,6}} do
+    known()
+    g,wave=holds(counts[1])
+    local other
+    g,other=comes(counts[2])
+    g.command=nil
+    waves.on_command_completed{unit_number=g.unique_id,result=defines.behavior_result.success,tick=tick}
+    local whole=counts[1]>counts[2] and wave or other
+    assert(whole.phase=='holding' and whole.slots==11,'the waves did not merge')
+    leaves(whole)
+    assert(came_in(whole,11),'a wave that merged behind the hole is not inside')
+  end
+
+  -- Its group is formed anew there.
+  known()
+  g,wave=holds()
+  for _,u in ipairs(g.members) do u.commandable.parent_group=nil end
+  g.valid=false
+  poll()
+  assert(wave.group~=g and wave.slots==8 and wave.phase=='holding','the wave has no new group')
+  wave.group.command=nil
+  waves.on_command_completed{unit_number=wave.group.unique_id,result=defines.behavior_result.success,tick=tick+3600}
+  assert(came_in(wave,8),'a wave formed anew behind the hole is not inside')
+
+  -- It splits as it leaves: each half came in there.
+  known()
+  g,wave=holds()
+  game.map_settings.unit_group.max_unit_group_size=5
+  leaves(wave)
+  game.map_settings.unit_group.max_unit_group_size=200
+  local half
+  for _,w in pairs(waves.state().records) do half=w.half_of==wave.id and w or half end
+  assert(came_in(wave,4) and came_in(half,4) and half.inside~=wave.inside,'half a wave that held behind the hole is not inside')
+
+  -- It leaves for a turret: it stands behind the line, not at it.
+  known()
+  book.defenses={gun(50,200,10)}
+  local turret=f.entity('ammo-turret','gun-turret',200,10,f.player)
+  turret.unit_number=50
+  g,wave=holds()
+  leaves(wave)
+  assert(wave.plan=='suppress' and came_in(wave,8),'a wave that leaves from behind the hole for a turret is not inside')
+
+  -- What walks back out of the hole is outside.
+  known()
+  g,wave=comes()
+  for x=200,60,-2 do
+    move(g,x,0)
+    poll()
+  end
+  wave.staging={x=60,y=0}
+  complete(g,tick)
+  leaves(wave)
+  for _=1,4 do poll() end
+  assert(wave.phase=='dispatched' and not wave.inside and wave.track,'a wave that walked back out of the hole is inside')
+  f.bury(turret)
+  for _,w in ipairs(wall) do f.bury(w) end
+end
+print('PASS a wave that holds behind a hole is inside once it leaves')
+
 -- A trap ends when a wave comes back alive that destroyed something behind it, or when
 -- a unit saw the turrets gone that covered it; never with time.
 do
