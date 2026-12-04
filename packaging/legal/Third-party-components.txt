@@ -12,14 +12,6 @@ https://github.com/dotnet/core/blob/main/license-information-windows.md
 
 Downloaded or imported separately when the host is set up
 
-Laya 421M, Q8_0. Convai Innovations published the original decision model
-using the ModernBERT-large backbone from Answer.AI, LightOn and contributors.
-ggml-org converted it to GGUF. The installer uses the published conversion.
-See Laya-Apache-2.0.txt.
-
-https://huggingface.co/convaiinnovations/laya/tree/fd4f9dbcf4fde222fd43174bdd4c3b08b789e4e1
-https://huggingface.co/ggml-org/Laya-GGUF/tree/f9a697b4e5a39d085bded9576a592e6850d139e7
-
 d1-2B, Q4_K_M. Liquid AI, Inc. publishes this decision model and its GGUF
 conversion under the LFM Open License v1.0. Commercial users should check the
 annual revenue threshold of USD 10 million in sections 1 and 5, including the
@@ -32,12 +24,16 @@ https://www.liquid.ai/lfm-license
 llama.cpp b12973, by the ggml authors. See llama.cpp-MIT.txt. The installer
 fetches the build for the selected backend. The release binaries also use
 other components. Keep the accompanying runtime license files. NVIDIA CUDA
-libraries and AMD ROCm components have their own distribution terms.
+libraries have their own distribution terms.
 
 https://github.com/ggml-org/llama.cpp/releases/tag/b12973
 https://docs.nvidia.com/cuda/archive/12.4.0/eula/index.html
 https://docs.nvidia.com/cuda/pdf/EULA.pdf
-https://rocm.docs.amd.com/en/docs-10.0.0/about/license.html
+
+The llama.cpp runtime uses Microsoft's Visual C++ runtime for x64, which is
+already on most computers. Microsoft supplies it and its terms directly.
+
+https://aka.ms/vs/17/release/vc_redist.x64.exe
 
 Factorio and optional game mods come from their respective publishers. A
 separately configured Mother Brain endpoint is covered by its provider's

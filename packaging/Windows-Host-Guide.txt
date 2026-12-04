@@ -23,31 +23,29 @@ Hosting or playing alone
    https://dotnet.microsoft.com/en-us/download/dotnet/10.0 and run Start.cmd
    again. Read the project notice and choose "I understand and want to continue"
    or "Exit setup". Setup remembers the exact text for this installation.
-3. In the default Dual mode, the launcher downloads Laya 421M Q8_0,
-   Liquid d1-2B Q4_K_M and the selected llama.cpp runtime. The two models
-   total 1.55 GB, plus the runtime for your hardware. Compact uses only
-   Laya (449 MB). Review the model and runtime terms in
-   the legal folder before installation. Setup checks every download against
-   its pinned SHA-256 and reuses verified files after an interruption.
+3. The launcher downloads the decision model Liquid d1-2B Q4_K_M (1.1 GB) and
+   the llama.cpp runtime for your hardware: 26 MB for the CPU, 39 MB for
+   Vulkan, 660 to 770 MB for NVIDIA cards. Review the model and runtime terms
+   in the legal folder before installation. Setup checks every download
+   against its pinned SHA-256 and reuses verified files after an interruption.
+   If setup asks for Microsoft's Visual C++ runtime, install the x64 package
+   from https://aka.ms/vs/17/release/vc_redist.x64.exe and run Start.cmd again.
 4. The launcher installs the included mod in %APPDATA%\Factorio\mods, selects
    its version and starts the model host and Factorio through Steam.
 5. Enable "AI Enemy Director for new maps" in the mod settings before starting
    a Nauvis map with enemies. Leave "Combat test without models" off for AI
-   play. Load the map and open AI Enemy Director. Look for "Decision models
-   ready". Dual lists Laya and d1. Compact lists Laya tactics and Laya
-   operations. Mother Brain can stay off.
+   play. Load the map and open AI Enemy Director. Look for "Decision model
+   ready". Mother Brain can stay off.
 
-Compact mode for a smaller installation
+Graphics memory
 
-From the extracted folder, run .\Install-and-Play.ps1 -Action Install -ModelMode compact.
-You can also select Compact mode in the setup window. This installs the original
-Laya 421M Q8_0 model (449,397,728 bytes) plus the selected llama.cpp runtime.
-A single Laya worker handles operations and tactics.
-During mixed requests it services up to three queued tactical calls before the
-next waiting operation. The game panel shows Laya for both roles. Updating an
-older Compact installation switches it from Liquid to Laya. The model cache is
-reused across switches, repairs and updates. To restore separate Laya and Liquid workers,
-run the same command with -ModelMode dual. Both modes support Mother Brain.
+d1 needs about 1.5 GB of graphics memory beside the game. With a card of
+4,000 MiB or more, leave the choice of the runtime to setup. With a smaller
+card or none you have two choices. Play with the mod alone: install only the
+game mod ZIP, and the enemy follows its built-in rules. Or run d1 on the CPU:
+  .\Install-and-Play.ps1 -Action Install -Backend cpu
+An answer then takes seconds instead of a fraction of one, so the enemy uses
+fewer of them.
 
 Joining another player's game
 
@@ -57,16 +55,25 @@ https://github.com/Peckerhacker10203/ai-enemy-director-WIP-/releases
 and copy it unchanged to your mods folder. Enable the mod in Factorio. Windows
 normally uses %APPDATA%\Factorio\mods and Linux uses ~/.factorio/mods.
 Match the host's Factorio patch, active mods and startup settings. The host
-runs the models for every player.
+runs the model for every player.
 
 Updating an existing host
 
 Back up the save and close Factorio. Extract the new host ZIP into a fresh
-folder and open Start.cmd there. Setup reuses verified models and runtime
+folder and open Start.cmd there. Setup reuses the verified model and runtime
 files in your existing installation. Both game series use the same model
 cache when you use the same HostDirectory. If you previously chose a custom
 installation or mod folder, supply the same -HostDirectory or -ModDirectory
 to Install-and-Play.ps1. Give guests the game ZIP from the same release.
+
+An installation with Laya, in Dual or Compact mode, becomes one with d1 alone.
+Setup keeps the d1 file it already has. There is no model mode any more, and
+setup ignores an old -ModelMode option.
+
+Setup keeps the previous installation for "Restore previous package". Once the
+new one has answered in a game, the next start removes the installations
+before the previous one and the downloads that no kept installation uses. It
+removes only files that setup itself wrote.
 
 Updating the installed game mod
 
@@ -125,9 +132,8 @@ Hardware and local connections
 
 Setup automatically tries CUDA on a compatible NVIDIA driver, Vulkan on
 supported graphics hardware, and CPU as a fallback. -Backend cpu selects CPU
-explicitly. Compatible AMD systems can select -Backend rocm-10.0. The advanced
-window can check for matching optional graphics drivers and open Windows Update,
-where you choose whether to install an update.
+explicitly. The advanced window can check for matching optional graphics
+drivers and open Windows Update, where you choose whether to install an update.
 
 The host and its logs normally live in %LOCALAPPDATA%\FactorioEnemyDirector.
 The launcher supplies --enable-lua-udp 61345. On Factorio 2.1.25 the host
