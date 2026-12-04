@@ -745,6 +745,7 @@ do
   for _,other in pairs(waves.state().records) do if other.half_of==h.id then second=other end end
   assert(second and second.phase=='breach' and second.breach and second.breach.point.x==10 and second.breach.done[n1.unit_number]
     and second.breach.done~=h.breach.done,'the split half did not share the breach')
+  assert(second.breach_sector==require('field.contact_map').sector{x=10,y=0} and second.breach_sector==h.breach_sector,'the losses of the split half count elsewhere')
   assert(second.group.command.type==defines.command.stop and second.steps[2].type=='attack_area')
   for key,value in pairs(h.breach) do
     assert(type(value)=='table' or second.breach[key]==value,'the split half lost the breach field '..key)

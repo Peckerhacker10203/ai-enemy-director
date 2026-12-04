@@ -765,8 +765,7 @@ local function cut_off(wave)
   if not (step and goal) then return false end
   if wave.phase=='staging' then return wave.steps[wave.step+1]==nil end
   local strike=step.commands and step.commands[#step.commands] or step
-  return wave.phase=='dispatched' and strike.type=='attack_area'
-    and strike.destination.x==goal.x and strike.destination.y==goal.y
+  return strike.type=='attack_area' and strike.destination.x==goal.x and strike.destination.y==goal.y
 end
 
 -- The wave's order failed for good. A trail march ends with it (ruling N-1), as

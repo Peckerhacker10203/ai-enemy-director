@@ -201,8 +201,8 @@ local function judge(wave,own,unit,cards,defenses,tick)
 end
 
 -- A turret of the book that should stand in the unit's sight and that the scan
--- does not show is gone (ruling T37-4), with the tick of the first look, until it is
--- seen again. The wave's own sightings carry their mark themselves.
+-- does not show is gone (ruling T37-4), with the tick of the first look, until it
+-- is seen again. The wave's own sightings carry their mark themselves.
 local function note_gone(own,book,unit,defenses,known,tick)
   local gone=own.gone or {}
   for _,d in ipairs(book and book.defenses or {}) do
@@ -295,8 +295,8 @@ local function pending(own,book)
   for sector in pairs(own.water or {}) do
     if not (book.water and book.water[sector]) then return true end
   end
-  return own.sightings_changed or own.gone or own.missing or own.unreachable or own.lures or lure(own) or #own.cards>0 or next(own.deaths)~=nil or #own.breaches>0
-    or next(own.repair)~=nil or #fired(own)>0
+  return own.sightings_changed or own.gone or own.missing or own.unreachable or own.lures or lure(own) or #own.cards>0
+    or next(own.deaths)~=nil or #own.breaches>0 or next(own.repair)~=nil or #fired(own)>0
 end
 
 -- The sectors one holder could not reach join another's.

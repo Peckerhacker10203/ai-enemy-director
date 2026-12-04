@@ -945,6 +945,14 @@ do
     waves=0,assigned={}}
   waves.field(3870,rules)
   assert(wave.phase=='breach' and wave.breach.entry==2,'a wave whose set is down was not called')
+  -- So is one that gave up on a turret and went on to its objective.
+  g,wave,helper=suppressing()
+  while wave.steps[wave.step].type~='attack_area' do wave.step=wave.step+1 end
+  waves.advance(wave,3790)
+  breach.state().queue[1]={id=3,position={x=170,y=20},tick=3790,type='wall',wave=helper.id,base=base.id,turrets={},near={},
+    waves=0,assigned={}}
+  waves.field(3800,rules)
+  assert(wave.phase=='breach' and wave.breach.entry==3,'a wave past its turrets was not called')
   -- The last turret of the set falls: the wave is no more in focus fire, also while
   -- its death is reported.
   g,wave=suppressing()
@@ -962,13 +970,18 @@ do
   -- T37-1b: after the push the wave razes what its plan meant to raze, in the same
   -- order, without the building it saw missing, then it goes home.
   base.book.cards[8].position,base.book.cards[8].purpose_rank={x=200,y=-60},4
-  notes.of(wave).missing={[51]=3930}
-  -- A turret seen on the way back changes none of it.
-  sightings[wave.id]={turret(40,'light-turret',196,-14,240)}
+  local observe=notes.observe
+  notes.observe=function(...)
+    notes.of(wave).missing={[51]=4000}
+    return observe(...)
+  end
   local razed={}
   for tick=4000,4300,100 do
     arrive(g,tick)
     if wave.phase~='breach' then break end
+    -- A turret seen on the way changes none of it.
+    if tick==4000 then sightings[wave.id]={turret(40,'light-turret',196,-14,240)} end
+    notes.observe=observe
     waves.poll(tick+15,{})
     local c=g.command
     assert(c.type==defines.command.attack_area and c.radius==16 and c.distraction==defines.distraction.by_enemy)
@@ -987,16 +1000,16 @@ print('PASS a wave in focus fire keeps its plan at a breach, and razes after a p
 do
   local far,reachable=card(50,200,0,5),card(60,0,300,3)
   local island=contacts.sector(far.position)
-  -- The group's walks east of x 150 fail (east of the line), every other arrives.
+  -- The group's walks to a place that is lost fail, every other arrives.
   -- Returns the tick it was unlinked at home, and the failures on its way. untold:
   -- its base learns of it only there.
-  local function play(g,wave,tick,line,untold)
+  local function play(g,wave,tick,out,untold)
     local fails=0
     for _=1,60 do
       if not g.valid then break end
       local c=g.command
       local to=c.type==defines.command.compound and c.commands[#c.commands].destination or c.destination
-      local lost=to and to.x>line
+      local lost=to and out(to)
       if lost then fails=fails+1 elseif to then move(g,to) end
       tick=tick+(c.ticks_to_wait or 60)
       game.tick,g.command=tick,nil
@@ -1008,15 +1021,21 @@ do
     assert(not g.valid,'the wave did not come home')
     return tick,fails
   end
-  -- line: the walk to the staging point (about x 184) fails, or only the strike.
-  for _,line in ipairs{150,190} do
+  local function beyond(x) return function(to) return to.x>x end end
+  -- The walk to the staging point fails, which lies at the target, or the strike
+  -- alone: a turret beside each card, so many tiles off, moves the staging point
+  -- away. The wave kills the nearer one first, and strikes past the other at once.
+  for off,plan in pairs{[0]='none',[25]='suppress',[27]='direct'} do
+    local guarded=off>0
     reset()
-    book({far,reachable},{})
+    book({far,reachable},guarded and {turret(41,'gun-turret',200,off),turret(42,'gun-turret',off,300)} or nil)
     base.book.unreachable=nil
     local g=vanilla(5,0,10)
     local wave=gathered(g,0)
-    assert(wave.target.card==far,'the island is not the best target')
+    local line=beyond(190)
+    assert(wave.target.card==far and line(wave.staging)~=guarded,'the island is not the best target, or the wave stages at '..wave.staging.x)
     local tick,fails=play(g,wave,0,line,true)
+    assert(wave.plan==(guarded and plan or nil),'the wave went by '..tostring(wave.plan))
     assert(fails==3 and base.book.unreachable[island],'the base does not know the sector its wave could not walk to')
     local learned=base.book.unreachable[island].seen
     assert(learned<tick)
@@ -1047,6 +1066,23 @@ do
     local ids=by_id((order.options(s,other,learned+200)))
     assert(ids['plan:'..other.id..':direct'].band=='low' and not ids['plan:'..other.id..':peripheral'],
       'the peripheral strike goes at the island')
+  end
+  -- A leg on the way to the staging point, or a place razed after the target, says
+  -- nothing about the target's sector.
+  for _,part in ipairs{'leg','raze'} do
+    reset()
+    book({far,card(51,230,0,1)},{})
+    base.book.unreachable=nil
+    local g=vanilla(5,0,10)
+    for _,u in ipairs(g.members) do u.prototype.speed=.02 end
+    local wave=gathered(g,0)
+    local first=wave.steps[1].destination
+    assert(wave.target.card==far and #wave.steps>1,'the walk to the staging point has no legs')
+    local _,fails=play(g,wave,0,function(to)
+      if part=='leg' then return to.x==first.x end
+      return to.x==230
+    end)
+    assert(fails==3 and not base.book.unreachable,part..': a walk elsewhere put the sector out of reach')
   end
   -- The notes of a merged wave go along; the newest 32 sectors are kept.
   local a,b={base=base.id,group={position={x=0,y=0}}},{base=base.id,group={position={x=0,y=0}}}

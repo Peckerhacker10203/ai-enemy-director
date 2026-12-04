@@ -57,8 +57,7 @@ end
 -- base's first candidate; the march's end when the trail ends; else {position=}
 -- of the next leg. A card that may be a decoy (contacts.lured) comes after
 -- the base's first candidate, unless that one may be a decoy or out of reach. A
--- wave its
--- poll visit scanned in this tick is not scanned again.
+-- wave its poll visit scanned in this tick is not scanned again.
 function wave_trail.step(s,wave,tick)
   local march=wave.march
   local own=notes.of(wave)

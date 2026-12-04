@@ -198,6 +198,10 @@ do
   assert(notes.deliver(s,wave,130) and filed(130)==A..'=5')
   fall(wave,list,7,140)
   assert(wave.phase=='dead' and filed(160)==A..'=7','the losses delivered before counted again')
+  -- With every death delivered no loss is left to file.
+  wave,g,list=sent('dispatched',a,12)
+  notes.file_loss(s,wave,160)
+  assert(not next(base.book.deaths),'a loss of no slots takes a row of the death memory')
   for _,phase in ipairs{'staging','holding'} do
     wave,g,list=sent(phase,a,12)
     fall(wave,list,12,200)
@@ -244,7 +248,7 @@ do
   assert(wave.notes.defenses[1].destroyed==20,'the missing turret was not marked')
   assert(not filed().destroyed,'the base learned the loss before delivery')
   notes.deliver(s,wave,21)
-  assert(filed().destroyed==20,'the delivery did not mark the destroyed turret')
+  assert(filed().destroyed==20 and not filed().unconfirmed,'the delivery did not mark the destroyed turret, or marked it as mined too')
   turret.valid=true
   notes.observe(s,wave,30)
   assert(not wave.notes.defenses[1].destroyed)
@@ -445,6 +449,8 @@ do
   end
   assert(not notes.deliver(s,wave,821),'the loss was delivered twice')
   move(g,700)
+  notes.observe(s,wave,822)
+  assert(not wave.notes.gone,'a spot its base knows to be empty is news')
   mined.valid=true
   notes.observe(s,wave,830)
   move(g,100)
@@ -457,13 +463,13 @@ do
   assert(not wave.notes.gone,'a turret seen again is still gone')
   -- A merge keeps the empty spots of both, but not where one saw the turret since.
   local other=wave_at(31,700)
-  wave.notes.gone,other.notes={[1]=90,[2]=95},nil
+  wave.notes.gone,other.notes={[1]=90,[2]=95,[5]=70},nil
   wave.notes.defenses={{id=3,seen=85,position={x=0,y=0}}}
-  notes.of(other).gone={[1]=80,[3]=85,[4]=60}
+  notes.of(other).gone={[1]=80,[3]=85,[4]=60,[5]=88}
   notes.of(other).defenses={{id=2,seen=99,position={x=0,y=0}},{id=4,seen=50,position={x=0,y=0}}}
   notes.absorb(s,wave,other)
   local gone=wave.notes.gone
-  assert(gone[1]==90 and not gone[2] and gone[3]==85 and gone[4]==60,'the merged notes hold the wrong empty spots')
+  assert(gone[1]==90 and not gone[2] and gone[3]==85 and gone[4]==60 and gone[5]==88,'the merged notes hold the wrong empty spots')
   observer=nil
   base.book.defenses={}
   for _,e in ipairs{mined,standing} do e.valid=false end

@@ -35,11 +35,12 @@
 --    pollution trail (wave_trail).
 --
 -- A target is {kind="breach"|"sector"|"trail", card=, sector=, goal=,
--- score=, seen_turrets=, deaths=, last="lured"|"unreachable"|nil}; a breach target holds its queue entry's
--- id in entry=, and a trail target before any sighting only its kind. At the
--- end of a march it may be a turret's place: sector and goal without a card. A
--- sector target is a card taken from the book, an outpost's included, so
--- the sector retarget (R90, cycle.retarget) keeps or turns both alike.
+-- score=, seen_turrets=, deaths=, last="lured"|"unreachable"|nil}; a breach
+-- target holds its queue entry's id in entry=, and a trail target before any
+-- sighting only its kind. At the end of a march it may be a turret's place:
+-- sector and goal without a card. A sector target is a card taken from the
+-- book, an outpost's included, so the sector retarget (R90, cycle.retarget)
+-- keeps or turns both alike.
 -- Arguments named base are base ids.
 local bases=require('field.bases')
 local trail=require('field.trail')

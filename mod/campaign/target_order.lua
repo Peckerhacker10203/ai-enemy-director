@@ -3,9 +3,9 @@
 -- turrets it must kill and whether killing them first pays, and builds its
 -- plan options. Seen turrets are the base book's defense sightings that
 -- count as standing (targets.seen), less those the wave's own notes saw
--- destroyed or gone, plus those its notes alone hold standing (order.seen); a sighting
--- covers a point inside its reach, which holds the quality's range. Every
--- estimate is plain arithmetic over ordered lists, so every peer computes
+-- destroyed or gone, plus those its notes alone hold standing (order.seen); a
+-- sighting covers a point inside its reach, which holds the quality's range.
+-- Every estimate is plain arithmetic over ordered lists, so every peer computes
 -- the same numbers. The module gives no command: the plan steps come from
 -- the bound steps service (wave_orders).
 --
@@ -37,11 +37,10 @@
 --   over the wave's DPS less the repair rate for the turret's class, in ticks
 --   rounded up: the higher of the base's (book.repair) and the wave's own,
 --   filed in its notes and not delivered yet, 0 when never observed or not for
---   36,000 ticks. A turret
---   whose repair reaches the DPS is unkillable: it has no time to kill, and
---   the estimate says killable=false and holds no time under fire, damage
---   taken or cost, so no infinite number ever reaches storage. Focus order
---   (the suppression set as it is attacked): shortest time to kill, higher
+--   36,000 ticks. A turret whose repair reaches the DPS is unkillable: it has
+--   no time to kill, and the estimate says killable=false and holds no time
+--   under fire, damage taken or cost, so no infinite number ever reaches
+--   storage. Focus order (the suppression set as it is attacked): shortest time to kill, higher
 --   protection value, lower unit number; unkillable turrets last. A wave
 --   with a member that cannot move (speed 0) never walks a corridor that
 --   enters seen reach: its estimate is killable=false as well; a walk
@@ -49,11 +48,12 @@
 -- * Time under fire: the corridor path's length inside seen reach at the
 --   wave's group pace, plus the time to kill of the set.
 -- * Damage taken: each seen turret fires at its class's observed rate
---   (book.fire, damage per second before its victims' resistances, while
---   the base has one of the last 36,000 ticks), else at the prior from its prototype's attack with
---   the first ammunition of its category by name. It fires while the walk
---   is inside its own reach, and on, while it covers the corridor, until it
---   dies in focus order (a turret outside the set until the set is dead).
+--   (book.fire, damage per second before its victims' resistances, while the
+--   base has one of the last 36,000 ticks), else at the prior from its
+--   prototype's attack with the first ammunition of its category by name. It
+--   fires while the walk is inside its own reach, and on, while it covers the
+--   corridor, until it dies in focus order (a turret outside the set until the
+--   set is dead).
 -- * Priors. A turret that carries its own ammunition (the laser's beam,
 --   the flamethrower's stream, the Tesla's chain) takes its prior from the
 --   fed-turret-priors mod-data, which the data stage builds from data.raw

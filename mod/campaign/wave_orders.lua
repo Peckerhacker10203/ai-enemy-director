@@ -156,9 +156,9 @@ end
 
 -- Razing (5.2.14 point 5): the base's current cards within 64 tiles of the
 -- goal that the objective's attack_area (radius 16) does not reach, less those
--- the wave saw missing, by purpose rank, then distance to the goal, then the lower id; a card within
--- 16 tiles of one taken before is razed with it. At most 4 steps of
--- attack_area (radius 16, by_enemy).
+-- the wave saw missing, by purpose rank, then distance to the goal, then the
+-- lower id; a card within 16 tiles of one taken before is razed with it. At most
+-- 4 steps of attack_area (radius 16, by_enemy).
 function orders.raze(s,wave,goal,tick)
   local base=bases.get(s,wave.base)
   local missing=wave.notes and wave.notes.missing or {}

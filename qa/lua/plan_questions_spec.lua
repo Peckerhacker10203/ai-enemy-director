@@ -478,6 +478,12 @@ do
   decide(360)
   assert(wave.phase=='dispatched' and wave.plan=='peripheral' and count('asked','plan')==0 and count('defaulted','plan')==1,
     'a wave sent at the peripheral target was asked about another')
+  -- Also when the target it came for lies open by then.
+  _,wave=covered{operation='ready'}
+  reply('wave',wave,'wave:'..wave.id..':go:'..contacts.sector{x=0,y=300},310)
+  base.book.defenses={}
+  decide(360)
+  assert(wave.phase=='dispatched' and wave.target.card.id==70,'a wave sent at the peripheral target attacks another')
 end
 print('PASS the menu is about the target the wave came for')
 
