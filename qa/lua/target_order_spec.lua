@@ -316,16 +316,14 @@ do
   e=order.estimate(s,wave,corridor,{t},0)
   assert(near(e.win,.6),'the strongest members absorbed the damage first: '..e.win)
   for _,u in ipairs(wave.group.members) do u.health=100 end
-  -- Of two that last as long the lower unit number falls first, in whatever order they came.
-  local lower,higher=units(1)[1],units(1,'medium-biter')[1]
-  assert(lower.unit_number<higher.unit_number and lower.health==higher.health)
-  for _,list in ipairs{{lower,higher},{higher,lower}} do
-    book.fire={gun={rate=0,tick=0}}
-    wave=wave_of(list)
-    book.fire.gun.rate=150/(order.estimate(s,wave,corridor,{t},0).time_under_fire/60)
-    local win=order.estimate(s,wave,corridor,{t},0).win
-    assert(near(win,3/4),'the higher unit number falls first: '..win)
-  end
+  -- Of those that last as long the lower unit number falls first: here 1 and 3 of 5 slots.
+  local list=units(1)
+  list[2],list[3]=units(1,'medium-biter')[1],units(1)[1]
+  wave=wave_of(list)
+  book.fire={gun={rate=0,tick=0}}
+  book.fire.gun.rate=250/(order.estimate(s,wave,corridor,{t},0).time_under_fire/60)
+  local win=order.estimate(s,wave,corridor,{t},0).win
+  assert(near(win,1/5),'the higher unit number falls first: '..win)
 end
 print('PASS win bands at 0.6 and 0.3, the prior replaced by the observed rate')
 

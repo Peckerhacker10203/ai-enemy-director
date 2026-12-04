@@ -185,8 +185,12 @@ do
   complete(g,1200)
   local coming=gathered(group(5,0,8),1210)
   assert(wave.phase=='holding' and coming.staging.x==200 and way(coming)=='195,0:8')
+  -- What walks back there as a reserve keeps the way it was sent.
+  local back=gathered(group(5,0,8),1210)
+  back.phase,back.arrival,back.way='regrouping','reserve',{position={x=300,y=0},slots=8}
   book.defenses={gun(50,200,4)}
   waves.decide(1260,{difficulty='medium'})
+  assert(back.staging==coming.staging and way(back)=='300,0:8','the reserve was sent through '..tostring(way(back)))
   assert(coming.phase=='staging' and coming.staging.x<180 and not coming.way,'walking to '..coming.staging.x..' it is through '..tostring(way(coming)))
   -- A hole before which it stages is none it is led through.
   reset{card(200,0)}
