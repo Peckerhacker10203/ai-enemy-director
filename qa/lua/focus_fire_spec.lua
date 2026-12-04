@@ -879,3 +879,103 @@ do
     'the open breach is not one compound order through the weak point')
 end
 print('PASS an open corridor through a filed weak point is one compound order')
+
+-- T37-1: a wave with a focus step on a turret that stands keeps its plan when a
+-- turret of it or a wall on the way falls: it takes no move at that breach, is
+-- asked none, and is not called to another wave's breach. The breach is filed and
+-- still calls other waves. Once no turret of its set stands the wave takes its
+-- move as any witness, the push by default.
+do
+  local breach=require('field.breach')
+  local rules={difficulty='medium'}
+  -- A wave at the outpost, on its attack on turret 30, and one of the same base
+  -- without a plan that the call reaches.
+  local function suppressing()
+    reset()
+    outpost()
+    storage.fed_breaches=nil
+    local g=vanilla(5,0,20)
+    local wave=gathered(g,0)
+    arrive(g,300)
+    if wave.phase~='dispatched' then complete(g,3600) end
+    arrive(g,3700)
+    assert(wave.plan=='suppress' and wave.focus and wave.focus.id==30,'the wave is not in focus fire')
+    local hg=vanilla(150,40,4)
+    local helper=waves.register(hg,base.id,3700)
+    helper.phase,helper.sent,helper.dispatch_slots='dispatched',true,4
+    helper.steps,helper.step={{type='attack_area',destination={x=150,y=40},radius=16,distraction='by_enemy'}},1
+    waves.advance(helper,3700)
+    return g,wave,helper
+  end
+  -- The entity still stands while its death is reported, as in the engine.
+  local function fall(e,g,tick)
+    e.surface,e.force,e.prototype=f.map,f.player,e.prototype or {}
+    game.tick=tick
+    waves.entity_died{entity=e,cause=g.members[1],tick=tick}
+    e.valid=false
+  end
+  for _,kind in ipairs{'turret','wall'} do
+    local g,wave,helper=suppressing()
+    storage.fed_link.roles.tactic='ready'
+    fall(kind=='turret' and live[30] or f.entity('wall','stone-wall',180,0,f.player),g,3800)
+    storage.fed_link.roles.tactic='off'
+    assert(not breach.state().queue[1].question,kind..': a witness in focus fire was asked its move')
+    assert(#notes.of(wave).breaches==1 and #breach.state().queue==1,kind..': the breach was not filed')
+    local next_turret=30
+    if kind=='turret' then
+      complete(g,3801)
+      next_turret=20
+    end
+    local before,steps=#g.log,ahead(wave)
+    waves.field(3840,rules)
+    assert(wave.phase=='dispatched' and not wave.breach and #g.log==before and ahead(wave)==steps
+      and g.command.type==defines.command.attack and g.command.target==live[next_turret] and wave.focus.id==next_turret,
+      'a wave in focus fire left its plan as a '..kind..' fell: '..ahead(wave))
+    assert(helper.phase=='breach' and helper.breach.entry==breach.state().queue[1].id,kind..': the breach called no other wave')
+  end
+  -- A breach of another wave does not call it either, until its set is down.
+  local g,wave,helper=suppressing()
+  breach.state().queue[1]={id=1,position={x=170,y=20},tick=3790,type='wall',wave=helper.id,base=base.id,turrets={},near={},
+    waves=0,assigned={}}
+  waves.field(3800,rules)
+  assert(wave.phase=='dispatched' and not wave.breach and helper.phase=='breach','a wave in focus fire was called away')
+  for _,id in ipairs{30,20,10} do live[id].valid=false end
+  breach.state().queue[1]={id=2,position={x=170,y=20},tick=3860,type='wall',wave=helper.id,base=base.id,turrets={},near={},
+    waves=0,assigned={}}
+  waves.field(3870,rules)
+  assert(wave.phase=='breach' and wave.breach.entry==2,'a wave whose set is down was not called')
+  -- The last turret of the set falls: the wave is no more in focus fire, also while
+  -- its death is reported.
+  g,wave=suppressing()
+  live[30].valid,live[20].valid=false,false
+  complete(g,3750)
+  assert(wave.focus.id==10)
+  storage.fed_link.roles.tactic='ready'
+  fall(live[10],g,3800)
+  assert(breach.state().queue[1].question=='open','the witness was not asked its move as its last turret fell')
+  storage.fed_link.roles.tactic='off'
+  complete(g,3801)
+  waves.field(3930,rules)
+  assert(wave.phase=='breach' and wave.breach.pushed and g.command.type==defines.command.attack_area
+    and g.command.destination.x==200,'the witness of the last turret did not push')
+  -- T37-1b: after the push the wave razes what its plan meant to raze, in the same
+  -- order, without the building it saw missing, then it goes home.
+  base.book.cards[8].position,base.book.cards[8].purpose_rank={x=200,y=-60},4
+  notes.of(wave).missing={[51]=3930}
+  -- A turret seen on the way back changes none of it.
+  sightings[wave.id]={turret(40,'light-turret',196,-14,240)}
+  local razed={}
+  for tick=4000,4300,100 do
+    arrive(g,tick)
+    if wave.phase~='breach' then break end
+    waves.poll(tick+15,{})
+    local c=g.command
+    assert(c.type==defines.command.attack_area and c.radius==16 and c.distraction==defines.distraction.by_enemy)
+    razed[#razed+1]=c.destination.x..','..c.destination.y
+  end
+  assert(table.concat(razed,';')=='230,0;200,40;200,-60;180,-50','after its push the wave razed '..table.concat(razed,';'))
+  assert(wave.phase=='breach')
+  arrive(g,4400)
+  assert(wave.phase=='home','the wave did not go home after the razing')
+end
+print('PASS a wave in focus fire keeps its plan at a breach, and razes after a push')

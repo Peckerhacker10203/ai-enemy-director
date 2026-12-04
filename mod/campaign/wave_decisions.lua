@@ -584,7 +584,7 @@ end
 -- one and has at least the given slots, the base's B.
 function decisions.breach_opened(entry,tick,least)
   local wave=storage.fed_waves.records[entry.wave]
-  if not breach.callable(wave,tick) or wave.slots<least then return end
+  if not breach.callable(wave,entry,tick) or wave.slots<least then return end
   local options={}
   for i,id in ipairs(breach.moves(wave,entry)) do options[i]={id=id,label=breach.label(wave,entry,id)} end
   if decisions.ask('breach',wave.id,options,'breach:'..breach.default(wave,entry),WINDOW.tactic,tick) then
@@ -600,7 +600,7 @@ function decisions.breach_move(wave,entry,tick)
     session.tally('breach','defaulted')
     return
   end
-  if not (wave and breach.callable(wave,tick)) then
+  if not (wave and breach.callable(wave,entry,tick)) then
     decisions.close('breach',entry.wave)
     return
   end

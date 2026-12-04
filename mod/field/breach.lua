@@ -18,7 +18,9 @@
 --   a staging point or out at a target, at most 4 per entry, nearest first,
 --   each wave at most once per 1,800 ticks. A Director clutch on its way
 --   to its base's wave and regrouped reserves are not called; the clutch goes
---   with its wave when that one is (waves). A called wave learns
+--   with its wave when that one is (waves). A wave in focus fire (5.2.14) is
+--   not called either: it has a step ahead that attacks a turret still
+--   standing. A called wave learns
 --   only the breach point and the seen turrets the witness held within 24
 --   tiles of it.
 -- * Widen and push. One called wave per neighbouring seen turret attacks
@@ -37,7 +39,8 @@
 --   behind it, else 32 tiles inward along its approach. The approach runs
 --   from where the wave came from (a called wave: where the call found it;
 --   the witness: its staging point, else where it gathered) through the
---   breach. A wave attacks each turret once, so its widening ends.
+--   breach. A wave attacks each turret once, so its widening ends. After the
+--   push it razes the targets around it (ruling T37-1b, wave_orders).
 -- * The witness takes its move, one of breach:widen-left,
 --   breach:widen-right, breach:push or breach:hold (a hold renews its finite
 --   stops while the breach is younger than 3,600 ticks). The field model is
@@ -45,7 +48,9 @@
 --   not wait for the reply, and the witness takes its move once it is
 --   decided. A witness not dispatched yet is not offered to hold: it holds
 --   at its staging point by its own hold deadline, and a breach order would
---   dispatch it. An unknown move, and a side with no standing turret left
+--   dispatch it. A witness in focus fire takes no move: the fall of a turret
+--   of its set, or of a wall on the way to it, is part of its plan (ruling
+--   T37-1). An unknown move, and a side with no standing turret left
 --   that no other wave took, take the default. Default: push with at least
 --   half its dispatch slots, else widen toward the side with fewer seen
 --   turrets, among the sides that have any (ties to the left); with no seen
@@ -60,19 +65,21 @@
 -- * The call radius comes from the wave rules' difficulty, for the call
 --   and for the default order alike.
 --
--- Shapes: entry = {id, position, tick, type, wave=witness id, base,
+-- Shapes: entry = {id, position, tick, type, dead=unit number of what fell,
+-- wave=witness id, base,
 -- turrets={sighting}, near={[turret id]=true}, waves=n sent,
 -- assigned={[turret id]=true}, called=tick, question="open"|"decided" when
 -- the witness was asked}; a filed breach is {position,
 -- tick, type, near}; wave.breach = {entry=id, point, from, tick,
--- done={[turret id]=true}, pushed, holding}; an order is
--- {kind="widen"|"wait"|"push"|"hold", position}.
+-- done={[turret id]=true}, pushed, razed, holding}; an order is
+-- {kind="widen"|"wait"|"push"|"raze"|"hold", position}.
 local notes=require('campaign.wave_notes')
 local exposure=require('field.walk_exposure')
 local units=require('campaign.brood_units')
 local roster=require('campaign.wave_roster')
 local contacts=require('field.contact_map')
 local intel=require('field.intelligence')
+local seen_turret=require('field.seen_turret')
 local bases=require('field.bases')
 local ordered=require('field.ordered')
 local breach={queue_limit=16,process_ticks=60,base_cooldown=600,wave_cooldown=1800,waves_per_entry=4,
@@ -204,7 +211,7 @@ function breach.record(event)
   end
   local st=breach.state()
   prune(st,tick)
-  local entry={position=p,tick=tick,type=e.type,wave=wave.id,base=wave.base,turrets=seen_near(wave,p),near=near,
+  local entry={position=p,tick=tick,type=e.type,dead=e.unit_number,wave=wave.id,base=wave.base,turrets=seen_near(wave,p),near=near,
     waves=0,assigned={}}
   local last
   if wave.base then last=st.called[wave.base] else last=wave.called end
@@ -351,7 +358,8 @@ end
 function breach.copy(b)
   local done={}
   for id in pairs(b.done) do done[id]=true end
-  return {entry=b.entry,point=point(b.point),from=point(b.from),tick=b.tick,done=done,pushed=b.pushed,holding=b.holding}
+  return {entry=b.entry,point=point(b.point),from=point(b.from),tick=b.tick,done=done,pushed=b.pushed,
+    razed=b.razed,holding=b.holding}
 end
 
 local function begin(wave,entry,from,tick)
@@ -474,11 +482,17 @@ end
 -- The wave's next order after its breach order ended, as its members see it
 -- now: a hold renewed while the breach is young, the first standing turret
 -- of its widen order it has not attacked, a hold while turrets it attacked
--- still stand and the breach is young, the push once none stands; nil after
--- the push or once the breach is old.
+-- still stand and the breach is young, the push once none stands, and after it
+-- the razing around the place it pushed at; nil after that or once the breach
+-- is old.
 function breach.next(s,wave,tick)
   local b=wave.breach
-  if b.pushed then return end
+  if b.pushed then
+    if b.razed then return end
+    b.razed=true
+    if notes.of(wave).scanned~=tick then notes.observe(s,wave,tick) end
+    return {kind='raze',position=wave.steps[#wave.steps].destination}
+  end
   local young=tick-b.tick<OPEN
   if b.holding then
     if young then return HOLD end
@@ -497,11 +511,25 @@ function breach.next(s,wave,tick)
   return push(wave)
 end
 
--- The wave can take a breach order now: on its way to or at its staging
--- point or out at a target, and not redirected within 1,800 ticks.
-function breach.callable(wave,tick)
+-- The wave is in focus fire: out at its target with a step ahead that attacks
+-- a turret still standing. What falls just now (dead) stands until its death is
+-- reported.
+local function suppresses(wave,dead)
+  if wave.phase~='dispatched' then return false end
+  for i=wave.step,#wave.steps do
+    local step=wave.steps[i]
+    if step.type=='attack' and step.target_id~=dead and seen_turret.find(step.target_id,step) then return true end
+  end
+  return false
+end
+
+-- The wave can take an order of the breach entry now: on its way to or at its
+-- staging point or out at a target, not in focus fire, and not redirected
+-- within 1,800 ticks.
+function breach.callable(wave,entry,tick)
   return wave.group.valid and CALLED[wave.phase] and not wave.release_due and not wave.clutch and not wave.reserve
     and next(wave.members)~=nil and not (wave.redirected and tick-wave.redirected<WAVE_COOLDOWN)
+    and not suppresses(wave,entry.dead)
 end
 
 -- The witnesses that were asked take their move once it is decided. Then
@@ -518,7 +546,7 @@ function breach.update(s,tick,rules,decide)
   local result={}
   local function witness_order(entry,move)
     local wave=records[entry.wave]
-    if wave and breach.callable(wave,tick) then result[#result+1]={wave=wave,order=breach.order(wave,entry,move,tick)} end
+    if wave and breach.callable(wave,entry,tick) then result[#result+1]={wave=wave,order=breach.order(wave,entry,move,tick)} end
   end
   for _,entry in ipairs(st.queue) do
     if entry.question=='open' then
@@ -539,14 +567,14 @@ function breach.update(s,tick,rules,decide)
   st.processed,entry.called=tick,tick
   if not open(s,entry.base,entry,tick) then return result end
   local witness_wave=records[entry.wave]
-  if not entry.question and witness_wave and breach.callable(witness_wave,tick) then
+  if not entry.question and witness_wave and breach.callable(witness_wave,entry,tick) then
     witness_order(entry,(decide(witness_wave,entry,tick)))
   end
   local radius=notes.call_radius[rules.difficulty]
   local near={}
   for _,id in ipairs(ordered.keys(records)) do
     local wave=records[id]
-    if wave~=witness_wave and breach.callable(wave,tick) and dist2(wave.group.position,entry.position)<=radius^2 then
+    if wave~=witness_wave and breach.callable(wave,entry,tick) and dist2(wave.group.position,entry.position)<=radius^2 then
       near[#near+1]={wave=wave,id=id,position=wave.group.position}
     end
   end

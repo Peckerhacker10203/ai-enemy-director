@@ -155,16 +155,17 @@ function orders.gone(step)
 end
 
 -- Razing (5.2.14 point 5): the base's current cards within 64 tiles of the
--- goal that the objective's attack_area (radius 16) does not reach, by
--- purpose rank, then distance to the goal, then the lower id; a card within
+-- goal that the objective's attack_area (radius 16) does not reach, less those
+-- the wave saw missing, by purpose rank, then distance to the goal, then the lower id; a card within
 -- 16 tiles of one taken before is razed with it. At most 4 steps of
 -- attack_area (radius 16, by_enemy).
-local function raze(s,wave,goal,tick)
+function orders.raze(s,wave,goal,tick)
   local base=bases.get(s,wave.base)
+  local missing=wave.notes and wave.notes.missing or {}
   local rows={}
   for _,card in ipairs(base and base.book.cards or {}) do
     local d=dist(card.position,goal)
-    if card.seen<=tick and tick-card.seen<=targets.card_ticks and d>ATTACK_RADIUS and d<=RAZE_NEAR then
+    if card.seen<=tick and tick-card.seen<=targets.card_ticks and d>ATTACK_RADIUS and d<=RAZE_NEAR and not missing[card.id] then
       rows[#rows+1]={card=card,d=d}
     end
   end
@@ -208,7 +209,7 @@ function orders.focus_steps(s,wave,corridor,tick)
   end
   local goal=corridor.path[#corridor.path]
   steps[#steps+1]={type='attack_area',destination={x=goal.x,y=goal.y},radius=ATTACK_RADIUS,distraction='by_enemy',plan=true}
-  for _,step in ipairs(raze(s,wave,goal,tick)) do steps[#steps+1]=step end
+  for _,step in ipairs(orders.raze(s,wave,goal,tick)) do steps[#steps+1]=step end
   return steps
 end
 
@@ -226,7 +227,7 @@ function orders.plan_steps(s,wave,option,tick)
   local goal=c.path[#c.path]
   if option.kind=='direct' or (#c.set==0 and option.kind~='peripheral') then
     local steps=orders.dispatch_steps(wave,c,{goal=goal})
-    for _,step in ipairs(raze(s,wave,goal,tick)) do steps[#steps+1]=step end
+    for _,step in ipairs(orders.raze(s,wave,goal,tick)) do steps[#steps+1]=step end
     return steps
   end
   local steps

@@ -257,7 +257,8 @@ end
 
 -- Gives the wave its current step; an attack on a turret that no longer
 -- stands is skipped. Once its steps are done a wave at a breach takes its
--- next breach order, and any other wave walks home.
+-- next breach order, the razing after its push as steps that follow it (no plan
+-- steps: a re-plan would lead back to its corridor), and any other wave walks home.
 function waves.advance(wave,tick)
   local step=wave.steps[wave.step]
   while step and orders.gone(step) do
@@ -266,10 +267,13 @@ function waves.advance(wave,tick)
   end
   if not step and wave.breach then
     local order=breach.next(storage.fed_combat,wave,tick)
-    if order then
-      wave.steps,wave.step=breach_steps(wave,order),1
-      step=wave.steps[1]
-    end
+    if order and order.kind=='raze' then
+      for _,more in ipairs(orders.raze(storage.fed_combat,wave,order.position,tick)) do
+        more.plan=nil
+        wave.steps[#wave.steps+1]=more
+      end
+    elseif order then wave.steps,wave.step=breach_steps(wave,order),1 end
+    step=wave.steps[wave.step]
   end
   if not step then return walk_home(wave,tick) end
   retry.forget(wave)
