@@ -181,6 +181,8 @@ function brood.release(u,tick)
   local record=s and s.stock[u.unit_number]
   local home=record and record.home
   if not (home and home.valid and home.surface==u.surface) or distance2(u.position,home.position)<=guard_area^2 then
+    -- It may have been on its way to a nest that fell (rehome).
+    if record then record.homing=nil end
     units.wait_at_nest(u)
     return
   end

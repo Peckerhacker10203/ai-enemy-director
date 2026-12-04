@@ -242,6 +242,21 @@ local function called(o)
   return clutch_waves()[1],wave
 end
 
+-- A second nest at the position, of the same base when that is near. Returns it and
+-- what takes it off the map again.
+local function another_nest(x,y)
+  local nest=f.entity('unit-spawner','biter-spawner',x,y,f.enemy)
+  local number=nest.unit_number
+  nest.prototype=home.prototype
+  s.nests[2]={id=number,nest=nest}
+  s.index[number]=2
+  bases.migrate(s)
+  return nest,function()
+    bases.remove(s,number)
+    s.nests[2],s.index[number]=nil,nil
+  end
+end
+
 -- The first adopted wave of a base asks the composition once and buys the
 -- second wave's clutch: min(bank, target - its size) slots within the brood
 -- room, here 12 - 5 = 7 small biters from a bank of 20. The wave itself goes
@@ -1079,12 +1094,8 @@ print('PASS a clutch takes only its own hatchlings')
 -- next wave takes all of it. A clutch in a fight goes with the wave after it.
 do
   reset()
-  local second=f.entity('unit-spawner','biter-spawner',20,0,f.enemy)
+  local second,remove=another_nest(20,0)
   local number=second.unit_number
-  second.prototype=home.prototype
-  s.nests[2]={id=second.unit_number,nest=second}
-  s.index[second.unit_number]=2
-  bases.migrate(s)
   local anchor=base.anchor
   base.anchor={x=20,y=0}
   gathered(vanilla(5,0,5),0)
@@ -1127,10 +1138,35 @@ do
   local wave=gathered(g,due+320)
   assert(wave.slots==10 and wave.mix=='flood','the wave took '..wave.slots-3 ..' hatchlings of a nest that fell')
   for _,record in ipairs(clutch) do assert(record.unit.commandable.parent_group==g) end
-  s.nests[2],s.index[number]=nil,nil
-  table.remove(base.members)
+  remove()
 end
 print('PASS a hatchling whose nest falls stays in its clutch')
+
+-- One whose nest falls while it walks there, with another nest of the base next to
+-- it, is at its nest at once.
+do
+  reset()
+  local second,remove=another_nest(20,0)
+  gathered(vanilla(5,0,5),0)
+  local tick=hatch()
+  local count=storage.fed_brood.local_count
+  local clutch=hatchlings()
+  for _,u in ipairs(clutch) do
+    local record=storage.fed_brood.stock[u.unit_number]
+    record.home,record.origin=second,second.unit_number
+    u.position,u.commandable.command={x=-5,y=-6},{type=defines.command.wander}
+  end
+  count[home.unit_number],count[second.unit_number]=nil,#clutch
+  minute(tick+60)
+  for _,u in ipairs(clutch) do assert(storage.fed_brood.stock[u.unit_number].homing,'a hatchling does not walk to its nest') end
+  f.bury(second)
+  minute(tick+120)
+  for _,u in ipairs(clutch) do assert(born.standby(u,u.commandable.command),'a hatchling does not wait at the nest beside it') end
+  local wave=gathered(vanilla(5,0,3),tick+130)
+  assert(wave.slots==10 and wave.mix=='flood','the wave took '..wave.slots-3 ..' hatchlings that stand at a nest')
+  remove()
+end
+print('PASS a hatchling beside a nest of its base has no way home left')
 
 -- T10 re-review (M6 rest): the survivor of an earlier clutch, of the same name,
 -- walks home after the purchase. Home before the clutch forms it goes with all its
