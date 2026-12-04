@@ -50,6 +50,7 @@ local function group_of(members,x,y)
   local g=f.group{unique_id=next_group,valid=true,is_unit_group=true,is_script_driven=false,force=f.enemy,surface=f.map,
     position={x=x,y=y},command={type=defines.command.attack_area},state=defines.group_state.moving,members=members,log={}}
   g.set_command=function(c) assert(g.valid,'a command for an invalid group') g.command=c g.log[#g.log+1]=c end
+  g.start_moving=function() end
   g.destroy=function()
     for _,u in ipairs(g.members) do u.commandable.parent_group,u.commandable.command=nil,nil end
     g.valid,g.members=false,{}
@@ -784,7 +785,10 @@ do
       minute(ready-30)
     else move(g,{x=o.x or 10,y=0}) end
     wave.release_due,wave.phase=o.release_due,o.phase or wave.phase
-    if o.gone then g.valid=false end
+    if o.gone then
+      for _,u in ipairs(g.members) do u.commandable.parent_group=nil end
+      g.valid=false
+    end
     -- 145 tiles to the staging point, at half the speed of a swarm biter.
     minute(ready)
     assert((clutch_waves()[1]~=nil)==(o.goes or false) and (row().clutch==nil)==(o.goes or false),
@@ -890,14 +894,14 @@ for _,case in ipairs{'turned, clutch first','turned, wave first','another'} do
 end
 print('PASS a clutch and a wave that stand side by side merge whatever their sectors')
 
--- A called clutch that died, or whose group the engine took apart, waits for its
--- check.
+-- A called clutch that died, or whose group the engine deleted, waits for its check,
+-- which forms the group of a living one anew: it goes on.
 for _,case in ipairs{'died','taken apart'} do
   reset()
   waves.dissolve(gathered(vanilla(5,0,5),0),'disabled')
   local clutch,wave=called()
   waves.dissolve(wave,'disabled')
-  local tick=game.tick
+  local tick,clutch_slots=game.tick,clutch.slots
   if case=='died' then
     for _,u in ipairs{table.unpack(clutch.group.members)} do
       u.valid=false
@@ -905,11 +909,15 @@ for _,case in ipairs{'died','taken apart'} do
       u.commandable.parent_group=nil
     end
     clutch.group.members={}
-  else clutch.group.valid=false end
+  else
+    for _,u in ipairs(clutch.group.members) do u.commandable.parent_group=nil end
+    clutch.group.valid=false
+  end
   minute(tick+60)
   assert(cycle.called(base.id)==clutch and clutch.phase=='staging',case..': the clutch got an order')
   waves.poll(tick+75,{})
-  if case=='died' then assert(waves.status().cycle.outcomes.destroyed==1 and not cycle.called(base.id),'the dead clutch was not reported') end
+  if case=='died' then assert(waves.status().cycle.outcomes.destroyed==1 and not cycle.called(base.id),'the dead clutch was not reported')
+  else assert(clutch.group.valid and clutch.slots==clutch_slots and cycle.called(base.id)==clutch,'the living clutch was given up') end
 end
 print('PASS a called clutch that is gone gets no order')
 

@@ -10,8 +10,11 @@
 --   ticks), the way home, or destroy(). The poll is only a safety net.
 -- * Death: the last tracked member dying or leaving marks the wave, and the
 --   next 15-tick check finds it dead outside the poll budget.
---   on_object_destroyed arrives 43-56 ticks later and only cleans up; for a
---   wave the engine took apart with members alive it marks the wave too.
+--   on_object_destroyed arrives 43-56 ticks later and only cleans up.
+-- * A lost group (ruling T37-14): the engine can delete the group of a living wave as
+--   it fails its order, and so can a script. The members no other group took form a new
+--   group under the same record in the tick the Director learns of it, and get the
+--   wave's order again. The second time within 600 ticks the wave walks home.
 -- * Focus fire (5.2.14 points 5 and 6): while an attack step on a seen
 --   turret runs, the wave's focus is that turret. Every 15-tick slot the
 --   poll checks each focused wave: a turret that no longer stands gives the
@@ -95,6 +98,8 @@ local STAGING_TARGETS,RESTAGES=3,2
 -- 300 ticks of attack. More than 200 ticks without a hit interrupt it: the
 -- slowest attack, an artillery spitter's, comes every 150.
 local REPAIR_TICKS,LULL_TICKS=300,200
+-- A wave that loses its group twice within 600 ticks goes on no more.
+local REFORM_TICKS=600
 -- Re-plan (5.2.14 point 6) at most once per 120 ticks.
 local REPLAN_TICKS=order.replan_ticks
 
@@ -151,8 +156,8 @@ local function remove(wave)
   end
 end
 
--- A wave whose group turned invalid while it still tracks members ends
--- like a wave at its end (done): the cycle records its outcome.
+-- A wave whose living members all stand in other groups ends like a wave at its end
+-- (done): the cycle records its outcome.
 local function vanish(wave,tick)
   cycle.on_outcome(storage.fed_combat,wave,'done',tick)
   remove(wave)
@@ -180,7 +185,7 @@ function waves.register(group,base,tick)
   if table_size(s.records)>=LIMIT then bound(s) end
   local members,slots={},0
   for _,unit in ipairs(group.members) do
-    members[unit.unit_number]=true
+    members[unit.unit_number]=unit
     slots=slots+waves.slots(unit)
   end
   local wave={id=group.unique_id,group=group,registration=script.register_on_object_destroyed(group),base=base,
@@ -230,10 +235,19 @@ end
 local function recount(wave)
   local present,slots={},0
   for _,unit in ipairs(roster.units(wave)) do
-    present[unit.unit_number]=true
+    present[unit.unit_number]=unit
     slots=slots+waves.slots(unit)
   end
   wave.members,wave.slots=present,slots
+end
+
+-- Units join the wave's group and are tracked by it.
+local function take(wave,list)
+  for _,unit in ipairs(list) do
+    wave.group.add_member(unit)
+    wave.members[unit.unit_number]=unit
+  end
+  recount(wave)
 end
 
 -- A wave that walks back does so as one group.
@@ -878,18 +892,25 @@ local function failed(wave,tick)
   recover(wave,tick)
 end
 
+local settle
+
 -- Factorio clears a group's command before it reports the completion. A group
 -- that already holds a command of the type the Director last gave it reports
 -- an order the Director replaced, and a unit's own completion may carry the
 -- same number as a wave: neither is the wave's. A command of another type was
 -- given by the engine, which replaced the wave's order: the wave gets its
 -- order back. Only the command's type is compared; its destination is never
--- read.
+-- read. A group that is gone with the event has its wave settled at once.
 function waves.on_command_completed(event)
   local wave=roster.wave(event.unit_number)
   if not wave then return false end
-  if wave.support and wave.support.id==event.unit_number then return chain.completed(wave,event) end
-  if not (wave.group.valid and wave.group.unique_id==event.unit_number) then return false end
+  local own=wave.support and wave.support.id==event.unit_number and wave.support.group or wave.group
+  if not own.valid then
+    settle(wave,event.tick)
+    return true
+  end
+  if own~=wave.group then return chain.completed(wave,event) end
+  if own.unique_id~=event.unit_number then return false end
   local current=wave.group.command
   if current and current.type==wave.issued then return false end
   wave.stale,wave.completed=0,event.tick
@@ -982,7 +1003,7 @@ function waves.unit_added(event)
   if not off_reason(map_rules.get()) and adoption.guard(event.unit,event.tick,waves.is_wave) then return end
   local wave=wave_of(event.group)
   if not wave or wave.members[event.unit.unit_number] then return end
-  wave.members[event.unit.unit_number]=true
+  wave.members[event.unit.unit_number]=event.unit
   wave.slots=wave.slots+waves.slots(event.unit)
 end
 
@@ -1047,16 +1068,47 @@ local function regroup(wave,tick)
   waves.advance(wave,tick)
 end
 
--- Settles the wave's members: an invalid group or no tracked member left ends
--- the record, under 1 slot the wave dissolves. A chain whose front is gone
+-- What lives of a wave whose group is gone, and stands in no other, forms its new
+-- group. True when there is one.
+local function reform(wave)
+  local units=not wave.group.valid and roster.free(wave) or {}
+  if #units==0 then return false end
+  local s=waves.state()
+  for id,key in pairs(s.groups) do
+    if key==wave.id and not (wave.support and wave.support.id==id) then s.groups[id]=nil end
+  end
+  wave.group=game.surfaces.nauvis.create_unit_group{position=units[1].position,force=units[1].force}
+  wave.registration=script.register_on_object_destroyed(wave.group)
+  s.groups[wave.group.unique_id],s.registrations[wave.registration]=wave.id,wave.id
+  take(wave,units)
+  return true
+end
+
+-- The new group of a wave gets its order: the one the wave has, or the second time
+-- within 600 ticks the way home. A group the engine has deleted twice on its way home
+-- is dissolved in place. True while the wave goes on.
+local function resume(wave,tick)
+  local group,again=wave.group,wave.reformed and tick-wave.reformed<REFORM_TICKS
+  wave.reformed=tick
+  if again and wave.phase=='home' then waves.dissolve(wave,'home_unreachable')
+  elseif again then waves.release(wave,'group_lost')
+  elseif wave.waiting then recover(wave,tick)
+  else waves.advance(wave,tick) end
+  if group.valid then group.start_moving() end
+  return not again
+end
+
+-- Settles the wave's members: a group that is gone is formed anew, no tracked member
+-- left ends the record, under 1 slot the wave dissolves. A chain whose front is gone
 -- counts as one wave (5.6): with more than half its dispatch slots the
 -- support group takes over the current step, else the wave falls back. A
 -- front whose support group is gone waits no longer for it. True while the
 -- wave goes on with its order.
-local function settle(wave,tick)
+settle=function(wave,tick)
+  local formed=reform(wave)
   local whole=wave.support and chain.settle(waves.state(),wave)
   if not wave.group.valid then
-    if next(wave.members)==nil then waves.dead(wave,tick) else vanish(wave,tick) end
+    if roster.living(wave) then vanish(wave,tick) else waves.dead(wave,tick) end
     return false
   end
   recount(wave)
@@ -1075,6 +1127,7 @@ local function settle(wave,tick)
     return false
   end
   local skipped=not wave.support and chain.skip_head(wave)
+  if formed then return resume(wave,tick) end
   if whole then orders.take_over(wave) end
   if whole or skipped then waves.advance(wave,tick) end
   return true
@@ -1212,8 +1265,8 @@ local function watch(wave,tick)
   return followed
 end
 
--- Safety net, every 15-tick slot: every wave a member event marked has its
--- members settled (and regroups when due), then at most 4 records
+-- Safety net, every 15-tick slot: every wave a member event marked, or whose group
+-- is gone, has its members settled (and regroups when due), then at most 4 records
 -- round-robin by unique_id get the full check (with the scan and the
 -- delivery), then every wave that fights is noted (a fight reads otherwise
 -- for 2 ticks of every 30, which every visit of a wave may meet) and every
@@ -1223,6 +1276,9 @@ end
 function waves.poll(tick,rules)
   local s=waves.state()
   local visited,n={},0
+  for id,wave in pairs(s.records) do
+    if not (wave.group.valid and (not wave.support or wave.support.group.valid)) then s.marked[id]=true end
+  end
   for _,id in ipairs(ordered.keys(s.marked)) do
     s.marked[id]=nil
     local wave=s.records[id]
@@ -1317,15 +1373,6 @@ function waves.status()
   end
   for reason,n in pairs(s.released) do status.released[reason]=n end
   return status
-end
-
--- Units join the wave's group and are tracked by it.
-local function take(wave,list)
-  for _,unit in ipairs(list) do
-    wave.group.add_member(unit)
-    wave.members[unit.unit_number]=true
-  end
-  recount(wave)
 end
 
 -- Another wave of the base walks to a staging point within 16 tiles of

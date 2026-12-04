@@ -259,7 +259,7 @@ end
 local function transfer(wave,list,group)
   for _,unit in ipairs(list) do
     group.add_member(unit)
-    wave.members[unit.unit_number]=true
+    wave.members[unit.unit_number]=unit
   end
 end
 
@@ -367,17 +367,21 @@ function chain.completed(wave,event)
   return true
 end
 
--- The chain ends: the support group's units join the front again, or with
--- the reason dissolved go free, and the support group is unlinked.
+-- The chain ends: the support group's units join the front again, also when the
+-- engine deleted their group, or with the reason dissolved go free, and the
+-- support group is unlinked.
 function chain.finish(s,wave,reason)
   local support=wave.support
   if not support then return end
-  if reason~='dissolved' then transfer(wave,units_in(wave,support.group),wave.group) end
+  if reason~='dissolved' then
+    transfer(wave,support.group.valid and units_in(wave,support.group) or roster.free(wave),wave.group)
+  end
   wave.support,s.groups[support.id]=nil,nil
   if support.group.valid then support.group.destroy() end
 end
 
--- Each check of the wave: a support group without members ends the chain.
+-- Each check of the wave: a support group without members ends the chain, and what
+-- the engine left of it joins the front.
 -- When the front is gone, the support group becomes the wave's group under
 -- the same record, and the slots the wave was dispatched with are returned,
 -- or those it split with when it has none (called from its trail march): the
@@ -385,7 +389,7 @@ end
 function chain.settle(s,wave)
   local support,front=wave.support,wave.group
   if #units_in(wave,support.group)==0 then
-    return chain.finish(s,wave,'dissolved')
+    return chain.finish(s,wave,wave.group.valid and 'rejoin' or 'dissolved')
   end
   if #units_in(wave,front)>0 then return end
   wave.group,wave.support=support.group,nil

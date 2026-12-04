@@ -245,6 +245,7 @@ do
     assert(seen==expected,'slot '..slot..' touched '..seen)
   end
   rawset(groups[7],'valid',false)
+  for _,u in ipairs(groups[7].list) do u.valid=false end
   waves.poll(75,{})
   assert(not s.records[7] and table_size(s.records)==9,'a record with an invalid group stayed')
 end
@@ -404,46 +405,133 @@ do
 end
 print('PASS a walk home that came no nearer since its last leg ends')
 
--- Something else destroys the group of a living wave (a script of another
--- mod). 2.0 reports every member as removed from a group that is invalid by
--- then, 2.1 none (engine-calls, ends): the wave is at its end (done) on both,
--- without a loss record. Members that died before change nothing, and a wave
--- whose last member died is destroyed.
+-- The engine, or a script of another mod, deletes the group of a living wave (ruling
+-- T37-14). The engine reports the order as failed for a group that is invalid by then;
+-- a script that destroys it reports nothing of the order, and every member as removed
+-- from a group that is gone on 2.0, nothing on 2.1. The members form a new group under
+-- the same record, and go on with the order they had.
+local made
+surface.create_unit_group=function(q)
+  registered=registered+1
+  local g=group(10000+registered,{})
+  g.start_moving=function() assert(g.command,'a new group started without an order') g.started=(g.started or 0)+1 end
+  g.add_member=function(u)
+    assert(not u.commandable.parent_group,'a unit was taken out of another group')
+    u.commandable.parent_group=g
+    g.list[#g.list+1]=u
+    waves.unit_added{group=g,unit=u}
+  end
+  assert(q.force==enemy and q.position)
+  made[#made+1]=g
+  return g
+end
 do
   local losses=0
   wave_notes.file_loss=function(...) losses=losses+1 return file_loss(...) end
-  local function gone(how)
+  local function sent(id)
     local s=fresh()
     storage.fed_cycle=nil
-    losses=0
+    losses,made=0,{}
     local units={unit(),unit(),unit()}
-    local g=group(43,units)
+    local g=group(id,units)
     local wave=waves.register(g,1,0)
-    wave.phase='dispatched'
+    wave.phase,wave.target,wave.dispatch_slots='dispatched',{kind='sector',goal=at(-300)},3
+    wave.steps={walk(-60),walk(-120),walk(-300)}
     waves.advance(wave,0)
-    for i,u in ipairs(units) do
-      if how=='fought' or (how=='engine 2.0 after a loss' and i==1) then waves.entity_died{entity=u,tick=10} end
-    end
+    complete(g,'success',10)
+    assert(wave.step==2)
+    return s,wave,g,units
+  end
+  local function gone(g,units,how)
     rawset(g,'valid',false)
-    if how:find('2.0',1,true) then
-      for i,u in ipairs(units) do
-        if how=='engine 2.0' or i>1 then waves.unit_removed{group=g,unit=u,tick=20} end
-      end
+    for _,u in ipairs(units) do
+      u.commandable.parent_group=nil
+      if how=='script 2.0' then waves.unit_removed{group=g,unit=u,tick=20} end
     end
-    waves.on_destroyed{registration_number=wave.registration,useful_id=43,tick=20}
+    if how=='engine' then
+      assert(waves.on_command_completed{unit_number=43,result=R.fail,tick=20,was_distracted=false}==true,'the order of the lost group is nobody\'s')
+      assert(#made==1,'the members waited for a check')
+    end
+  end
+  for _,how in ipairs{'engine','script 2.0','script 2.1'} do
+    local s,wave,g,units=sent(43)
+    local first=wave.registration
+    local own=wave_notes.of(wave)
+    gone(g,units,how)
     waves.poll(30,{})
-    assert(not s.records[43],how..': the wave kept its record')
-    return waves.status().cycle.outcomes
+    local new=made[1]
+    assert(#made==1 and s.records[43]==wave and wave.group==new,how..': the living wave has no new group')
+    assert(#new.list==3 and wave.slots==3 and table_size(wave.members)==3,how..': the wave lost living members')
+    assert(wave.phase=='dispatched' and wave.step==2 and wave.dispatch_slots==3 and wave.target.goal.x==-300 and wave_notes.of(wave)==own,
+      how..': the wave lost what it was doing')
+    assert(new.orders==1 and new.started==1 and new.command.destination.x==-120,how..': the new group did not get the order once')
+    -- The engine reports the old group late; the wave is the new one's.
+    waves.on_destroyed{registration_number=first,useful_id=43,tick=60}
+    assert(not s.marked[43] and s.registrations[wave.registration]==43 and waves.is_wave(new),how)
+    assert(complete(new,'success',100) and wave.step==3 and new.command.destination.x==-300,how..': the wave does not go on')
+    assert(waves.status().cycle.outcomes.done==nil and losses==0)
+    -- A death in the new group is one of the wave.
+    waves.entity_died{entity=units[1],tick=110}
+    assert(wave.slots==2 and s.marked[43],how..': the wave does not count a death any more')
   end
-  for _,how in ipairs{'engine 2.0','engine 2.0 after a loss','engine 2.1'} do
-    local outcomes=gone(how)
-    assert(outcomes.done==1 and not outcomes.destroyed and losses==0,how..': the living wave counted as a loss')
+
+  -- Only what still lives and stands in no other group: the rest is not its own any more.
+  do
+    local s,wave,g,units=sent(43)
+    gone(g,units)
+    units[1].valid=false
+    units[2].commandable.parent_group=group(99,{})
+    waves.poll(30,{})
+    assert(wave.group==made[1] and #made[1].list==1 and wave.slots==1 and not wave.members[units[2].unit_number])
+    s,wave,g,units=sent(43)
+    gone(g,units)
+    local other=group(99,{})
+    for _,u in ipairs(units) do u.commandable.parent_group=other end
+    waves.poll(30,{})
+    assert(#made==0 and not s.records[43] and waves.status().cycle.outcomes.done==1 and losses==0,
+      'a wave whose members live in other groups is not at its end')
+    s,wave,g,units=sent(43)
+    gone(g,units)
+    for _,u in ipairs(units) do u.valid=false end
+    waves.poll(30,{})
+    assert(#made==0 and not s.records[43] and waves.status().cycle.outcomes.destroyed==1 and losses==1,
+      'a wave without a living member is not dead')
   end
-  local outcomes=gone('fought')
-  assert(outcomes.destroyed==1 and not outcomes.done and losses==1,'a wave that died counted as done')
+
+  -- A wave that waits for the re-issue of its order waits on.
+  do
+    local _,wave,g,units=sent(43)
+    complete(g,'fail',20)
+    gone(g,units)
+    waves.poll(45,{})
+    assert(made[1].command.type==defines.command.stop and made[1].command.ticks_to_wait==35,'the wait began anew')
+    complete(made[1],'success',80)
+    assert(made[1].command.destination.x==-120 and made[1].orders==2)
+  end
+
+  -- The second time within 600 ticks the wave walks home, and one on its way home is
+  -- dissolved in place; later it goes on again.
+  do
+    local s,wave,g,units=sent(43)
+    gone(g,units)
+    waves.poll(30,{})
+    gone(made[1],units)
+    waves.poll(630,{})
+    assert(#made==2 and wave.phase=='dispatched' and made[2].command.destination.x==-120,'600 ticks later the wave did not go on')
+    assert(table_size(s.groups)==1 and s.groups[made[2].unique_id]==43,'the index kept a group that is gone')
+    gone(made[2],units)
+    waves.poll(1215,{})
+    assert(#made==3 and wave.phase=='home' and s.released.group_lost==1 and made[3].command.distraction==defines.distraction.none
+      and made[3].started==1 and made[3].orders==1,'the second lost group did not send the wave home')
+    gone(made[3],units)
+    waves.poll(1800,{})
+    assert(not s.records[43] and not made[4].valid and s.released.home_unreachable==1 and losses==1
+      and not made[4].started,'a wave that lost its group again on its way home was not dissolved')
+    for _,u in ipairs(units) do assert(u.valid and not u.commandable.parent_group) end
+  end
   wave_notes.file_loss=file_loss
 end
-print('PASS a living wave whose group something else destroyed ends the same on both engines')
+print('PASS a living wave whose group is deleted goes on in a new one, once in 600 ticks')
 
 -- A wave below 1 slot dissolves in place; its units are never killed.
 do

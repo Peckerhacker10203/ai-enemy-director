@@ -432,7 +432,7 @@ function orders.merge(host,donor,tick)
   for _,unit in ipairs(units) do
     if not (host.group.valid and donor.group.valid) then break end
     donor.members[unit.unit_number]=nil
-    host.members[unit.unit_number]=true
+    host.members[unit.unit_number]=unit
     host.group.add_member(unit)
     moved=moved+1
   end
