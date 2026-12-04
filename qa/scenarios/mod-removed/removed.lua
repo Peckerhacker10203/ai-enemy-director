@@ -64,12 +64,28 @@ local function fail(q,message,detail)
   error(NAME..': '..message..' '..helpers.table_to_json(detail))
 end
 
+-- The one known limit (ruling REM-1, left in the mod for this release): a
+-- script-driven support group whose last order was a go_to_location stands
+-- where it ended, its members alive and of the force enemy, because the engine
+-- never ends a finished script group. Every other group that stands, or whose
+-- member stays in it, is a finding.
+local function support_at_rest(row)
+  local group=row.handle
+  if not (group.valid and group.is_script_driven and row.running=='go_to_location'
+    and state_names[group.state]=='finished' and command_of(group)=='none') then return false end
+  for _,unit in ipairs(row.members) do
+    if not (unit.valid and unit.force.name=='enemy') then return false end
+  end
+  return true
+end
+
 -- One former group, 600 ticks after its last order completed or it was
 -- dissolved: its members that live are idle and in no stuck group.
 local function judge(q,row,tick)
   local problems={}
   local function problem(text) problems[#problems+1]=text end
-  if row.handle.valid then
+  local at_rest=support_at_rest(row)
+  if row.handle.valid and not at_rest then
     problem('the group stands '..(row.handle.is_script_driven and 'script-driven, ' or '')..state_names[row.handle.state]
       ..' with command '..command_of(row.handle))
   end
@@ -82,7 +98,8 @@ local function judge(q,row,tick)
       local commandable=unit.commandable
       local group=commandable.parent_group
       if group then
-        if group.unique_id==row.id then problem('a member is still in the group')
+        if group.unique_id==row.id then
+          if not at_rest then problem('a member is still in the group') end
         elseif group.is_script_driven then problem('a member is in the script group '..group.unique_id) end
       else
         local command=command_of(commandable)
@@ -99,7 +116,7 @@ local function judge(q,row,tick)
   if #problems>0 then
     fail(q,'group '..row.id..' ('..(row.script and 'script' or 'vanilla')..', first '..row.command..')',problems)
   end
-  note('judged',{id=row.id,members=#row.members,gone=gone,completed=row.completed and row.completed-q.start,
+  note('judged',{id=row.id,members=#row.members,gone=gone,support_at_rest=at_rest,last_order=row.running,completed=row.completed and row.completed-q.start,
     dissolved=row.gone and row.gone-q.start,tick=tick-q.start})
 end
 
@@ -172,6 +189,7 @@ script.on_nth_tick(15,function(event)
     if not row.judged then
       if not row.handle.valid and not row.gone and not row.completed then row.gone=tick end
       local last=row.completed or row.gone
+      if row.handle.valid and command_of(row.handle)~='none' then row.running=command_of(row.handle) end
       -- A group that still runs an order has not completed its last.
       local running=row.handle.valid and command_of(row.handle)~='none'
       if last and tick>=last+WINDOW and not running then judge(q,row,tick) else pending=pending+1 end
