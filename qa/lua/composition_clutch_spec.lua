@@ -56,7 +56,8 @@ local surface={name="nauvis",map_gen_settings={},get_property=function() return 
     return u
   end}
 game={tick=0,forces={enemy=enemy,player=lasers,neutral={index=3}},players={{force=lasers}},surfaces={nauvis=surface}}
-settings={global={["fed-difficulty"]={value="hard"},["fed-experience"]={value=true}}}
+settings={global={["fed-difficulty"]={value="hard"},["fed-experience"]={value=true}},
+  startup={["fed-role-units"]={value="on"}}}
 defines={command={stop=6},distraction={by_enemy=3}}
 
 local tech=require("campaign.brood_technology")

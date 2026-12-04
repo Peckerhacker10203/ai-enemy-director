@@ -19,7 +19,7 @@ defines.compound_command={return_last=2}
 remote={add_interface=function() end}
 commands={add_command=function() end}
 package.preload['mod-gui']=function() return {} end
-settings={global={},startup={}}
+settings={global={},startup={['fed-role-units']={value='off'}}}
 data={extend=function(_,rows) for _,row in ipairs(rows) do settings.global[row.name]={value=row.default_value} end end}
 dofile('mod/settings.lua')
 table_size=function(t) local n=0 for _ in pairs(t) do n=n+1 end return n end

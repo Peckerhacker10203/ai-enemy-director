@@ -1,4 +1,4 @@
--- Data stage only. Normal nests hatch role units where fed-native-roles turns
+-- Data stage only. Normal nests hatch role units where fed-role-units turns
 -- them on (design 5.3.4, ruling WS-4): each vanilla tier entry of the two
 -- Nauvis spawners shares its spawn points with the roles of its tier. The
 -- engine scales a spawner's weights to a total of 1, so keeping each spawner's
@@ -104,8 +104,8 @@ local function hatch(spawner,vanilla,shares,reduced,tier5)
   spawner.result_units=result
 end
 
--- spawners: data.raw["unit-spawner"]; roles_setting: fed-native-roles
--- (default, reduced, off); hatching_setting: fed-native-hatching. Tier-5
+-- spawners: data.raw["unit-spawner"]; roles_setting: fed-role-units
+-- (on, reduced, off); hatching_setting: fed-native-hatching. Tier-5
 -- entries exist only with Nightmare hatching; `off` leaves the nests vanilla.
 function role_spawners.apply(spawners,roles_setting,hatching_setting)
   if roles_setting=="off" then return end
