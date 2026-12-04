@@ -872,10 +872,8 @@ do
 end
 print('PASS every completion of the support group gives its next order in the same event')
 
--- The support group's losses are the wave's: slots, notes, the first
--- casualty and the regroup at half the dispatch slots. The wave regroups as
--- one group: the support group's units join the front again and the emptied
--- group is unlinked. One outcome is reported.
+-- The support group's losses are the wave's: slots and notes. The wave fights on with
+-- what is left, whatever it lost (ruling WS-1).
 for _,late in ipairs{false,'both','added','removed'} do
   local wave,g,support=marching(false,4,8,0)
   deferred=late
@@ -883,25 +881,19 @@ for _,late in ipairs{false,'both','added','removed'} do
   move(support,174)
   for i=1,5 do die(support.members[1],400+i) end
   flush()
-  assert(wave.slots==7 and wave.first_casualty==401,'the support group\'s losses are not the wave\'s')
+  assert(wave.slots==7,'the support group\'s losses are not the wave\'s')
   local row=notes.of(wave).deaths[wave.target.sector]
   assert(row and row.physical==5,'the support group\'s deaths are not in the wave\'s notes')
   waves.poll(405,{})
-  assert(wave.phase=='dispatched' and wave.support,'the wave regrouped with more than half its slots')
-  die(support.members[1],410)
-  local outcomes=waves.status().cycle.outcomes.regrouped or 0
+  local command=g.command
+  for i=1,2 do die(support.members[1],410) die(g.members[1],410) end
   waves.poll(420,{})
   flush()
-  assert(wave.phase=='regrouping' and not wave.support and not support.valid and #g.members==6,'the chain did not regroup as one wave')
-  assert(wave.slots==6 and count(wave.members)==6 and next(waves.state().groups)==nil,'the wave lost units as it regrouped')
-  assert(g.command.type==C.go_to_location and reaches(g,160) and g.command.distraction==D.none)
-  assert(waves.status().cycle.outcomes.regrouped==outcomes+1,'the regroup did not report one outcome')
   waves.poll(435,{})
-  assert(wave.slots==6 and wave.phase=='regrouping')
-  arrive(g,600)
-  assert(wave.reserve and wave.phase=='holding' and #made==1,'the regrouped chain does not hold as one reserve')
+  assert(wave.phase=='dispatched' and wave.support and g.command==command and wave.slots==3 and count(wave.members)==3,
+    'a wave with a quarter of its slots does not fight on')
 end
-print('PASS the support group\'s losses are the wave\'s, and it regroups with the front')
+print('PASS the support group\'s losses are the wave\'s, and the wave fights on')
 
 -- A unit that goes over to a group of no wave or of another wave has left; a
 -- unit that stands in a wave's group without being its member never counts.
@@ -923,8 +915,8 @@ do
 end
 print('PASS a unit that leaves the chain is lost to the wave')
 
--- The repair abort regroups the whole chain; the filed rate and a re-plan's
--- estimate count the support group's damage (5.2.14 point 4).
+-- The filed rate and a re-plan's estimate count the support group's damage
+-- (5.2.14 point 4).
 do
   local wave,g,support=marching(true)
   g.state=G.attacking_target
@@ -950,28 +942,28 @@ do
   end
   assert(wave.phase=='dispatched')
   waves.poll(645,{})
-  assert(wave.phase=='regrouping' and not wave.support and not support.valid and #g.members==12,'the abort left the support group behind')
+  assert(wave.phase=='dispatched' and wave.support and not wave.focus and g.command.type==C.attack_area,
+    'a turret that repair keeps up with ended more than the attack on it')
   local _,rate=next(notes.of(wave).repair)
   assert(near(rate.rate,2*480/5),'the filed repair rate is '..rate.rate)
 end
 print('PASS the support group\'s damage counts in the estimate and in the repair rate')
 
--- The front dies while more than half the slots the wave left with live: the
--- support group is the wave now and goes on with its current step.
+-- The front dies: the support group is the wave now and goes on with its current step,
+-- however few it is (ruling WS-1).
 do
   local wave,g,support=marching(false,1,11,0)
   move(g,188)
   move(support,177)
   g.state=G.attacking_target
   field(420)
-  local registered_as,outcomes=wave.registration,waves.status().cycle.outcomes.regrouped
+  local registered_as=wave.registration
   die(g.members[1],430)
   waves.poll(435,{})
   assert(wave.group==support and not wave.support and wave.slots==11 and wave.phase=='dispatched','one dead biter turned eleven spitters back')
   assert(waves.state().records[wave.id]==wave and wave.registration~=registered_as and not g.valid)
-  assert(support.command.type==C.attack_area and at(support.command,wave.steps[wave.step].destination.x)
-    and waves.status().cycle.outcomes.regrouped==outcomes,'the support group did not take the wave\'s step')
-  -- Its completions are the wave's now, and its further losses regroup it.
+  assert(support.command.type==C.attack_area and at(support.command,wave.steps[wave.step].destination.x),'the support group did not take the wave\'s step')
+  -- Its completions are the wave's now.
   local step=wave.step
   complete(support,500)
   assert(wave.step==step+1 or wave.phase=='home','the taken step did not go on')
@@ -1003,22 +995,18 @@ for _,behind in ipairs{true,false} do
   assert(c.type==C.compound and #c.commands==(behind and 1 or 2) and c.commands[#c.commands].type==C.attack_area,'the dispatch taken over walks back to the staging point')
   assert(#compound.commands==2 and wave.steps[wave.step].plan,'the shared step was changed')
 end
--- Half the slots or less: it falls back. Either way nobody waits for a group
--- that is gone: the head start ends with the front or the support group.
+-- Nobody waits for a group that is gone: the head start ends with the front or the
+-- support group.
 do
-  local wave,g,support=marching(false,6,6,0)
+  local wave,g,support=marching(false,10,2,0)
   for _,u in ipairs{table.unpack(g.members)} do die(u,400) end
   waves.poll(405,{})
-  assert(wave.phase=='regrouping' and wave.group==support,'half the slots did not fall back')
-  wave,g,support=marching(false,5,7,0)
-  for _,u in ipairs{table.unpack(g.members)} do die(u,400) end
-  waves.poll(405,{})
-  assert(wave.phase=='dispatched' and wave.group==support)
-  -- Without a staging point it goes home.
+  assert(wave.phase=='dispatched' and wave.group==support and wave.slots==2,'the last two did not go on')
+  -- Also without a staging point.
   wave=departed(30,'hole',{{'biter',1,4},{'spitter',1,4}})
   for _,u in ipairs{table.unpack(wave.group.members)} do die(u,20) end
   waves.poll(30,{})
-  assert(wave.phase=='home','half the slots went on in the breach')
+  assert(wave.phase=='breach','the support group did not go on in the breach')
   wave,g=departed(120,'area',{{'biter',4,8},{'artillery',4,4}})
   waves.poll(30,{})
   assert(g.command.type==C.stop and wave.step==1,'the head start ended with both groups there')
@@ -1034,85 +1022,30 @@ do
     assert(wave.step==steps and (front or #g.log==orders+1))
   end
 end
--- Half of the slots it was sent with, however few of them were left when it
--- split: 20 went whole because 64 chains were out, a breach called the 12
--- left as a chain, and its front of 5 dies. A wave called from its trail
--- march has no dispatch slots: there the slots at the split count.
-for _,slots in ipairs{20,false} do
-  local limit=chain.limit
-  chain.limit=0
-  local wave,g=sent(false,13,7,0)
-  chain.limit=limit
-  assert(wave.dispatch_slots==20 and not wave.support)
-  for _,u in ipairs{table.unpack(g.members,1,8)} do die(u,400) end
-  waves.poll(405,{})
-  assert(wave.slots==12 and wave.phase=='dispatched')
-  wave.dispatch_slots=slots or nil
-  breach.state().queue[1]={id=1,position={x=190,y=0},tick=410,type='wall',base=base.id,turrets={},near={},waves=0,assigned={}}
-  field(420)
-  local support=wave.support and wave.support.group
-  assert(wave.phase=='breach' and support and #g.members==5 and #support.members==7,'the breach did not make the 12 a chain')
-  for _,u in ipairs{table.unpack(g.members)} do die(u,500) end
-  local orders=#support.log
-  waves.poll(510,{})
-  assert(#support.log==orders+1,'the support group got no order of the wave')
-  assert(wave.group==support and wave.slots==7 and wave.phase==(slots and 'regrouping' or 'breach'),
-    '7 left of 12 at the split, sent with '..tostring(slots)..', are '..wave.phase)
-end
-print('PASS when the front dies the support group goes on with the wave\'s step while more than half its slots live')
+print('PASS when the front dies the support group goes on with the wave\'s step')
 
--- The front dies and at most half the slots live: the support group goes
--- back to the staging point without fighting and holds there as a reserve;
--- the record keeps its id, and nothing of the old front reaches it any more.
+-- The record keeps its id, and nothing of the old front reaches it any more.
 do
   local wave,g,support=marching()
   move(g,185)
   move(support,174)
   for _,u in ipairs{table.unpack(g.members)} do die(u,400) end
   local old,front=wave.registration,g.unique_id
-  local outcomes=waves.status().cycle.outcomes
-  local before=outcomes.regrouped or 0
   waves.poll(405,{})
   assert(waves.state().records[wave.id]==wave and wave.group==support and not wave.support and wave.slots==4,
     'the support group did not take over')
   assert(not g.valid,'the empty front group was left')
-  assert(wave.phase=='regrouping' and support.command.type==C.go_to_location and reaches(support,160)
-    and support.command.distraction==D.none,'the support group did not regroup')
-  outcomes=waves.status().cycle.outcomes
-  assert(outcomes.regrouped==before+1 and not outcomes.destroyed,'the dead front was reported as the dead wave')
-  -- The old front's late events.
+  assert(not waves.status().cycle.outcomes.destroyed,'the dead front was reported as the dead wave')
   local orders=#support.log
   support.command=nil
   assert(not waves.on_command_completed{unit_number=front,result=defines.behavior_result.deleted,tick=420})
   support.command=support.log[orders]
   waves.on_destroyed{registration_number=old,useful_id=front}
   assert(#support.log==orders and waves.state().records[wave.id]==wave,'the old front\'s end reached the wave')
-  arrive(support,600)
-  assert(wave.reserve and wave.phase=='holding','the support group does not hold as a reserve')
-  -- The base's next wave takes it in, and the whole goes again, as a chain.
-  local h=mixed(5,0,8,0)
-  local host=gathered(h,610)
-  move(h,h.command.destination.x)
-  h.command,game.tick=nil,700
-  waves.on_command_completed{unit_number=h.unique_id,result=defines.behavior_result.success,tick=700}
-  assert(host.slots==12 and not waves.state().records[wave.id] and not support.valid,'the reserve did not merge')
-  assert(host.phase=='dispatched' and host.support and #host.support.group.members==4,'the merged wave did not go as a chain')
-  assert(count(waves.state().groups)==1 and waves.state().groups[host.support.id]==host.id,'the index kept a group that is gone')
 end
-print('PASS when the front dies the support group regroups as the wave')
+print('PASS the end of the old front does not reach the support group')
 
--- Behind the line it does not (ruling T37-11): it goes on with what is left.
-do
-  local wave,g,support=marching()
-  wave.inside={position={x=170,y=0},tick=390}
-  for _,u in ipairs{table.unpack(g.members)} do die(u,400) end
-  waves.poll(405,{})
-  assert(wave.group==support and wave.slots==4 and wave.phase=='dispatched' and support.command.type~=C.go_to_location
-    and wave.inside.position.x==170,'the support group inside turned back')
-end
-print('PASS when the front dies inside the support group goes on')
-
--- The wave that fell back is a wave like any other: it dies once, with one
+-- The wave its support group took over is a wave like any other: it dies once, with one
 -- loss record, and its last registration cleans up.
 do
   local wave,g,support=marching()
@@ -1141,14 +1074,14 @@ do
   waves.poll(420,{})
   assert(not waves.state().records[wave.id] and count(waves.state().groups)==1
     and waves.state().groups[other.support.id]==other.id,'the end of one wave\'s group is not its own')
-  -- Both groups dead at once: the wave is dead, not regrouped.
+  -- Both groups dead at once: the wave is dead.
   wave,g,support=marching()
   for _,h in ipairs{g,support} do
     for _,u in ipairs{table.unpack(h.members)} do die(u,400) end
   end
   waves.poll(405,{})
-  assert(not waves.state().records[wave.id] and next(waves.state().groups)==nil and waves.status().cycle.outcomes.destroyed==1
-    and not waves.status().cycle.outcomes.regrouped,'a chain dead as a whole did not end as one dead wave')
+  assert(not waves.state().records[wave.id] and next(waves.state().groups)==nil and waves.status().cycle.outcomes.destroyed==1,
+    'a chain dead as a whole did not end as one dead wave')
 end
 print('PASS a chain dies once, with one loss record')
 
@@ -1173,8 +1106,8 @@ end
 print('PASS a front the engine deleted is formed anew, and its support group stays')
 
 -- A wave with a chosen composition records its trial once (5.5.5), however
--- its chain ends: the support group that takes over, or falls back and dies
--- later, carries the composition, and the front alone records nothing.
+-- its chain ends: the support group that takes over carries the composition, and the
+-- front alone records nothing.
 do
   local composition=require('campaign.composition')
   local record,rows=composition.record,{}
@@ -1186,12 +1119,12 @@ do
     return wave,g,support
   end
   local failure=base.id..' here flood failure'
-  for _,over in ipairs{true,false} do
-    local wave,g,support=bought(false,over and 4 or 8,over and 8 or 4,0)
+  for _,front in ipairs{4,8} do
+    local wave,g,support=bought(false,front,12-front,0)
     for _,u in ipairs{table.unpack(g.members)} do die(u,400) end
     waves.poll(405,{})
-    assert(wave.group==support and (wave.phase=='regrouping')==not over)
-    assert(#rows==(over and 0 or 1),'the dead front recorded '..#rows..' trials')
+    assert(wave.group==support)
+    assert(#rows==0,'the dead front recorded '..#rows..' trials')
     for _,u in ipairs{table.unpack(support.members)} do die(u,500) end
     waves.poll(510,{})
     assert(not waves.state().records[wave.id] and #rows==1 and rows[1]==failure,
@@ -1259,8 +1192,8 @@ print('PASS a chain is released home as one wave or unlinked in place')
 
 -- A breach (5.2.6): a turret the support group kills is witnessed by its
 -- wave; a chain called into a breach keeps its support group, which follows
--- the front along the way to the breach; a chain whose front dies there
--- regroups and is done with the breach.
+-- the front along the way to the breach; when its front dies there the support group
+-- goes on at the breach.
 do
   local wave,g,support=marching()
   -- The front stands far off: only the support group saw it.
@@ -1294,10 +1227,10 @@ do
   assert(at(support.command,186,-6),'the follow point does not go back through the hole')
   for _,u in ipairs{table.unpack(g.members)} do die(u,550) end
   waves.poll(555,{})
-  assert(wave.phase=='regrouping' and not wave.breach and wave.group==support,'the chain did not leave the breach to regroup')
+  assert(wave.phase=='breach' and wave.breach and wave.group==support,'the support group left the breach')
 end
 -- A wave that joins a breach before it staged goes as a chain from where it
--- stands, and without a staging point its support group walks home.
+-- stands, and its support group goes on without a staging point too.
 do
   reset()
   book({})
@@ -1307,7 +1240,7 @@ do
   assert(wave.phase=='breach' and wave.support and near(made[1].position.x,60),'a wave that joined a breach is no chain')
   for _,u in ipairs{table.unpack(g.members)} do die(u,20) end
   waves.poll(30,{})
-  assert(wave.group==made[1] and wave.phase=='home' and made[1].command.type==C.go_to_location,'a support group without a staging point does not go home')
+  assert(wave.group==made[1] and wave.phase=='breach' and made[1].command.type==C.attack_area,'a support group without a staging point does not go on')
 end
 -- A wave out on its trail march, sent whole, goes into a breach as a chain.
 do
@@ -1356,7 +1289,7 @@ do
     assert(not chain.split(st,list[i],0),'a wave split twice')
   end
   assert(list[64].support and not list[65].support and #made==64 and count(st.groups)==64,'the 65th chain was split')
-  chain.finish(st,list[1],'regroup')
+  chain.finish(st,list[1],'home')
   assert(chain.split(st,list[65],0) and #made==65,'an ended chain made no room')
   reset()
   book({{id=50,name='assembling-machine-1',kind='assembling-machine',position={x=200,y=0},seen=0,purpose_rank=3}},{turret(10,190,0)})

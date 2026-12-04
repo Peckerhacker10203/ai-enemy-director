@@ -1,10 +1,9 @@
 -- The wave cycle and Director clutches (spec 5.2.11, 5.5.4, 5.9.7 in-flight
 -- assaults): a base's cycle runs from one dispatched wave to the next. At
 -- dispatch the base chooses the next cycle's composition and buys its clutch at
--- once; the clutch hatches ahead, waits at its nests and joins the next adopted
--- wave there or at that wave's staging point, or goes alone when no vanilla group
--- of the base gathers within its hold window, or within three when it is below the
--- target size. The 0.20 assault start rule is gone.
+-- once; the clutch hatches ahead, waits at its nests and joins the wave that waits
+-- there, the next adopted one, or one at its staging point. Without a wave it leaves
+-- only for an open hole (ruling WS-1). The 0.20 assault start rule is gone.
 package.path='mod/?.lua;'..package.path
 local f=dofile('qa/lua/front_fixture.lua')()
 settings={global={}}
@@ -128,10 +127,15 @@ local function rules()
   r.model_missions=true
   return r
 end
-local function gathered(g,tick)
+-- The group is adopted and sets out at once, as after its wait at the base.
+local function gathered(g,tick) return f.sets_out(waves,g,tick) end
+-- The group is adopted by the rules of mass: it waits at its base below 0.8 of the
+-- target size. Nil when it joined another one.
+local function musters(g,tick)
+  local id=g.unique_id
   game.tick=tick
   waves.on_gathered{group=g,tick=tick}
-  return waves.state().records[g.unique_id]
+  return waves.state().records[id]
 end
 local function complete(g,tick)
   local before=#g.log
@@ -178,6 +182,9 @@ local function reset(o)
   storage.fed_link.roles.operation=o.model and 'ready' or 'off'
   storage.fed_link.pending,storage.fed_questions=nil,nil
   storage.fed_link.pending={}
+  -- A wave below the target size of Medium holds in front of the defence until its
+  -- deadline, as with another one on its way to it.
+  f.awaited(12)
 end
 -- The host's reply to the group's open question, else to the question closed
 -- last, as the game reads it from a synchronized input.
@@ -199,12 +206,17 @@ end
 
 -- The base's cycle.
 local function row() return storage.fed_cycle.bases[base.id] end
--- The wave of a clutch that goes alone, as it sets out.
-local function alone()
-  for _,id in ipairs(require('field.ordered').keys(waves.state().records)) do
-    local w=waves.state().records[id]
-    if w.waited then return w end
-  end
+-- All waves.
+local function units_out()
+  local list={}
+  for _,id in ipairs(require('field.ordered').keys(waves.state().records)) do list[#list+1]=waves.state().records[id] end
+  return list
+end
+-- A hole in the defence that opened at the tick, which was called out already.
+local function hole(x,tick)
+  local st=require('field.breach').state()
+  st.next_id=st.next_id+1
+  st.queue[#st.queue+1]={id=st.next_id,position={x=x,y=0},tick=tick,type='wall',dead=9000,wave=0,turrets={},near={},assigned={},called=tick}
 end
 -- The living units hatched for the base, by unit number.
 local function hatchlings()
@@ -372,8 +384,7 @@ print('PASS a base with a host buys its clutch at once and asks nothing')
 -- The wave question through the wave layer (5.2.9), at a base that knows two
 -- sectors: a wave at its staging point holds while its reply may come, even
 -- at its target size, and goes on a go answer below it; without a reply the
--- default sends a wave at its target size after the 300-tick window. The
--- answer is spent as the wave goes: regrouped, it holds as a reserve. A hold
+-- default sends a wave at its target size after the 300-tick window. A hold
 -- answer holds the wave only while another wave of the base walks to its
 -- staging point, never past its hold deadline.
 do
@@ -398,20 +409,6 @@ do
   answer('wave:'..wave.id,'wave:'..wave.id..':go:'..wave.target.sector,120)
   minute(180)
   assert(wave.phase=='dispatched','the go answer did not send the wave below its target size')
-  for _=1,3 do
-    local u=table.remove(g.members)
-    u.valid=false
-    waves.entity_died{entity=u,damage_type={name='bullet'},tick=200}
-    u.commandable.parent_group=nil
-  end
-  waves.poll(210,{})
-  assert(wave.phase=='regrouping','the wave did not regroup')
-  arrive(g,300)
-  assert(wave.phase=='holding' and wave.reserve,'the reserve did not hold')
-  for tick=360,wave.hold_deadline-60,60 do minute(tick) end
-  assert(wave.phase=='holding','the regrouped reserve was sent home by its old answer')
-  minute(wave.hold_deadline)
-  assert(wave.phase=='home','the reserve did not walk home at its deadline')
   -- The completion of a hold decides as the minute does.
   ask_model()
   staged(5,500)
@@ -484,8 +481,7 @@ do
   print('PASS an answer turns a wave to another sector or an outpost once, and without a staging point there the default decides')
 
   -- What the wave was asked about ends before it went, and no other wave
-  -- asks: its answer is spent. Called to a breach on the way to its turn, it
-  -- comes back as a reserve, which holds to its deadline.
+  -- asks: its answer is spent.
   local east=contacts.sector({x=200,y=0})
   ask_model()
   staged(5,5000)
@@ -495,14 +491,8 @@ do
   waves.entity_died{entity=f.entity('ammo-turret','gun-turret',10,0,f.player),cause=g.members[1],tick=5190}
   waves.field(5220,rules())
   assert(wave.phase=='breach','the wave was not called to the breach')
-  -- It falls back from there, as a chain does whose front died.
-  wave.breach=nil
-  require('campaign.wave_orders').regroup(wave)
-  waves.advance(wave,5240)
-  arrive(g,5400)
-  assert(wave.phase=='holding' and wave.reserve,'the reserve did not hold')
-  for tick=5460,wave.hold_deadline-60,60 do minute(tick) end
-  assert(wave.phase=='holding','the wave called to a breach came back with its old answer')
+  local q=storage.fed_questions.waves[wave.id]
+  assert(not (q and (q.choice or q.turn or q.turned)),'the wave called to a breach keeps its answer')
   storage.fed_breaches=nil
   -- Its card left the book, so it turned to another sector: the answer for the
   -- first one closes unread, and the wave holds by default where it arrives.
@@ -522,70 +512,6 @@ do
   minute(4380)
   assert(wave.phase=='holding','an answer asked for another card sent the wave')
   print('PASS an answer ends with what it was asked about: a breach call, a card that went')
-
-  -- Commit (5.2.7): both sectors are killing grounds, the north the less bad
-  -- one. A wave holds there to its deadline, or goes as a merge fills it, and
-  -- a go answer asked for before the losses sends it no earlier. The attacks
-  -- never stop: every wave goes.
-  local function grounds(at)
-    for sector,n in pairs{[contacts.sector({x=200,y=0})]=40,[contacts.sector({x=0,y=-200})]=30} do
-      base.book.deaths[sector]={count=n,tick=at,by_type={}}
-    end
-  end
-  for _,case in ipairs{'deadline','merge','answer'} do
-    ask_model()
-    if case~='answer' then grounds(1900) end
-    g=vanilla(5,0,7)
-    wave=gathered(g,2000)
-    arrive(g,2100)
-    assert(wave.phase=='holding' and wave.target.card.id==61,case..': the wave does not hold at the least-bad sector')
-    assert((storage.fed_link.pending['operation:wave:'..wave.id]~=nil)==(case=='answer'),case..': the question')
-    if case=='answer' then
-      grounds(2110)
-      answer('wave:'..wave.id,'wave:'..wave.id..':go:'..wave.target.sector,2120)
-    end
-    minute(2180)
-    complete(g,2190)
-    assert(wave.phase=='holding','an early go sent a small wave into a killing ground')
-    if case=='merge' then
-      local second=vanilla(5,0,5)
-      gathered(second,2200)
-      arrive(second,2300)
-      assert(wave.slots==12,'the waves did not merge')
-      minute(2360)
-      answer('wave:'..wave.id,'wave:'..wave.id..':go:'..wave.target.sector,2370)
-      minute(2420)
-    else
-      for tick=2240,wave.hold_deadline-60,60 do minute(tick) end
-      assert(wave.phase=='holding',case..': the wave went before its full size and its deadline')
-      minute(wave.hold_deadline)
-    end
-    assert(wave.phase=='dispatched' and wave.target.card.id==61,case..': the wave did not go at the least-bad sector')
-  end
-  print('PASS in commit mode a wave goes at its full size or deadline to the least-bad sector, not on an early answer')
-
-  -- A clutch that goes alone takes part in the menus: at its staging point it is
-  -- asked and goes on its answer, or by default once the window has passed.
-  for _,answered in ipairs{true,false} do
-    ask_model{credits=20}
-    waves.dissolve(gathered(vanilla(5,0,5),0),'disabled')
-    local ready=hatch()
-    for tick=ready+60,ready+10800,60 do minute(tick) end
-    local clutch=assert(alone())
-    local tick=ready+12000
-    arrive(clutch.group,tick)
-    assert(clutch.slots==7 and clutch.phase=='holding' and storage.fed_link.pending['operation:wave:'..clutch.id],'the lone clutch was not asked')
-    if answered then answer('wave:'..clutch.id,'wave:'..clutch.id..':go:'..clutch.target.sector,tick+20) end
-    minute(tick+60)
-    assert((clutch.phase=='dispatched')==answered,'the answer did not decide')
-    if not answered then
-      for t=tick+120,tick+300,60 do minute(t) end
-      assert(clutch.phase=='holding','the lone clutch did not wait for its reply')
-      minute(tick+360)
-      assert(clutch.phase=='dispatched','the lone clutch holds past its reply window')
-    end
-  end
-  print('PASS a clutch that goes alone is asked at its staging point as any wave')
 end
 
 -- The cycle: the first wave goes without its clutch, and its dispatch buys
@@ -601,7 +527,7 @@ do
   local ready=hatch()
   for tick=ready+60,3540,60 do minute(tick) end
   local clutch=hatchlings()
-  assert(#clutch==7 and not clutch_waves()[1] and not alone(),'the clutch left its nests')
+  assert(#clutch==7 and not clutch_waves()[1],'the clutch left its nests')
   for _,u in ipairs(clutch) do
     assert(not u.commandable.parent_group and born.standby(u,u.commandable.command),'a hatchling does not wait at its nest')
   end
@@ -630,69 +556,49 @@ do
 end
 print('PASS the clutch waits at its nests, joins the next wave, and each dispatch buys once')
 
--- Fallback: with no vanilla group of the base after the clutch is ready, the
--- clutch goes as its own wave through staging and the dispatch order, and its
--- dispatch buys the next clutch. It leaves its nests after one hold window with the
--- base's target size, after three below it (ruling N-6), and holds no window
--- more at its staging point. Its living slots count: a full clutch that lost units
--- waits as a small one.
-for _,case in ipairs{'small','full','thinned'} do
-  -- Bought for the 16 slots of Hard, 14 slots are more than the 12 of Medium.
-  reset{difficulty=case~='small' and 'hard' or nil}
-  local a=gathered(vanilla(5,0,case=='small' and 5 or 2),0)
+-- Mass (ruling WS-1): a clutch never leaves alone. Without a wave it waits at its nests,
+-- however long, and the next wave of its base takes it along: whole, or what is left of it.
+for _,case in ipairs{'whole','thinned'} do
+  reset()
+  waves.dissolve(gathered(vanilla(5,0,5),0),'disabled')
   local ready=hatch()
-  settings.global['fed-difficulty'].value='medium'
   local list=hatchlings()
-  assert(#list==(case=='small' and 7 or 14),case..': a clutch of '..#list..' units')
+  assert(#list==7)
   if case=='thinned' then for i=1,3 do list[i].valid=false end end
-  local deadline=ready+(case=='full' and 3600 or 10800)
-  for tick=ready+60,deadline-60,60 do minute(tick) end
-  assert(not alone() and chosen==1,case..': the clutch went before its wait ended')
-  minute(deadline)
-  local clutch=assert(alone(),case..': the clutch did not go alone')
-  assert(clutch.phase=='staging' and not row().clutch and waves.status().cycle.alone==1 and chosen==1,
-    case..': the lone clutch does not stage as a wave')
-  arrive(clutch.group,deadline+1500)
-  -- Its default plan (5.2.14): the seen turret covers the goal, so it walks
-  -- to its corridor's staging point first and ends at the goal.
-  local c,last=clutch.group.command,clutch.steps[#clutch.steps]
-  assert(clutch.phase=='dispatched' and c.type==defines.command.go_to_location,case..': the clutch holds at its staging point')
-  assert(c.destination.x==clutch.corridor.staging.x and last.type=='attack_area' and last.destination.x==200,
-    'the clutch did not go through its staging point to the goal')
-  -- A nest with 14 or 11 living fighters has no room for 6 more: it owes them.
-  local buys=case=='small'
-  assert(chosen==(buys and 2 or 1) and eggs()==(buys and 6 or 0) and (row().owed==nil)==buys,
-    case..': the dispatch of the clutch did not order the next one')
-  -- It goes on to the targets around its first one as any wave does (T37-10).
-  base.book.cards[2]=card(61,235,0,deadline)
-  local tick=deadline+1500
-  while clutch.target.card.id==60 and clutch.phase=='dispatched' and tick<deadline+9000 do
-    tick=tick+300
-    arrive(clutch.group,tick)
-  end
-  assert(clutch.phase=='dispatched' and clutch.target.card.id==61,case..': the lone clutch did not go on after its target')
-  waves.dissolve(a,'disabled')
+  for tick=ready+60,ready+21600,60 do minute(tick) end
+  assert(row().clutch and #units_out()==0 and waves.status().cycle.alone==0 and chosen==1,case..': a clutch left its nests alone')
+  local wave=gathered(vanilla(5,0,3),ready+21610)
+  assert(wave.slots==(case=='whole' and 10 or 7) and wave.mix=='flood' and not row().clutch,case..': the next wave did not take the clutch')
 end
-print('PASS a clutch without a vanilla group goes alone after one hold window, after three below the target size')
+print('PASS a clutch never leaves alone')
 
--- A wave of the base that stages where a lone clutch does merges with it, and the
--- two hold for the target size as any wave does.
-do
-  reset{credits=7}
-  gathered(vanilla(5,0,5),0)
-  local ready=hatch()
-  for tick=ready+60,ready+10800,60 do minute(tick) end
-  local clutch=alone()
-  local g=vanilla(5,0,3)
-  local wave=gathered(g,ready+10900)
-  assert(wave.slots==3)
-  -- The clutch is asked nothing here, so it waits for no reply.
-  arrive(g,ready+12000)
-  arrive(clutch.group,ready+12100)
-  assert(wave.phase=='merged' and clutch.phase=='holding' and clutch.slots==10 and clutch.target_slots==12,
-    'the wave and the lone clutch did not merge to a wave that holds')
+-- Only an open hole in reach lets a clutch go without a wave: as soon as it is open, or
+-- as soon as the clutch has hatched, and in the budget's pause too. It goes to the hole
+-- with the composition it was chosen for, and its base buys the next one.
+for _,case in ipairs{'waits','hatches','pause','far','old','rebuilt'} do
+  reset()
+  waves.dissolve(gathered(vanilla(5,0,5),0),'disabled')
+  local tick=hatch(case=='hatches')
+  hole(case=='far' and 150 or 100,tick-(case=='old' and 3600 or 0))
+  if case=='rebuilt' then
+    base.book.defenses[2]=gun(2,100,0)
+    base.book.defenses[2].seen=tick+10
+  end
+  if case=='pause' then storage.fed_director.grace_until=tick+6000 end
+  if case~='hatches' then tick=tick+60 end
+  minute(tick)
+  local wave=units_out()[1]
+  local goes=case=='waits' or case=='hatches' or case=='pause'
+  assert((wave~=nil)==goes and #units_out()==(goes and 1 or 0) and (row().clutch and row().clutch.ready)==(not goes and tick-60 or nil),
+    case..': the clutch and the hole')
+  if goes then
+    assert(wave.phase=='breach' and wave.slots==7 and wave.mix=='flood' and wave.mix_front and not wave.clutch
+      and waves.status().cycle.alone==1,case..': the clutch did not go to the hole')
+    assert(chosen==(case=='pause' and 1 or 2) and (row().owed~=nil)==(case=='pause'),case..': the next clutch')
+  end
+  storage.fed_breaches=nil
 end
-print('PASS a lone clutch that merges holds as any wave')
+print('PASS an open hole lets a clutch go at once and without a wave')
 
 -- A clutch meets the base's next wave whatever their sectors (5.2.11): the wave was
 -- adopted after the purchase and set out before the clutch was ready, so it calls
@@ -730,22 +636,19 @@ for _,case in ipairs{'larger','smaller','first','peripheral'} do
 end
 print('PASS a clutch that was ready late is called to the next wave of its base')
 
--- A clutch is called only to a wave it reaches before that one leaves: at its hold
--- deadline, or as it arrives with its target size. One that went, is due for its
--- release or lost its group calls none.
+-- A clutch is called only to a wave it reaches before the hold deadline of that one. One
+-- that went, is due for its release or lost its group calls none.
 do
-  for _,o in ipairs{{size=3,left=1900,goes=true},{size=3,left=1400},{size=12},{size=12,x=-20,goes=true},
-      {size=3,left=1900,release_due='bound'},{size=3,left=1900,phase='dispatched'},{size=3,left=1900,gone=true}} do
+  for _,o in ipairs{{left=1900,goes=true},{left=1400},{left=1900,release_due='bound'},{left=1900,phase='dispatched'},
+      {left=1900,gone=true}} do
     reset()
     gathered(vanilla(5,0,5),0)
-    local g=vanilla(5,0,o.size)
+    local g=vanilla(5,0,3)
     local wave=gathered(g,10)
     local ready=hatch(true)
-    if o.left then
-      arrive(g,ready-30)
-      wave.hold_from=ready+o.left-3600
-      minute(ready-30)
-    else move(g,{x=o.x or 10,y=0}) end
+    arrive(g,ready-30)
+    wave.hold_from=ready+o.left-3600
+    minute(ready-30)
     wave.release_due,wave.phase=o.release_due,o.phase or wave.phase
     if o.gone then
       for _,u in ipairs(g.members) do u.commandable.parent_group=nil end
@@ -754,7 +657,7 @@ do
     -- 145 tiles to the staging point, at half the speed of a swarm biter.
     minute(ready)
     assert((clutch_waves()[1]~=nil)==(o.goes or false) and (row().clutch==nil)==(o.goes or false),
-      string.format('a wave of %d slots, %s ticks before it leaves',o.size,tostring(o.left)))
+      'a wave '..o.left..' ticks before it leaves')
   end
 end
 print('PASS a clutch is called only where it arrives in time')
@@ -766,7 +669,7 @@ print('PASS a clutch is called only where it arrives in time')
 for _,case in ipairs{'leaves','arrives late','moves','turns','another','gone'} do
   reset()
   gathered(vanilla(5,0,5),0)
-  local clutch,wave=called()
+  local clutch,wave=called{walks=case=='turns'}
   local record,ready,cg,tick=clutch.clutch,clutch.clutch.ready,clutch.group,game.tick
   local function back()
     assert(clutch.phase=='home' and cycle.called(base.id)==clutch and cg.command.distraction==defines.distraction.none,
@@ -779,7 +682,7 @@ for _,case in ipairs{'leaves','arrives late','moves','turns','another','gone'} d
       'the clutch did not follow its wave to another staging point')
   elseif case=='turns' then
     base.book.cards={card(67,0,-200)}
-    wave.hold_from=tick+60-3600
+    arrive(wave.group,tick+50)
     minute(tick+60)
     assert(wave.phase=='staging' and wave.staging.y<0 and clutch.phase=='staging' and clutch.staging.y==wave.staging.y
       and clutch.target.card.id==67,'the clutch did not follow its wave to another target')
@@ -884,8 +787,7 @@ end
 print('PASS a called clutch that is gone gets no order')
 
 -- A called clutch that cannot get to the staging point, or is released as stale,
--- returns to its nests and waits on: with no further wave it goes alone. Its wave
--- stands there, so the sector of that wave is not out of reach.
+-- returns to its nests and waits on for the next wave. Its wave stands there, so the sector of that wave is not out of reach.
 for _,case in ipairs{'fails','stale'} do
   reset()
   gathered(vanilla(5,0,5),0)
@@ -905,8 +807,7 @@ for _,case in ipairs{'fails','stale'} do
   while clutch.phase=='home' do arrive(clutch.group,game.tick+100) end
   assert(row().clutch==record and not waves.status().cycle.outcomes.done,case..': the clutch does not wait again')
   assert(not base.book.unreachable,case..': a clutch that could not get to its wave put the sector of that out of reach')
-  for t=60*math.ceil(game.tick/60),ready+10800,60 do minute(t) end
-  assert(alone() and alone().slots==7,case..': the clutch did not go alone')
+  assert(record.ready==ready and gathered(vanilla(5,0,3),game.tick+10).slots==10,case..': the next wave did not take the clutch')
 end
 print('PASS a called clutch that cannot get to its wave waits at its nests again')
 
@@ -959,7 +860,7 @@ end
 print('PASS a called clutch whose group cannot get home walks home singly and stays the clutch')
 
 -- A clutch of which nobody lives is none any more, though its base's scouts live.
--- One that is in a fight when its wait ends goes after it. The fighters of a
+-- One that is in a fight joins the wave at its base after it. The fighters of a
 -- clutch whose base left the registry go with a later wave.
 do
   reset()
@@ -975,11 +876,17 @@ do
   reset()
   gathered(vanilla(5,0,5),0)
   ready=hatch()
-  for tick=ready+60,ready+10740,60 do minute(tick) end
-  for _,u in ipairs(hatchlings()) do u.commandable.distraction_command={type=defines.command.attack} end
-  minute(ready+10800)
-  assert(row().clutch and not alone(),'a clutch in a fight went alone')
-  for _,u in ipairs(hatchlings()) do u.commandable.distraction_command=nil end
+  local fighters=hatchlings()
+  for _,u in ipairs(fighters) do u.commandable.distraction_command={type=defines.command.attack} end
+  local muster=musters(vanilla(5,0,2),ready+10)
+  minute(ready+60)
+  assert(row().clutch and muster.slots==2,'a clutch in a fight joined the wave at its base')
+  for _,u in ipairs(fighters) do u.commandable.distraction_command=nil end
+  minute(ready+120)
+  assert(not row().clutch and muster.phase=='gathering' and muster.slots==9 and muster.mix=='flood','the clutch did not join the wave after its fight')
+  reset()
+  gathered(vanilla(5,0,5),0)
+  ready=hatch()
   s.bases[base.id]=nil
   minute(ready+10860)
   s.bases[base.id]=base
@@ -991,10 +898,9 @@ do
 end
 print('PASS a clutch without a living fighter is none any more, and one in a fight waits on')
 
--- Fix round 1 (I1, the 0.20 pause): while the budget holds to defense (the
--- grace period, or the pause after a heavy attack of its own) no clutch is
--- bought and no ready clutch goes alone; the clutch waits and goes once the
--- pause ends.
+-- The 0.20 pause: while the budget holds to defense (the grace period, or the pause
+-- after a heavy attack of its own) no clutch is bought. One that was bought before joins
+-- the wave at its base, and a vanilla wave goes at its deadline.
 do
   reset()
   local ag=vanilla(5,0,5)
@@ -1002,13 +908,14 @@ do
   arrive(ag,100)
   local ready=hatch()
   storage.fed_director.grace_until=ready+12200
-  for tick=ready+60,ready+12180,60 do minute(tick) end
-  assert(row().clutch and not alone(),'a ready clutch went alone during the pause')
-  assert(a.phase=='dispatched','the pause held back a vanilla wave at its deadline')
-  minute(ready+12240)
-  assert(alone(),'the clutch did not go once the pause ended')
+  for tick=ready+60,ready+7200,60 do minute(tick) end
+  assert(row().clutch and a.phase=='dispatched','the pause held back a vanilla wave at its deadline')
+  local muster=musters(vanilla(5,0,3),ready+7210)
+  assert(muster.slots==10 and not row().clutch,'a clutch bought before the pause did not join the wave')
+  minute(ready+7260)
+  assert(chosen==1 and eggs()==0,'a clutch was bought in the pause')
 end
-print('PASS no clutch goes alone while the budget holds to defense')
+print('PASS in the pause of the budget nothing is bought, and a clutch goes with its wave')
 
 -- The owed clutch (ruling N-9): a base that could not buy in that pause chooses its
 -- composition and buys once the pause ends, for the last wave that ordered it, and
@@ -1436,19 +1343,26 @@ end
 print('PASS the brood tells the room of the nests now and the most they can have')
 
 -- Fighters that stand at their nests and leave no room are the base's clutch, which
--- nobody asks or pays for. So a base with one nest and no further native group keeps
--- attacking, whether its waves die or come home.
+-- nobody asks or pays for. So the waves of a base with one nest and a small native group
+-- every 12,000 ticks go with a clutch, whether they die or come home.
 for _,dies in ipairs{true,false} do
   for _,o in ipairs{{difficulty='hard',evolution=.3},{}} do
     reset(o)
+    f.awaited()
     storage.fed_director.credits=180
-    gathered(vanilla(5,0,5),0)
+    local went,with={},0
+    musters(vanilla(5,0,5),0)
     for tick=60,90000,60 do
       storage.fed_director.credits,base.book.cards[1].seen=180,tick
       minute(tick)
+      if tick%12000==0 then musters(vanilla(5,0,3),tick) end
       for _,id in ipairs(require('field.ordered').keys(waves.state().records)) do
         local w=waves.state().records[id]
         local g=w.group
+        if w.sent and not went[id] then
+          went[id]=true
+          with=with+(w.dispatch_slots>3 and 1 or 0)
+        end
         if tick%600==0 and g.valid and g.command then
           if w.phase=='dispatched' and dies then
             for _,u in ipairs{table.unpack(g.members)} do
@@ -1462,19 +1376,20 @@ for _,dies in ipairs{true,false} do
       waves.poll(tick,budget.wave_rules(storage.fed_director,rules(),tick))
     end
     local status=cycle.status()
-    assert(status.alone>=4,string.format('%s: a base with one nest went %d times',dies and 'dies' or 'comes home',status.alone))
+assert(with>=4 and status.alone==0,string.format('%s: %d waves of a base with one nest went with a clutch',dies and 'dies' or 'comes home',with))
     if o.evolution and not dies then assert(status.bought==1 and chosen==1,'the base paid for fighters that stood at its nest') end
   end
 end
-print('PASS a base with one nest and no native group keeps attacking')
+print('PASS the waves of a base with one nest go with its fighters')
 
--- A clutch that ends before it was sent leaves an order owed, so a base that the engine
--- sends no groups goes on: killed at its nest, on its way to its staging point or on
+-- A clutch that ends before it was sent leaves an order owed, so the waves of its base
+-- go on with one: killed at its nest, on its way to its staging point or on
 -- its way home one by one, back home because it found no way there, or unlinked as
 -- the map's rules took the waves back. The second target can be reached all the time.
 for _,case in ipairs{'sent','killed at its nest','killed on its way','killed on its way home','no way','switched off'} do
   reset{cards={card(60,200,0),card(70,-200,0)},defenses={}}
-  gathered(vanilla(5,0,5),0)
+  f.awaited()
+  musters(vanilla(5,0,5),0)
   local sent,over={},case=='sent'
   local function kill(list,tick)
     for _,u in ipairs{table.unpack(list)} do
@@ -1486,6 +1401,7 @@ for _,case in ipairs{'sent','killed at its nest','killed on its way','killed on 
     storage.fed_director.credits=180
     for _,c in ipairs(base.book.cards) do c.seen=tick end
     minute(tick)
+    if tick%12000==0 then musters(vanilla(5,0,3),tick) end
     if case=='killed at its nest' and not over and row().clutch and row().clutch.ready
         and not next(waves.state().records) then
       kill(hatchlings(),tick)
@@ -1494,12 +1410,13 @@ for _,case in ipairs{'sent','killed at its nest','killed on its way','killed on 
     for _,id in ipairs(require('field.ordered').keys(waves.state().records)) do
       local w=waves.state().records[id]
       local g=w.group
-      if w.sent and w.waited and not sent[id] then
+      local carries=w.mix_front~=nil or w.slots>5
+      if w.sent and carries and not sent[id] then
         sent[id]=true
         sent[#sent+1]=tick
       end
       if tick%600==0 and g.valid and g.command then
-        if w.waited and not w.sent and not over then
+        if carries and not w.sent and not over then
           if case=='killed on its way' then
             kill(g.members,tick)
             g.members,over={},true
@@ -1527,10 +1444,10 @@ for _,case in ipairs{'sent','killed at its nest','killed on its way','killed on 
     assert((now.clutch and 1 or 0)+(now.owed and 1 or 0)<=1,case..': a base has two clutches or orders')
   end
   assert(over,case..': the clutch did not end so')
-  assert(#sent>=4,string.format('%s: the base attacked %d times',case,#sent))
+  assert(#sent>=4,string.format('%s: %d waves went with a clutch',case,#sent))
 end
 -- The order of a clutch that died at its nests is the one it had, for a wave of no
--- slots. One that came home whole counts as the base's last wave: 7 of 12 slots. A
+-- slots. A wave that came home with one counts as the base's last wave: 9 of 12 slots. A
 -- base that has or ordered another clutch owes none, nor does one that left the
 -- registry or has no bank.
 do
@@ -1550,14 +1467,12 @@ do
   assert(row().clutch and not row().owed,'a base that has a clutch owes another')
   reset()
   waves.dissolve(gathered(vanilla(5,0,5),0),'disabled')
-  ready=hatch()
-  for tick=ready+60,ready+10800,60 do minute(tick) end
-  local clutch=alone()
-  waves.release(clutch,'stale')
+  local taker=gathered(vanilla(5,0,2),hatch()+10)
+  waves.release(taker,'stale')
   storage.fed_director.credits=0
-  while clutch.phase=='home' do arrive(clutch.group,game.tick+100) end
+  while taker.phase=='home' do arrive(taker.group,game.tick+100) end
   owed=row().owed
-  assert(clutch.phase=='done' and owed.last==7 and owed.tick==game.tick and not owed.buyer,'a clutch back home left no order')
+  assert(taker.phase=='done' and owed.last==9 and owed.tick==game.tick and not owed.buyer,'a clutch back home left no order')
   -- Another one that ends meanwhile changes nothing.
   gathered(vanilla(5,0,3),game.tick+10)
   for _,w in pairs(waves.state().records) do waves.dissolve(w,'small') end
@@ -1582,8 +1497,8 @@ do
 end
 print('PASS a clutch that ends before it was sent leaves an order owed')
 
--- A wave that was not sent yet and a reserve that was make one that was not: it orders
--- the next clutch as it goes, also to a breach, or owes it when it ends before. Two
+-- A wave that was not sent yet and one that was, on its trail, make one that was not: it
+-- orders the next clutch as it goes, also to a breach, or owes it when it ends before. Two
 -- that were sent have ordered theirs.
 for _,ends in ipairs{'lost','lost in the larger one','called away','both sent'} do
   reset()
@@ -1591,10 +1506,6 @@ for _,ends in ipairs{'lost','lost in the larger one','called away','both sent'} 
   local wave=gathered(g,0)
   arrive(g,100)
   wave.sent,wave.dispatch_slots=true,5
-  require('campaign.wave_orders').regroup(wave)
-  waves.advance(wave,200)
-  arrive(g,300)
-  assert(wave.reserve)
   local other=vanilla(5,0,ends=='lost in the larger one' and 6 or 3)
   local second=gathered(other,310)
   second.sent=ends=='both sent' or nil
@@ -1602,7 +1513,7 @@ for _,ends in ipairs{'lost','lost in the larger one','called away','both sent'} 
   row().clutch=nil
   arrive(other,400)
   if wave.phase=='merged' then g,wave=other,second end
-  assert(wave.phase=='holding' and wave.slots==(g==other and 11 or 8) and not wave.reserve)
+  assert(wave.phase=='holding' and wave.slots==(g==other and 11 or 8))
   if ends=='called away' then
     storage.fed_director.credits=0
     waves.entity_died{entity=f.entity('ammo-turret','gun-turret',10,0,f.player),cause=g.members[1],tick=410}
@@ -1619,7 +1530,7 @@ for _,ends in ipairs{'lost','lost in the larger one','called away','both sent'} 
   storage.fed_breaches=nil
   assert((row().owed~=nil)==(ends~='both sent'),ends..': a merged wave ordered no clutch, or one too many')
 end
-print('PASS a reserve that merged with a wave not sent yet orders its clutch')
+print('PASS a sent wave that merged with one not sent yet orders its clutch')
 
 -- An order that is due while the clutch is called is owed until the clutch is gone,
 -- and is its clutch again when it comes back.
@@ -1687,7 +1598,7 @@ do
   arrive(g,560)
   assert(w.phase=='staging' and not w.march,'the trail wave did not stage at the witnessed target')
   arrive(g,620)
-  for tick=660,3600,60 do minute(tick) end
+  for tick=660,4200,60 do minute(tick) end
   assert(w.phase=='dispatched' and require('field.funnel').status().waves_dispatched==sent+1,
     'a trail wave was not counted dispatched once')
 end
@@ -1914,7 +1825,7 @@ do
   end
   assert(w.phase=='dispatched' and half and half.adopted==100,'the wave did not split in its dispatch')
   assert(w.sent and half.sent,'a split half was not counted dispatched')
-  -- The half regrouped and holds at the staging point.
+  -- The half holds at the staging point again.
   half.phase='holding'
   half.hold_deadline=1e6
   local ready=hatch()
@@ -1961,8 +1872,8 @@ do
 end
 print('PASS a wave going from its staging point checks its card once')
 
--- A clutch is ready only with no egg left, and goes alone only while its base knows
--- a witnessed target; until then its units wait at their nests.
+-- A clutch is ready only with no egg left, and waits at its nests whether its base knows
+-- a witnessed target or not.
 do
   reset()
   gathered(vanilla(5,0,5),0)
@@ -1976,16 +1887,16 @@ do
   base.book.cards={}
   for tick=due+180,due+11040,60 do minute(tick) end
   status=waves.status().cycle
-  assert(eggs()==0 and row().clutch.ready==due+180 and status.hatching==0 and status.waiting==1 and not alone(),
-    'a clutch went alone without a witnessed target')
+  assert(eggs()==0 and row().clutch.ready==due+180 and status.hatching==0 and status.waiting==1 and #units_out()==1,
+    'a clutch left without a witnessed target')
   for _,r in pairs(storage.fed_brood.stock) do
     assert(not r.unit.commandable.parent_group,'a waiting clutch unit left its nest')
   end
   base.book.cards={card(60,200,0)}
   minute(due+11100)
-  assert(alone().slots==7,'the waiting clutch did not go alone once a target was known')
+  assert(row().clutch and #units_out()==1,'a clutch went alone once a target was known')
 end
-print('PASS a clutch is ready once hatched and goes alone once its base knows a target')
+print('PASS a clutch is ready once hatched and waits at its nests')
 
 -- R90, moved from the assault: a wave whose card left the base book turns to
 -- the freshest card of its sector, else to the base's weakest target, and
@@ -2044,7 +1955,7 @@ do
 end
 print('PASS a wave whose card goes turns within its sector, else to the weakest target')
 
--- Outcomes reach the cycle: a wave destroyed, regrouped or back home.
+-- Outcomes reach the cycle: a wave destroyed or back home.
 do
   reset()
   local g=vanilla(5,0,1)
@@ -2054,21 +1965,12 @@ do
   waves.entity_died{entity=u,damage_type={name='bullet'},tick=10}
   waves.poll(15,{})
   assert(not waves.state().records[wave.id] and waves.status().cycle.outcomes.destroyed==1,'a destroyed wave was not reported')
-  -- Half the dispatch slots die within 1,200 ticks: the wave regroups.
+  -- A released wave walks home and is back.
   local rg=vanilla(5,0,6)
   local reg=gathered(rg,100)
   arrive(rg,200)
   minute(3720)
   assert(reg.phase=='dispatched')
-  for _,tick in ipairs{3800,3810,3820} do
-    local v=table.remove(rg.members)
-    v.valid=false
-    waves.entity_died{entity=v,damage_type={name='bullet'},tick=tick}
-    v.commandable.parent_group=nil
-  end
-  waves.poll(3835,{})
-  assert(waves.status().cycle.outcomes.regrouped==1,'a regrouped wave was not reported')
-  -- A released wave walks home and is back.
   waves.release(reg,'stale')
   local tick=3900
   while waves.state().records[reg.id] do
@@ -2077,13 +1979,12 @@ do
   end
   assert(waves.status().cycle.outcomes.done==1,'a wave back home was not reported')
 end
-print('PASS a destroyed, regrouped or returned wave reports its outcome to the cycle')
+print('PASS a destroyed or returned wave reports its outcome to the cycle')
 
 -- Trials (5.5.5): a wave that carries a chosen composition records its
 -- outcome once, at the front the composition was chosen for (the target's
 -- front at purchase), whatever the wave's later target: a failure when it is
--- destroyed or regroups without a destroyed target, a success when it comes
--- home after destroying one. A wave with the nests' mix by default records
+-- destroyed, a success when it comes home after destroying one. A wave with the nests' mix by default records
 -- nothing.
 do
   reset()
@@ -2102,12 +2003,9 @@ do
   local function evidence(sector,tick) return trials.evidence(base.id,sector,tick) end
   cycle.on_outcome(s,a,'destroyed',due+100)
   assert(evidence(front,due+100).samples==0,'a wave with the nests\' mix by default recorded a trial')
-  -- Regrouped after its survivors saw a turret gone: no trial yet.
+  -- Destroyed, whatever its members saw gone: a failure, at the menu front, once.
   wave_notes.of(cw).defenses[1]={id=1,name='gun-turret',type='ammo-turret',position={x=180,y=0},reach=18,seen=0,
     destroyed=due+90}
-  cycle.on_outcome(s,cw,'regrouped',due+100)
-  assert(evidence(front,due+100).samples==0,'a regroup after a destroyed target recorded a trial')
-  -- Destroyed later: a failure, at the menu front, once.
   for _,u in ipairs(cw.group.members) do
     u.valid=false
     waves.entity_died{entity=u,damage_type={name='bullet'},tick=due+110}
@@ -2131,10 +2029,6 @@ do
   cycle.on_outcome(s,carrier(true),'done',due+150)
   e=evidence(front,due+150)
   assert(e.samples==2 and e.successes.flood==1,'a wave home after destroying a target recorded no success')
-  -- Regrouped without a destroyed target: a failure.
-  cycle.on_outcome(s,carrier(false),'regrouped',due+160)
-  e=evidence(front,due+160)
-  assert(e.samples==3 and e.failures.flood==2 and e.streaks.flood==1,'a regroup without a destroyed target recorded no failure')
 end
 print('PASS a wave with a chosen composition records its trial once at the front it was chosen for')
 
@@ -2182,6 +2076,276 @@ do
   assert(cycle.estimate==nil and not source:find('estimate_for',1,true) and not source:find('muster',1,true),'the march estimate stayed')
 end
 print('PASS the assault start rule, its card arithmetic and its cooldown are gone')
+
+-- Mass (ruling WS-1): a wave below 0.8 of its target size, 9.6 of 12 slots, waits at its
+-- base in stops, and the next native group of its base leaves with it. A group of that
+-- size leaves at once, and so does one whose base is gone.
+do
+  reset{credits=0}
+  f.awaited()
+  local g=vanilla(5,0,9)
+  local wave=musters(g,0)
+  local c=g.command
+  assert(wave.phase=='gathering' and wave.gathers==0 and c.type==defines.command.stop and c.ticks_to_wait<=600
+    and c.distraction==defines.distraction.by_enemy,'a wave below the mass does not wait at its base')
+  assert(not storage.fed_link.pending['operation:wave:'..wave.id] and not wave.sent and row().owed.buyer==wave.id,'a waiting wave was counted as sent')
+  complete(g,600)
+  assert(wave.phase=='gathering' and g.command.type==defines.command.stop,'the wait was not renewed')
+  local orders=#g.log
+  minute(660)
+  assert(#g.log==orders,'the minute gave a waiting wave an order')
+  assert(musters(vanilla(5,0,1),670)==nil and wave.phase=='staging' and wave.slots==10 and #g.members==10,'the next group did not leave with the waiting wave')
+  assert(wave.hold_from==670 and wave.hold_deadline==4270,'the hold does not count from the tick the wave set out')
+  reset{credits=0}
+  f.awaited()
+  assert(musters(vanilla(5,0,10),0).phase=='staging','a group of the mass did not leave at once')
+  local group=game.map_settings.unit_group
+  group.max_unit_group_size=5
+  assert(musters(vanilla(5,0,4),10).phase=='staging','the mass is more than the engine lets a group have')
+  group.max_unit_group_size=200
+  s.bases[base.id]=nil
+  local stray=musters(vanilla(5,0,3),20)
+  s.bases[base.id]=base
+  assert(not stray or stray.phase~='gathering','a wave without a base waits')
+end
+print('PASS a wave waits at its base for the next group, which leaves with it')
+
+-- It waits for three hold windows at the most, then goes as it is, in the minute and in
+-- a completion, on every difficulty and whatever the size it would need by then. One
+-- that another joined keeps the longer wait.
+for _,case in ipairs{'minute','completion','joined','nightmare'} do
+  reset{credits=0,difficulty=case=='nightmare' and 'nightmare' or nil}
+  f.awaited()
+  local g=vanilla(5,0,2)
+  local wave=musters(g,100)
+  local window=case=='nightmare' and 7200 or 3600
+  if case=='joined' then
+    local other=vanilla(5,0,4)
+    assert(musters(other,5000) and not waves.state().records[wave.id],'the smaller wave did not join the larger one')
+    g,wave=other,units_out()[1]
+    assert(wave.gathers==100 and wave.slots==6 and #units_out()==1,'the wait began anew')
+  end
+  evolution=.5
+  for tick=600,100+3*window-1,600 do
+    complete(g,tick)
+    waves.poll(tick+15,{})
+    minute(tick+60>100+3*window-1 and tick or tick+60)
+  end
+  assert(wave.phase=='gathering',case..': the wave left before its wait was over')
+  if case=='completion' then complete(g,100+3*window) else minute(60*math.ceil((100+3*window)/60)) end
+  assert(wave.phase=='staging' and wave.slots==(case=='joined' and 6 or 2),case..': the wave waits for ever')
+  -- In front of the defence nobody is on the way to it: it goes as it arrives.
+  arrive(g,game.tick+600)
+  assert(wave.phase=='dispatched',case..': the wave waits again in front of the defence')
+  evolution=0
+end
+-- A turn to another target on the way does not begin the hold in front of it anew.
+do
+  reset{credits=0}
+  local g=vanilla(5,0,5)
+  local wave=gathered(g,60)
+  base.book.cards={card(67,0,-200)}
+  arrive(g,2000)
+  assert(wave.phase=='staging' and wave.target.card.id==67 and wave.hold_from==60 and wave.hold_deadline==3660,'a turn began the hold anew')
+end
+print('PASS no wave waits at its base for longer than three hold windows')
+
+-- The clutch of the base joins the wave that waits there when it is ready, also the wave
+-- that bought it, and the wave leaves with it. The wave carries its composition.
+do
+  reset()
+  f.awaited()
+  local g=vanilla(5,0,5)
+  local wave=musters(g,0)
+  assert(wave.phase=='gathering' and eggs()==7)
+  hatch()
+  assert(wave.slots==12 and wave.mix=='flood' and wave.mix_front and waves.status().cycle.alone==0,
+    'the clutch did not join the wave that waits at its base')
+  assert(wave.phase=='staging' and #units_out()==1,'the wave did not leave with its clutch')
+  -- A wave that carries a clutch and waits on passes its composition to the larger one
+  -- it joins.
+  reset{difficulty='hard',evolution=.3}
+  f.awaited()
+  local carrier=musters(vanilla(5,0,1),0)
+  hatch()
+  local front=carrier.mix_front
+  assert(carrier.phase=='gathering' and carrier.slots==15 and carrier.mix=='flood' and front)
+  local other=vanilla(5,0,16)
+  wave=musters(other,game.tick+10)
+  assert(wave and carrier.phase=='merged' and wave.slots==31 and wave.mix=='flood' and wave.mix_front==front,'the composition did not go along')
+end
+-- A wave that carries a composition keeps its front when another clutch joins it.
+do
+  reset{credits=6}
+  f.awaited()
+  local carrier=musters(vanilla(5,0,1),0)
+  hatch()
+  assert(carrier.phase=='gathering' and carrier.slots==7 and carrier.mix=='flood')
+  carrier.mix,carrier.mix_front,storage.fed_director.credits='artillery','nauvis/9,9',20
+  cycle.on_dispatch(s,{id=1,base=base.id,slots=5},game.tick,rules())
+  hatch()
+  assert(carrier.slots==14 and not row().clutch and carrier.mix=='artillery' and carrier.mix_front=='nauvis/9,9','the wave gave up its front')
+end
+print('PASS a clutch leaves with the wave that waits at its base')
+
+-- An open hole in reach ends the wait at once: the call reaches a waiting wave, and a
+-- hole that was called out before lets one leave that gathers after it.
+for _,case in ipairs{'called','open before','renewal'} do
+  reset{credits=0}
+  f.awaited()
+  local g=vanilla(5,0,3)
+  if case=='open before' then hole(100,0) end
+  local wave=musters(g,10)
+  if case=='called' then
+    hole(100,30)
+    storage.fed_breaches.queue[1].called=nil
+    waves.field(60,rules())
+  elseif case=='renewal' then
+    hole(100,30)
+    complete(g,40)
+  end
+  assert(wave.phase=='breach' and wave.slots==3,case..': an open hole did not end the wait')
+  storage.fed_breaches=nil
+end
+print('PASS an open hole ends the wait of a wave at its base')
+
+-- What can happen to a wave while it waits: its base goes, all its members die, the
+-- engine deletes its group once or twice or gives it an order of its own, its release
+-- falls due, a second wave waits beside it, and the map's rules change.
+do
+  local g,wave
+  local function waits(size,tick)
+    g=vanilla(5,0,size or 3)
+    wave=musters(g,tick or 0)
+    assert(wave.phase=='gathering')
+  end
+  local function fresh()
+    reset{credits=0}
+    f.awaited()
+  end
+  local function deleted(tick)
+    for _,u in ipairs(wave.group.members) do u.commandable.parent_group=nil end
+    wave.group.valid=false
+    waves.poll(tick,{})
+  end
+  fresh()
+  waits()
+  s.bases[base.id]=nil
+  minute(60)
+  s.bases[base.id]=base
+  assert(wave.phase~='gathering' and (wave.phase=='released' or wave.group.command),'a wave whose base is gone waits on')
+  fresh()
+  waits()
+  for _,u in ipairs{table.unpack(g.members)} do
+    waves.entity_died{entity=u,damage_type={name='bullet'},tick=10}
+    u.valid=false
+  end
+  g.members={}
+  waves.poll(15,{})
+  assert(#units_out()==0 and waves.status().cycle.outcomes.destroyed==1,'a dead wave waits')
+  fresh()
+  waits()
+  deleted(15)
+  assert(wave.phase=='gathering' and wave.group~=g and wave.group.valid and wave.group.command.type==defines.command.stop
+    and wave.slots==3,'a wave whose group the engine deleted does not wait on')
+  assert(musters(vanilla(5,0,8),30) and #units_out()==1 and units_out()[1].slots==11,'the next group did not take it along')
+  -- A group that gathers before the check meets no group: the two join after it.
+  fresh()
+  waits()
+  for _,u in ipairs(g.members) do u.commandable.parent_group=nil end
+  g.valid=false
+  local late=musters(vanilla(5,0,2),10)
+  assert(late and late.phase=='gathering' and late.slots==2,'a group joined one that is gone')
+  minute(60)
+  assert(wave.phase=='gathering' and late.slots==2,'the minute decided for a wave whose group is gone')
+  waves.poll(75,{})
+  minute(120)
+  assert(#units_out()==1 and units_out()[1].slots==5 and units_out()[1].phase=='gathering','the two did not join after the check')
+  -- A group of another base waits at its own.
+  fresh()
+  waits()
+  local far,remove=another_nest(0,600)
+  local there=musters(vanilla(0,605,3),10)
+  assert(there and there.base==bases.of(s,far).id and there.base~=wave.base and there.phase=='gathering' and there.slots==3 and wave.slots==3,
+    'two bases wait together')
+  minute(60)
+  assert(there.slots==3 and wave.slots==3)
+  waves.dissolve(there,'disabled')
+  remove()
+  fresh()
+  waits()
+  deleted(15)
+  deleted(30)
+  assert(wave.phase=='home' and wave.group.command,'a wave whose group was deleted twice waits on')
+  -- The engine took the group back and gave it another order: the wave gets its stop again.
+  fresh()
+  waits()
+  g.command={type=defines.command.attack_area}
+  waves.on_command_completed{unit_number=g.unique_id,result=defines.behavior_result.success,tick=20}
+  assert(wave.phase=='gathering' and g.command.type==defines.command.stop,'the engine keeps the group of a waiting wave')
+  -- A due release ends the wait at the next completion, and no group or clutch joins it.
+  fresh()
+  waits()
+  wave.release_due='bound'
+  local other=musters(vanilla(5,0,2),20)
+  assert(other and other.phase=='gathering' and other.slots==2,'a group joined a wave that goes home')
+  hole(100,30)
+  minute(60)
+  assert(wave.phase=='gathering','a wave that goes home left for a hole')
+  complete(g,600)
+  assert(wave.phase=='home')
+  storage.fed_breaches=nil
+  -- Two that wait at one base, as after a release that was taken back, join in the minute.
+  fresh()
+  waits()
+  wave.release_due='bound'
+  local second=vanilla(5,0,4)
+  local larger=musters(second,20)
+  wave.release_due=nil
+  minute(60)
+  assert(#units_out()==1 and units_out()[1]==larger and larger.slots==7 and larger.gathers==0 and larger.phase=='gathering'
+    and second.command.type==defines.command.stop,'two waves wait at one base')
+  -- The budget's pause changes nothing, peaceful mode and a switched-off map unlink the
+  -- wave where it stands.
+  fresh()
+  waits()
+  storage.fed_director.grace_until=20000
+  minute(60)
+  assert(wave.phase=='gathering','the pause ended the wait')
+  for tick=600,10800,600 do complete(g,tick) end
+  minute(10800)
+  assert(wave.phase=='staging','the pause prolonged the wait')
+  for _,case in ipairs{'peaceful','disabled'} do
+    fresh()
+    waits()
+    if case=='peaceful' then f.map.peaceful_mode=true else storage.enemy_director.enabled=false end
+    local on=waves.switch(map_rules.get())
+    f.map.peaceful_mode,storage.enemy_director.enabled=false,true
+    assert(not on and #units_out()==0 and not g.valid,case..': a waiting wave stays commanded')
+  end
+end
+print('PASS a waiting wave that loses its base, members or group goes on or ends')
+
+-- In front of the defence a wave waits only for another that is on its way to it.
+do
+  reset{credits=0}
+  f.awaited()
+  local g=vanilla(5,0,5)
+  local wave=gathered(g,0)
+  local walker=vanilla(5,0,3)
+  gathered(walker,10)
+  arrive(g,100)
+  assert(wave.phase=='holding','the wave did not wait for the one on its way')
+  arrive(walker,400)
+  assert(wave.phase=='dispatched' and wave.slots==8,'the two did not go on together at once')
+  reset{credits=0}
+  f.awaited()
+  g=vanilla(5,0,5)
+  wave=gathered(g,0)
+  arrive(g,100)
+  assert(wave.phase=='dispatched','a wave for which nobody comes waits in front of the defence')
+end
+print('PASS in front of the defence a wave waits only for one on its way')
 
 -- The cycle never requires the wave layer: waves hands in its services.
 do

@@ -11,8 +11,8 @@
 --
 -- What must answer within 15 ticks runs in every slot and is a small bounded
 -- visit there: the map switch, the fire reaction, the wave poll (with the
--- focus watch), the operations, missions and colony jobs, the quiet nests and
--- the operation model's replies.
+-- focus watch), the waves a breach call has still to reach, the operations,
+-- missions and colony jobs, the quiet nests and the operation model's replies.
 --
 -- Work is bounded and shed by count, never by measured time: a time differs
 -- between peers, and a decision on it would break the lockstep. The declared

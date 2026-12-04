@@ -70,11 +70,8 @@ local function move(g,p)
   g.position={x=p.x,y=p.y}
   for _,u in ipairs(g.members) do u.position={x=p.x,y=p.y} end
 end
-local function gathered(g,tick)
-  game.tick=tick
-  waves.on_gathered{group=g,tick=tick}
-  return waves.state().records[g.unique_id]
-end
+-- The group is adopted and sets out at once (mass: wave_cycle_spec).
+local function gathered(g,tick) return f.sets_out(waves,g,tick) end
 -- The group walked its leg and reports success. Both engines end the walk once
 -- the centre is the radius and 1.4 times the root of the number of members
 -- from the destination.
@@ -182,56 +179,20 @@ do
 end
 print('PASS ties go to purpose rank, then the nearer goal, then the lower card id')
 
--- Commit: every candidate has recent losses and scores above twice its seen
--- turret count; the least-bad sector is still chosen. A remembered loss that
--- decayed below half a loss is none: an unguarded sector does not stay a
--- killing ground for ever. An outpost that would keep first place for the
--- wave's slots is none either.
+-- Heavy losses at every sector: a wave still goes, at the least-bad one.
 do
   local east,south=card(1,100,0,10),card(2,0,100,10)
   reset_book({east,south},{gun(11,40,5),gun(12,60,5),gun(13,80,5),gun(14,5,50)})
-  assert(not targets.commit(s,base.id,20))
   deaths.record(s,base.id,contacts.sector(east.position),'physical',8,20)
   deaths.record(s,base.id,contacts.sector(south.position),'physical',6,20)
-  local ground=targets.commit(s,base.id,20)
-  assert(ground and ground.outpost==nil and targets.bound(ground,1),'heavy deaths everywhere did not switch to commit')
-  assert(targets.choose(s,{base=base.id,group={position={x=0,y=0}}},20,rules()).card==south,'commit did not go at the least-bad sector')
-  reset_book({})
-  assert(not targets.commit(s,base.id,20),'a base without candidates committed')
-  reset_book({card(2,0,100,10)})
-  deaths.record(s,base.id,contacts.sector({x=0,y=100}),'physical',1,20)
-  assert(targets.commit(s,base.id,18000),'a fresh loss at an unguarded sector counted as none')
-  assert(not targets.commit(s,base.id,18100),'a decayed rest of a loss kept the base in commit mode')
-  -- The only card is an outpost: its losses weigh against the wave's slots.
-  deaths.record(s,base.id,contacts.sector({x=0,y=100}),'physical',6,20)
-  base.book.deaths[contacts.sector({x=0,y=100})].count=6
-  ground=targets.commit(s,base.id,20)
-  assert(ground.outpost==6,'the losses at the outpost')
-  assert(targets.bound(ground,12) and not targets.bound(ground,13),'an outpost with few losses for the wave did not free it')
-  for _,slots in ipairs{12,13} do
-    base.book.cards[2]=card(3,200,0,10,9)
-    base.book.defenses={gun(15,200,40,100)}
-    local first=targets.candidates(s,base.id,20,slots)[1]
-    assert((first.card.id==2)==(slots==13),'the commit and the order disagree on the outpost')
-    base.book.cards[2],base.book.defenses=nil,{}
-  end
-  -- The outpost with the fewest losses counts, wherever it ranks.
-  base.book.cards[2]=card(3,200,0,10)
-  deaths.record(s,base.id,contacts.sector({x=200,y=0}),'physical',9,20)
-  assert(targets.commit(s,base.id,20).outpost==6)
-  base.book.deaths[contacts.sector({x=200,y=0})].count=4
-  assert(targets.commit(s,base.id,20).outpost==4,'the outposts were not compared')
-  -- Recent losses that the turrets seen there account for are not heavy.
-  reset_book({card(1,100,0,10)},{gun(11,40,5),gun(12,60,5),gun(13,80,5)})
-  deaths.record(s,base.id,contacts.sector({x=100,y=0}),'physical',6,20)
-  assert(not targets.commit(s,base.id,20),'few losses at a defended sector switched to commit')
+  assert(targets.choose(s,{base=base.id,group={position={x=0,y=0}}},20,rules()).card==south,'a wave does not go at the least-bad sector')
 end
-print('PASS commit when every candidate scores above twice its seen turrets, still at the least-bad sector')
+print('PASS with heavy losses everywhere a wave goes at the least-bad sector')
 
 -- A card that stands alone and unguarded near a lure (5.7.6) comes after every
 -- other target, whatever its sector scores: it is a wave's target only when
 -- nothing else is left. It does not stand for its sector while another card of
--- it does, and its empty sector is no reason to spare the others (commit).
+-- it does.
 do
   local decoy,east=card(41,0,-100,10,9),card(42,100,0,10)
   decoy.guns,east.guns=0,2
@@ -243,13 +204,8 @@ do
   assert(list[1].card==east and not list[1].last and list[2].card==decoy and list[2].last=='lured','a lured card was not ranked last')
   deaths.record(s,base.id,contacts.sector(east.position),'physical',8,20)
   assert(targets.choose(s,wave,20,rules()).card==east,'a lured card beat a sector with many deaths')
-  assert(targets.commit(s,base.id,20),'the empty sector of a decoy held back the commit')
   base.book.cards={decoy}
   assert(targets.choose(s,wave,20,rules()).card==decoy,'a base with nothing else left had no target')
-  assert(not targets.commit(s,base.id,20),'a base with a lured card alone committed')
-  -- A lured card keeps no first place as an outpost, so it frees no wave.
-  deaths.record(s,base.id,contacts.sector(decoy.position),'physical',2,20)
-  assert(targets.bound(targets.commit(s,base.id,20),34),'a decoy passed as an open outpost')
   -- A lure older than 36,000 ticks is forgotten.
   base.book.cards={decoy,east}
   decoy.seen,east.seen=36000,36000
@@ -277,8 +233,10 @@ do
   assert(wave and wave.phase=='staging' and wave.target.card==target,'the wave did not stage for its target')
   assert(c.type==defines.command.go_to_location and c.destination.x==0 and c.destination.y==100 and c.radius==8
     and c.distraction==defines.distraction.by_damage,'the first order is not the walk to the staging point')
-  -- Below its target size the wave holds there.
+  -- With another wave on its way to it the wave holds there.
+  f.awaited(12)
   arrive(g,200)
+  f.awaited()
   assert(wave.phase=='holding' and g.command.type==defines.command.stop)
   waves.dissolve_all('disabled')
 end
@@ -486,7 +444,6 @@ do
     end
     -- It suppresses what covers its way and strikes at the turret's place.
     arrive(g,3000)
-    waves.decide(3700,rules())
     local strike
     for _,step in ipairs(wave.steps) do
       for _,row in ipairs(step.commands or {step}) do

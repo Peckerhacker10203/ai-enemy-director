@@ -98,6 +98,50 @@ do
 end
 print('PASS one place for reconnaissance, then building; the first that may leave leaves')
 
+-- The reconnaissance place takes turns over the drafts in which it is open and has a
+-- candidate: at slots 30 drafts apart each trip of a pool leaves once before any leaves
+-- twice, whatever the size of the pool.
+for _,size in ipairs{1,2,3,5,6,7} do
+  local w=scene()
+  local propose=intel.propose
+  intel.propose=function(_,n)
+    local list={}
+    for i=1,size do list[i]={source='intel',nest=n,kind='scout',position={x=32*i,y=0},id='scout:'..n.unit_number..':'..i..':0',limit=1} end
+    return list
+  end
+  held.colony,held.scout=true,true
+  local left,tick={},630
+  for _=1,2*size do
+    w.launch(w.offer(tick,0,2),tick)
+    assert(scout(tried[1]),'no trip at an open slot')
+    left[#left+1]=tried[1]
+    for i=1,28 do
+      local closed=w.offer(tick+60*i,0,0)
+      closed.recon_open=false
+      w.launch(closed,tick+60*i)
+    end
+    -- An open slot without a candidate takes no turn.
+    local filled=intel.propose
+    intel.propose=function() return {} end
+    w.launch(w.offer(tick+1740,0,2),tick+1740)
+    intel.propose=filled
+    tick=tick+1800
+  end
+  local seen={}
+  for i=1,size do
+    assert(not seen[left[i]] and left[i+size]==left[i],size..' trips: '..table.concat(left,','))
+    seen[left[i]]=true
+  end
+  intel.propose=propose
+end
+-- Without a nest nothing leaves.
+do
+  local w=scene()
+  w.s.nests={}
+  assert(w.launch(w.offer(630,0,2),630)==nil and tried[1]=='breed')
+end
+print('PASS each reconnaissance trip leaves once before any leaves twice')
+
 -- The building places rotate: of more jobs than places each is tried in its turn.
 do
   local w=scene()

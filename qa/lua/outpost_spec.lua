@@ -93,11 +93,8 @@ local function vanilla(x,y,count)
   for _,u in ipairs(members) do u.commandable.parent_group=g end
   return g
 end
-local function gathered(g,tick)
-  game.tick=tick
-  waves.on_gathered{group=g,tick=tick}
-  return waves.state().records[g.unique_id]
-end
+-- The group is adopted and sets out at once (mass: wave_cycle_spec).
+local function gathered(g,tick) return f.sets_out(waves,g,tick) end
 -- The group walked its leg: it stands at the destination and reports success.
 local function arrive(g,tick)
   local p=g.command.destination or g.command.commands[1].destination

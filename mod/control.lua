@@ -325,7 +325,7 @@ local function update(event)
       local done=waves.field(event.tick,wave_rules)
       work.count('breach_entries',done.breach)
       work.count('follow_steps',done.follow)
-    end
+    else waves.call(event.tick,wave_rules) end
   end
   if phase==0 and (rules.model_missions or storage.fed_brood) then
     brood.update(event.tick,rules,planner.scout_nursery(event.tick))

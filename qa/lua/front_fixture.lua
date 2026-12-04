@@ -126,6 +126,23 @@ return function()
     u.ai_settings={join_attacks=true,allow_try_return_to_spawner=true}
     return u
   end
+  -- The group is adopted and sets out at once, as with the mass a wave waits for at its
+  -- base. Returns its record.
+  function services.sets_out(waves,g,tick)
+    game.tick=tick
+    local size=waves.target_slots
+    waves.target_slots=function() return 0 end
+    waves.on_gathered{group=g,tick=tick}
+    waves.target_slots=size
+    return waves.state().records[g.unique_id]
+  end
+  -- From now on another wave counts as on its way to every wave of fewer slots, so that
+  -- it holds to its deadline; without slots only a real one does.
+  function services.awaited(slots)
+    local order=require('campaign.target_order')
+    services.coming=services.coming or order.coming
+    order.coming=slots and function(wave) return wave.slots<slots or services.coming(wave) end or services.coming
+  end
   services.entity,services.guard,services.enemy,services.player,services.map,services.group=entity,guard,enemy,player,map,group
   services.packets,services.count=packets,function() return made end
   return services

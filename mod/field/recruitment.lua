@@ -23,7 +23,7 @@ end
 -- Scouts serve reconnaissance only: defense and colony jobs never take
 -- them. Fairness (tech.allowed) applies only to units the Director creates
 -- (ruling T16-R1): a stocked brood unit of a branch that is not fair now
--- waits at its nest; a nest hatches role units on its own, and they serve as
+-- waits at its nest; a nest may hatch role units on its own, and they serve as
 -- any other unit of the nest.
 function groups.eligible(unit, nest, defending_against, allowed)
   if not (unit.valid and brood.role(unit.name) and unit.force == nest.force and unit.active)

@@ -170,7 +170,7 @@ return function(engine)
     result_units={{"small-biter",{{0,0.3},{0.35,0}}},{"small-spitter",{{0.25,0},{0.5,0.3},{0.7,0}}},
       {"medium-spitter",{{0.4,0},{0.7,0.3},{0.9,0.1}}},{"big-spitter",{{0.5,0},{1,0.4}}},
       {"behemoth-spitter",{{0.9,0},{1,0.3}}}}}
-  settings={startup={["fed-native-hatching"]={value="map-default"},["fed-native-roles"]={value="default"}}}
+  settings={startup={["fed-native-hatching"]={value="map-default"},["fed-native-roles"]={value="off"}}}
   mods={base=engine=="2.0" and "2.0.77" or "2.1.25"}
   return data
 end

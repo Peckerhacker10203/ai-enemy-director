@@ -1,25 +1,34 @@
-"""Compare arms of the war map: how much more damage one arm does, with bounds, and how many runs that needs.
+"""Compare arms of the war map: what one arm lets the enemy break and destroy more than another, with bounds.
 
 python qa/compare_strategist.py RESULTS [NAME=RESULTS ...] --pair base alone [--pair alone NAME/alone ...] [--json FILE]
 
 RESULTS is an output folder of qa/war_runs.py. The arms of a folder with a name are called NAME/ARM, so the
-same arm of two versions of the mod can be compared. The measure is the value of the player's buildings the enemy
-destroyed, in solid raw resources, as a logarithm. Two arms are paired by seed: both started from one save.
-Gain is the ratio of the geometric means minus one, its bounds are the 95 % interval of the mean
-difference of the logarithms (Student's t). The spread is the coefficient of variation of a lognormal
-measure with the standard deviation the logarithms have.
+same arm of two versions of the mod can be compared. Two arms are paired by seed: both started from one save.
+Each pair is compared for every engine, and for all engines together when there are several.
+
+For each of these the table gives the sum over the runs of both arms and the gain of the second arm, the ratio
+of the sums minus one, with the 95 % interval of a bootstrap over the seeds (percentiles of 10,000 draws, always
+the same). A gain from nothing is unbounded:
+- runs in which the line of the main place broke (an enemy unit fought behind its turrets), and the median tick;
+- groups that got behind that line after the first one of a run;
+- the value of the buildings destroyed within the walls of the main place, turrets and walls not counted, and
+  of its production and power;
+- the same value within the walls of all places, outposts included;
+- the whole value of the buildings the enemy destroyed.
+Values are in solid raw resources. The draw is of seeds: for all engines together a seed brings its runs on
+every engine, since the same seed on two engines is not two independent pairs.
+
+Results written before the value inside was told by place lack this and are refused.
 """
 import argparse
-from collections import Counter, defaultdict
+from collections import defaultdict
 import json
 import math
 from pathlib import Path
-from statistics import NormalDist, fmean, median, stdev
+import random
+from statistics import median
 
-# The value of one stone wall. A run without a loss counts as this, since zero has no logarithm.
-LEAST = 10
-POWER, ERROR = .80, .05
-CLASSES = ('turrets', 'walls', 'production', 'power', 'other')
+DRAWS, BOUNDS, SEED = 10000, (.025, .975), 20261204
 
 
 def load(folders):
@@ -31,6 +40,9 @@ def load(folders):
             row = json.loads(path.read_bytes())
             if 'run' not in row:
                 continue
+            if not {'main', 'outposts'} <= row['run']['inside'].keys():
+                raise ValueError(f'{path} was written before the value inside was told by place '
+                                 '(inside.main and inside.outposts are missing); play the run again')
             rows = runs[row['engine'], f"{name}/{row['arm']}" if name else row['arm']]
             if row['seed'] in rows:
                 raise ValueError(f'{path} is a second run of its arm and seed, give its folder a name')
@@ -38,57 +50,25 @@ def load(folders):
     return dict(runs)
 
 
-def student(p, df):
-    """The quantile p > .5 of Student's t, by bisection over the integrated density."""
-    scale = math.exp(math.lgamma((df+1)/2) - math.lgamma(df/2)) / math.sqrt(df*math.pi)
-
-    def area(t, steps=400):
-        h = t/steps
-        ends = [scale*(1+(i*h)**2/df)**(-(df+1)/2) for i in range(steps+1)]
-        return h/3*(ends[0] + ends[-1] + 4*sum(ends[1:-1:2]) + 2*sum(ends[2:-1:2]))
-    low, high = 0, 100
-    while high-low > 1e-6:
-        middle = (low+high)/2
-        low, high = (middle, high) if area(middle) < p-.5 else (low, middle)
-    return (low+high)/2
+def entered(run, place=None):
+    """How many groups got behind the line of the place, or of any."""
+    return sum('inside' in g and (not place or place in g['inside']) for g in run['groups'])
 
 
-def logs(rows):
-    return [math.log(max(row['run']['value']['total'], LEAST)) for row in rows]
+# What a run has of the breakthrough and of the loss, in the order of the report.
+MEASURES = dict(
+    broken=('Runs with the main line broken', lambda run: int('main' in run['inside']['places'])),
+    later=('Groups inside the main place after the first', lambda run: max(0, entered(run, 'main')-1)),
+    main=('Value inside the main place', lambda run: run['inside']['main']['value']),
+    production=('Production inside the main place', lambda run: run['inside']['main']['class'].get('production', 0)),
+    power=('Power inside the main place', lambda run: run['inside']['main']['class'].get('power', 0)),
+    inside=('Value inside all places', lambda run: run['inside']['value']),
+    value=('Whole value', lambda run: run['value']['total']),
+)
 
 
-def spread(deviation):
-    return math.sqrt(math.exp(deviation**2) - 1)
-
-
-def runs_needed(gain, deviation, paired):
-    """Runs for each arm that show a true gain, one-sided. Paired: deviation is that of the differences."""
-    z = NormalDist().inv_cdf(1-ERROR) + NormalDist().inv_cdf(POWER)
-    return math.ceil((1 if paired else 2) * (z*deviation/math.log(1+gain))**2)
-
-
-def describe(rows):
-    rows = list(rows)
-    runs = [row['run'] for row in rows]
-    values = [run['value']['total'] for run in runs]
-    measured = logs(rows)
-    firsts = [run['destroyed']['first'] for run in runs if run['destroyed'].get('first') is not None]
-    lost = sum(run['aliens']['lost'] for run in runs)
-    classes = Counter()
-    for run in runs:
-        classes.update(run['destroyed']['class'])
-    return dict(runs=len(rows), without_loss=sum(v < LEAST for v in values),
-        buildings=fmean(run['destroyed']['total'] for run in runs),
-        classes={name: classes[name]/len(rows) for name in CLASSES},
-        value=fmean(values), value_geometric=math.exp(fmean(measured)), value_median=median(values),
-        value_least=min(values), value_most=max(values),
-        spread=spread(stdev(measured)) if len(rows) > 1 else None,
-        first_loss_median=median(firsts) if firsts else None,
-        units_lost=lost/len(rows), units_lost_per_1000_value=1000*lost/sum(values) if sum(values) else None)
-
-
-def compare(one, other):
-    """Two arms as {seed: row}, the gain of `other` over `one`."""
+def pairing(one, other):
+    """Two arms as {seed: row}: the seeds of both as {seed: (row of one, row of other)}."""
     seeds = sorted(one.keys() & other.keys())
     if len(seeds) < 3:
         raise ValueError('At least three seeds must be in both arms')
@@ -97,50 +77,72 @@ def compare(one, other):
         different = [key for key in ('engine_sha256', 'scene_sha256', 'ticks', 'start_world_sha256') if a[key] != b[key]]
         if different:
             raise ValueError(f"Seed {seed} is no pair: {', '.join(different)}")
-    first, second = logs(one[s] for s in seeds), logs(other[s] for s in seeds)
-    change = [b-a for a, b in zip(first, second)]
-    middle, deviation = fmean(change), stdev(change)
-    margin = student(.975, len(seeds)-1) * deviation / math.sqrt(len(seeds))
-    within = math.sqrt((stdev(first)**2 + stdev(second)**2) / 2)
-    return dict(pairs=len(seeds), gain=math.exp(middle)-1, lower=math.exp(middle-margin)-1, upper=math.exp(middle+margin)-1,
-        better_in=sum(d > 0 for d in change), spread=spread(within), deviation=within, deviation_of_pairs=deviation,
-        runs={f'{g:.0%}': dict(unpaired=runs_needed(g, within, False), paired=runs_needed(g, deviation, True))
-              for g in (.25, .35, .5)})
+    return {seed: (one[seed], other[seed]) for seed in seeds}
+
+
+def gain(first, second):
+    """The ratio of sums minus one; from nothing it is unbounded, and nothing for nothing is no gain."""
+    return second/first - 1 if first else (math.inf if second else 0)
+
+
+def compare(units):
+    """The gain of the second arm over the first. units: for each seed the pairs of runs it brings, one for each engine."""
+    sums = [{name: (sum(of(a['run']) for a, _ in pairs), sum(of(b['run']) for _, b in pairs))
+             for name, (_, of) in MEASURES.items()} for pairs in units]
+    draws = random.Random(SEED)
+    chosen = [[sums[i] for i in draws.choices(range(len(sums)), k=len(sums))] for _ in range(DRAWS)]
+    result = {}
+    for name in MEASURES:
+        first, second = (sum(unit[name][side] for unit in sums) for side in (0, 1))
+        around = sorted(gain(sum(unit[name][0] for unit in draw), sum(unit[name][1] for unit in draw)) for draw in chosen)
+        lower, upper = (around[round(p*(DRAWS-1))] for p in BOUNDS)
+        result[name] = dict(first=first, second=second, gain=gain(first, second), lower=lower, upper=upper)
+    ticks = [[run['inside']['places']['main'] for pairs in units for run in (pair[side]['run'] for pair in pairs)
+              if 'main' in run['inside']['places']] for side in (0, 1)]
+    return dict(seeds=len(units), runs=sum(map(len, units)), measures=result,
+                broken_at_median=[median(t) if t else None for t in ticks])
+
+
+def report(runs, pairs):
+    result = {}
+    for one, other in pairs:
+        both = [engine for engine in sorted({engine for engine, _ in runs}) if (engine, one) in runs and (engine, other) in runs]
+        paired = {engine: pairing(runs[engine, one], runs[engine, other]) for engine in both}
+        for engine in both:
+            result[f'{engine} {one} -> {other}'] = compare([[pair] for pair in paired[engine].values()])
+        if len(both) > 1:
+            seeds = defaultdict(list)
+            for engine in both:
+                for seed, pair in paired[engine].items():
+                    seeds[seed].append(pair)
+            result[f'all {one} -> {other}'] = compare([seeds[seed] for seed in sorted(seeds)])
+    return result
 
 
 def percent(value):
-    return f'{100*value:+.0f} %'
+    return 'unbounded' if math.isinf(value) else f'{100*value:+.0f} %'
 
 
 def table(titles, rows):
     return '\n'.join('| ' + ' | '.join(map(str, row)) + ' |' for row in [titles, ['---']*len(titles), *rows])
 
 
-def report(runs, pairs):
-    arms = {f'{engine} {arm}': describe(rows.values()) for (engine, arm), rows in sorted(runs.items())}
-    result = dict(arms=arms, pairs={})
-    for engine in sorted({engine for engine, _ in runs}):
-        for one, other in pairs:
-            if (engine, one) in runs and (engine, other) in runs:
-                result['pairs'][f'{engine} {one} -> {other}'] = compare(runs[engine, one], runs[engine, other])
-    return result
-
-
 def text(result):
-    def number(value, digits=0):
-        return '-' if value is None else f'{value:,.{digits}f}'
-    arms = table(['Engine and arm', 'Runs', 'Buildings', *CLASSES, 'Value (geometric mean)', 'Value (mean)', 'Least to most',
-                  'Spread', 'First loss (tick)', 'Units lost', 'Units lost per 1,000 value'],
-        [[name, a['runs'], number(a['buildings'], 1), *(number(a['classes'][c], 1) for c in CLASSES),
-          number(a['value_geometric']), number(a['value']), f"{number(a['value_least'])} to {number(a['value_most'])}",
-          '-' if a['spread'] is None else f"{100*a['spread']:.0f} %", number(a['first_loss_median']),
-          number(a['units_lost']), number(a['units_lost_per_1000_value'], 1)] for name, a in result['arms'].items()])
-    pairs = table(['Pair', 'Seeds', 'Gain in value', '95 % bounds', 'Better in', 'Spread of one arm',
-                   'Runs per arm for +25 %', '+35 %', '+50 %'],
-        [[name, p['pairs'], percent(p['gain']), f"{percent(p['lower'])} to {percent(p['upper'])}",
-          f"{p['better_in']} of {p['pairs']}", f"{100*p['spread']:.0f} %",
-          *(f"{n['unpaired']} ({n['paired']} paired)" for n in p['runs'].values())] for name, p in result['pairs'].items()])
-    return arms + '\n\n' + pairs
+    def number(value):
+        return '-' if value is None else f'{value:,.0f}'
+    tables = []
+    for name, pair in result.items():
+        one, other = name.partition(' ')[2].split(' -> ')
+        rows = []
+        for measure, (title, _) in MEASURES.items():
+            m = pair['measures'][measure]
+            rows.append([title, number(m['first']), number(m['second']), percent(m['gain']),
+                         f"{percent(m['lower'])} to {percent(m['upper'])}"])
+            if measure == 'broken':
+                rows.append(['Median tick of the break', *map(number, pair['broken_at_median']), '-', '-'])
+        tables.append(f"{name}: {pair['seeds']} seeds, {pair['runs']} pairs of runs\n\n"
+                      + table(['', one, other, 'Gain', '95 % interval'], rows))
+    return '\n\n'.join(tables)
 
 
 def main():
@@ -149,7 +151,10 @@ def main():
     parser.add_argument('--pair', nargs=2, action='append', metavar=('ONE', 'OTHER'), default=[])
     parser.add_argument('--json', type=Path)
     args = parser.parse_args()
-    result = report(load(args.results), args.pair or [('base', 'alone')])
+    try:
+        result = report(load(args.results), args.pair or [('base', 'alone')])
+    except ValueError as error:
+        parser.exit(1, f'{parser.prog}: {error}\n')
     print(text(result))
     if args.json:
         args.json.write_text(json.dumps(result, indent=1), encoding='utf-8')

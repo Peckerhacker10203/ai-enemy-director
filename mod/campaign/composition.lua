@@ -235,9 +235,9 @@ function composition.clutch(preset)
   return mix
 end
 
--- A wave of the base went at the front with the preset: outcome "success"
--- when it destroyed a target, "failure" when it was destroyed or regrouped
--- without one (5.5.5). Returns whether the trial was kept.
+-- A wave of the base went at the front with the preset: outcome "success" when
+-- it destroyed a target, "failure" when it was destroyed (5.5.5). Returns
+-- whether the trial was kept.
 function composition.record(s,base,front,preset,outcome,tick)
   if not order[preset] or not bases.get(s,base) then return false end
   return trials.record(base,front,preset,outcome,tick)

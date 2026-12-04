@@ -252,7 +252,7 @@ do
   local setting=assert(found["fed-native-roles"],"no fed-native-roles setting")
   same(setting.type,"string-setting","fed-native-roles type")
   same(setting.setting_type,"startup","fed-native-roles stage")
-  same(setting.default_value,"default","fed-native-roles default")
+  same(setting.default_value,"off","fed-native-roles default")
   same(table.concat(setting.allowed_values,","),"default,reduced,off","fed-native-roles values")
   local locale,section={},nil
   for line in io.lines("mod/locale/en/waves.cfg") do
@@ -268,8 +268,12 @@ do
   for _,value in ipairs(setting.allowed_values) do
     assert(locale["string-mod-setting"]["fed-native-roles-"..value],"no label for "..value)
   end
-  assert(locale["mod-setting-description"]["fed-native-hatching"]:find("Nightmare%-tier"),
-    "the hatching description names the Nightmare-tier nest units")
+  -- A fresh game has vanilla nests (ruling WS-4), and the texts say so.
+  assert(locale["mod-setting-description"]["fed-native-roles"]:find("^Off, the initial value, leaves"),
+    "the description does not open with the vanilla nests")
+  assert(locale["string-mod-setting"]["fed-native-roles-default"]~="Default","a value that is not the default is labelled so")
+  assert(locale["mod-setting-description"]["fed-native-hatching"]:find("Nightmare%-tier role units from evolution 0.95 if role units in native nests are on",1),
+    "the hatching description names the Nightmare-tier nest units and their condition")
 end
 print("PASS fed-native-roles setting")
 

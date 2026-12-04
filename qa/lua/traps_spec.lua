@@ -72,11 +72,8 @@ local function move(g,x,y)
   g.position={x=x,y=y}
   for _,u in ipairs(g.members) do u.position={x=x,y=y} end
 end
-local function gathered(g,tick)
-  game.tick=tick
-  waves.on_gathered{group=g,tick=tick}
-  return waves.state().records[g.unique_id]
-end
+-- The group is adopted and sets out at once (mass: wave_cycle_spec).
+local function gathered(g,tick) return f.sets_out(waves,g,tick) end
 local function complete(g,tick)
   local before=#g.log
   g.command,game.tick=nil,tick
@@ -107,6 +104,7 @@ local function gun(id,x,y,extra)
 end
 local function reset(cards)
   waves.dissolve_all('disabled')
+  f.awaited(12)
   for name in pairs(book) do book[name]=nil end
   book.cards,book.defenses,book.deaths=cards or {},{},{}
 end
@@ -185,12 +183,8 @@ do
   complete(g,1200)
   local coming=gathered(group(5,0,8),1210)
   assert(wave.phase=='holding' and coming.staging.x==200 and way(coming)=='195,0:8')
-  -- What walks back there as a reserve keeps the way it was sent.
-  local back=gathered(group(5,0,8),1210)
-  back.phase,back.arrival,back.way='regrouping','reserve',{position={x=300,y=0},slots=8}
   book.defenses={gun(50,200,4)}
   waves.decide(1260,{difficulty='medium'})
-  assert(back.staging==coming.staging and way(back)=='300,0:8','the reserve was sent through '..tostring(way(back)))
   assert(coming.phase=='staging' and coming.staging.x<180 and not coming.way,'walking to '..coming.staging.x..' it is through '..tostring(way(coming)))
   -- A hole before which it stages is none it is led through.
   reset{card(200,0)}
@@ -252,13 +246,6 @@ do
   breach.join(wave,entry,10)
   assert(way(wave)=='150,40:8','the called wave keeps '..tostring(way(wave)))
   breach.state().queue={}
-  -- A reserve came back from there.
-  wave.breach,wave.phase,wave.arrival,wave.staging=nil,'regrouping','reserve',{x=50,y=0}
-  wave.steps={{type='go_to',destination={x=50,y=0},radius=8,distraction='none'}}
-  wave.dispatch_slots=8
-  move(g,50,0)
-  complete(g,400)
-  assert(wave.reserve and not wave.way,'a reserve is still sent through '..tostring(way(wave)))
 end
 print('PASS a wave keeps the way its base sent it through')
 
@@ -537,25 +524,6 @@ do
   waves.on_command_completed{unit_number=wave.group.unique_id,result=defines.behavior_result.success,tick=tick+3600}
   assert(came_in(wave,8),'a wave formed anew behind the hole is not inside')
 
-  -- Nobody knows of the hole yet when it leaves. Half of it falls back behind the hole, and
-  -- leaves again with a wave that came later, once the base knows.
-  known()
-  g,wave=holds(10)
-  book.breaches=nil
-  leaves(wave)
-  assert(wave.phase=='dispatched' and not wave.inside,'a wave is inside by a hole nobody knows')
-  die(g,5,tick)
-  for _=1,4 do poll() end
-  assert(wave.phase=='regrouping','with half its slots a wave outside is '..wave.phase)
-  complete(g,tick)
-  book.breaches={hole(100,0)}
-  poll()
-  assert(wave.phase=='holding' and not wave.inside)
-  complete((comes(4)),tick)
-  assert(wave.phase=='holding' and wave.slots==9,'the reserve did not merge')
-  leaves(wave)
-  assert(came_in(wave,9),'a reserve that leaves from behind the hole is not inside')
-
   -- It splits as it leaves: each half came in there.
   known()
   g,wave=holds()
@@ -592,7 +560,7 @@ do
 
   -- Nothing stands any more where the wave walks past on its way to its staging point: an
   -- outpost of turrets was razed there (review 8). It leaves from before the next one, so it
-  -- is outside, falls back with half its slots, and tells of no trap at the razed place.
+  -- is outside, and after heavy losses it tells of no trap at the razed place.
   local function razed()
     reset{card(300,0)}
     tick=0
@@ -624,7 +592,6 @@ do
     assert(count==(size==6 and 2 or 1),'the wave went in '..count..' groups')
     die(g,math.ceil(#g.members/2),tick)
     for _=1,4 do poll() end
-    assert(wave.phase=='regrouping','with half its slots a wave outside is '..wave.phase)
     waves.release(wave,'test')
     move(g,10,0)
     while wave.phase=='home' do
@@ -868,6 +835,7 @@ do
 
   -- Every way in a trap.
   reset{goal}
+  f.awaited()
   for _,p in ipairs{{140,0},{179,36},{179,-36},{160,70},{160,-70}} do traps.file(book,{x=p[1],y=p[2]},50,0) end
   staging,wave=plan()
   assert(wave.corridor and wave.phase~='home' and wave.steps[2],'the wave does not attack')
@@ -882,7 +850,7 @@ do
   assert(target.score==5 and target.deaths==10,'losses and trap together score '..target.score)
 
   -- An outpost behind a trap keeps first place only for a wave more than twice as large
-  -- as what was lost there, however long ago, and leaves the commit only to such a one.
+  -- as what was lost there, however long ago.
   local post,other=card(300,0,3),card(0,300,3)
   reset{post,other}
   book.defenses={gun(70,0,340)}
@@ -892,22 +860,18 @@ do
       assert((targets.candidates(s,base.id,tick,slots)[1].card==post)==(slots==9),slots..' slots at '..tick..': the first target')
     end
   end
-  deaths.record(s,base.id,contacts.sector(post.position),'physical',2,30000)
-  deaths.record(s,base.id,contacts.sector(other.position),'physical',4,30000)
-  local ground=targets.commit(s,base.id,30000)
-  assert(ground and ground.outpost==4 and targets.bound(ground,8) and not targets.bound(ground,9),'the commit counts '..tostring(ground and ground.outpost))
 
-  -- A wave outside goes on to nothing behind a trap that it cannot win; its peripheral
-  -- strike avoids one too, and so does a plan made before the base knew of it.
+  -- A wave outside goes on to what lies behind a trap last; its peripheral strike
+  -- avoids one too, and so does a plan made before the base knew of it.
   reset()
   local near,far=card(140,40,9),card(140,-40,1)
   book.cards={goal,near,far}
   wave=waves.register(group(140,0,8),base.id,0)
   wave.phase,wave.sent,wave.steps='dispatched',true,{}
   local function rows() return {{target={goal=near.position,card=near}},{target={goal=far.position,card=far}}} end
-  assert(order.further(s,wave,rows(),nil,10).target.card==near)
+  assert(order.further(s,wave,rows(),10).target.card==near)
   traps.file(book,{x=140,y=25},50,0)
-  assert(order.further(s,wave,rows(),nil,10).target.card==far,'the wave goes on through a trap')
+  assert(order.further(s,wave,rows(),10).target.card==far,'the wave goes on through a trap')
   wave.target={kind='sector',card=goal,goal=goal.position}
   assert(order.peripheral(s,wave,10).target.card==far,'the peripheral strike leads through a trap')
   -- Also when its sector comes first.
@@ -916,7 +880,7 @@ do
   assert(targets.candidates(s,base.id,10,8)[2].card==near and order.peripheral(s,wave,10).target.card==far,
     'the peripheral strike leads through the trap before the best sector')
   wave.inside={position={x=140,y=25},tick=10,slots=8}
-  assert(order.further(s,wave,rows(),true,10).target.card==near,'a wave inside shuns the trap behind it')
+  assert(order.further(s,wave,rows(),10).target.card==near,'a wave inside shuns the trap behind it')
   wave.inside=nil
   -- A covered way comes after a free one, whatever covers it; a turret that does not reach
   -- a way leaves it free.
@@ -928,11 +892,11 @@ do
     way.estimate.band='high'
     return way
   end
-  assert(order.further(s,wave,{rows()[1]},nil,10).target.card==near)
-  assert(order.further(s,wave,rows(),nil,10).target.card==far,'the covered way comes first')
+  assert(order.further(s,wave,{rows()[1]},10).target.card==near)
+  assert(order.further(s,wave,rows(),10).target.card==far,'the covered way comes first')
   order.refresh=refresh
   book.defenses={gun(80,157.7,57.7)}
-  assert(order.further(s,wave,rows(),nil,10).target.card==near,'a turret that reaches no way covers one')
+  assert(order.further(s,wave,rows(),10).target.card==near,'a turret that reaches no way covers one')
   book.defenses=nil
   local before=order.corridors(s,wave,20)
   assert(order.corridors(s,wave,30)==before)
@@ -1015,10 +979,11 @@ print('PASS a trap far before the goal makes no attack that cannot arrive')
 -- search, else straight.
 do
   local staging=require('campaign.wave_staging')
-  local around,searches=staging.around,0
+  local around,searches,flank=staging.around,0,nil
   staging.around=function(...)
     searches=searches+1
-    return around(...)
+    flank=around(...)
+    return flank
   end
   local function out(setup)
     reset()
@@ -1064,6 +1029,17 @@ do
     move(g,p.x,p.y)
     complete(g,3000)
     assert(wave.phase=='done' and not g.valid)
+  end
+  -- The engine ends a walk short of its destination, the farther the more members: the
+  -- centre stands at the flank as the wave turns for home, not before it.
+  g,wave=out(trap)
+  do
+    local p,q=g.position,wave.steps[1].destination
+    local length=math.sqrt((q.x-p.x)^2+(q.y-p.y)^2)
+    local k=(length-8-1.4*math.sqrt(#g.members))/length
+    local x,y=p.x+(q.x-p.x)*k,p.y+(q.y-p.y)*k
+    local off=math.sqrt((x-flank.staging.x)^2+(y-flank.staging.y)^2)
+    assert(off<.01,'the wave turns for home '..off..' tiles off the flank')
   end
   -- A slow wave walks both sides in several legs, each on its own line.
   g,wave=out(function(w)

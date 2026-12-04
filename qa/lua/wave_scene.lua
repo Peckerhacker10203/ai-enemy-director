@@ -1,8 +1,7 @@
 -- Two bases play the wave Director through mod/control.lua: native groups are
--- adopted, hold, merge and leave as chains, the field models answer in time and
--- too late, a wave breaks a line and calls another, composed clutches hatch, a
--- clutch's hits start the pause, a base whose every target is a killing ground
--- commits its wave, and a scout looks where a wave was lost. Units walk and
+-- adopted, wait at their bases, hold, merge and leave as chains, the field models answer
+-- in time and too late, a wave breaks a line and calls another, composed clutches hatch,
+-- a clutch's hits start the pause, and a scout looks where a wave was lost. Units walk and
 -- fight in a small engine that decides nothing at random. checkpoints holds
 -- the whole saved state every 600 ticks and reached what the run came to, so
 -- replicas can be compared. Expects module_dir and qa_dir; loads(tick) is how
@@ -304,10 +303,6 @@ local function watch()
     if wave.support then reached.chain=true end
     if wave.half_of then reached.split=true end
     if wave.clutch then reached.clutch=true end
-    if wave.phase=='holding' and wave.hold_deadline and game.tick<wave.hold_deadline then
-      local grounds=storage.fed_questions and storage.fed_questions.grounds
-      if grounds and grounds.of[wave.base] then reached.commit=true end
-    end
   end
   if next(storage.fed_breaches.called) then reached.called=true end
   if storage.fed_director.peak_tick then reached.pause=true end
@@ -383,14 +378,15 @@ gather(3,3,8,4)
 play(900)
 gather(-3,3,8,4)
 gather(2,602,7,0)
-play(2700)
-gather(3,3,12,0)
+play(3300)
+delay=400
+gather(3,3,20,0)
 play(4600)
 gather(2,602,16,0)
 play(6000)
 gather(2,602,6,0)
+play(7800)
 play(9000)
-delay=400
 gather(3,3,18,8)
 gather(2,602,8,0)
 play(9300)

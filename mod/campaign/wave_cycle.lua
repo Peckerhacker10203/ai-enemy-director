@@ -10,9 +10,8 @@
 --   as bought in the tick the cycle ordered it, so a wave adopted while it is
 --   owed still meets it.
 -- * The 0.20 pause: while the budget holds to defense (rules.defense_only:
---   the grace period and the rest after a heavy attack) no clutch is bought
---   and no ready clutch goes alone; it waits and may go once the pause ends. The
---   hits of the units the Director bought start that rest (cycle.strikes),
+--   the grace period and the rest after a heavy attack) no clutch is bought.
+--   The hits of the units the Director bought start that rest (cycle.strikes),
 --   whatever wave they go with. Native units start none, else a map with many of
 --   them would never leave it.
 -- * The owed clutch. A base that cannot buy its clutch owes it, the last one
@@ -48,7 +47,7 @@
 --   for (the sector of its target), and so does the wave that takes it (mix_front),
 --   unless that wave carries a front of its own.
 --   Such a wave records its composition's outcome there once: a failure
---   when it is destroyed or regroups without a destroyed target, a success
+--   when it is destroyed, a success
 --   when it comes home after destroying one. A destroyed target is a turret
 --   its survivors saw gone (wave_notes). A wave without a chosen
 --   composition (the nests' mix by default) records nothing.
@@ -60,12 +59,10 @@
 --   wave whose clutch field holds the clutch. It serves a wave adopted in or
 --   after the tick it was bought, not its buyer, nor the half the buyer split
 --   off. Without its wave it returns to its nests (waves.lua) and waits on.
--- * With no vanilla group of the base it goes alone, as a wave like any other,
---   once its base knows a witnessed target: after one hold window with the
---   base's target size, after three below it (ruling N-6: native waves of a
---   base come further apart than one window, and a small clutch alone wastes what
---   it cost). The wait counts from the tick it was ready, and its living units
---   count. It waited at its nests, so it holds at its staging point for no size.
+-- * Mass (ruling WS-1): a clutch never leaves alone. It joins the wave that waits at
+--   its base, also the one that bought it, is called to one on its way, or waits on.
+--   Only an open hole in reach lets it go without a wave, at once and in a pause too:
+--   the base bought it before, and the hole closes sooner than a pause ends.
 -- * Kept from the 0.20 assaults: the sector retarget (R90) and the pause.
 --   Their start rule, card filter, card-window arithmetic, march estimate,
 --   gathering timers and cooldown are gone.
@@ -75,6 +72,7 @@ local brood=require('campaign.brood')
 local units=require('campaign.brood_units')
 local composition=require('campaign.composition')
 local budget=require('campaign.wave_budget')
+local breach=require('field.breach')
 local decisions=require('campaign.wave_decisions')
 local targets=require('campaign.wave_targets')
 local bases=require('field.bases')
@@ -86,14 +84,11 @@ local cycle={}
 
 -- The nests' mix: the base's own spawn by evolution.
 local NESTS='nests'
--- The hold windows a ready clutch waits at its nests for a wave of its base:
--- with the target size, and below it (ruling N-6).
-local FULL_WINDOWS,SMALL_WINDOWS=1,3
 
 local services
 -- The wave services: register(group, base, tick), start(wave, tick, rules),
--- host(base, clutch, units, tick), call(clutch wave, wave, tick), take(wave,
--- units), target_slots(rules, evolution), hold_deadline(rules, tick, windows),
+-- waiting(base), host(base, clutch, units, tick), call(clutch wave, wave, tick),
+-- take(wave, units), target_slots(rules, evolution), hold_deadline(rules, tick),
 -- slots_of(name).
 function cycle.bind(given) services=given end
 
@@ -261,8 +256,7 @@ end
 
 -- A clutch, or a wave that may have taken one along, ended before it was sent, with
 -- so many slots left: the base owes a clutch, unless it has one or ordered one since.
--- Else a base that gets no native group would never attack again. A clutch that died
--- at its nests is owed for the wave that ordered it.
+-- A clutch that died at its nests is owed for the wave that ordered it.
 local function owe(base_id,last,tick,buyer)
   local row,base=state().bases[base_id],bases.get(storage.fed_combat,base_id)
   if row and base and storage.fed_director and not (row.clutch or row.owed) then
@@ -286,6 +280,15 @@ local function ready(row,base_id,tick)
   return true
 end
 
+-- The units join the wave, which takes the mix of the base's clutch they are unless it
+-- carries a front of its own.
+local function join(wave,row,list)
+  local clutch=row.clutch
+  row.clutch=nil
+  if not wave.mix_front then wave.mix,wave.mix_front=clutch.preset,clutch.front end
+  wave_services().take(wave,list)
+end
+
 -- A base's first adopted wave goes with its nests' mix and starts the
 -- base's first cycle: the clutch it buys serves the base's second wave. A
 -- ready clutch joins the adopted wave, and the wave takes its mix.
@@ -300,10 +303,7 @@ function cycle.on_adopted(s,wave,tick,rules)
   local clutch=row.clutch
   local list=brood.take(wave.base,joins or not clutch)
   if #list==0 then return end
-  if joins then
-    row.clutch=nil
-    wave.mix,wave.mix_front=clutch.preset,clutch.front
-  end
+  if joins then return join(wave,row,list) end
   wave_services().take(wave,list)
 end
 
@@ -333,25 +333,18 @@ function cycle.on_returned(wave,list,tick)
   if row then row.clutch,row.owed=wave.clutch,nil end
 end
 
--- The ready clutch has waited long enough for a wave of its base to go alone
--- with the given units.
-local function waited(clutch,list,tick,rules)
-  local services=wave_services()
-  local slots=0
-  for _,unit in ipairs(list) do slots=slots+services.slots_of(unit.name) end
-  local full=slots>=target_slots(rules)
-  return tick>=services.hold_deadline(rules,clutch.ready,full and FULL_WINDOWS or SMALL_WINDOWS)
-end
-
--- The ready clutch leaves its nests when a wave of its base calls it, or alone
--- when its wait is over: its free units form a group where the first of them
--- stands.
+-- The ready clutch leaves its nests with the wave that waits at its base, for an open
+-- hole in reach, or when a wave on its way can take it. Without a waiting wave its free
+-- units form a group where the first of them stands.
 local function send(s,base_id,row,tick,rules)
   local services,clutch=wave_services(),row.clutch
   local list=brood.free(base_id,true)
   if #list==0 then return end
-  local host=services.host(base_id,clutch,list,tick)
-  if not host and (rules.defense_only or not waited(clutch,list,tick,rules) or not targets.candidates(s,base_id,tick)[1]) then return end
+  local waiting=services.waiting(base_id)
+  if waiting then return join(waiting,row,brood.take(base_id,true)) end
+  local hole=breach.open_near(s,base_id,list[1].position,tick,rules)
+  local host=not hole and services.host(base_id,clutch,list,tick)
+  if not (hole or host) then return end
   row.clutch=nil
   brood.take(base_id,true)
   local first=list[1]
@@ -366,7 +359,6 @@ local function send(s,base_id,row,tick,rules)
   end
   local root=state()
   root.alone=root.alone+1
-  wave.waited=true
   services.start(wave,tick,rules)
 end
 
@@ -377,7 +369,7 @@ function cycle.strikes(unit,target)
 end
 
 -- Every 60 ticks, after the brood hatched: a base that owes a clutch buys it when it
--- can, and a ready clutch is called by a wave or goes alone. A base that left the
+-- can, and a ready clutch leaves with a wave or for a hole. A base that left the
 -- registry ends its cycle; its stocked units stay at their nests.
 function cycle.update(s,tick,rules)
   local root=storage.fed_cycle
@@ -440,7 +432,7 @@ local function destroyed_target(wave)
   return false
 end
 
--- A wave's outcome ('destroyed', 'regrouped', 'done' or 'dissolved') is counted,
+-- A wave's outcome ('destroyed', 'done' or 'dissolved') is counted,
 -- and a wave with a chosen composition records its trial at that composition's
 -- front, once. One that was never sent has ordered no clutch for the next cycle.
 function cycle.on_outcome(s,wave,outcome,tick)
@@ -449,10 +441,9 @@ function cycle.on_outcome(s,wave,outcome,tick)
   if not wave.sent then owe(wave.base,wave.slots,tick) end
   local front=wave.mix_front
   if not front then return end
-  local hit=destroyed_target(wave)
   local trial
-  if outcome=='destroyed' or (outcome=='regrouped' and not hit) then trial='failure'
-  elseif outcome=='done' and hit then trial='success' end
+  if outcome=='destroyed' then trial='failure'
+  elseif outcome=='done' and destroyed_target(wave) then trial='success' end
   if trial then
     wave.mix_front=nil
     composition.record(s,wave.base,front,wave.mix,trial,tick)

@@ -1,4 +1,4 @@
--- Staging, hold, dispatch, merge, split and regroup (spec 5.2.4, 5.2.5,
+-- Staging, hold, dispatch, merge and split (spec 5.2.4, 5.2.5,
 -- 5.2.7, 5.2.9 default), with the Review Focus cases owned here.
 package.path='mod/?.lua;'..package.path
 local f=dofile('qa/lua/front_fixture.lua')()
@@ -88,11 +88,8 @@ local function move(g,p)
   g.position={x=p.x,y=p.y}
   for _,u in ipairs(g.members) do u.position={x=p.x,y=p.y} end
 end
-local function gathered(g,tick)
-  game.tick=tick
-  waves.on_gathered{group=g,tick=tick}
-  return waves.state().records[g.unique_id]
-end
+-- The group is adopted and sets out at once (mass: wave_cycle_spec).
+local function gathered(g,tick) return f.sets_out(waves,g,tick) end
 local function complete(g,tick,result)
   local before=#g.log
   local was_valid=g.valid
@@ -119,6 +116,7 @@ end
 local function difficulty(name) settings.global['fed-difficulty'].value=name end
 local function reset()
   waves.dissolve_all('disabled')
+  f.awaited(12)
   water=function() return false end
   difficulty('medium')
   game.map_settings.unit_group.max_unit_group_size=200
@@ -174,7 +172,7 @@ do
 end
 print('PASS staging outside reach + 12; flanks only on standable ground and less exposed')
 
--- A wave walks to its staging point, holds there below target size with a
+-- A wave walks to its staging point, holds there while another is on its way to it with a
 -- stop of 600 ticks renewed in every completion until its deadline, then
 -- goes with its default plan (5.2.14): the seen turret covers the goal, so
 -- the wave walks to the staging point (by_damage, 8), kills the turret
@@ -254,8 +252,8 @@ print('PASS a group that cannot move gets one leg')
 
 -- Two waves of one base for the same sector: the smaller merges into the
 -- larger at the staging point by unit number; the donor is unlinked, never
--- killed; the merged wave keeps the earlier deadline. The merged wave at
--- target size goes at once.
+-- killed; the merged wave keeps the earlier deadline. The merged wave that no
+-- other is on its way to goes at once.
 do
   reset()
   book({card(33,200,0)})
@@ -284,7 +282,7 @@ do
   local larger=gathered(third,1300)
   arrive(third,1400)
   assert(not big.valid and larger.slots==17 and larger.phase=='dispatched' and third.command.type==defines.command.compound,
-    'the larger arrival did not take the holder in and go at target size')
+    'the larger arrival did not take the holder in and go')
 end
 print('PASS the smaller wave merges into the larger at staging and keeps the earlier deadline')
 
@@ -424,22 +422,6 @@ do
   waves.decide(160,rules())
   assert(wave.phase=='staging' and wave.target.card.id==37 and wave.staging.y==-200 and wave.restaged==0,
     'the wave did not turn to the target it can stage for')
-  -- A reserve moves as a reserve: it holds to its own deadline, then walks home.
-  wave,g=staged()
-  wave.reserve,wave.hold_from,wave.target_slots=true,2000,nil
-  orders.hold(wave,{})
-  learn(2,150)
-  waves.decide(2060,rules())
-  moved(wave,g,121,'reserve')
-  arrive(g,2200)
-  assert(wave.phase=='holding' and wave.reserve and not wave.target_slots and wave.hold_from==2000 and wave.hold_deadline==5600,
-    'the reserve lost its hold')
-  learn(3,121)
-  waves.decide(2280,rules())
-  arrive(g,2400)
-  learn(4,92)
-  waves.decide(2460,rules())
-  assert(wave.phase=='home','the reserve did not go home')
   -- A wave on its way to the point comes to the new one, and the two merge.
   local lg
   wave,g=staged()
@@ -454,8 +436,7 @@ do
   arrive(g,300)
   arrive(lg,400)
   assert(late.phase=='merged' and wave.slots==5 and wave.phase=='holding','the two did not merge at the new point')
-  -- One on its way to another point keeps it, and a reserve on its way back
-  -- comes without fighting.
+  -- One on its way to another point keeps it.
   local from={x=160,y=0}
   wave,g=staged()
   lg=vanilla(5,0,2)
@@ -465,14 +446,6 @@ do
   learn(2,150)
   waves.decide(160,rules())
   assert(late.staging==from and #lg.log==orders_before,'a wave on its way to another point was sent elsewhere')
-  wave,g=staged()
-  lg=vanilla(5,0,2)
-  late=gathered(lg,150)
-  late.phase,late.arrival='regrouping','reserve'
-  learn(2,150)
-  waves.decide(160,rules())
-  assert(late.staging.x==121 and late.phase=='regrouping' and late.arrival=='reserve'
-    and lg.command.distraction==defines.distraction.none,'the reserve on its way back fights on the way to the new point')
 end
 print('PASS a wave under a turret it learned of stages again, at most twice, then goes')
 
@@ -553,14 +526,6 @@ do
   waves.advance(wave,170)
   lost(g,145,200)
   assert(wave.phase=='staging' and g.command.destination.x==wave.steps[2].destination.x,'the wave gave up on its way')
-  -- A reserve holds as a reserve.
-  wave,g=moving()
-  wave.reserve,wave.target_slots=true,nil
-  lost(g,128,200)
-  holds(wave,g,128,'reserve')
-  assert(wave.reserve and not wave.target_slots)
-  waves.decide(3660,rules())
-  assert(wave.phase=='home','the reserve did not go home at its deadline')
   -- Sent to the new point on the way; on the way to its own it goes home.
   for _,sent in ipairs{true,false} do
     reset()
@@ -626,81 +591,39 @@ do
 end
 print('PASS a wave that stands in reach of a turret before its staging point falls back to it')
 
--- A turret learned of on the way: the wave moves as it arrives, and so does a
--- reserve that falls back.
-for _,reserve in ipairs{false,true} do
+-- A turret learned of on the way: the wave moves as it arrives.
+do
   reset()
   book({card(38,200,0)},{gun(1,180,0)})
   local g=vanilla(5,0,3)
   local wave=gathered(g,0)
-  if reserve then
-    arrive(g,100)
-    complete(g,3600)
-    assert(wave.phase=='dispatched')
-    orders.regroup(wave)
-    waves.advance(wave,3700)
-  end
   base.book.defenses[2]=gun(2,150,10)
-  arrive(g,reserve and 3800 or 200)
-  assert(wave.phase=='staging' and wave.staging.x==121 and (wave.reserve or false)==reserve,'the wave holds under the turret it learned of')
+  arrive(g,200)
+  assert(wave.phase=='staging' and wave.staging.x==121,'the wave holds under the turret it learned of')
 end
-print('PASS a wave moves off as it arrives under a turret, a reserve too')
+print('PASS a wave moves off as it arrives under a turret')
 
--- Regroup: half the dispatch slots lost within 1,200 ticks of the first
--- casualty sends the wave back to its staging point without fighting; it
--- holds there as a reserve and, with nobody holding there by its deadline,
--- walks home and delivers. Not in a breach push, not after 1,200 ticks.
+-- No retreat (ruling WS-1): a wave that was sent fights on with whatever is left of it.
 do
-  local function dispatched(count)
-    reset()
-    book({card(35,200,0)},{gun(1,180,0)})
-    local g=vanilla(5,0,count)
-    local wave=gathered(g,0)
-    arrive(g,100)
-    complete(g,3600)
-    assert(wave.phase=='dispatched')
-    move(g,{x=190,y=0})
-    return wave,g
+  reset()
+  book({card(35,200,0)},{gun(1,180,0)})
+  local g=vanilla(5,0,6)
+  local wave=gathered(g,0)
+  arrive(g,100)
+  complete(g,3600)
+  assert(wave.phase=='dispatched' and wave.dispatch_slots==6)
+  move(g,{x=190,y=0})
+  local command=g.command
+  for i=1,5 do
+    local u=table.remove(g.members)
+    u.valid=false
+    waves.entity_died{entity=u,damage_type={name='bullet'},tick=4000+i}
+    u.commandable.parent_group=nil
+    waves.poll(4005+15*i,{})
   end
-  local function kill(wave,g,n,tick)
-    for _=1,n do
-      local u=table.remove(g.members)
-      u.valid=false
-      waves.entity_died{entity=u,damage_type={name='bullet'},tick=tick}
-      u.commandable.parent_group=nil
-    end
-  end
-  local wave,g=dispatched(6)
-  kill(wave,g,1,4000)
-  kill(wave,g,2,5100)
-  waves.poll(5115,{})
-  local c=g.command
-  -- Three members stop 8 + 1.4 x sqrt(3) tiles before the destination.
-  assert(wave.phase=='regrouping' and c.type==defines.command.go_to_location and c.distraction==defines.distraction.none
-    and math.abs(c.destination.x-(150-8-1.4*math.sqrt(3)))<.01,'the wave did not regroup at its staging point')
-  arrive(g,5400)
-  assert(wave.phase=='holding' and wave.reserve and g.command.type==defines.command.stop,'the reserve did not hold')
-  local own=notes.of(wave)
-  waves.decide(5400+3600,rules())
-  assert(wave.phase=='home' and g.command.type==defines.command.go_to_location and wave.dispatch_slots==6,
-    'the reserve did not walk home')
-  arrive(g,9500)
-  assert(not g.valid,"the reserve did not end at home")
-  assert(require('campaign.death_memory').count(s,base.id,contacts.sector({x=200,y=0}),9500)>0,'the reserve did not deliver')
-  -- Too slow, or pushing a breach: no regroup.
-  wave,g=dispatched(6)
-  kill(wave,g,1,4000)
-  kill(wave,g,2,5300)
-  waves.poll(5310,{})
-  assert(wave.phase=='dispatched','a loss after 1,200 ticks regrouped')
-  wave,g=dispatched(6)
-  kill(wave,g,1,4000)
-  wave.phase='breach'
-  kill(wave,g,2,4100)
-  waves.poll(4105,{})
-  assert(wave.phase=='breach','a breach push regrouped')
+  assert(wave.phase=='dispatched' and wave.slots==1 and g.command==command,'a wave under fire turned back: '..wave.phase)
 end
-print('PASS heavy losses regroup the wave at staging as a reserve, which walks home at its deadline')
+print('PASS a wave that was sent does not turn back whatever it loses')
 
 -- A wave falls back until its centre stands at the point, on a walk in legs too:
 -- 700 tiles at 300 tiles a leg are three legs, and the last goes on past the
@@ -872,7 +795,7 @@ print('PASS a wave whose base fell attacks its target')
 
 -- Difficulty lowered while holding (Review Focus 1): Hard to Easy at tick
 -- 2,000 for a wave adopted at 0: the new deadline 1,800 has passed, so the
--- wave goes at once, and its target size is Easy's.
+-- wave goes at once.
 do
   reset()
   difficulty('hard')
@@ -880,14 +803,14 @@ do
   local g=vanilla(5,0,3)
   local wave=gathered(g,0)
   arrive(g,100)
-  assert(wave.target_slots==16 and wave.hold_deadline==5400)
+  assert(wave.hold_deadline==5400 and wave.phase=='holding')
   difficulty('easy')
   waves.decide(2000,rules())
-  assert(wave.target_slots==8 and wave.hold_deadline==1800 and wave.phase=='dispatched',
+  assert(wave.hold_deadline==1800 and wave.phase=='dispatched',
     'a lowered difficulty did not send the wave past its new deadline')
   assert(g.command.type==defines.command.compound)
 end
-print('PASS a lowered difficulty recomputes size and deadline and sends a wave past its new deadline')
+print('PASS a lowered difficulty recomputes the deadline and sends a wave past its new deadline')
 
 -- A trail wave whose card a poll visit delivered mid-leg goes at the base's
 -- now witnessed target (T8 M1); a stale verdict on a marching wave scans
@@ -1114,7 +1037,7 @@ do
   waves.poll(3600+18000,{})
   -- The next step of its plan: the attack on the goal (the turret's attack
   -- is skipped, since this world holds no turret entity).
-  assert(wave.stale==1 and wave.phase=='dispatched' and g.command.type==defines.command.attack_area,
+  assert(wave.stale==0 and wave.phase=='dispatched' and g.command.type==defines.command.attack_area,
     '18,000 ticks without a completion did not give the next step')
 end
 print('PASS a fighting wave is not stale until 18,000 ticks without a completed order')
@@ -1171,58 +1094,6 @@ do
   for i,wave in ipairs(list) do assert(wave.stale==0 and wave.phase=='dispatched','fighting wave '..i..' of eight was found stale') end
 end
 print('PASS a fight that every visit meets in its gap does not go stale')
-
--- Fix round 1 (M1): a wave that took a casualty on its trail march and then
--- staged regroups when half its dispatch slots die within 1,200 ticks of the
--- first casualty of its real dispatch.
-do
-  reset()
-  book({})
-  local g=vanilla(5,0,6)
-  local wave=gathered(g,0)
-  assert(wave.march)
-  local u=table.remove(g.members)
-  u.valid=false
-  waves.entity_died{entity=u,damage_type={name='bullet'},tick=50}
-  u.commandable.parent_group=nil
-  waves.poll(60,{})
-  base.book.cards={card(48,200,0,40)}
-  base.book.defenses={gun(1,180,0)}
-  arrive(g,100)
-  assert(wave.phase=='staging' and wave.first_casualty==nil,'staging kept the march casualty')
-  arrive(g,200)
-  complete(g,3600)
-  assert(wave.phase=='dispatched' and wave.dispatch_slots==5)
-  move(g,{x=190,y=0})
-  for i,tick in ipairs{5000,5100,5200} do
-    local v=table.remove(g.members)
-    v.valid=false
-    waves.entity_died{entity=v,damage_type={name='bullet'},tick=tick}
-    v.commandable.parent_group=nil
-  end
-  waves.poll(5205,{})
-  assert(wave.phase=='regrouping','the re-dispatched wave did not regroup')
-  -- A casualty left from an earlier dispatch (a reserve that took a new
-  -- wave in carries one) does not count for the next dispatch.
-  reset()
-  book({card(52,200,0)},{gun(1,180,0)})
-  local h=vanilla(5,0,6)
-  local again=gathered(h,0)
-  arrive(h,100)
-  again.first_casualty=1
-  complete(h,3600)
-  assert(again.phase=='dispatched' and again.first_casualty==nil,'the dispatch kept an old casualty')
-  move(h,{x=190,y=0})
-  for _,tick in ipairs{5000,5100,5200} do
-    local v=table.remove(h.members)
-    v.valid=false
-    waves.entity_died{entity=v,damage_type={name='bullet'},tick=tick}
-    v.commandable.parent_group=nil
-  end
-  waves.poll(5205,{})
-  assert(again.phase=='regrouping','a dispatch after an old casualty did not regroup')
-end
-print('PASS the first casualty counts from the wave\'s own dispatch')
 
 -- Fix round 1 (M2, M3): a merged donor's notes go to the host, which
 -- delivers the donor's card later; holders 40 tiles apart do not merge.

@@ -1,8 +1,8 @@
--- Data stage only. Normal nests hatch role units (design 5.3.4): each vanilla
--- tier entry of the two Nauvis spawners shares its spawn points with the
--- roles of its tier. The engine scales a spawner's weights to a total of 1,
--- so keeping each spawner's vanilla total at every evolution leaves every
--- other entry its vanilla chance.
+-- Data stage only. Normal nests hatch role units where fed-native-roles turns
+-- them on (design 5.3.4, ruling WS-4): each vanilla tier entry of the two
+-- Nauvis spawners shares its spawn points with the roles of its tier. The
+-- engine scales a spawner's weights to a total of 1, so keeping each spawner's
+-- vanilla total at every evolution leaves every other entry its vanilla chance.
 local roles=require("campaign.roles")
 local role_spawners={}
 

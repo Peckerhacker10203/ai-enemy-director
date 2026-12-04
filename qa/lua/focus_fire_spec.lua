@@ -102,11 +102,8 @@ local function move(g,p)
   g.position={x=p.x,y=p.y}
   for _,u in ipairs(g.members) do u.position={x=p.x,y=p.y} end
 end
-local function gathered(g,tick)
-  game.tick=tick
-  waves.on_gathered{group=g,tick=tick}
-  return waves.state().records[g.unique_id]
-end
+-- The group is adopted and sets out at once (mass: wave_cycle_spec).
+local function gathered(g,tick) return f.sets_out(waves,g,tick) end
 local function complete(g,tick,result,homeless)
   local before=#g.log
   g.command=nil
@@ -140,6 +137,7 @@ local function book(cards,defenses)
 end
 local function reset()
   waves.dissolve_all('disabled')
+  f.awaited(12)
   live={}
 end
 local function finite(value,path,seen)
@@ -188,6 +186,7 @@ do
   local wave=gathered(g,0)
   arrive(g,300)
   assert(wave.phase=='holding' and wave.plan=='suppress','the default plan is not the suppression: '..tostring(wave.plan))
+  f.awaited()
   local options,default,n=plans(wave,300)
   local suppress,direct=options.suppress,options.direct
   assert(n==2 and suppress and direct and default==suppress,'the options are not suppress and direct with suppress as the default')
@@ -268,10 +267,9 @@ end
 print('PASS each covering turret dies in turn, from the completion or the poll')
 
 -- Repair abort: a focused turret whose health has not fallen over 300 ticks
--- in which members hit it makes the wave abort: it files the repair rate it
--- saw (the damage done plus the health regained, per second), regroups to its
--- staging point without fighting and holds there as a reserve for a merge. The
--- 300 ticks start with the first hit on the turret: in the engine a group that
+-- in which members hit it ends the attack on it: the wave files the repair rate it
+-- saw (the damage done plus the health regained, per second) and takes its next step
+-- (ruling WS-1: it does not turn back). The 300 ticks start with the first hit on the turret: in the engine a group that
 -- attacks a turret behind a wall attacks its target from the moment it sees it
 -- and while it tears the wall down. A fall, or more than 200 ticks without a
 -- hit, starts them again. The group's state does not: one that attacks its
@@ -305,7 +303,7 @@ do
   waves.poll(4590,{})
   assert(wave.phase=='dispatched','more than 200 ticks without a hit did not start the 300 ticks again')
   live[30].health=220
-  local outcomes=waves.status().cycle.outcomes.regrouped or 0
+  local from=wave.step
   for tick=4605,4875,30 do
     g.state=defines.group_state.finished
     if tick%180==105 then bite(g,30,35,tick) end
@@ -315,71 +313,15 @@ do
   end
   assert(wave.phase=='dispatched','the wave aborted before its 300 ticks')
   waves.poll(4890,{})
-  assert(wave.phase=='regrouping' and wave.arrival=='reserve' and wave.focus==nil,'a repaired turret did not abort the suppression')
-  assert(g.command.type==defines.command.go_to_location and g.command.distraction==defines.distraction.none
-    and g.command.destination.x==wave.staging.x,'the wave did not regroup to its staging point')
+  assert(wave.phase=='dispatched' and wave.step==from+1 and wave.focus.id==20 and g.command.target==live[20],
+    'a repaired turret did not end the attack on it')
   local class=weapons.profile(prototypes.entity['light-turret'],'light-turret','ammo-turret').class
   local filed=notes.of(wave).repair[class]
   -- 70 damage done and 30 health regained over 300 ticks; what was done
   -- before they started again does not count.
   assert(filed and math.abs(filed.rate-20)<1e-9 and filed.tick==4890,'the repair rate was not filed: '..tostring(filed and filed.rate))
-  assert(waves.status().cycle.outcomes.regrouped==outcomes+1,'the abort reported no outcome')
-  arrive(g,5000)
-  assert(wave.reserve and wave.phase=='holding','the wave does not hold as a reserve')
 end
-print('PASS a turret repaired faster than it falls aborts the suppression and files the repair rate')
-
--- The repair rate an aborting wave filed counts in its next plan, before
--- its base has heard of it: in the merged wave's, whether it takes units in
--- or its notes go to the host, which plans again at once although it
--- planned for the same turrets 60 ticks before.
-do
-  -- A wave of the given size that aborts at 4015 against a turret that keeps
-  -- its health although every member bites it: 120 per second and member.
-  local function aborted(count)
-    reset()
-    outpost()
-    local g=vanilla(5,0,count)
-    local wave=gathered(g,0)
-    arrive(g,300)
-    complete(g,3600)
-    arrive(g,3700)
-    g.state=defines.group_state.attacking_target
-    bite(g,30,0,3710)
-    waves.poll(3715,{})
-    bite(g,30,600*count,4010)
-    waves.poll(4015,{})
-    assert(wave.phase=='regrouping','the wave did not abort')
-    return g,wave
-  end
-  -- The group arrives and its units go to the other wave: it ends without a
-  -- next order.
-  local function join(g,tick)
-    move(g,g.command.destination)
-    g.command,game.tick=nil,tick
-    waves.on_command_completed{unit_number=g.unique_id,result=defines.behavior_result.success,tick=tick}
-    assert(not g.valid,'the wave did not merge')
-  end
-  local g,wave=aborted(8)
-  arrive(g,4100)
-  local h=vanilla(5,0,4)
-  gathered(h,4110)
-  join(h,4200)
-  -- 12 members deal 1440 per second, less the 960 filed: 240 health falls in
-  -- 30 ticks.
-  assert(wave.slots==12 and wave.corridor.estimate.ttk[30]==30,'the merged wave plans without the rate it filed: '..
-    tostring(wave.corridor.estimate.ttk[30]))
-  g,wave=aborted(6)
-  h=vanilla(5,0,8)
-  local host=gathered(h,4020)
-  arrive(h,4100)
-  assert(host.planned.tick==4100,'the host did not plan as it arrived')
-  join(g,4160)
-  -- 14 members deal 1680 per second, less the 720 the donor filed.
-  assert(host.slots==14 and not waves.state().records[wave.id] and host.planned.tick==4160
-    and host.corridor.estimate.ttk[30]==15,'the host plans without the rate its donor filed: '..host.corridor.estimate.ttk[30])
-end
-print('PASS the repair rate a wave filed counts in its next plan before its base has it')
+print('PASS a turret repaired faster than it falls is left standing and files the repair rate')
 
 -- T20-F c1: a wave plans with the units it has. Six members are too weak for
 -- the outpost under 250 observed fire per second; with the six of the wave
@@ -499,7 +441,7 @@ do
   end
   assert(#g.log==before and wave.focus==focus,'a re-plan started the running attack again')
   waves.poll(4015,{})
-  assert(wave.phase=='regrouping','turrets coming into sight deferred the repair abort')
+  assert(wave.focus~=focus and notes.of(wave).repair[next(notes.of(wave).repair)].tick==4015,'turrets coming into sight deferred the repair abort')
   reset()
   outpost()
   g=vanilla(5,0,10)
@@ -748,6 +690,7 @@ do
   -- fire the suppression keeps a tenth of the wave, the unfocused strike
   -- none.
   reset()
+  f.awaited()
   book({card(50,200,0,3)},
     {turret(30,'light-turret',190,-12,240),turret(20,'gun-turret',215,8),turret(10,'gun-turret',188,10)})
   base.book.fire={[weapons.profile(prototypes.entity['gun-turret'],'gun-turret','ammo-turret').class]={rate=500,tick=0}}
@@ -768,7 +711,11 @@ for _,ground in ipairs{true,false} do
   base.book.deaths[contacts.sector(far.position)]={count=20,tick=0,by_type={}}
   local g=vanilla(5,0,8)
   local wave=gathered(g,0)
+  f.awaited()
+  -- It waits for the answer to its question.
+  storage.fed_link.roles.operation='ready'
   arrive(g,300)
+  storage.fed_link.roles.operation='off'
   local from=wave.staging
   assert(wave.phase=='holding' and wave.plan=='peripheral' and wave.target.card.id==70,'the wave does not hold on the strike')
   base.book.defenses[2]=turret(62,'gun-turret',from.x,from.y+10)
@@ -1055,7 +1002,7 @@ do
     local targets=require('campaign.wave_targets')
     local function first(at) return targets.candidates(s,base.id,at,10)[1] end
     assert(first(learned+17999).card==reachable and first(learned+18000).card==far,'the island does not rank last for 18,000 ticks')
-    -- With nothing else known it stays a target, and the base may still commit.
+    -- With nothing else known it stays a target.
     base.book.cards={far}
     assert(first(learned+60).card==far and first(learned+60).last=='unreachable')
     local near=card(61,0,100,1)
@@ -1066,7 +1013,6 @@ do
     assert(list[1].card==reachable and list[2].card==near and list[3].card==far,'a lured card came after the island')
     base.book.cards,base.book.lures={far,reachable},nil
     base.book.deaths[contacts.sector(reachable.position)]={count=20,tick=learned,by_type={}}
-    assert(targets.commit(s,base.id,learned+60),'an island held back the commit')
     -- A wave that cannot win at the other target does not strike the island.
     base.book.defenses={turret(61,'heavy-turret',0,290)}
     local other=gathered(vanilla(5,0,12),learned+120)
@@ -1258,7 +1204,7 @@ do
   assert(ahead(wave)=='attack_area 200,17','a stale strike was followed by '..ahead(wave))
 
   -- A turret newly seen while the wave razes gets the same answer as in the strike:
-  -- it dies first, then the wave strikes again. Half the wave lost is a retreat.
+  -- it dies first, then the wave strikes again. Half the wave lost is no retreat.
   g,wave=striking({goal_card,near_card})
   arrive(g,900)
   razes(g,wave,objective,'the objective')
@@ -1270,14 +1216,14 @@ do
   complete(g,1100)
   arrive(g,1200)
   razes(g,wave,objective,'the objective after the turret')
-  for i=1,6 do
+  for i=1,10 do
     local u=g.members[1]
     u.valid=false
     table.remove(g.members,1)
     waves.entity_died{entity=setmetatable({commandable={parent_group=g}},{__index=u}),tick=1210+i}
   end
   waves.poll(1230,{})
-  assert(wave.phase=='regrouping','a wave that lost half its slots razes on')
+  assert(wave.phase=='dispatched' and g.command.target==objective,'a wave with a sixth of its slots does not raze on')
 
   -- The other strikes: after a suppression, at a breach and where the wave goes on.
   -- A widening and a weak point name a place on the way, not a target.
@@ -1301,10 +1247,8 @@ do
   assert(wave.phase=='breach' and not wave.steps[wave.step].plan,'a re-plan would lead back to the corridor')
   f.bury(near)
   -- It was called before it took a decision at its staging point, and pushed at a card.
-  local came_for=wave.target
-  wave.aim,wave.breach_sector=nil,contacts.sector{x=170,y=0}
+  wave.breach_sector=contacts.sector{x=170,y=0}
   complete(g,1300)
-  assert(wave.aim==came_for,'a called wave forgot what it stages for')
   assert(wave.phase=='dispatched' and not wave.breach and not wave.breach_sector and ahead(wave)=='attack_area 200,17',
     'after the push the wave goes on with '..ahead(wave))
   arrive(g,1400)
@@ -1353,7 +1297,7 @@ local function sent(cards,defenses,count)
   return g,wave
 end
 -- The wave's orders from now on: what it strikes or attacks falls at the next
--- completion. Returns them until it goes home or falls back.
+-- completion. Returns them until it goes home.
 local function play(g,wave,tick)
   local list={}
   for _=1,40 do
@@ -1400,11 +1344,10 @@ do
   local old,far=built(200,40,5),built(330,0,8)
   local g,wave=sent{first,second,far}
   sights={third}
-  local came_for=wave.target
   local given=play(g,wave,900)
   assert(given=='strike 200,0; kill 200,0; strike 230,0; kill 230,0; strike 255,0; kill 255,0' and wave.phase=='home',
     'the wave razed '..given)
-  assert(wave.aim==came_for and wave.target.kind=='further' and wave.target.card==third,'the wave forgot what it came for')
+  assert(wave.target.kind=='further' and wave.target.card==third)
   first,second,old=built(200,0,9),built(230,0,1),built(200,40,5)
   g,wave=sent{first,old,second}
   old.seen=-36000+1000
@@ -1419,46 +1362,48 @@ do
   assert(given=='strike 200,0; kill 200,0; strike 170,0; kill 170,0; strike 200,-40; kill 200,-40; strike 230,0; kill 230,0; strike 200,30; kill 200,30',
     'the order is '..given)
 
-  -- What no seen turret covers comes first, then what it wins with at least a medium
-  -- chance for the slots it has left, its turrets one by one. A low chance stays.
-  local goal,covered,open,hopeless=built(200,0,9),built(200,50,5),built(170,0,1),built(240,0,8)
+  -- What no seen turret covers comes first, then what it wins with the best chance for the
+  -- slots it has left, its turrets one by one, and in the end what it cannot win: it goes
+  -- home from nothing it can attack (ruling WS-1).
+  local goal,covered,open,hopeless=built(200,0,9),built(200,50,5),built(170,0,1),built(235,0,8)
   g,wave=sent({goal,covered,open,hopeless},{turret(70,'gun-turret',200,60),turret(71,'heavy-turret',252,0)},5)
   given=play(g,wave,900)
-  assert(given=='strike 200,0; kill 200,0; strike 170,0; kill 170,0; kill 200,60; strike 200,50; kill 200,50','the covered targets went '..given)
-  assert(wave.phase=='home' and base.book.cards[4]==hopeless,'the wave went at what it cannot win')
+  assert(given=='strike 200,0; kill 200,0; strike 170,0; kill 170,0; kill 200,60; strike 200,50; kill 200,50; strike 235,0; kill 235,0','the covered targets went '..given)
+  assert(wave.phase=='home' and base.book.cards[4]==hopeless)
   -- Medium is enough, and it counts the slots left: with fewer members the chance is low.
   for left,expected in pairs{[5]=true,[2]=false} do
     goal,covered=built(200,0,9),built(200,50,5)
     g,wave=sent({goal,covered},{turret(72,'gun-turret',200,60)},5)
     base.book.fire={[weapons.profile(prototypes.entity['gun-turret'],'gun-turret','ammo-turret').class]={rate=600,tick=0}}
     lose(g,5-left,400)
-    wave.first_casualty=nil
     given=play(g,wave,900)
-    assert((given:find('strike 200,50',1,true)~=nil)==expected,left..' members: '..given)
-    if expected then assert(wave.corridor.estimate.band=='medium','the chance is '..wave.corridor.estimate.band) end
+    assert((given:find('kill 200,60; strike 200,50',1,true)~=nil)==expected and given:find('strike 200,50',1,true),left..' members: '..given)
+    assert(wave.corridor.estimate.band==(expected and 'medium' or 'low'),'the chance is '..wave.corridor.estimate.band)
   end
-  -- A turret beside its straight way counts as well, though none covers the target.
+  -- A turret beside its straight way counts as well, though none covers the target: it
+  -- comes last.
   goal,open=built(200,0,9),built(255,0,5)
-  g,wave=sent({goal,open},{turret(73,'heavy-turret',232,10)})
+  local clear=built(200,-28,1)
+  g,wave=sent({goal,open,clear},{turret(73,'heavy-turret',232,10)})
   given=play(g,wave,900)
-  assert(given=='strike 200,0; kill 200,0','the wave walked through a fire it cannot survive: '..given)
+  assert(given=='strike 200,0; kill 200,0; strike 200,-28; kill 200,-28; strike 255,0; kill 255,0','the turret beside the way does not count: '..given)
 
-  -- Turrets it sees only on the way: it leaves a target it cannot win, also while it
-  -- walks there, and takes one it can by its turrets.
+  -- Turrets it sees only on the way: it goes on to a target it cannot win, and takes one
+  -- it can by its turrets.
   for _,name in ipairs{'fort-turret','gun-turret'} do
-    local leaves=name=='fort-turret'
+    local hopeless=name=='fort-turret'
     goal,second,open=built(200,0,9),built(255,0,5),built(200,30,1)
     g,wave=sent{goal,second,open}
-    for _,u in ipairs(g.members) do u.prototype.speed=leaves and .01 or .25 end
+    for _,u in ipairs(g.members) do u.prototype.speed=hopeless and .01 or .25 end
     arrive(g,900)
     f.bury(g.command.target)
     complete(g,960)
-    assert((#wave.steps>1)==leaves and wave.target.card==second,'the way there has no legs')
+    assert((#wave.steps>1)==hopeless and wave.target.card==second,'the way there has no legs')
     sightings[wave.id]={turret(74,name,255,8)}
     waves.poll(1080,{})
-    assert(wave.target.card==(leaves and open or second) and wave.steps[#wave.steps].destination.x==(leaves and 200 or 255),
-      name..' on the way: '..ahead(wave))
-    assert(leaves or ahead(wave):find('attack 74; attack_area 255,0',1,true),name..' on the way gives '..ahead(wave))
+    assert(wave.target.card==second and wave.steps[#wave.steps].destination.x==255,name..' on the way: '..ahead(wave))
+    assert(hopeless~=(ahead(wave):find('attack 74',1,true)~=nil),name..' on the way gives '..ahead(wave))
+    assert(hopeless or ahead(wave):find('attack 74; attack_area 255,0',1,true),name..' on the way gives '..ahead(wave))
   end
 
   -- The target it came for it does not drop so: its plan was chosen for it.
@@ -1468,21 +1413,25 @@ do
   waves.poll(1080,{})
   assert(wave.target.kind~='further' and ahead(wave):find('attack 75; attack_area 200,0',1,true),'a wave dropped its first target: '..ahead(wave))
 
-  -- The losses of one target: half the dispatch slots within 1,200 ticks of the first
-  -- casualty there. It falls back for the target it came for.
-  goal,second=built(200,0,9),built(230,0,1)
-  g,wave=sent{goal,second}
-  lose(g,1,400)
-  arrive(g,2000)
+  -- A turret its members see is a target too, after the buildings, and the last one.
+  goal=built(200,0,9)
+  g,wave=sent{goal}
+  sightings[wave.id]={turret(76,'gun-turret',225,20)}
+  arrive(g,900)
   f.bury(g.command.target)
-  complete(g,2060)
-  assert(wave.target.card==second and not wave.first_casualty)
-  lose(g,4,2100)
-  waves.poll(2115,{})
-  assert(wave.phase=='dispatched' and wave.first_casualty==2101)
-  lose(g,1,2120)
-  waves.poll(2130,{})
-  assert(wave.phase=='regrouping' and wave.aim.card==goal,'a wave that lost half its slots at its second target goes on')
+  complete(g,960)
+  assert(wave.target.card.id==76 and ahead(wave):find('attack_area 225,20',1,true),'a turret in its sight is no target: '..ahead(wave))
+
+  -- So a wave that is too weak for the building next to it does not leave it for a lone
+  -- turret of the line that it could take. That one comes next.
+  local guarded=built(222,0,8)
+  goal=built(200,0,9)
+  local guns={turret(91,'gun-turret',185,-45)}
+  for i=1,6 do guns[i+1]=turret(91+i,'gun-turret',224,5*i-18) end
+  g,wave=sent({goal,guarded},nil,6)
+  notes.of(wave).defenses=guns
+  given=play(g,wave,900)
+  assert(given:find('^strike 200,0; kill 200,0; kill 224,.*; strike 222,0; kill 222,0; kill 185,%-45'),'a weak wave left a building for a turret: '..given)
 
   -- A place out of reach is set aside with what stands around it, a building out of
   -- reach alone, and no building is a goal twice, also when the wave cannot see it.
@@ -1527,7 +1476,7 @@ do
   goal,second=built(200,0,9),built(230,0,5)
   g,wave=sent{goal,second}
   g.members={}
-  assert(not orders.further(s,wave,nil,900),'a wave without a member chose a target')
+  assert(not orders.further(s,wave,900),'a wave without a member chose a target')
 
   -- One wave looks in a tick. The others stop, in order of their ids a tick apart, with an
   -- order each; one whose turn has come goes before those with a higher id, for 5 ticks.
@@ -1636,10 +1585,10 @@ do
     order.refresh=function(...) n=n+1 return refresh(...) end
     complete(g,960)
     order.refresh=refresh
-    assert(wave.phase=='home' and n==estimates,'at '..places..' places the look estimated '..n)
+    assert(wave.target.kind=='further' and n==estimates,'at '..places..' places the look estimated '..n)
   end
 end
-print('PASS a wave goes on to the targets around it until nothing is left that it can take')
+print('PASS a wave goes on to the targets around it until nothing is left')
 
 -- T37-11: a wave that stands behind a hole of the line does not turn back.
 do
@@ -1810,18 +1759,8 @@ do
   waves.poll(1000,{})
   assert(not wave.inside,'a wave on its way home is inside')
 
-  -- Half its slots lost: inside it goes on, outside it falls back.
-  for _,inside in ipairs{true,false} do
-    g,wave=behind({goal},nil,12,inside and nil)
-    if not inside then base.book.breaches=nil end
-    lose(g,6,400)
-    waves.poll(415,{})
-    assert(wave.phase==(inside and 'dispatched' or 'regrouping'),(inside and 'inside' or 'outside')..' the wave is '..wave.phase)
-  end
-
-  -- With a low chance it goes at the nearest building it sees, straight, and at none it
-  -- only knows. Outside it goes home. What no turret covers comes first, then the
-  -- better chance, higher ranks first among equals.
+  -- With a low chance it goes straight at the building, inside and outside alike. What no
+  -- turret covers comes first, then the better chance, higher ranks first among equals.
   for _,inside in ipairs{true,false} do
     local near,farther,unseen,easy=built(225,0,5),built(200,27,5),built(200,-50,9),built(176,-16,1)
     goal=built(200,0,9)
@@ -1841,28 +1780,30 @@ do
     f.bury(g.command.target)
     move(g,{x=200,y=0})
     complete(g,1120)
-    if inside then
-      assert(ahead(wave)=='attack_area 225,0' and g.command.distraction==defines.distraction.by_enemy and wave.corridor.estimate.band=='low',
-        'with a low chance the wave goes on with '..ahead(wave))
-      -- A turret it newly sees does not change that.
-      sightings[wave.id]={turret(95,'fort-turret',228,10)}
-      waves.poll(1240,{})
-      assert(ahead(wave)=='attack_area 225,0','a turret newly seen led the wave away: '..ahead(wave))
-      -- Nor does a breach call it.
-      assert(not breach.callable(wave,{},1240),'a breach calls a wave that is inside')
-      f.bury(game.surfaces.nauvis.find_entities_filtered{position={x=225,y=0},radius=1}[1])
-      move(g,{x=200,y=0})
-      complete(g,1300)
-      assert(ahead(wave)=='attack_area 200,27','the next building it sees is not its target: '..ahead(wave))
-      f.bury(game.surfaces.nauvis.find_entities_filtered{position={x=200,y=27},radius=1}[1])
-      move(g,{x=200,y=0})
-      complete(g,1360)
-      assert(wave.phase=='home','the wave walks at what it only knows and cannot win: '..ahead(wave))
-    else assert(wave.phase=='home','outside the wave goes at what it cannot win: '..ahead(wave)) end
+    local function strikes(x,y,why)
+      assert(ahead(wave)==string.format('attack_area %d,%d',x,y) and g.command.distraction==defines.distraction.by_enemy
+        and wave.corridor.estimate.band=='low',why..': '..ahead(wave))
+    end
+    strikes(200,-50,'the highest rank does not come first')
+    f.bury(game.surfaces.nauvis.find_entities_filtered{position={x=200,y=-50},radius=1}[1])
+    move(g,{x=200,y=0})
+    complete(g,1180)
+    strikes(225,0,'the nearer building does not come next')
+    -- A turret it newly sees does not change that.
+    sightings[wave.id]={turret(95,'fort-turret',228,10)}
+    waves.poll(1240,{})
+    strikes(225,0,'a turret newly seen led the wave away')
+    -- A breach calls only the one outside.
+    wave.redirected=nil
+    assert(breach.callable(wave,{dead=0},1240)==not inside,'a breach calls a wave that is inside')
+    f.bury(game.surfaces.nauvis.find_entities_filtered{position={x=225,y=0},radius=1}[1])
+    move(g,{x=200,y=0})
+    complete(g,1300)
+    strikes(200,27,'the last building is not its target')
     sights={}
   end
 
-  -- A turret that repair keeps up with ends the attack on it, not the wave inside.
+  -- A turret that repair keeps up with ends the attack on it, not the wave.
   for _,inside in ipairs{true,false} do
     goal=built(200,0,9)
     local guarded=built(230,0,5)
@@ -1879,8 +1820,7 @@ do
     end
     g.state=defines.group_state.moving
     assert(next(notes.of(wave).repair),'the wave did not file the repair it saw')
-    assert(inside and wave.phase=='dispatched' and g.command.type==defines.command.attack_area and g.command.destination.x==230
-      or not inside and wave.phase=='regrouping',(inside and 'inside' or 'outside')..' the repair abort gives '..wave.phase)
+    assert(wave.phase=='dispatched' and g.command.type==defines.command.attack_area and g.command.destination.x==230,(inside and 'inside' or 'outside')..' the repair abort gives '..wave.phase)
   end
 
   -- Its plan goes through the hole after the turrets. A wave that stands behind it by then
@@ -1962,7 +1902,8 @@ do
   local sector=contacts.sector({x=200,y=0})
 
   -- Its health does not fall: the next target comes, and the base learns of the sector
-  -- with the notes alone. The second in a row ends the attacks.
+  -- with the notes alone. Nobody goes home for it (ruling WS-1): once each target is out
+  -- the wave attacks what it sees once more.
   local g,wave,e,e2=razing()
   fights(g,915,2115,function(tick) hit(g,e.unit_number,300+(tick-930)%7,tick) end)
   assert(g.command.target==e and wave.phase=='dispatched','the attack was given up before its time')
@@ -1973,7 +1914,7 @@ do
   fights(g,2145,3330)
   assert(g.command.target==e2,'the next attack did not get its own time')
   fights(g,3345,3345)
-  assert(wave.phase=='home','the second in a row did not end the attacks: '..ahead(wave))
+  assert(wave.phase=='home' and wave.stale==0,'nothing it sees is left: '..ahead(wave))
   g.state=D.moving
   move(g,{x=0,y=0})
   waves.poll(3360,{})
@@ -2030,15 +1971,14 @@ do
   fights(g,3715,4930,function(tick) hit(g,77,100,tick) end)
   assert(wave.focus and wave.focus.id==20 and notes.of(wave).unreachable[target],'the wall won and the wave fights on: '..ahead(wave))
   fights(g,4945,6160,function(tick) hit(g,77,100,tick) end)
-  assert(wave.phase=='home','the wave still tears at the wall: '..ahead(wave))
+  assert(wave.phase=='dispatched' and wave.focus.id==10,'the wave did not go on to the next: '..ahead(wave))
 
-  -- Inside nobody goes home for it: each target without headway is out, and once none is
-  -- left the wave attacks what it sees once more, one after the other.
+  -- Each target without headway is out, and once none is left the wave attacks what it
+  -- sees once more, one after the other.
   local goal,first=built(200,0,9)
   local near,second=built(225,0,5)
   local last=built(200,40,3)
   g,wave=sent{goal,near,last}
-  wave.inside={position={x=170,y=0},tick=300,slots=12}
   arrive(g,900)
   assert(g.command.target==first)
   sights={goal,near}
@@ -2047,41 +1987,50 @@ do
     given[#given+1]=ahead(wave)
     fights(g,tick+15,tick+1245)
     tick=tick+1245
-    assert(wave.phase=='dispatched' and wave.stale==0,'a wave inside goes home for lack of headway: '..table.concat(given,'; '))
+    assert(wave.phase=='dispatched' and wave.stale==0,'a wave goes home for lack of headway: '..table.concat(given,'; '))
   end
   given=table.concat(given,'; ')
   assert(given=='attack '..first.unit_number..'; attack_area 225,0; attack_area 200,40; attack_area 200,0; attack_area 225,0; attack_area 200,0; attack_area 225,0',
-    'inside the wave attacks '..given)
+    'the wave attacks '..given)
   -- Nor after 18,000 ticks in which it got no order done, however much falls.
   local standing=wave.steps[wave.step]
   fights(g,tick+15,tick+40000,function(now) hit(g,now,0,now) end)
-  assert(wave.phase=='dispatched' and wave.steps[wave.step]~=standing,'the ceiling sent a wave inside home')
+  assert(wave.phase=='dispatched' and wave.steps[wave.step]~=standing,'the ceiling sent a fighting wave home')
   -- What it only knows it does not go back for.
   sights={}
   fights(g,tick+40015,tick+46000)
   assert(wave.phase=='home','a wave that sees nothing attacks on: '..ahead(wave))
 
-  -- Outside it does not go back for it, nor inside for what it gave up for another reason
-  -- as well, whichever came first.
+  -- It does not go back for what it gave up for another reason as well, whichever came
+  -- first.
   local strange={position={x=205,y=0}}
-  for _,row in ipairs{{true,true},{false,false},{true,false,strange},{true,false,strange,true}} do
+  for _,row in ipairs{{true},{false,strange},{false,strange,true}} do
     g,wave=sent{goal}
-    wave.aside={{id=goal.id,held=true},row[3]}
-    if row[4] then wave.aside[1],wave.aside[2]=wave.aside[2],wave.aside[1] end
+    wave.aside={{id=goal.id,held=true},row[2]}
+    if row[3] then wave.aside[1],wave.aside[2]=wave.aside[2],wave.aside[1] end
     sights={goal}
     move(g,{x=180,y=0})
-    local option=orders.further(s,wave,row[1],900)
-    assert((option~=nil)==row[2],'inside '..tostring(row[1])..', given up twice '..tostring(row[3]~=nil))
+    local option=orders.further(s,wave,900)
+    assert((option~=nil)==row[1],'given up twice: '..tostring(row[2]~=nil))
     sights={}
   end
-  -- A wave inside that neither fights nor gets an order done goes home at the second time.
+  -- A turret it gave up without headway comes after the others.
+  do
+    g,wave=sent{goal}
+    local given_up,other=turret(96,'gun-turret',200,20),turret(97,'gun-turret',200,-45)
+    given_up.seen,other.seen=900,900
+    notes.of(wave).defenses,notes.of(wave).scanned={given_up,other},900
+    wave.aside={{id=goal.id},{id=given_up.id,held=true}}
+    move(g,{x=200,y=0})
+    assert(orders.further(s,wave,900).target.card.id==97,'a wave goes back to a turret it gave up before another one')
+  end
+  -- One that neither fights nor gets an order done goes home at the second time.
   g,wave=sent{goal,near,last}
-  wave.inside={position={x=170,y=0},tick=300,slots=12}
   g.state=D.moving
   waves.poll(wave.completed+3600,{})
   assert(wave.phase=='dispatched' and wave.stale==1)
   waves.poll(wave.completed+7200,{})
-  assert(wave.phase=='home','a wave that stands inside stays there')
+  assert(wave.phase=='home','a wave that stands there stays there')
 
   -- A wave that fights on its way strikes nothing.
   g=vanilla(5,0,10)

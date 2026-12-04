@@ -63,7 +63,7 @@ game={forces={enemy={get_evolution_factor=function() return .5 end}}}
 local measure=require('measure')
 
 local q={origin={x=1000,y=1000},nests={{x=200,y=0}},places={{name='main',x=0,y=0,half=48,
-  kinds={north='light',east='firm',south='firm',west='heavy'}}}}
+  kinds={north='light',east='firm',south='firm',west='heavy'}},{name='iron',x=-200,y=0,half=20,kinds={}}}}
 local surface={map_gen_settings={seed=7}}
 local attacked={}
 measure.listen(function() return q end,function(_,tick,place,side) attacked[#attacked+1]=tick..' '..place.name..' '..side end)
@@ -97,6 +97,43 @@ handlers[5]{entity=biter,force=player,cause=entity('gun-turret','ammo-turret',pl
 local g=r.groups[3]
 assert(g.destroyed==1 and g.value==10 and g.damage==12 and g.hit.at=='main-north' and g.dead['main-north']==1,'the group of the attacker')
 assert(r.aliens.lost==1 and r.aliens.by['gun-turret']==1 and r.member[11]==nil,'the unit lost')
+assert(r.inside.units==0 and r.inside.value==0,'a wall, a turret and a unit outside count as a breakthrough')
+
+-- Behind the line: the wave that a script divided counts once, and a building
+-- within the wall, not a turret there.
+local function march(id,script_made,unit)
+  if not r.groups[id] then handlers[1]{group={unique_id=id,position={x=1200,y=1000},is_script_driven=script_made},tick=200} end
+  handlers[2]{group={unique_id=id},unit=unit,tick=201}
+end
+local one,two,three=entity('medium-biter','unit',enemy,0,-44,21),entity('medium-biter','unit',enemy,0,-38,22),entity('medium-spitter','unit',enemy,0,42,23)
+march(4,false,one) march(4,false,two) march(5,true,two) march(6,false,three)
+local pipe=entity('stone-wall','boiler',player,0,-40)
+handlers[4]{entity=pipe,force=enemy,cause=one,final_damage_amount=1,tick=210}
+assert(r.inside.units==0,'a unit among the turrets is behind them')
+handlers[5]{entity=pipe,force=enemy,cause=two,tick=220}
+handlers[5]{entity=entity('stone-wall','furnace',player,0,49),force=enemy,tick=221}
+handlers[5]{entity=entity('laser-turret','electric-turret',player,0,40),force=enemy,tick=222}
+assert(r.inside.value==10 and r.inside.buildings==1 and r.inside.class.power==10,'the value within the wall')
+assert(r.inside.main.value==10 and r.inside.main.buildings==1 and r.inside.main.class.power==10
+  and r.inside.outposts.value==0 and r.inside.outposts.buildings==0,'the value within the wall of the main place')
+handlers[5]{entity=entity('stone-wall','assembling-machine',player,-200,0),force=enemy,tick=223}
+handlers[5]{entity=entity('laser-turret','electric-turret',player,-200,18),force=enemy,tick=224}
+assert(r.inside.value==20 and r.inside.buildings==2 and r.inside.class.production==10 and r.inside.class.power==10,
+  'the value within the wall of every place')
+assert(r.inside.outposts.value==10 and r.inside.outposts.buildings==1 and r.inside.outposts.class.production==10
+  and r.inside.outposts.class.power==nil,'the value within the wall of an outpost, apart from the main place')
+assert(r.inside.main.value==10 and r.inside.main.class.production==nil,'an outpost adds nothing to the main place')
+handlers[4]{entity=pipe,force=enemy,cause=two,final_damage_amount=1,tick=230}
+handlers[5]{entity=three,force=player,tick=240}
+assert(r.inside.units==1 and r.inside.places.main==170,'the first unit behind the line breaks it')
+handlers[4]{entity=pipe,force=enemy,cause=one,final_damage_amount=1,tick=241}
+one.position={x=1000,y=1000}
+handlers[4]{entity=pipe,force=enemy,cause=one,final_damage_amount=1,tick=242}
+three.position={x=1000,y=1038}
+march(6,false,three)
+handlers[5]{entity=three,force=player,tick=250}
+assert(r.inside.units==3 and r.groups[4].inside.main==170 and not r.groups[5].inside and r.groups[6].inside.main==190,
+  'the groups behind the line')
 r.finished=true
 handlers[5]{entity=wall,force=enemy,cause=biter,tick=700}
-assert(r.destroyed.total==2,'an event after the run counts')
+assert(r.destroyed.total==7,'an event after the run counts')

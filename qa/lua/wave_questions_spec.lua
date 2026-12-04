@@ -55,11 +55,20 @@ local function world(o)
   outposts={}
   tick=1000
 end
+-- The wave layer's answer (waves.lua): a wave of the base for the same sector is on its
+-- way to a staging point within 16 tiles. One counts as on its way to a wave that awaits.
+require('campaign.target_order').bind{slots_of=function() return 1 end,coming=function(w)
+  for _,other in pairs(storage.fed_waves.records) do
+    if other~=w and other.phase=='staging' and other.base==w.base and other.target.sector==w.target.sector
+        and (other.staging.x-w.staging.x)^2+(other.staging.y-w.staging.y)^2<=256 then return true end
+  end
+  return w.awaits==true
+end}
 -- A wave of the base holding at the staging point of its target.
 local function wave(id,slots,target_card,o)
   o=o or {}
   local c=target_card or base.book.cards[1]
-  local w={id=id,base=3,slots=slots,phase=o.phase or 'holding',target_slots=o.target_slots or 40,
+  local w={id=id,base=3,slots=slots,phase=o.phase or 'holding',
     hold_deadline=o.deadline or 5000,hold_from=0,staging=o.staging or {x=40,y=0},
     target={kind='sector',card=c,sector=contacts.sector(c.position),goal={x=c.position.x,y=c.position.y},
       seen_turrets=0,deaths=0},members={},group={valid=true}}
@@ -206,8 +215,8 @@ print('PASS a map rule change abandons the pending requests')
 
 -- The wave menu (5.2.9), at most four options: go at the default target's
 -- sector (the default), at most one alternative sector, an outpost of the
--- base, and hold only while another wave of the base walks to the same
--- staging point before the hold deadline. Labels name the seen turrets on
+-- base, and hold only while another wave of the base that would merge with it
+-- is on its way there before the hold deadline. Labels name the seen turrets on
 -- the approach, the sector's recent losses and the wave's slots now, first in
 -- words and then in numbers.
 do
@@ -254,6 +263,7 @@ do
   equal(decisions.hold(s,misled,tick+60),false,'the wave does not go to its turn')
   base.book.cards[2].guns=0
   base.book.lures={{position={x=0,y=-190},seen=0}}
+  misled.awaits=true
   equal(decisions.hold(s,misled,tick+120),true,'the wave goes at a target that is a lure by now')
   assert(not decisions.turn(misled),'the turn of the decision before outlived the lure')
   world{cards={card(60,200,0,3),card(61,0,-200,1),card(62,0,300,1)}}
@@ -284,6 +294,8 @@ do
   local alone=wave(905,10)
   wave(906,6,nil,{phase='staging',staging={x=200,y=200}})
   wave(907,6,nil,{phase='holding',staging={x=40,y=0}})
+  -- It comes near, but for another sector, so it would not merge.
+  wave(909,6,base.book.cards[2],{phase='staging',staging={x=45,y=3}})
   decisions.at_staging(s,alone,tick)
   assert(not link.pending['operation:wave:905'].options['wave:905:hold'],'hold offered with no wave on its way here')
 end
@@ -300,7 +312,10 @@ do
   local low=wave(910,30,base.book.cards[2])      -- 30 x 1
   local high=wave(911,12,base.book.cards[1])     -- 12 x 3 = 36
   local tie=wave(909,30,base.book.cards[2])      -- 30 x 1, lower unique_id
-  for _,w in ipairs{low,high,tie} do decisions.at_staging(s,w,tick) end
+  for _,w in ipairs{low,high,tie} do
+    w.awaits=true
+    decisions.at_staging(s,w,tick)
+  end
   equal(pending('operation'),1,'a wave was asked beyond the capacity')
   -- The answer reports a timing of 2,500 ms: capacity 2, both places free.
   reply(asked('wave',990),'wave:990:2',tick+10,{median=2500})
@@ -308,22 +323,24 @@ do
   decisions.hold(s,low,tick+20)
   assert(link.pending['operation:wave:911'] and link.pending['operation:wave:909'],'the two best waves were not asked')
   assert(not link.pending['operation:wave:910'],'a third wave was asked beyond the capacity')
-  -- The wave not asked takes its default: below its target size before the
-  -- deadline it holds; at its target size it goes, decided by default.
-  assert(decisions.hold(s,low,tick+60)==true,'the unasked wave below size did not hold')
-  low.slots=40
-  assert(decisions.hold(s,low,tick+120)==false,'the unasked wave at its target size did not go')
+  -- The wave not asked takes its default: it holds while another is on its way to
+  -- it before the deadline, whatever its size, and goes once none is.
+  low.awaits,low.slots=true,60
+  assert(decisions.hold(s,low,tick+60)==true,'the unasked wave did not wait for the other')
+  low.awaits,low.slots=nil,3
+  assert(decisions.hold(s,low,tick+120)==false,'the unasked wave waited for nobody')
   -- Gone by its default, it is never asked later, not even with room.
   reply(asked('wave',911),'wave:911:go:'..EAST,tick+130)
   decisions.hold(s,high,tick+180)
   decisions.hold(s,high,tick+240)
   assert(not link.pending['operation:wave:910'],'a wave that went by its default was asked')
   equal(decisions.status().defaulted.wave,1,'the unasked wave counts decided by default')
-  -- Below its target size the unasked wave holds until its deadline, not
+  -- With another on its way the unasked wave holds until its deadline, not
   -- in the deadline tick.
   world()
   decisions.ask('wave',990,menu(2,'wave:990:'),'wave:990:1',tick)
   local waiting=wave(912,10,nil,{deadline=tick+100})
+  waiting.awaits=true
   decisions.at_staging(s,waiting,tick)
   assert(decisions.hold(s,waiting,tick+99)==true,'the unasked wave left before its deadline')
   assert(decisions.hold(s,waiting,tick+100)==false,'the unasked wave held in its deadline tick')
@@ -331,25 +348,26 @@ end
 print('PASS waiting waves are asked by slots x witnessed value, ties by unique_id; an unasked wave takes its default')
 
 -- An asked wave holds while its reply may come; on timeout the default
--- decides: hold only below its target size and before the deadline.
+-- decides: hold only while another wave is on its way and before the deadline.
 -- A go answer sends it now, an answer for another sector turns it there
 -- (cycle.retarget takes the turn), and a hold answer holds it only while
 -- another wave of the base walks to its staging point, never past the hold
 -- deadline.
 do
   world()
-  local w=wave(920,40)                            -- at its target size
+  local w=wave(920,10)
   local d=decisions.at_staging(s,w,tick)
-  assert(d.hold==true,'an asked wave at its target size did not wait for its reply')
+  assert(d.hold==true,'an asked wave did not wait for its reply')
   assert(decisions.hold(s,w,tick+300)==true,'the wave did not wait the whole window')
-  assert(decisions.hold(s,w,tick+301)==false,'the default did not send the wave at its target size')
+  assert(decisions.hold(s,w,tick+301)==false,'the default held a wave to which none is on its way')
   equal(decisions.status().defaulted.wave,1,'timeout counts decided by default')
-  -- Go now, below the target size.
+  -- Go now, although another is on its way.
   world()
   w=wave(921,10)
+  w.awaits=true
   decisions.at_staging(s,w,tick)
   reply(asked('wave',921),'wave:921:go:'..EAST,tick+20)
-  assert(decisions.hold(s,w,tick+60)==false,'a go answer did not send the wave below its size')
+  assert(decisions.hold(s,w,tick+60)==false,'a go answer did not send the wave')
   equal(decisions.turn(w),nil,'a go at its own sector is no turn')
   equal(decisions.status().answered.wave,1,'answered in time')
   -- Another sector: the wave goes there, through the turn.
@@ -397,7 +415,7 @@ do
   w=wave(927,10)
   decisions.at_staging(s,w,tick)
   reply(asked('wave',927),'wave:927:go:'..NORTH,tick+20)
-  base.book.cards={base.book.cards[1]}
+  base.book.cards,w.awaits={base.book.cards[1]},true
   assert(decisions.hold(s,w,tick+60)==true and decisions.turn(w)==nil,'an invalid choice did not take the default')
 end
 print('PASS an asked wave waits for its reply, then takes the default; go, turn and a hold never past the deadline')
@@ -407,9 +425,10 @@ print('PASS an asked wave waits for its reply, then takes the default; go, turn 
 do
   world()
   local w=wave(930,10)
+  w.awaits=true
   decisions.at_staging(s,w,tick)
   local q=asked('wave',930)
-  assert(decisions.hold(s,w,tick+301)==true,'the default holds the wave below its size')
+  assert(decisions.hold(s,w,tick+301)==true,'the default holds the wave')
   reply(q,'wave:930:go:'..NORTH,tick+302)
   assert(decisions.hold(s,w,tick+360)==true and decisions.turn(w)==nil,'a reply after the default moved the wave')
   equal(decisions.status().late.wave,1,'a reply after the default counts late')
@@ -449,20 +468,18 @@ print('PASS a late reply counts late and moves no wave')
 
 -- An answer decides only the wave's staging decision. Once the wave goes,
 -- or leaves its staging point before it went, its answer and turn are
--- spent: a wave answered go that later regroups holds as a reserve until
--- its hold deadline (5.2.7), and a wave called away before it took its
--- turn takes the default when it holds again.
+-- spent: a wave called away before it took its turn takes the default when it
+-- holds again.
 do
   world()
   local w=wave(940,10)
   decisions.at_staging(s,w,tick)
   reply(asked('wave',940),'wave:940:go:'..EAST,tick+20)
   assert(decisions.hold(s,w,tick+60)==false,'the go answer did not send the wave')
-  -- Dispatched, then regrouped at its staging point as a reserve.
-  w.phase='dispatched'
-  w.phase,w.reserve,w.target_slots='holding',true,nil
-  assert(decisions.hold(s,w,tick+600)==true,'a regrouped reserve was sent home by its old answer')
-  assert(decisions.hold(s,w,w.hold_deadline)==false,'the reserve held past its deadline')
+  -- Holding again, as at another staging point.
+  w.awaits=true
+  assert(decisions.hold(s,w,tick+600)==true,'a wave was sent by its old answer')
+  assert(decisions.hold(s,w,w.hold_deadline)==false,'the wave held past its deadline')
   -- A wave answered with another sector, called away before its turn.
   world()
   w=wave(941,10)
@@ -471,7 +488,7 @@ do
   assert(decisions.hold(s,w,tick+30)==false,'the answer did not send the wave')
   w.phase='breach'
   decisions.hold(s,wave(942,10),tick+60)
-  w.phase='holding'
+  w.phase,w.awaits='holding',true
   assert(decisions.hold(s,w,tick+120)==true and decisions.turn(w)==nil,
     'a wave that left its staging point kept its answer')
 end
@@ -482,6 +499,7 @@ print('PASS an answer decides only the staging decision it was asked for')
 do
   world()
   local first,second=wave(947,20),wave(948,10)
+  second.awaits=true
   decisions.at_staging(s,first,tick)
   decisions.at_staging(s,second,tick)
   assert(asked('wave',947) and not asked('wave',948),'one place asked both waves')
@@ -518,13 +536,13 @@ do
   end
   assert(decisions.at_staging(s,w,tick+900).hold==false,'a wave at its chosen sector held for its peripheral plan')
   orders.plan_default=plan
-  w.phase,w.reserve,w.target_slots='holding',true,nil
-  assert(decisions.hold(s,w,tick+1200)==true,'a regrouped reserve was sent home by the answer that turned it')
+  w.phase,w.awaits='holding',true
+  assert(decisions.hold(s,w,tick+1200)==true,'a wave was sent by the answer that turned it')
   -- Called away on its way.
   w=turned(944)
   w.phase='breach'
   decisions.hold(s,wave(946,10),tick+960)
-  w.phase='holding'
+  w.phase,w.awaits='holding',true
   assert(decisions.at_staging(s,w,tick+1020).hold==true,'a wave called away kept the answer that turned it')
 end
 print('PASS the answer that turned a wave sends it from the sector it chose, once')
@@ -539,6 +557,7 @@ do
   local trail=wave(950,30)
   trail.target={kind='trail',card=c,sector=EAST,goal={x=c.position.x,y=c.position.y}}
   local sector=wave(951,11,base.book.cards[1])      -- 11 x 3 = 33 > 30 x 1
+  trail.awaits,sector.awaits=true,true
   decisions.at_staging(s,trail,tick)
   decisions.at_staging(s,sector,tick)
   reply(asked('wave',990),'wave:990:2',tick+10)
@@ -673,102 +692,20 @@ do
 end
 print('PASS the default option names an outpost target as an outpost')
 
--- Commit (5.2.7): a wave of a base whose every candidate is a killing ground
--- holds to its full size or its hold deadline, whatever the model says. Its
--- question would offer no go, so it is not asked; an answer that came before
--- is spent. At full size it goes, or is asked as any wave.
+-- Heavy losses at every sector a base knows hold no wave back (ruling WS-1): it is asked as
+-- any other, and goes as it is told or by its default.
 do
-  local function ground()
-    for _,sector in ipairs{EAST,NORTH} do deaths.record(s,3,sector,'physical',20,tick) end
-  end
-  world()
-  ground()
-  local w=wave(990,10)
-  wave(991,6,nil,{phase='staging',staging={x=45,y=3}})
-  equal(decisions.at_staging(s,w,tick).hold,true,'below its size')
-  assert(not link.pending['operation:wave:990'],'a wave in commit mode was asked to go')
-  equal(decisions.status().defaulted.wave,1,'it is decided by default')
-  equal(decisions.hold(s,w,w.hold_deadline-1),true,'before its deadline')
-  equal(decisions.hold(s,w,w.hold_deadline),false,'at its deadline')
-  -- At its full size the hold is over: the wave has its question.
-  world()
-  ground()
-  w=wave(992,40)
-  decisions.at_staging(s,w,tick)
-  equal(ids(sent('wave:992').options),'wave:992:go:'..EAST..',wave:992:go:'..NORTH,'the menu of a full wave')
-  reply(asked('wave',992),'wave:992:go:'..EAST,tick+20)
-  equal(decisions.hold(s,w,tick+60),false,'a full wave on its go answer')
-  -- The losses came after the question: neither a go at its own sector nor a
-  -- turn sends it before that point, and it does not come back after it.
-  for _,sector in ipairs{EAST,NORTH} do
+  for _,answered in ipairs{true,false} do
     world()
-    w=wave(993,10)
+    for _,sector in ipairs{EAST,NORTH} do deaths.record(s,3,sector,'physical',20,tick) end
+    local w=wave(990,10)
     decisions.at_staging(s,w,tick)
-    ground()
-    reply(asked('wave',993),'wave:993:go:'..sector,tick+20)
-    equal(decisions.hold(s,w,tick+60),true,'an early go')
-    assert(not decisions.turn(w),'an early turn')
-    base.book.deaths={}
-    equal(decisions.hold(s,w,tick+120),true,'the spent answer')
+    equal(ids(sent('wave:990').options),'wave:990:go:'..EAST..',wave:990:go:'..NORTH,'the menu between killing grounds')
+    if answered then reply(asked('wave',990),'wave:990:go:'..EAST,tick+20) end
+    equal(decisions.hold(s,w,tick+301),false,'a wave between killing grounds')
   end
-  -- A hold answer stands: the wave that gets full in the meantime waits for
-  -- the one on its way.
-  world()
-  w=wave(998,10)
-  wave(999,6,nil,{phase='staging',staging={x=45,y=3}})
-  decisions.at_staging(s,w,tick)
-  ground()
-  reply(asked('wave',998),'wave:998:hold',tick+20)
-  equal(decisions.hold(s,w,tick+60),true,'the hold answer')
-  w.slots=40
-  equal(decisions.hold(s,w,tick+120),true,'the hold answer of a full wave')
-  -- A turn the wave walked for is spent too, and one it waited to take.
-  world()
-  w=wave(994,10)
-  decisions.at_staging(s,w,tick)
-  reply(asked('wave',994),'wave:994:go:'..NORTH,tick+20)
-  equal(decisions.hold(s,w,tick+60),false,'the turn')
-  w.target=decisions.turn(w)
-  ground()
-  equal(decisions.at_staging(s,w,tick+900).hold,true,'the turned wave at a killing ground')
-  world()
-  w=wave(995,10)
-  decisions.at_staging(s,w,tick)
-  reply(asked('wave',995),'wave:995:go:'..NORTH,tick+20)
-  equal(decisions.hold(s,w,tick+60),false,'the turn')
-  ground()
-  equal(decisions.hold(s,w,tick+120),true,'the turn not taken yet')
-  assert(not decisions.turn(w),'the turn outlived the commit')
-  -- An outpost with few losses for the wave is no killing ground.
-  world()
-  ground()
-  outposts[61]=true
-  decisions.at_staging(s,wave(996,40,nil,{target_slots=60}),tick)
-  assert(not link.pending['operation:wave:996'],'an outpost with half the wave in losses freed it')
-  world()
-  ground()
-  outposts[61]=true
-  decisions.at_staging(s,wave(997,41,nil,{target_slots=60}),tick)
-  assert(link.pending['operation:wave:997'],'a wave with an open outpost was not asked')
-  -- One look at the candidates per base and pass, none when size or deadline
-  -- decide.
-  local candidates,looks=targets.candidates,0
-  targets.candidates=function(...) looks=looks+1 return candidates(...) end
-  world()
-  ground()
-  link.median_ms={operation=100}
-  for id=1001,1004 do decisions.at_staging(s,wave(id,10),tick) end
-  equal(looks,1,'looks of four waves')
-  for id=1001,1004 do equal(decisions.hold(s,storage.fed_waves.records[id],tick+60),true,'a wave of four') end
-  equal(looks,1,'looks of waves the default holds')
-  -- The commit is judged anew at the next tick.
-  base.book.deaths={}
-  decisions.at_staging(s,wave(1005,10),tick+61)
-  assert(link.pending['operation:wave:1005'],'the commit outlived its tick')
-  targets.candidates=candidates
 end
-print('PASS in commit mode a wave holds to its full size or deadline, whatever it was answered')
-
+print('PASS heavy losses everywhere hold no wave back')
 
 -- The status: per question kind the asked, answered, late and defaulted
 -- counts, and per role the reply latency at the 50th and 95th percentile
