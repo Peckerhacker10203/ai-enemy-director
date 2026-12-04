@@ -1,0 +1,9 @@
+[
+  {"name":"off","inMod":true,"ticks":61000,"seconds":600,"runtimeGlobalSettings":{"fed-map-enabled":false}},
+  {"name":"default","inMod":true,"ticks":61000,"seconds":600,"runtimeGlobalSettings":{"fed-map-enabled":false},
+    "startupSettings":{"fed-native-roles":"default"}},
+  {"name":"default-early","inMod":true,"ticks":61000,"seconds":600,"runtimeGlobalSettings":{"fed-map-enabled":false},
+    "startupSettings":{"fed-native-roles":"default"}},
+  {"name":"nightmare","inMod":true,"ticks":61000,"seconds":600,"runtimeGlobalSettings":{"fed-map-enabled":false},
+    "startupSettings":{"fed-native-roles":"default","fed-native-hatching":"nightmare"}}
+]
