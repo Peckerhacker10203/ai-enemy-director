@@ -648,15 +648,18 @@ function breach.passed(s,wave,tick,leaves)
   if track.judged or not leaves and suppresses(wave) then return end
   track.judged=true
   local base,own=bases.get(s,wave.base),notes.of(wave)
-  local places,close={},around(track)
-  local function near(p) return close(p) and off_track(track,p)<=OFF^2 end
+  local places,close,off={},around(track),{}
+  local function near(p)
+    off[p]=close(p) and off_track(track,p)
+    return off[p] and off[p]<=OFF^2
+  end
   local function add(row,p)
     if near(p) then places[#places+1]={position=p,width=0,breach=row} end
   end
   if wave.breach then add(wave.breach,wave.breach.point) end
   for _,row in ipairs(own.breaches) do add(row,row.position) end
   for _,place in ipairs(base and known(base.book,near,tick) or {}) do places[#places+1]=place end
-  for i,place in ipairs(places) do place.off,place.index=off_track(track,place.position),i end
+  for i,place in ipairs(places) do place.off,place.index=off[place.position],i end
   table.sort(places,function(a,b) return a.off<b.off or a.off==b.off and a.index<b.index end)
   local beside
   for i=1,math.min(#places,LOOKS) do
