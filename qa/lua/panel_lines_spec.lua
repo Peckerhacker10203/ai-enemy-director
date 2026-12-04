@@ -84,7 +84,7 @@ assert(recon.visible and waves.visible,'admins do not see the recon and wave lin
 assert(render(recon.caption)==string.format(
   'Recon: 2 out, 5 home, 1 lost · scouts 3 of minimum %d · trails ended: budget 4, blocked 2, water 3',minimum),
   'recon line: '..render(recon.caption))
-assert(render(waves.caption)=='Waves: 7 commanded, 2 holding, 3 engaged, breaches 1 · released 6',
+assert(render(waves.caption)=='Waves: 7 commanded, 2 holding, 3 engaged, 1 at a breach · released 6',
   'wave line: '..render(waves.caption))
 assert(same(storage,before),'drawing the lines changed simulation state')
 
@@ -109,7 +109,7 @@ do
   storage.fed_waves={records=records,released={small=2,stale=1}}
   director_status.waves=require('campaign.waves').status()
   panel_ui.sync(player,'ready')
-  assert(render(panel.fed_waves_status.caption)=='Waves: 5 commanded, 2 holding, 1 engaged, breaches 1 · released 3',
+  assert(render(panel.fed_waves_status.caption)=='Waves: 5 commanded, 2 holding, 1 engaged, 1 at a breach · released 3',
     'wave line of the wave layer: '..render(panel.fed_waves_status.caption))
   storage.fed_waves=nil
 end
@@ -125,7 +125,7 @@ storage.fed_brood=nil
 panel_ui.sync(player,'ready')
 assert(render(panel.fed_recon_status.caption)==string.format(
   'Recon: 0 out, 0 home, 0 lost · scouts 0 of minimum %d · trails ended: budget 0, blocked 0, water 0',minimum))
-assert(render(panel.fed_waves_status.caption)=='Waves: 0 commanded, 0 holding, 0 engaged, breaches 0 · released 0')
+assert(render(panel.fed_waves_status.caption)=='Waves: 0 commanded, 0 holding, 0 engaged, 0 at a breach · released 0')
 
 -- A player who is no admin sees neither line.
 director_status={status='ready',active_recon=2,waves={commanded=1,holding=0,engaged=0,breaches=0,released={}}}
