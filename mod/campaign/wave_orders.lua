@@ -171,6 +171,14 @@ function orders.gone(step)
   return step.type=='attack' and not seen_turret.find(step.target_id,step)
 end
 
+-- True for an order that attacks: a step of any kind with an attack in it.
+function orders.strikes(step)
+  for _,c in ipairs(step and (step.commands or {step}) or {}) do
+    if c.type=='attack' or c.type=='attack_area' then return true end
+  end
+  return false
+end
+
 -- The targets a wave does not go for again (wave.aside, the 64 newest): {id=} of a
 -- building that was its goal or that it gave up, {position=} of a strike that could not
 -- reach its place or had no end, with everything within 16 tiles of it.
@@ -187,7 +195,8 @@ local function aside(wave,card)
   return false
 end
 
--- The strike or the razing the step stands for has failed for good, or is stale.
+-- The strike or the razing the step stands for has failed for good, is stale or makes no
+-- headway.
 function orders.give_up(wave,step)
   local last=step and step.commands and step.commands[#step.commands] or step
   if not last then return end

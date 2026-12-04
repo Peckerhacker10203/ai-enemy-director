@@ -29,8 +29,12 @@
 -- * Razing (5.2.6, ruling T37-9): a strike the engine reports as completed is
 --   done once its targets are gone. The wave attacks each one still standing in its
 --   sight itself, one after another, and the poll watches these attacks as it does a
---   focus fire, without the repair abort: one that repair keeps up with ends by the
---   stale rule, and a stale strike or attack goes on without more of them.
+--   focus fire, without the repair abort.
+-- * No headway (ruling T37-15): a strike or an attack in which the members fought for
+--   1,200 ticks and brought nothing to a new lowest health is given up like a stale
+--   order: nothing can hurt its target, or repair of it or of what stands before it
+--   wins. The target is out for this wave, and its notes tell the base that the sector
+--   is out of reach. The second in a row ends the attacks.
 -- * Going on (5.2.14 point 5, rulings T37-10 and T37-11): once the steps of a wave
 --   that was sent are done it looks around and takes its next target from where it
 --   stands (wave_orders.further), until nothing is left it can take; then it walks
@@ -98,6 +102,9 @@ local STAGING_TARGETS,RESTAGES=3,2
 -- 300 ticks of attack. More than 200 ticks without a hit interrupt it: the
 -- slowest attack, an artillery spitter's, comes every 150.
 local REPAIR_TICKS,LULL_TICKS=300,200
+-- No headway (wave.siege): over 1,200 ticks of a fight nothing fell to a new lowest
+-- health. At most 64 damaged things are kept.
+local SIEGE_TICKS,SIEGE_LOWS=1200,64
 -- A wave that loses its group twice within 600 ticks goes on no more.
 local REFORM_TICKS=600
 -- Re-plan (5.2.14 point 6) at most once per 120 ticks.
@@ -1167,6 +1174,39 @@ local function attacking(group)
   return group.valid and (group.state==defines.group_state.attacking_target or group.state==defines.group_state.attacking_distraction)
 end
 
+-- The wave's order is stale: it goes on without it, and after the second in a row home.
+local function stale(wave,tick)
+  wave.stale,wave.stale_tick=wave.stale+1,tick
+  if wave.stale>=STALE_LIMIT then return waves.release(wave,'stale') end
+  orders.give_up(wave,wave.steps[wave.step])
+  proceed(wave,tick)
+end
+
+-- The wave fights on its order (a visit of every slot): true once it made no headway for
+-- 1,200 ticks. The time starts with the order's first fight, and again after a lull.
+local function stuck(wave,tick)
+  local step=wave.steps[wave.step]
+  if not orders.strikes(step) then return false end
+  local siege=wave.siege
+  if not siege or siege.step~=step or tick-siege.last>LULL_TICKS then
+    siege={step=step,from=tick,lows={}}
+    wave.siege=siege
+  end
+  siege.last=tick
+  return tick-siege.from>=SIEGE_TICKS
+end
+
+-- The wave gives up an order without headway. A building beside its target says nothing
+-- about the target's sector, and neither does the hole it was called to.
+local function lift(wave,tick)
+  local focus,target=wave.focus,wave.target
+  wave.siege=nil
+  if target and target.sector and not wave.breach and not (focus and focus.raze and not (target.card and target.card.id==focus.id)) then
+    bases.note_unreachable(notes.of(wave),target.sector,tick)
+  end
+  stale(wave,tick)
+end
+
 -- A budgeted visit: the members are settled, the wave observes and delivers
 -- (a new turret seen asks a wave on an attack plan to re-plan), and a stale
 -- wave gets its next step or is released.
@@ -1190,16 +1230,12 @@ local function check(wave,tick)
   local quiet=math.max(wave.completed,wave.stale_tick or wave.completed)
   if (g.state==defines.group_state.finished and not g.command) or tick-math.max(quiet,wave.fought or quiet)>=STALE
       or tick-quiet>=STALE_CEILING then
+    if wave.phase~='home' then return stale(wave,tick) end
     wave.stale,wave.stale_tick=wave.stale+1,tick
-    if wave.phase=='home' then
-      local left=orders.left(wave)
-      if left>wave.left-HOME_GAIN then return waves.dissolve(wave,'home_unreachable') end
-      wave.left=left
-      return waves.advance(wave,tick)
-    end
-    if wave.stale>=STALE_LIMIT then return waves.release(wave,'stale') end
-    orders.give_up(wave,wave.steps[wave.step])
-    return proceed(wave,tick)
+    local left=orders.left(wave)
+    if left>wave.left-HOME_GAIN then return waves.dissolve(wave,'home_unreachable') end
+    wave.left=left
+    waves.advance(wave,tick)
   end
 end
 
@@ -1223,6 +1259,17 @@ local function abort(wave,e,focus,tick)
   regroup(wave,tick)
 end
 
+-- What a hit does to the siege: a new lowest health of the thing is headway, and so is
+-- its end.
+local function headway(siege,event)
+  local id,health=event.entity.unit_number,event.final_health
+  local low=siege.lows[id]
+  if health<=0 then siege.lows[id]=nil
+  elseif low and health>=low or not low and table_size(siege.lows)>=SIEGE_LOWS then return
+  else siege.lows[id]=health end
+  siege.from=event.tick
+end
+
 -- A member of a wave hit an entity: what it does to the wave's focused turret
 -- is the watch's clock. A group that attacks a turret behind a wall reads the
 -- same while it still tears the wall down. A building it destroyed inside is kept as a
@@ -1233,6 +1280,7 @@ function waves.hit(event)
     and inside(wave,event.tick) then
     wave.inside.razed=true
   end
+  if wave and wave.siege and event.entity.unit_number then headway(wave.siege,event) end
   local focus=wave and wave.focus
   if focus and focus.id==event.entity.unit_number then
     focus.hit,focus.dealt=event.tick,(focus.dealt or 0)+event.final_damage_amount
@@ -1269,8 +1317,8 @@ end
 -- is gone, has its members settled (and regroups when due), then at most 4 records
 -- round-robin by unique_id get the full check (with the scan and the
 -- delivery), then every wave that fights is noted (a fight reads otherwise
--- for 2 ticks of every 30, which every visit of a wave may meet) and every
--- focused wave's turret is watched. A marked wave stays in the round-robin, so
+-- for 2 ticks of every 30, which every visit of a wave may meet), its fight without
+-- headway is given up, and every focused wave's turret is watched. A marked wave stays in the round-robin, so
 -- every wave gets a full check within ceil(n/4) slots. Returns the number of
 -- distinct waves visited and the follow steps the watch gave.
 function waves.poll(tick,rules)
@@ -1305,8 +1353,10 @@ function waves.poll(tick,rules)
   for _,id in ipairs(ids) do
     local wave=s.records[id]
     if wave and wave.group.valid then
-      if attacking(wave.group) then wave.fought=tick end
-      if wave.focus then followed=followed+watch(wave,tick) end
+      local fighting=attacking(wave.group)
+      if fighting then wave.fought=tick end
+      if fighting and stuck(wave,tick) then lift(wave,tick)
+      elseif wave.focus then followed=followed+watch(wave,tick) end
     end
   end
   return n,followed

@@ -50,7 +50,8 @@
 --                                         -- (bases.note_water), the 32 newest;
 --                                         -- composition reads it
 --   book.unreachable = {[sector]={seen=tick}} -- target sectors a wave could not
---                                         -- walk to (bases.note_unreachable), the 32
+--                                         -- walk to, or where it attacked without
+--                                         -- headway (bases.note_unreachable), the 32
 --                                         -- newest; wave_targets reads it
 --   book.vanished = {{id, seen=tick}}     -- cards whose spot a unit saw without
 --                                         -- the building (intelligence.forget_cards),

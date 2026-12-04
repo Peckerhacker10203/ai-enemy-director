@@ -30,8 +30,8 @@
 --    A lured card (5.7.6: alone and unguarded near a spot where a unit found
 --    nothing else, targets.lured) comes after every other: it stands for its
 --    sector, and is a target, only when nothing else is left. A sector a wave of
---    the base could not walk to in the last 18,000 ticks comes last of all
---    (ruling T37-2): no path is checked in advance.
+--    the base could not walk to, or attacked without headway, in the last 18,000 ticks
+--    comes last of all (rulings T37-2 and T37-15): no path is checked in advance.
 -- 4. No witnessed target (no current card, or no base): the wave marches the
 --    pollution trail (wave_trail).
 --
@@ -149,7 +149,8 @@ local function ahead(a,b)
   return before(a,b)
 end
 
--- A wave of the base could not walk to the sector within 18,000 ticks.
+-- A wave of the base could not walk to the sector, or made no headway there, within
+-- 18,000 ticks.
 local function unreachable(book,sector,tick)
   local row=book.unreachable and book.unreachable[sector]
   return row~=nil and tick-row.seen<targets.unreachable_ticks

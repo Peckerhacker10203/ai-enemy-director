@@ -1238,7 +1238,10 @@ do
   end
   razes(g,wave,near,'the next target after one out of reach')
   g.state=defines.group_state.attacking_target
-  for passed=0,17940,60 do waves.poll(wave.completed+passed,{}) end
+  for passed=0,17940,60 do
+    waves.hit{cause=g.members[1],entity=near,final_damage_amount=1,final_health=20000-passed,tick=wave.completed+passed}
+    waves.poll(wave.completed+passed,{})
+  end
   razes(g,wave,near,'a target in a long fight')
   waves.poll(wave.completed+18000,{})
   assert(g.command.type==defines.command.attack_area and g.command.destination.y==17,'an attack without an end went on: '..ahead(wave))
@@ -1745,3 +1748,116 @@ do
   end
 end
 print('PASS a wave that is inside goes on to the end')
+
+-- T37-15: an attack that makes no headway over 1,200 ticks of fighting is given up. A
+-- new lowest health of anything a member hit is headway, and so is its end.
+do
+  local D=defines.group_state
+  local function hit(g,id,health,tick)
+    waves.hit{cause=g.members[1],entity={valid=true,unit_number=id,type='wall',prototype={}},final_damage_amount=5,final_health=health,tick=tick}
+  end
+  -- The wave fights on in every slot from one tick to the other; each(tick) comes first.
+  local function fights(g,from,to,each)
+    g.state=D.attacking_target
+    for tick=from,to,15 do
+      if each then each(tick) end
+      waves.poll(tick,{})
+    end
+  end
+  local function razing()
+    local goal,e=built(200,0,9)
+    local second,e2=built(205,0,5)
+    local g,wave=sent{goal,second}
+    base.book.unreachable=nil
+    arrive(g,900)
+    assert(g.command.type==defines.command.attack and g.command.target==e)
+    return g,wave,e,e2
+  end
+  local sector=contacts.sector({x=200,y=0})
+
+  -- Its health does not fall: the next target comes, and the base learns of the sector
+  -- with the notes alone. The second in a row ends the attacks.
+  local g,wave,e,e2=razing()
+  fights(g,915,2115,function(tick) hit(g,e.unit_number,300+(tick-930)%7,tick) end)
+  assert(g.command.target==e and wave.phase=='dispatched','the attack was given up before its time')
+  fights(g,2130,2130)
+  assert(g.command.target==e2 and wave.phase=='dispatched' and wave.aside[#wave.aside].id==e.unit_number,
+    'a building nothing can hurt is attacked on: '..ahead(wave))
+  assert(notes.of(wave).unreachable[sector].seen==2130 and not base.book.unreachable,'the base knows it before the wave is back')
+  fights(g,2145,3330)
+  assert(g.command.target==e2,'the next attack did not get its own time')
+  fights(g,3345,3345)
+  assert(wave.phase=='home','the second in a row did not end the attacks: '..ahead(wave))
+  g.state=D.moving
+  move(g,{x=0,y=0})
+  waves.poll(3360,{})
+  assert(base.book.unreachable[sector].seen==2130,'the wave told its base nothing')
+
+  -- Headway: a new low, or the end of something else in the way.
+  for _,how in ipairs{'low','other','ends'} do
+    g,wave,e=razing()
+    fights(g,915,3000,function(tick)
+      if tick==2070 then
+        if how=='low' then hit(g,e.unit_number,299,tick) else hit(g,77,how=='ends' and 0 or 340,tick) end
+      else hit(g,e.unit_number,300,tick) end
+    end)
+    assert(g.command.target==e,how..': an attack that makes headway was given up')
+    fights(g,3015,3285,function(tick) hit(g,how=='low' and e.unit_number or 77,350,tick) end)
+    assert((g.command.target==e)==(how=='ends'),how..': the 1,200 ticks did not start with the headway')
+  end
+
+  -- A target that fell leaves the next one its whole time; a fight that rested for more
+  -- than 200 ticks starts anew, a shorter rest does not.
+  g,wave,e,e2=razing()
+  fights(g,915,2000)
+  f.bury(e)
+  g.state=D.moving
+  complete(g,2010)
+  assert(g.command.target==e2)
+  fights(g,2025,3210)
+  assert(g.command.target==e2,'the time of the last target counts for the next')
+  for _,rest in ipairs{195,225} do
+    g,wave,e=razing()
+    fights(g,915,1500)
+    fights(g,1500+rest,2130)
+    assert((g.command.target==e)==(rest>200),'a rest of '..rest..' ticks')
+  end
+
+  -- The turret it suppresses stands behind a wall that is repaired: no member hits the
+  -- turret, and the repair abort never comes.
+  reset()
+  outpost()
+  base.book.unreachable=nil
+  g=vanilla(5,0,10)
+  wave=gathered(g,0)
+  arrive(g,300)
+  complete(g,3600)
+  arrive(g,3700)
+  local target=wave.target.sector
+  assert(wave.focus and wave.focus.id==30)
+  fights(g,3715,4930,function(tick) hit(g,77,100,tick) end)
+  assert(wave.focus and wave.focus.id==20 and notes.of(wave).unreachable[target],'the wall won and the wave fights on: '..ahead(wave))
+  fights(g,4945,6160,function(tick) hit(g,77,100,tick) end)
+  assert(wave.phase=='home','the wave still tears at the wall: '..ahead(wave))
+
+  -- A wave that fights on its way strikes nothing.
+  g=vanilla(5,0,10)
+  wave=gathered(g,0)
+  assert(wave.phase=='staging')
+  fights(g,15,2400)
+  assert(wave.phase=='staging' and wave.stale==0,'a fight on the way was given up')
+
+  -- At most 64 damaged things are kept; beyond them only an end is headway.
+  g,wave,e=razing()
+  g.state=D.attacking_target
+  waves.poll(915,{})
+  for i=1,70 do hit(g,1000+i,50,920) end
+  assert(table_size(wave.siege.lows)==64)
+  fights(g,930,2100,function(tick) hit(g,1070,40,tick) end)
+  assert(g.command.target==e)
+  hit(g,1001,0,2105)
+  assert(table_size(wave.siege.lows)==63)
+  fights(g,2115,3300)
+  assert(g.command.target==e,'an end is no headway')
+end
+print('PASS an attack that makes no headway for 1,200 ticks is given up')

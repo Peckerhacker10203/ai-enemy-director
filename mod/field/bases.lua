@@ -232,7 +232,8 @@ end
 -- Water a unit saw across the approach to a target sector (spec 5.5.1).
 function bases.note_water(holder,sector,seen) note_sector(holder,'water',sector,seen) end
 
--- A target sector a wave could not walk to (spec 5.2.3).
+-- A target sector a wave could not walk to (spec 5.2.3), or where it attacked without
+-- headway (ruling T37-15).
 function bases.note_unreachable(holder,sector,seen) note_sector(holder,'unreachable',sector,seen) end
 
 -- Merge two dated lists newest first, within the limit. Rows with the same

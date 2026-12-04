@@ -1158,6 +1158,8 @@ do
   for tick=15,7200,15 do
     for _,wave in ipairs(list) do
       wave.group.state=tick%30==0 and defines.group_state.moving or defines.group_state.attacking_target
+      waves.hit{cause=wave.group.members[1],entity={valid=true,unit_number=1,type='wall',prototype={}},final_damage_amount=1,
+        final_health=8000-tick,tick=tick}
     end
     game.tick=tick
     waves.poll(tick,{})
