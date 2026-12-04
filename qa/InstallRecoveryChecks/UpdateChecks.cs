@@ -126,7 +126,7 @@ static class UpdateChecks
         Notices(temp);
         await FromTwoModels(temp);
         await FromLayaAlone(temp);
-        try { await Leftovers(temp); }
+        try { await Leftovers(temp); await ForeignDownloads(temp); }
         // Deleting a folder with everything in it fails at a junction.
         finally { foreach (string link in links) Directory.Delete(link); }
         await BrokenDownload(temp);
@@ -280,16 +280,67 @@ static class UpdateChecks
         Check(!Directory.Exists(pc.At(second.Directory)) && !File.Exists(laya) && File.Exists(pc.Cached(D1)) && pc.Weights(third).SequenceEqual([D1]),
             "Laya goes with the last bundle that has it");
 
-        // A kept bundle that does not say what it was made of keeps every download.
-        var receipt=JsonSerializer.Deserialize<Receipt>(File.ReadAllText(pc.At(third.Directory,"receipt.json")))!;
-        File.WriteAllText(pc.At(third.Directory,"receipt.json"),JsonSerializer.Serialize(receipt with { Key="legacy-release-key" }));
-        string orphan=pc.At("cache",new string('d',64));
-        File.WriteAllText(orphan,"download"); File.SetCreationTimeUtc(orphan,new(2026,1,1)); File.SetLastWriteTimeUtc(orphan,new(2026,1,1));
+        // A kept bundle that does not say what it was made of keeps every download. The receipts that name them stay for the next time.
+        await pc.Release("runtime 5",[D1]);
+        string thirdZip=pc.At("cache",JsonSerializer.Deserialize<Receipt>(File.ReadAllText(pc.At(third.Directory,"receipt.json")))!.Key.Split('+')[^1]);
+        var fifth=await pc.Install();
+        pc.Works(fifth);
+        var receipt=JsonSerializer.Deserialize<Receipt>(File.ReadAllText(pc.At(fourth.Directory,"receipt.json")))!;
+        File.WriteAllText(pc.At(fourth.Directory,"receipt.json"),JsonSerializer.Serialize(receipt with { Key="legacy-release-key" }));
         await pc.Install();
-        Check(File.Exists(orphan),"downloads stay while a kept bundle does not name its own");
-        File.WriteAllText(pc.At(third.Directory,"receipt.json"),JsonSerializer.Serialize(receipt));
+        Check(File.Exists(thirdZip) && !File.Exists(pc.At(third.Directory,"runtime","llama-server.exe")),"downloads stay while a kept bundle does not name its own");
+        File.WriteAllText(pc.At(fourth.Directory,"receipt.json"),JsonSerializer.Serialize(receipt));
         await pc.Install();
-        Check(!File.Exists(orphan),"a download of no kept bundle goes");
+        Check(!File.Exists(thirdZip) && !Directory.Exists(pc.At(third.Directory)),"a download of no kept bundle goes");
+    }
+
+    // The installation can lie in a folder that has a cache of something else, and any folder of it can be a link.
+    static async Task ForeignDownloads(string temp)
+    {
+        var pc=new Machine(temp,"chosen folder");
+        string[] foreign=[pc.At("cache",new string('a',64)),pc.At("cache",new string('b',64)+".part"),pc.At("cache",new string('b',64)+".import"),
+            pc.At("expanded",new string('a',64),"files","x.dll")];
+        foreach (string path in foreign)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path,"mine"); File.SetCreationTimeUtc(path,new(2026,1,1)); File.SetLastWriteTimeUtc(path,new(2026,1,1));
+        }
+        async Task<(Slot Slot,string Zip)> Update(int release)
+        {
+            await pc.Release("runtime "+release,[D1]);
+            var slot=await pc.Install();
+            pc.Works(slot);
+            return (slot,Catalog.Assets.Single(a=>a.Name=="runtime.zip").Sha256);
+        }
+        // Moves a folder of the installation to another drive and leaves a link in its place.
+        string Move(string from,string name)
+        {
+            string target=Path.Combine(temp,name);
+            Directory.Move(from,target); Junction(from,target);
+            return target;
+        }
+        var first=await Update(1);
+        string files=Move(pc.At("expanded",first.Zip,"files"),"moved files");
+        await Update(2);
+        await Update(3);
+        await pc.Install();
+        Check(!Directory.Exists(pc.At(first.Slot.Directory)) && !File.Exists(pc.At("cache",first.Zip)),"the first bundle goes with its download");
+        Check(foreign.All(path=>File.ReadAllText(path)=="mine"),"a name like that of a download does not make a file ours");
+        Check(File.ReadAllText(Path.Combine(files,"llama-server.exe"))=="runtime 1","the unpacked files behind a link stay");
+
+        var fourth=await Update(4);
+        string cache=Move(pc.At("cache"),"moved cache"), expanded=Move(pc.At("expanded"),"moved expanded");
+        await Update(5);
+        await Update(6);
+        await pc.Install();
+        Check(!Directory.Exists(pc.At(fourth.Slot.Directory)) && File.Exists(Path.Combine(cache,fourth.Zip)) &&
+            File.Exists(Path.Combine(expanded,fourth.Zip,"files","llama-server.exe")),"a linked cache and linked unpacked files stay whole");
+        var seventh=await Update(7);
+        string bundles=Move(pc.At("bundles"),"moved bundles");
+        await Update(8);
+        await Update(9);
+        await pc.Install();
+        Check(File.Exists(Path.Combine(bundles,Path.GetFileName(seventh.Slot.Directory),"receipt.json")),"linked bundles stay");
     }
 
     static async Task BrokenDownload(string temp)
