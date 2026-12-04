@@ -654,6 +654,25 @@ do
       assert(wave.phase=='dispatched' and not wave.inside,'a wave that staged anew is inside the razed outpost')
     else assert(wave.inside and wave.inside.position.x==100,'a wave that was sent past the razed outpost is outside') end
   end
+  -- It went on from there to its next target before its base learned of the razed place.
+  razed()
+  local learned=book.breaches
+  book.breaches=nil
+  g=group(5,0,8)
+  wave=gathered(g,tick)
+  wave.staging={x=60,y=0}
+  move(g,60,0)
+  complete(g,tick)
+  leaves(wave)
+  for x=62,200,2 do
+    move(g,x,0)
+    poll()
+  end
+  assert(not breach.passed(s,wave,tick,true) and wave.phase=='dispatched')
+  book.breaches=learned
+  move(g,202,0)
+  poll()
+  assert(wave.inside and wave.inside.position.x==100,'the way of a wave begins anew with each target')
   for _,e in ipairs(guns) do f.bury(e) end
 end
 print('PASS a wave that holds behind a hole is inside once it leaves')
