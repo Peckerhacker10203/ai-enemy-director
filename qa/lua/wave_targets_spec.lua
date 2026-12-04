@@ -240,7 +240,7 @@ do
   assert(targets.choose(s,wave,20,rules()).card==decoy,'the lone card was not the best target before its lure')
   base.book.lures={{position={x=10,y=-110},seen=5}}
   local list=targets.candidates(s,base.id,20,wave.slots)
-  assert(list[1].card==east and not list[1].lured and list[2].card==decoy and list[2].lured,'a lured card was not ranked last')
+  assert(list[1].card==east and not list[1].last and list[2].card==decoy and list[2].last=='lured','a lured card was not ranked last')
   deaths.record(s,base.id,contacts.sector(east.position),'physical',8,20)
   assert(targets.choose(s,wave,20,rules()).card==east,'a lured card beat a sector with many deaths')
   assert(targets.commit(s,base.id,20),'the empty sector of a decoy held back the commit')

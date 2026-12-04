@@ -249,7 +249,7 @@ local function wave_options(s,wave,tick)
   if base then
     local other,outpost
     for _,c in ipairs(targets.candidates(s,wave.base,tick,wave.slots)) do
-      if c.sector~=own.sector and not c.lured then
+      if c.sector~=own.sector and not c.last then
         if targets.outpost(base.book,c.card,tick) then outpost=outpost or c
         else other=other or c end
       end
@@ -376,7 +376,7 @@ local function follow(s,wave,q,tick)
   local base=bases.get(s,wave.base)
   if not base then return end
   for _,c in ipairs(targets.candidates(s,wave.base,tick,wave.slots)) do
-    if not c.lured and (sector and c.sector==sector
+    if not c.last and (sector and c.sector==sector
         or card and tostring(c.card.id)==card and targets.outpost(base.book,c.card,tick)) then
       q.turn=c
       return false

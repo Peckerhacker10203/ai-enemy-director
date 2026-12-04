@@ -17,6 +17,7 @@
 --     fire={[class]={damage, ticks, tick}}|nil, -- what seen turrets dealt the
 --                                 -- wave, over the ticks they fired (notes.hit)
 --     water={[sector]={seen=tick}}|nil, -- as in the book, below
+--     unreachable={[sector]={seen=tick}}|nil, -- as in the book, below
 --     firing={[turret id]={from, last, till}}|nil, -- the turrets firing on it now
 --     spot={id, position, found, company, single=tick, told}|nil, -- what it found
 --                                 -- where its target's card sent it (judge)
@@ -42,6 +43,9 @@
 --                                         -- approach witnesses saw cross water
 --                                         -- (bases.note_water), the 32 newest;
 --                                         -- composition reads it
+--   book.unreachable = {[sector]={seen=tick}} -- target sectors a wave could not
+--                                         -- walk to (bases.note_unreachable), the 32
+--                                         -- newest; wave_targets reads it
 --   book.vanished = {{id, seen=tick}}     -- cards whose spot a unit saw without
 --                                         -- the building (intelligence.forget_cards),
 --                                         -- the 32 newest
@@ -261,8 +265,13 @@ local function pending(own,book)
   for sector in pairs(own.water or {}) do
     if not (book.water and book.water[sector]) then return true end
   end
-  return own.sightings_changed or own.missing or own.lures or lure(own) or #own.cards>0 or next(own.deaths)~=nil or #own.breaches>0
+  return own.sightings_changed or own.missing or own.unreachable or own.lures or lure(own) or #own.cards>0 or next(own.deaths)~=nil or #own.breaches>0
     or next(own.repair)~=nil or #fired(own)>0
+end
+
+-- The sectors one holder could not reach join another's.
+local function join_unreachable(into,from)
+  for _,sector in ipairs(ordered.keys(from)) do bases.note_unreachable(into,sector,from[sector].seen) end
 end
 
 -- Delivers the notes at the receiving nest and keeps the wave's own defense
@@ -285,6 +294,7 @@ function notes.deliver(s,wave,tick)
   intel.forget_cards(book,own.missing)
   intel.file_breaches(book,own.breaches)
   intel.file_water(book,own.water)
+  join_unreachable(book,own.unreachable)
   for _,sector in ipairs(ordered.keys(own.deaths)) do
     local row=own.deaths[sector]
     for _,kind in ipairs(ordered.keys(row)) do deaths.record(s,base.id,sector,kind,row[kind],tick) end
@@ -303,7 +313,7 @@ function notes.deliver(s,wave,tick)
   for _,row in ipairs(own.lures or {}) do bases.note_lure(book,row.position,row.seen) end
   registry.witness(s,nest.unit_number,tick)
   own.cards,own.breaches,own.deaths,own.repair={},{},{},{}
-  own.sightings_changed,own.missing,own.water,own.lures=nil,nil,nil,nil
+  own.sightings_changed,own.missing,own.water,own.unreachable,own.lures=nil,nil,nil,nil,nil
   return true
 end
 
@@ -325,7 +335,8 @@ end
 -- destroyed mark from either wave stands unless the kept sighting saw the
 -- turret standing after it. Deaths and fire are summed, breaches joined within
 -- the book's bounds, the newer water note per sector and repair rate per class
--- kept. The lures its base was not told of go along.
+-- kept, and the sectors neither could walk to. The lures its base was not told
+-- of go along.
 function notes.absorb(s,into,from)
   local a,b=notes.of(into),notes.of(from)
   local function id(row) return row.id end
@@ -359,6 +370,7 @@ function notes.absorb(s,into,from)
   keep_lure(b)
   for _,row in ipairs(b.lures or {}) do bases.note_lure(a,row.position,row.seen) end
   intel.file_water(a,b.water)
+  join_unreachable(a,b.unreachable)
   for _,class in ipairs(ordered.keys(b.fire)) do
     a.fire=a.fire or {}
     local row,more=a.fire[class],b.fire[class]

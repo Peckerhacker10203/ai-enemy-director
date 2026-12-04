@@ -757,10 +757,22 @@ local function proceed(wave,tick)
   next_step(wave,tick)
 end
 
+-- The order that failed for good was the wave's walk to its staging point or its
+-- strike at its target: its sector is out of reach.
+local function cut_off(wave)
+  local step,goal=wave.steps[wave.step],wave.target and wave.target.goal
+  if not (step and goal) then return false end
+  if wave.phase=='staging' then return wave.steps[wave.step+1]==nil end
+  local strike=step.commands and step.commands[#step.commands] or step
+  return wave.phase=='dispatched' and strike.type=='attack_area'
+    and strike.destination.x==goal.x and strike.destination.y==goal.y
+end
+
 -- The wave's order failed for good. A trail march ends with it (ruling N-1), as
 -- at its deadline. A wave that does not reach the staging point it was moved to
 -- takes its decision where it stands, and moves no more for its target (ruling
--- N-3). Any other wave takes its next step.
+-- N-3). Any other wave takes its next step, and one that could not get to its
+-- target notes the sector (ruling T37-2).
 local function give_up(wave,tick)
   if wave.march then
     wave.march.deadline=tick
@@ -771,6 +783,7 @@ local function give_up(wave,tick)
     wave.staging,wave.restaged,wave.arrival={x=p.x,y=p.y},RESTAGES,nil
     return decide_here(wave,tick,rules_now(tick))
   end
+  if cut_off(wave) then bases.note_unreachable(notes.of(wave),wave.target.sector,tick) end
   next_step(wave,tick)
 end
 

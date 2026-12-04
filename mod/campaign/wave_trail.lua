@@ -56,7 +56,8 @@ end
 -- notes hold, or, when a delivery already handed its cards to the base, the
 -- base's first candidate; the march's end when the trail ends; else {position=}
 -- of the next leg. A card that may be a decoy (contacts.lured) comes after
--- the base's first candidate, unless that one may be a decoy too. A wave its
+-- the base's first candidate, unless that one may be a decoy or out of reach. A
+-- wave its
 -- poll visit scanned in this tick is not scanned again.
 function wave_trail.step(s,wave,tick)
   local march=wave.march
@@ -68,7 +69,7 @@ function wave_trail.step(s,wave,tick)
     decoy=base~=nil and contacts.lured(own.cards,bases.lures(base.book,tick))[card.id]==true
   end
   local witnessed=(not card or decoy) and targets.candidates(s,wave.base,tick,wave.slots)[1]
-  if witnessed and not (card and witnessed.lured) then return {target=witnessed} end
+  if witnessed and not (card and witnessed.last) then return {target=witnessed} end
   if card then return at(card.position,card) end
   local unit=notes.observer(wave)
   if not unit then return {home=true} end

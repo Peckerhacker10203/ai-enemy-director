@@ -10,7 +10,7 @@ local contacts=require('field.contact_map')
 -- older, up to memory_ticks, still stands for what rarely moves: the direction
 -- of a wave, a turret to keep clear of, a gap in a line.
 local bases={anchor_radius=32,member_limit=16,cell_size=64,report_ticks=9600,memory_ticks=36000,
-  water_sectors=32,lure_spots=16}
+  dated_sectors=32,lure_spots=16}
 local RADIUS,MEMBERS,CELL=bases.anchor_radius,bases.member_limit,bases.cell_size
 
 local function distance(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
@@ -214,21 +214,26 @@ function bases.migrate(s)
   end
 end
 
--- Water a unit saw across the approach to a target sector (spec 5.5.1), in a
--- party's notes and in its base's book: water={[sector]={seen=tick}}, the 32
--- newest sectors (ties: the lower name).
-function bases.note_water(holder,sector,seen)
-  local water=holder.water or {}
-  holder.water=water
-  if water[sector] and water[sector].seen>=seen then return end
-  water[sector]={seen=seen}
+-- A dated sector of a list {[sector]={seen=tick}} in a party's notes or a book:
+-- the 32 newest sectors (ties: the lower name).
+local function note_sector(holder,list,sector,seen)
+  local rows=holder[list] or {}
+  holder[list]=rows
+  if rows[sector] and rows[sector].seen>=seen then return end
+  rows[sector]={seen=seen}
   local count,last=0
-  for name,row in pairs(water) do
+  for name,row in pairs(rows) do
     count=count+1
-    if not last or row.seen<water[last].seen or row.seen==water[last].seen and name>last then last=name end
+    if not last or row.seen<rows[last].seen or row.seen==rows[last].seen and name>last then last=name end
   end
-  if count>bases.water_sectors then water[last]=nil end
+  if count>bases.dated_sectors then rows[last]=nil end
 end
+
+-- Water a unit saw across the approach to a target sector (spec 5.5.1).
+function bases.note_water(holder,sector,seen) note_sector(holder,'water',sector,seen) end
+
+-- A target sector a wave could not walk to (spec 5.2.3).
+function bases.note_unreachable(holder,sector,seen) note_sector(holder,'unreachable',sector,seen) end
 
 -- Merge two dated lists newest first, within the limit. Rows with the same
 -- identity keep the newer copy; equal dates keep the order of arrival.

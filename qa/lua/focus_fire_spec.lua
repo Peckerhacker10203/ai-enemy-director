@@ -979,3 +979,78 @@ do
   assert(wave.phase=='home','the wave did not go home after the razing')
 end
 print('PASS a wave in focus fire keeps its plan at a breach, and razes after a push')
+
+-- T37-2: a sector a wave could not walk to ranks behind all others for 18,000
+-- ticks, once that wave told its base: the walk to its staging point or its strike
+-- failed for good. Card 50 stands on an island, card 60 can be reached.
+do
+  local far,reachable=card(50,200,0,5),card(60,0,300,3)
+  local island=contacts.sector(far.position)
+  -- The group's walks east of x 150 fail (east of the line), every other arrives.
+  -- Returns the tick it was unlinked at home, and the failures on its way. untold:
+  -- its base learns of it only there.
+  local function play(g,wave,tick,line,untold)
+    local fails=0
+    for _=1,60 do
+      if not g.valid then break end
+      local c=g.command
+      local to=c.type==defines.command.compound and c.commands[#c.commands].destination or c.destination
+      local lost=to and to.x>line
+      if lost then fails=fails+1 elseif to then move(g,to) end
+      tick=tick+(c.ticks_to_wait or 60)
+      game.tick,g.command=tick,nil
+      local before=#g.log
+      waves.on_command_completed{unit_number=g.unique_id,result=defines.behavior_result[lost and 'fail' or 'success'],tick=tick}
+      assert(not g.valid or (#g.log==before+1 and g.command),'a completion did not give exactly one order')
+      if untold and g.valid then assert(not base.book.unreachable,'the base learned of it before the wave came home') end
+    end
+    assert(not g.valid,'the wave did not come home')
+    return tick,fails
+  end
+  -- line: the walk to the staging point (about x 184) fails, or only the strike.
+  for _,line in ipairs{150,190} do
+    reset()
+    book({far,reachable},{})
+    base.book.unreachable=nil
+    local g=vanilla(5,0,10)
+    local wave=gathered(g,0)
+    assert(wave.target.card==far,'the island is not the best target')
+    local tick,fails=play(g,wave,0,line,true)
+    assert(fails==3 and base.book.unreachable[island],'the base does not know the sector its wave could not walk to')
+    local learned=base.book.unreachable[island].seen
+    assert(learned<tick)
+    g=vanilla(5,0,10)
+    wave=gathered(g,tick+60)
+    assert(wave.target.card==reachable,'the next wave went for the island again')
+    play(g,wave,tick+60,line)
+    assert(not base.book.unreachable[contacts.sector(reachable.position)],'a sector a wave reached counts as out of reach')
+    local targets=require('campaign.wave_targets')
+    local function first(at) return targets.candidates(s,base.id,at,10)[1] end
+    assert(first(learned+17999).card==reachable and first(learned+18000).card==far,'the island does not rank last for 18,000 ticks')
+    -- With nothing else known it stays a target, and the base may still commit.
+    base.book.cards={far}
+    assert(first(learned+60).card==far and first(learned+60).last=='unreachable')
+    local near=card(61,0,100,1)
+    near.guns=0
+    base.book.cards={far,reachable,near}
+    base.book.lures={{position={x=10,y=90},seen=0}}
+    local list=targets.candidates(s,base.id,learned+60,10)
+    assert(list[1].card==reachable and list[2].card==near and list[3].card==far,'a lured card came after the island')
+    base.book.cards,base.book.lures={far,reachable},nil
+    base.book.deaths[contacts.sector(reachable.position)]={count=20,tick=learned,by_type={}}
+    assert(targets.commit(s,base.id,learned+60),'an island held back the commit')
+    -- A wave that cannot win at the other target does not strike the island.
+    base.book.defenses={turret(61,'heavy-turret',0,290)}
+    local other=gathered(vanilla(5,0,12),learned+120)
+    assert(other.target.card==reachable)
+    local ids=by_id((order.options(s,other,learned+200)))
+    assert(ids['plan:'..other.id..':direct'].band=='low' and not ids['plan:'..other.id..':peripheral'],
+      'the peripheral strike goes at the island')
+  end
+  -- The notes of a merged wave go along; the newest 32 sectors are kept.
+  local a,b={base=base.id,group={position={x=0,y=0}}},{base=base.id,group={position={x=0,y=0}}}
+  for i=1,33 do bases.note_unreachable(notes.of(b),'nauvis/'..i..',0',i) end
+  notes.absorb(s,a,b)
+  assert(table_size(a.notes.unreachable)==32 and not a.notes.unreachable['nauvis/1,0'] and a.notes.unreachable['nauvis/33,0'].seen==33)
+end
+print('PASS a sector a wave could not walk to comes last for the next waves of its base')

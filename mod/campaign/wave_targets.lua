@@ -28,12 +28,14 @@
 --    ties go to the higher purpose rank, the nearer goal, the lower card id.
 --    A lured card (5.7.6: alone and unguarded near a spot where a unit found
 --    nothing else, targets.lured) comes after every other: it stands for its
---    sector, and is a target, only when nothing else is left.
+--    sector, and is a target, only when nothing else is left. A sector a wave of
+--    the base could not walk to in the last 18,000 ticks comes last of all
+--    (ruling T37-2): no path is checked in advance.
 -- 4. No witnessed target (no current card, or no base): the wave marches the
 --    pollution trail (wave_trail).
 --
 -- A target is {kind="breach"|"sector"|"trail", card=, sector=, goal=,
--- score=, seen_turrets=, deaths=, lured=true|nil}; a breach target holds its queue entry's
+-- score=, seen_turrets=, deaths=, last="lured"|"unreachable"|nil}; a breach target holds its queue entry's
 -- id in entry=, and a trail target before any sighting only its kind. At the
 -- end of a march it may be a turret's place: sector and goal without a card. A
 -- sector target is a card taken from the book, an outpost's included, so
@@ -44,7 +46,7 @@ local trail=require('field.trail')
 local contacts=require('field.contact_map')
 local deaths=require('campaign.death_memory')
 local breach=require('field.breach')
-local targets={card_ticks=36000,death_weight=0.5,weak_point=2,outpost_gap=64,outpost_chain=32}
+local targets={card_ticks=36000,unreachable_ticks=18000,death_weight=0.5,weak_point=2,outpost_gap=64,outpost_chain=32}
 
 local CARD_TICKS,DEATH_WEIGHT,WEAK_POINT=targets.card_ticks,targets.death_weight,targets.weak_point
 local OUTPOST_GAP,OUTPOST_CHAIN=targets.outpost_gap,targets.outpost_chain
@@ -121,10 +123,11 @@ end
 -- every defense sighting of the book, and no seen turret covers any of them.
 function targets.outpost(book,card,tick) return outpost(book,card,tick,standing(book)) end
 
--- The order of the sectors: lured cards last, then lower score, higher purpose
--- rank, nearer goal, lower card id. Rows carry lured, score (nil while
--- unscored), rank, distance, card.
+-- The order of the sectors: those out of reach last, before them the lured
+-- cards, then lower score, higher purpose rank, nearer goal, lower card id. Rows
+-- carry unreachable, lured, score (nil while unscored), rank, distance, card.
 local function before(a,b)
+  if a.unreachable~=b.unreachable then return b.unreachable end
   if a.lured~=b.lured then return b.lured end
   if a.score~=b.score then return a.score<b.score end
   if a.rank~=b.rank then return a.rank>b.rank end
@@ -139,14 +142,20 @@ local function ahead(a,b)
   return before(a,b)
 end
 
+-- A wave of the base could not walk to the sector within 18,000 ticks.
+local function unreachable(book,sector,tick)
+  local row=book.unreachable and book.unreachable[sector]
+  return row~=nil and tick-row.seen<targets.unreachable_ticks
+end
+
 -- Each sector's representative card among the base's current cards, by sector.
 local function representatives(base,tick)
   local rows,lured={},targets.lured(base.book,tick)
   for _,card in ipairs(base.book.cards or {}) do
     if current(card,tick) then
       local sector=contacts.sector(card.position)
-      local row={card=card,sector=sector,lured=lured[card.id] or false,score=0,rank=card.purpose_rank or 0,
-        distance=distance(base.anchor,card.position)}
+      local row={card=card,sector=sector,lured=lured[card.id] or false,unreachable=unreachable(base.book,sector,tick),
+        score=0,rank=card.purpose_rank or 0,distance=distance(base.anchor,card.position)}
       local old=rows[sector]
       if not old or before(row,old) then rows[sector]=row end
     end
@@ -178,14 +187,14 @@ function targets.candidates(s,base_id,tick,slots)
   local rows={}
   for _,row in pairs(representatives(base,tick)) do
     score(s,base,row,turrets,tick)
-    row.first=slots~=nil and not row.lured and open(row.dead,slots) and outpost(base.book,row.card,tick,turrets)
+    row.first=slots~=nil and not (row.lured or row.unreachable) and open(row.dead,slots) and outpost(base.book,row.card,tick,turrets)
     rows[#rows+1]=row
   end
   table.sort(rows,ahead)
   local list={}
   for i,row in ipairs(rows) do
     list[i]={kind='sector',card=row.card,sector=row.sector,goal=point(row.card.position),score=row.score,
-      seen_turrets=row.seen,deaths=row.dead,lured=row.lured or nil}
+      seen_turrets=row.seen,deaths=row.dead,last=row.unreachable and 'unreachable' or row.lured and 'lured' or nil}
   end
   return list
 end
@@ -193,18 +202,19 @@ end
 -- Commit (5.2.7): every candidate has recent deaths and scores above twice its
 -- seen turret count, so every sector the base knows is a killing ground. Its
 -- waves hold to their full size or deadline (wave_decisions), then go at the
--- least-bad one. Lured cards do not count while there is another candidate.
+-- least-bad one. Lured cards and sectors out of reach do not count while there is
+-- another candidate.
 -- Returns false, or {outpost=the fewest deaths at an outpost, nil without one}.
 function targets.commit(s,base_id,tick)
   local list=targets.candidates(s,base_id,tick)
   if not list[1] then return false end
   for _,target in ipairs(list) do
-    if target.lured==list[1].lured and (target.deaths<deaths.least or target.score<=2*target.seen_turrets) then return false end
+    if (target.last~=nil)==(list[1].last~=nil) and (target.deaths<deaths.least or target.score<=2*target.seen_turrets) then return false end
   end
   local ground={}
   local book=bases.get(s,base_id).book
   for _,target in ipairs(list) do
-    if not target.lured and targets.outpost(book,target.card,tick) then
+    if not target.last and targets.outpost(book,target.card,tick) then
       ground.outpost=math.min(ground.outpost or target.deaths,target.deaths)
     end
   end
