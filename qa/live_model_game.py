@@ -247,7 +247,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--factorio", type=Path, default=os.environ.get("FACTORIO_EXE"),
                         help="Path to Factorio, also accepted via FACTORIO_EXE")
-    parser.add_argument("--server", type=Path, default=ROOT/"out/llama-b11960-vulkan/llama-server.exe")
+    parser.add_argument("--server", type=Path, default=ROOT/"out/llama-b12973-vulkan/llama-server.exe")
     parser.add_argument("--weights", type=Path, default=ROOT/"out/model-cache")
     parser.add_argument("--device", default="Vulkan0")
     args = parser.parse_args()

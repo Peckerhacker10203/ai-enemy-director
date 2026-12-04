@@ -16,7 +16,7 @@ param(
     [string] $Action = 'Install',
     [string] $HostDirectory = (Join-Path $env:LOCALAPPDATA 'FactorioEnemyDirector'),
     [string] $ModDirectory = (Join-Path $env:APPDATA 'Factorio\mods'),
-    [ValidateSet('auto','cuda-13.4','cuda-12.4','vulkan','rocm-10.0','cpu')]
+    [ValidateSet('auto','cuda-13.5','cuda-12.4','vulkan','rocm-10.0','cpu')]
     [string] $Backend = 'auto',
     [ValidateSet('dual','compact')]
     [string] $ModelMode,

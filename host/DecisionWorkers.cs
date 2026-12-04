@@ -62,7 +62,7 @@ internal sealed class DecisionWorkers : IDecisionModels
     private readonly CancellationTokenSource lifetime = new();
     private readonly Task[] tasks;
     private readonly Dictionary<string, Worker> workers;
-    private const string VulkanServerHash = "81f65c6681d66099e5d48757aa2c050ba958dc43816e584f0bb4181eb7c910d8";
+    private const string VulkanServerHash = "fd2a127789a53b5e45139e0f590cff856a985c2b6abd19c2d6c5df35178309b3";
     public DecisionWorkers(Settings settings, HostLog log)
     {
         var laya = new Worker(settings, log, "tactic", "Laya-Q8_0.gguf", "ac6a51fd7a7907bc9dd61e85f7e6b989f57a635e2232a8f0345f5c51ca6cb3ea");

@@ -32,7 +32,7 @@ internal static class Program
                     With no arguments, open the model host setup window.
                     --probe      Show detected hardware, selected backend and download sizes.
                     --install    Verify or install the host. Options: --import PATH, --offline,
-                                 --backend auto|vulkan|cuda-13.4|cuda-12.4|cpu|rocm-10.0
+                                 --backend auto|vulkan|cuda-13.5|cuda-12.4|cpu|rocm-10.0
                                  --model-mode dual|compact (default on first install: dual)
                     --start-host Start only the local host. Options: --factorio-series 2.0|2.1,
                                  --port PORT, --legacy-rcon, --mod-directory PATH

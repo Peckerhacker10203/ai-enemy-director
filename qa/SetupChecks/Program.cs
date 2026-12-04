@@ -59,8 +59,12 @@ try
             .SequenceEqual([("Laya-Q8_0.gguf",449397728L)]),
         "compact installation must fetch only the pinned Laya weights");
     Check(Catalog.Files("cpu").Count(a => a.Name.EndsWith(".gguf")) == 2, "default installation keeps both models");
-    Check(Catalog.Select("auto", [nvidia], new Version(13,4)) == "cuda-13.4", "CUDA preference");
+    Check(Catalog.Select("auto", [nvidia], new Version(13,5)) == "cuda-13.5", "CUDA preference");
+    Check(Catalog.Select("auto", [nvidia], new Version(13,4)) == "cuda-13.5", "a driver of an earlier CUDA 13 release runs the 13.5 build");
+    Check(Catalog.Select("auto", [nvidia], new Version(13,1)) == "cuda-13.5", "the first driver branch without Pascal cards runs the 13.5 build");
+    Check(Catalog.Select("auto", [nvidia], new Version(13,0)) == "cuda-12.4", "the last driver branch for Pascal cards keeps the 12.4 build");
     Check(Catalog.Select("auto", [nvidia], new Version(12,6)) == "cuda-12.4", "older driver");
+    Check(Catalog.Select("auto", [nvidia], new Version(12,3)) == "vulkan", "driver below both CUDA builds");
     Check(Catalog.Select("auto", [amd], null) == "vulkan", "AMD Vulkan fallback");
     Check(DisplayDrivers.Matches("Display", @"PCI\VEN_10DE&DEV_0001&SUBSYS_12345678", nvidia), "exact PCI match");
     Check(!DisplayDrivers.Matches("Display", @"PCI\VEN_10DE&DEV_00010", nvidia), "accepted longer PCI id");

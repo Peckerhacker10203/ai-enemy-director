@@ -347,7 +347,7 @@ def installed(bundle, client, cache, report, download_laya, factorio, other=None
                 assert "tactic ready model=Laya-Q8_0.gguf" in text and "operation ready model=" not in text
             invoke("-Aktion", "Diagnose")
             support = json.loads(next(host.glob("Diagnos*-*.json")).read_text())
-            assert support["backend"] == first["Backend"] and support["runtime"] == "b11960"
+            assert support["backend"] == first["Backend"] and support["runtime"] == "b12973"
             if other:
                 second_client = check_contents(other)
                 second = root / "Anderer Spielzweig"

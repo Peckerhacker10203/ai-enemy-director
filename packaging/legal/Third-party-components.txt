@@ -29,14 +29,14 @@ terms are in Liquid-d1-LFM-Open-License-1.0.txt.
 https://huggingface.co/LiquidAI/d1-2B-GGUF/tree/4a181094d1b6addfaa3a0956f78e7ab2aa406a0c
 https://www.liquid.ai/lfm-license
 
-llama.cpp b11960, by the ggml authors. See llama.cpp-MIT.txt. The installer
+llama.cpp b12973, by the ggml authors. See llama.cpp-MIT.txt. The installer
 fetches the build for the selected backend. The release binaries also use
 other components. Keep the accompanying runtime license files. NVIDIA CUDA
 libraries and AMD ROCm components have their own distribution terms.
 
-https://github.com/ggml-org/llama.cpp/releases/tag/b11960
+https://github.com/ggml-org/llama.cpp/releases/tag/b12973
 https://docs.nvidia.com/cuda/archive/12.4.0/eula/index.html
-https://docs.nvidia.com/cuda/archive/13.4.3/pdf/EULA.pdf
+https://docs.nvidia.com/cuda/pdf/EULA.pdf
 https://rocm.docs.amd.com/en/docs-10.0.0/about/license.html
 
 Factorio and optional game mods come from their respective publishers. A
