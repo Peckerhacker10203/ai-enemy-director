@@ -77,6 +77,9 @@
 --   turrets' damage types after their own resistances, ties to the lower
 --   unit number); an unkillable set wins nothing. high from 0.6, medium
 --   from 0.3, else low.
+-- * Traps of the base (ruling T37-12), for a wave that is not inside: the walk in one
+--   counts as time under fire, and the share of the slots lost there is gone from the
+--   win chance. What fires there nobody may have seen.
 -- * Destroyed value: the witnessed targets in the objective area, the
 --   objective twice, once the band is medium or high; 0 when low.
 -- * Corridors: the direct, left and right approaches (wave_staging) and one
@@ -117,6 +120,7 @@ local trail=require('field.trail')
 local exposure=require('field.walk_exposure')
 local seen_turret=require('field.seen_turret')
 local deadlines=require('field.deadlines')
+local traps=require('field.traps')
 local breach=require('field.breach')
 local intel=require('field.intelligence')
 local weapons=require('compat.weapons')
@@ -528,6 +532,13 @@ local function in_focus_order(set,ttk,protection)
   return focus
 end
 
+-- The slots lost in the traps of the wave's base that the walk along the path enters,
+-- and those traps. A wave that is inside has them behind it.
+local function trapped(base,wave,path)
+  if not base or wave.inside then return 0,{} end
+  return (traps.exposure(base.book,path)),traps.circles(base.book)
+end
+
 -- Point 4: what suppressing the set on the corridor costs and gains. A
 -- focused wave kills the set one by one, each turret firing until it dies;
 -- an unfocused one (a direct strike) kills it in the same time, but every
@@ -553,7 +564,9 @@ function order.estimate(s,wave,corridor,set,tick,unfocused)
     for _,id in ipairs(focus) do dies[id]=killing end
   end
   local pace=deadlines.pace(members)
-  local exposed=exposure.length(seen,corridor.path)
+  local lost,shut=trapped(base,wave,corridor.path)
+  for _,t in ipairs(seen) do shut[#shut+1]=t end
+  local exposed=exposure.length(shut,corridor.path)
   -- A member that cannot move (speed 0) never walks a corridor in reach.
   if exposed>0 and not (pace>0) then return hopeless end
   local function walk(length) return length>0 and length/pace or 0 end
@@ -576,7 +589,7 @@ function order.estimate(s,wave,corridor,set,tick,unfocused)
       end
     end
   end
-  local win=prior_known and survivors(members,incoming) or 0
+  local win=prior_known and math.max(0,survivors(members,incoming)-(lost>0 and lost/wave.slots or 0)) or 0
   local value=0
   if band(win)~='low' then
     local goal=corridor.path[#corridor.path]
@@ -593,13 +606,13 @@ end
 
 -- The filed weak points leading to the target, one per section, at most 4:
 -- the one its card was seen through, the book's uncovered scout-filed weak
--- points near the walk, then the breaches the book holds as weak points
--- near it, less those the wave saw closed.
+-- points near the walk, none of them a trap, then the breaches the book holds as weak
+-- points near it, less those the wave saw closed.
 local function weak_points(base,wave,seen,tick)
   local list,taken={},{}
   local function add(p)
     local key=section(p)
-    if not taken[key] and #list<WEAK_CORRIDORS then
+    if not taken[key] and #list<WEAK_CORRIDORS and not traps.at(base.book,p) then
       taken[key]=true
       list[#list+1]=p
     end
@@ -621,16 +634,16 @@ end
 
 -- The corridor through the weak point from the nearest staging point of the
 -- first n corridors, the approaches (ties in their order).
-local function through(list,n,anchor,p,goal,seen)
+local function through(list,n,base,p,goal,seen)
   local from,nearest
   for i=1,n do
     local c=list[i]
     local d=dist2(c.staging,p)
     if not from or d<nearest then from,nearest=c,d end
   end
-  local path={point(anchor),from.staging,point(p),point(goal)}
+  local path={point(base.anchor),from.staging,point(p),point(goal)}
   return {kind='weak',section=section(p),staging=from.staging,
-    weak_point={position=point(p),radius=order.through_radius(p,seen)},path=path,exposure=trail.exposure(seen,path)}
+    weak_point={position=point(p),radius=order.through_radius(p,seen)},path=path,exposure=(staging.exposure(base,path,seen))}
 end
 
 -- The weakest turret the wave's own members saw that it still counts as
@@ -663,7 +676,7 @@ local function plan(s,wave,tick)
   end
   local approaches=#list
   if approaches>0 then
-    for _,p in ipairs(weak_points(base,wave,seen,tick)) do list[#list+1]=through(list,approaches,base.anchor,p,target.goal,seen) end
+    for _,p in ipairs(weak_points(base,wave,seen,tick)) do list[#list+1]=through(list,approaches,base,p,target.goal,seen) end
   end
   local protection=order.protection(seen,current(base.book,tick),list,target.card)
   local rows={}
@@ -685,12 +698,15 @@ local function plan(s,wave,tick)
   return list
 end
 
--- The base's seen turrets as their ids in order, and the holes the wave saw closed.
+-- The base's seen turrets as their ids in order, the holes the wave saw closed and the
+-- traps of its base.
 local function sightings(s,wave)
-  local ids={}
+  local ids,shut={},ordered.keys(wave.notes and wave.notes.closed)
   for i,t in ipairs(order.seen(s,wave)) do ids[i]=t.id end
   table.sort(ids)
-  return table.concat(ids,',')..';'..table.concat(ordered.keys(wave.notes and wave.notes.closed),' ')
+  local base=bases.get(s,wave.base)
+  for _,row in ipairs(base and base.book.traps or {}) do shut[#shut+1]=section(row.position)..'='..row.lost end
+  return table.concat(ids,',')..';'..table.concat(shut,' ')
 end
 
 -- The repair rates in the wave's own notes as their classes and ticks in
@@ -757,7 +773,7 @@ end
 
 -- The peripheral strike (point 4): of the base's next candidates for the
 -- wave's slots besides its own target (at most 3), the first whose
--- objective no seen turret covers, else the first the wave wins with at
+-- objective no seen turret covers and whose way enters no trap, else the first the wave wins with at
 -- least a medium chance on the straight walk from where it stands. A lured
 -- card, which the candidates hold last, only when it wins nowhere else, and a
 -- sector no wave could walk to never. nil when none. Returns {target, corridor}.
@@ -772,7 +788,7 @@ function order.peripheral(s,wave,tick)
       tried=tried+1
       if tried>PERIPHERAL or t.last=='unreachable' or t.last and beaten then break end
       local c=order.refresh(s,wave,straight(wave,t),tick)
-      if not trail.in_reach(seen,t.goal) then return {target=t,corridor=c} end
+      if not trail.in_reach(seen,t.goal) and trapped(base,wave,c.path)==0 then return {target=t,corridor=c} end
       if not beaten and c.estimate.band~='low' then beaten={target=t,corridor=c} end
     end
   end
@@ -781,16 +797,17 @@ end
 
 -- The next target of a wave that is done with its plan (point 5, rulings T37-10 and
 -- T37-11), among the rows {target=, seen=} in razing order, seen when a member sees it
--- now: the first whose straight way and surroundings no seen turret covers, else the
--- one with the best win chance for the slots the wave has left, at least medium. A
+-- now: the first whose straight way and surroundings no seen turret covers and whose way
+-- enters no trap, else the one with the best win chance for the slots the wave has left, at least medium. A
 -- wave that is inside takes one it sees with a low chance too. Ties go to the first
 -- row. At most 8 places are estimated: a target within 16 tiles of one shares its
 -- chance, and beyond them the chance counts as low. Returns {target, corridor} or nil.
 function order.further(s,wave,rows,inside,tick)
-  local seen=order.seen(s,wave)
+  local seen,base=order.seen(s,wave),bases.get(s,wave.base)
   local function plan(target) return {target=target,corridor=order.refresh(s,wave,straight(wave,target),tick)} end
   for _,row in ipairs(rows) do
-    if not trail.in_reach(seen,row.target.goal) and open(seen,straight(wave,row.target)) then return plan(row.target) end
+    local way=straight(wave,row.target)
+    if not trail.in_reach(seen,row.target.goal) and open(seen,way) and trapped(base,wave,way.path)==0 then return plan(row.target) end
   end
   local places={}
   local function chance(target)

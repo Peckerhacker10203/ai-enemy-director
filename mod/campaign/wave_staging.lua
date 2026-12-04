@@ -11,14 +11,20 @@
 --   most 16 steps and never past the base; with none there is no direct
 --   staging point. A corridor search makes at most 1 + 16 + 2 position
 --   searches (staging.searches).
+-- * Traps (ruling T37-12): the staging point lies before the traps of the base that
+--   the line enters, unless one reaches its anchor. A walk that enters one carries the
+--   slots lost there as exposure.
 -- * Flanks: the line's clear point rotated 60 degrees around the goal to the
 --   left and to the right of a unit facing the goal from it (map y points
 --   south), at the same stand-off distance, made standable the same way. A flank exists only on standable ground and when
---   its approach (anchor, flank, goal) enters fewer seen turrets' reach than
---   the direct approach, or when there is no direct staging point.
--- * A corridor is {staging=, path=, exposure=}.
+--   its approach (anchor, flank, goal) is less exposed than the direct one: it enters
+--   fewer seen turrets' reach, or as many with fewer tiles in traps; or when there is no
+--   direct staging point.
+-- * A corridor is {staging=, path=, exposure=, trapped=the tiles in traps}.
 local bases=require('field.bases')
 local trail=require('field.trail')
+local traps=require('field.traps')
+local exposure=require('field.walk_exposure')
 local staging={stand_off=12,search=8,flank=60,step_back=8,steps=16}
 staging.searches=1+staging.steps+2
 
@@ -55,14 +61,24 @@ local function line(anchor,goal)
   end
 end
 
+-- The traps of the base that do not reach its anchor.
+local function ahead(base)
+  local list={}
+  for _,c in ipairs(traps.circles(base.book)) do
+    if dist2(c.position,base.anchor)>c.reach^2 then list[#list+1]=c end
+  end
+  return list
+end
+
 -- The direct staging point (or nil) and the line's clear point: the point
--- nearest the goal outside every seen reach + 12, checked a tile apart, then
--- stepped back toward the base until a search finds ground.
-local function direct(anchor,goal,unit_name,seen)
+-- nearest the goal outside every seen reach + 12 and before every trap, checked a tile
+-- apart, then stepped back toward the base until a search finds ground.
+local function direct(base,goal,unit_name,seen)
+  local anchor,shut=base.anchor,ahead(base)
   local length,at=line(anchor,goal)
   for d=0,math.floor(length) do
     local first=at(d)
-    if clear(seen,first) then
+    if clear(seen,first) and exposure.length(shut,{anchor,first})==0 then
       for step=0,STEPS do
         if d+step*STEP_BACK>length then break end
         local q=standable(unit_name,at(d+step*STEP_BACK),seen)
@@ -79,15 +95,28 @@ local function rotate(goal,p,degrees)
   return {x=goal.x+x*math.cos(r)-y*math.sin(r),y=goal.y+x*math.sin(r)+y*math.cos(r)}
 end
 
-local function corridor(anchor,point,goal,seen)
-  local path={anchor,point,goal}
-  return {staging=point,path=path,exposure=trail.exposure(seen,path)}
+-- The exposure of the walk along the path, and its tiles in traps of the base.
+function staging.exposure(base,path,seen)
+  local lost,trapped=traps.exposure(base.book,path)
+  return trail.exposure(seen,path)+lost,trapped
+end
+
+local function corridor(base,point,goal,seen)
+  local path={base.anchor,point,goal}
+  local exposed,trapped=staging.exposure(base,path,seen)
+  return {staging=point,path=path,exposure=exposed,trapped=trapped}
+end
+
+-- True when the one corridor is less exposed than the other.
+function staging.safer(a,b)
+  if a.exposure~=b.exposure then return a.exposure<b.exposure end
+  return a.trapped<b.trapped
 end
 
 -- The direct staging point toward the goal, or nil.
 function staging.point(s,base_id,goal,unit_name,seen)
   local base=bases.get(s,base_id)
-  return base and (direct(base.anchor,goal,unit_name,seen))
+  return base and (direct(base,goal,unit_name,seen))
 end
 
 -- The direct, left and right corridors that exist.
@@ -95,14 +124,14 @@ function staging.corridors(s,base_id,goal,unit_name,seen)
   local base=bases.get(s,base_id)
   local result={}
   if not base then return result end
-  local point,first=direct(base.anchor,goal,unit_name,seen)
+  local point,first=direct(base,goal,unit_name,seen)
   if not first then return result end
-  if point then result.direct=corridor(base.anchor,point,goal,seen) end
+  if point then result.direct=corridor(base,point,goal,seen) end
   for _,side in ipairs{{'left',FLANK},{'right',-FLANK}} do
     local q=standable(unit_name,rotate(goal,first,side[2]),seen)
     if q then
-      local c=corridor(base.anchor,q,goal,seen)
-      if not result.direct or c.exposure<result.direct.exposure then result[side[1]]=c end
+      local c=corridor(base,q,goal,seen)
+      if not result.direct or staging.safer(c,result.direct) then result[side[1]]=c end
     end
   end
   return result

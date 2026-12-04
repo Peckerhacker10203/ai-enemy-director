@@ -10,6 +10,7 @@
 -- the trail follows the shore for a few legs.
 local bases=require('field.bases')
 local deadlines=require('field.deadlines')
+local traps=require('field.traps')
 local funnel=require('field.funnel')
 local units=require('campaign.brood_units')
 local work=require('campaign.work_phases')
@@ -302,14 +303,14 @@ end
 
 -- The filed gap a new trail looks through first (spec 5.7.3): within 45
 -- degrees of its heading, 36,000 ticks old at most, within the trip's legs,
--- under no known turret and not toward an avoided heading. Of several the
+-- under no known turret, no trap and not toward an avoided heading. Of several the
 -- nearest (ties: the lower id).
-local function filed_gap(t,list,here,heading,tick,allowed)
+local function filed_gap(t,book,here,heading,tick,allowed)
   local best,nearest
-  for _,w in ipairs(list or {}) do
+  for _,w in ipairs(book and book.weak_points or {}) do
     local d2,way=dist2(here,w.position),bearing(here,w.position)
     if w.seen<=tick and tick-w.seen<=bases.memory_ticks and d2<=(max_legs*leg)^2
-        and gap(way,heading)<=gap_angle and allowed(way) and not trail.covered(t.turrets,w.position)
+        and gap(way,heading)<=gap_angle and allowed(way) and not trail.covered(t.turrets,w.position) and not traps.at(book,w.position)
         and (not best or d2<nearest or d2==nearest and w.id<best.id) then best,nearest=w,d2 end
   end
   return best
@@ -406,7 +407,7 @@ function trail.begin(op,routes,tick,length,book,seen)
   end
   local function allowed(heading) return escort or not (open and lost(recent,heading)) end
   local retreat=inside(t,here)
-  local w=not escort and filed_gap(t,book and book.weak_points,here,best.heading,tick,allowed)
+  local w=not escort and filed_gap(t,book,here,best.heading,tick,allowed)
   local p,heading
   if w then p,heading=toward_gap(t,unit,w,length,allowed,retreat) end
   if p then

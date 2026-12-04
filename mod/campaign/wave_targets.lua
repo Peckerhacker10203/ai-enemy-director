@@ -21,10 +21,11 @@
 --    of the highest purpose rank, then nearest the base anchor, then the lowest
 --    id. Its score is the seen turrets whose reach the walk from the anchor to
 --    that card enters (trail.exposure over the book's defense sightings not
---    marked destroyed) + 0.5 x the sector's recent deaths (death memory) - 2
+--    marked destroyed) + 0.5 x the sector's recent deaths (death memory), or the
+--    slots lost in the traps the walk enters when those are more, - 2
 --    when a filed weak point leads to the card: the scout's weak point the
 --    card was seen through, or a breach the book holds as a weak point
---    within 24 tiles of the walk. The lowest score goes first;
+--    within 24 tiles of the walk, neither a trap (ruling T37-12). The lowest score goes first;
 --    ties go to the higher purpose rank, the nearer goal, the lower card id.
 --    A lured card (5.7.6: alone and unguarded near a spot where a unit found
 --    nothing else, targets.lured) comes after every other: it stands for its
@@ -48,6 +49,7 @@ local trail=require('field.trail')
 local contacts=require('field.contact_map')
 local deaths=require('campaign.death_memory')
 local breach=require('field.breach')
+local traps=require('field.traps')
 local targets={card_ticks=36000,unreachable_ticks=18000,death_weight=0.5,weak_point=2,outpost_gap=64,outpost_chain=32}
 
 local CARD_TICKS,DEATH_WEIGHT,WEAK_POINT=targets.card_ticks,targets.death_weight,targets.weak_point
@@ -169,13 +171,13 @@ local function representatives(base,tick)
 end
 
 local function score(s,base,row,turrets,tick)
-  local card=row.card
-  local seen=trail.exposure(turrets,{base.anchor,card.position})
+  local card,book,walk=row.card,base.book,{base.anchor,row.card.position}
+  local seen=trail.exposure(turrets,walk)
   local dead=deaths.count(s,base.id,row.sector,tick)
-  local weak=card.weak_point and trail.find_weak_point(base.book.weak_points or {},card.weak_point)
-    or breach.weak_points(base.book,base.anchor,card.position,tick)[1]
+  local gap=card.weak_point and trail.find_weak_point(book.weak_points or {},card.weak_point)
+  local weak=gap and not traps.at(book,gap.position) or breach.weak_points(book,base.anchor,card.position,tick)[1]
   row.seen,row.dead=seen,dead
-  row.score=seen+DEATH_WEIGHT*dead-(weak and WEAK_POINT or 0)
+  row.score=seen+DEATH_WEIGHT*math.max(dead,(traps.exposure(book,walk)))-(weak and WEAK_POINT or 0)
 end
 
 -- The losses at an outpost leave it open to a wave of the given slots.

@@ -73,6 +73,7 @@
 --   after the breach, as the deciding base's book shows it. A turret the
 --   witness saw standing at the spot when the breach opened (beside the
 --   dead wall) does not close it.
+-- * A trap of the base (ruling T37-12) is no weak point, and no wave is called there.
 -- * The call radius comes from the wave rules' difficulty, for the call
 --   and for the default order alike.
 --
@@ -94,6 +95,7 @@ local contacts=require('field.contact_map')
 local intel=require('field.intelligence')
 local seen_turret=require('field.seen_turret')
 local bases=require('field.bases')
+local traps=require('field.traps')
 local ordered=require('field.ordered')
 local breach={queue_limit=16,process_ticks=60,base_cooldown=600,wave_cooldown=1800,waves_per_entry=4,
   widen_radius=12,near=24,inward=32,open_ticks=3600,spot=3}
@@ -257,10 +259,16 @@ local function book_of(s,base)
   return b and b.book
 end
 
+-- The base knows the breach as a trap: it sends no wave there.
+local function trapped(s,base,entry)
+  local book=book_of(s,base)
+  return book~=nil and traps.at(book,entry.position)~=nil
+end
+
 -- The entry takes waves while young and while the base's book shows no
--- turret rebuilt at its spot.
+-- turret rebuilt at its spot, nor a trap.
 local function open(s,base,entry,tick)
-  return tick-entry.tick<OPEN and entry.waves<PER_ENTRY and not rebuilt(book_of(s,base),entry)
+  return tick-entry.tick<OPEN and entry.waves<PER_ENTRY and not rebuilt(book_of(s,base),entry) and not trapped(s,base,entry)
 end
 
 -- The nearest open queue entry within the call radius (by the rules'
@@ -290,15 +298,23 @@ end
 -- the other.
 function breach.near_walk(p,from,to) return breach.walk_dist2(p,from,to)<=NEAR^2 end
 
--- The breaches the book holds that still count as weak points and lie
--- within 24 tiles of the straight walk from one point to the other, in
--- book order.
-function breach.weak_points(book,from,to,tick)
+-- The breaches the book holds open within 24 tiles of the straight walk from one point
+-- to the other, in book order.
+local function open_breaches(book,from,to,tick)
   local list={}
   for _,b in ipairs(book.breaches or {}) do
     if b.tick<=tick and tick-b.tick<bases.memory_ticks and not rebuilt(book,b) and breach.near_walk(b.position,from,to) then
       list[#list+1]=b
     end
+  end
+  return list
+end
+
+-- Those that count as weak points: no traps.
+function breach.weak_points(book,from,to,tick)
+  local list={}
+  for _,b in ipairs(open_breaches(book,from,to,tick)) do
+    if not traps.at(book,b.position) then list[#list+1]=b end
   end
   return list
 end
@@ -571,7 +587,7 @@ end
 -- traps.
 local function known(book,from,to,tick)
   local list={}
-  for _,row in ipairs(breach.weak_points(book,from,to,tick)) do list[#list+1]={position=row.position,breach=row} end
+  for _,row in ipairs(open_breaches(book,from,to,tick)) do list[#list+1]={position=row.position,breach=row} end
   for _,row in ipairs(book.weak_points or {}) do
     -- Without a span it is an open target, not a gap.
     if row.span>0 then list[#list+1]={position=row.position} end
@@ -670,7 +686,7 @@ function breach.update(s,tick,rules,decide)
   local near={}
   for _,id in ipairs(ordered.keys(records)) do
     local wave=records[id]
-    if wave~=witness_wave and breach.callable(wave,entry,tick) and dist2(wave.group.position,entry.position)<=radius^2 then
+    if wave~=witness_wave and breach.callable(wave,entry,tick) and not trapped(s,wave.base,entry) and dist2(wave.group.position,entry.position)<=radius^2 then
       near[#near+1]={wave=wave,id=id,position=wave.group.position}
     end
   end

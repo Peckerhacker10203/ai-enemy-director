@@ -317,3 +317,156 @@ do
   assert(notes.deliver(s,wave,3000) and #book.traps==0,'the wave saw the turret gone and the trap stays')
 end
 print('PASS a trap ends with its turrets or with a wave that comes back from behind it')
+
+-- A trap is no weak point: no bonus for the sector behind it, no corridor through it, no
+-- place to look again and none to call a wave to, until it ends.
+do
+  local goal=card(200,0)
+  reset{goal}
+  goal.weak_point=gap(100,5)
+  local sector=contacts.sector(goal.position)
+  local function score() return targets.candidates(s,base.id,100)[1].score end
+  local function corridors()
+    local wave={base=base.id,group=group(50,0,8),members={},slots=8,target={kind='sector',card=goal,sector=sector,goal={x=200,y=0}}}
+    for _,u in ipairs(wave.group.members) do wave.members[u.unit_number]=true end
+    local list={}
+    for _,c in ipairs(order.corridors(s,wave,100)) do list[#list+1]=c.weak_point and c.section or c.kind end
+    table.sort(list)
+    return table.concat(list,' ')
+  end
+  local function filed(gaps,holes)
+    book.weak_points,book.breaches,book.traps=gaps,holes,nil
+    local open_score,open_ways=score(),corridors()
+    traps.file(book,{x=110,y=5},0,50)
+    local shut_score,shut_ways=score(),corridors()
+    book.traps=nil
+    return open_score..' '..shut_score..' '..open_ways..' / '..shut_ways
+  end
+  assert(filed({gap(100,5)})=='-2 0 100,5 direct / direct left right',filed({gap(100,5)}))
+  assert(filed(nil,{hole(100,5)})=='-2 0 100,5 direct / direct left right',filed(nil,{hole(100,5)}))
+  goal.weak_point=nil
+  -- A gap its card was not seen through gives a corridor, not a bonus.
+  assert(filed({gap(100,5)})=='0 0 100,5 direct / direct left right',filed({gap(100,5)}))
+  book.weak_points,book.breaches=nil,nil
+
+  -- The scouts: a new trail looks through a filed gap again, not through a trap, and a
+  -- gap filed at one is none.
+  local unit=f.entity('unit','small-biter',0,0,f.enemy)
+  unit.prototype={vision_distance=40,speed=.3}
+  f.map.get_pollution=function(p) return p.x end
+  local function revisit()
+    book.weak_points={gap(100,5)}
+    local op={spec={kind='trail'},scout=unit,nest=home,field_notes={cards={},defenses={}}}
+    trail.begin(op,nil,100,nil,book)
+    return op.field_notes.trail.revisit
+  end
+  assert(revisit(),'the trail does not look through its gap')
+  traps.file(book,{x=110,y=5},5,50)
+  assert(not revisit(),'a scout goes to look through a trap')
+  f.map.get_pollution=function() return 0 end
+
+  -- The calls: nobody is called to a trap its own base knows, nor by a base that knows it.
+  local function called()
+    waves.dissolve_all('disabled')
+    local wave=waves.register(group(90,0,4),base.id,0)
+    wave.phase,wave.sent,wave.dispatch_slots,wave.steps='dispatched',true,4,{{type='stop',ticks=600,distraction='none'}}
+    storage.fed_breaches=nil
+    breach.state().queue={{id=1,position={x=100,y=0},tick=0,type='wall',base=77,near={},turrets={},waves=0,assigned={}}}
+    local near=breach.open_near(s,base.id,{x=90,y=0},60,{difficulty='medium'})
+    return #breach.update(s,60,{difficulty='medium'},function() end),near~=nil
+  end
+  local n,near=called()
+  assert(n==0 and not near,'a wave was called to a trap')
+  book.traps=nil
+  n,near=called()
+  assert(n==1 and near,'the wave was not called to the hole')
+  storage.fed_breaches=nil
+end
+print('PASS a trap is no weak point')
+
+-- A walk that passes a trap carries its losses: the wave stages before it and takes the
+-- way round, with no seen turret at all; the sector behind it counts them once; and when
+-- every way in is a trap the wave attacks.
+do
+  local goal=card(200,0)
+  reset{goal}
+  local function plan(count)
+    local wave=gathered(group(5,0,count or 8),0)
+    local g=wave.group
+    local staging=wave.staging.x
+    move(g,wave.staging.x,wave.staging.y)
+    complete(g,300)
+    return staging,wave
+  end
+  local staging,wave=plan()
+  assert(staging==200,'without a trap it stages at '..staging)
+  reset{goal}
+  traps.file(book,{x=140,y=0},5,0)
+  staging,wave=plan()
+  assert(staging==116,'the wave stages at '..staging..', not before the trap')
+  local by={}
+  for _,c in ipairs(wave.planned.corridors) do by[c.kind]=c end
+  assert(by.direct.exposure==5 and by.left.exposure==0 and by.right.exposure==0,'the exposure of the ways')
+  assert(wave.corridor.kind=='left' and wave.corridor.estimate.win==1 and wave.corridor.cost==0,'the wave takes '..wave.corridor.kind)
+  -- 48 tiles of the walk lie in the trap, at a group pace of .125 per tick; 5 of 8 slots may die.
+  local e=by.direct.estimate
+  assert(math.abs(e.time_under_fire-384)<1e-6 and e.win==3/8 and e.band=='medium','the walk through the trap: '..e.time_under_fire..' '..e.win)
+  assert(trail.exposure({},by.direct.path)==0)
+  -- More than the wave has: nothing survives, never less.
+  traps.file(book,{x=140,y=0},500,10)
+  assert(order.refresh(s,wave,by.direct,320).estimate.win==0,'the chance fell below nothing')
+  -- The wave that is inside has the trap behind it.
+  wave.inside={position={x=140,y=0},tick=10,slots=8}
+  assert(order.refresh(s,wave,by.direct,320).estimate.win==1,'a wave inside counts the trap it came through')
+
+  -- The goal close behind the hole: every way ends within 24 tiles of it, and the one
+  -- with the fewest steps there is the best.
+  reset{goal}
+  traps.file(book,{x=180,y=0},5,0)
+  staging,wave=plan()
+  assert(staging==156 and wave.corridor.kind~='direct','close behind a trap the wave takes '..wave.corridor.kind)
+  assert(wave.corridor.exposure==5)
+  -- A trap at the base itself moves no staging point.
+  reset{goal}
+  traps.file(book,{x=10,y=0},5,0)
+  staging=plan()
+  assert(staging==200,'a trap at its nests holds the wave at '..staging)
+
+  -- Every way in a trap.
+  reset{goal}
+  for _,p in ipairs{{140,0},{179,36},{179,-36},{160,70},{160,-70}} do traps.file(book,{x=p[1],y=p[2]},50,0) end
+  staging,wave=plan()
+  assert(wave.corridor and wave.phase~='home' and wave.steps[2],'the wave does not attack')
+
+  -- The sector: the losses in the trap or those the base remembers there, whichever are more.
+  reset{goal}
+  traps.file(book,{x=140,y=0},6,0)
+  local target=targets.candidates(s,base.id,0)[1]
+  assert(target.score==3 and target.seen_turrets==0,'the sector behind a trap scores '..target.score)
+  deaths.record(s,base.id,contacts.sector(goal.position),'physical',10,0)
+  target=targets.candidates(s,base.id,0)[1]
+  assert(target.score==5 and target.deaths==10,'losses and trap together score '..target.score)
+
+  -- A wave outside goes on to nothing behind a trap that it cannot win; its peripheral
+  -- strike avoids one too, and so does a plan made before the base knew of it.
+  reset()
+  local near,far=card(140,40,9),card(140,-40,1)
+  book.cards={goal,near,far}
+  wave=waves.register(group(140,0,8),base.id,0)
+  wave.phase,wave.sent,wave.steps='dispatched',true,{}
+  local function rows() return {{target={goal=near.position,card=near}},{target={goal=far.position,card=far}}} end
+  assert(order.further(s,wave,rows(),nil,10).target.card==near)
+  traps.file(book,{x=140,y=25},50,0)
+  assert(order.further(s,wave,rows(),nil,10).target.card==far,'the wave goes on through a trap')
+  wave.target={kind='sector',card=goal,goal=goal.position}
+  assert(order.peripheral(s,wave,10).target.card==far,'the peripheral strike leads through a trap')
+  wave.inside={position={x=140,y=25},tick=10,slots=8}
+  assert(order.further(s,wave,rows(),true,10).target.card==near,'a wave inside shuns the trap behind it')
+  wave.inside=nil
+  local before=order.corridors(s,wave,20)
+  assert(order.corridors(s,wave,30)==before)
+  traps.file(book,{x=170,y=0},5,40)
+  order.renew(s,wave)
+  assert(order.corridors(s,wave,50)~=before,'a trap the base learned of changes no plan')
+end
+print('PASS a way past a trap carries its losses')

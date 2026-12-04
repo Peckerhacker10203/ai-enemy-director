@@ -217,6 +217,21 @@ for kind,spec in pairs{trail=false,search={position=point(200),contact_id=7,seen
 end
 print('PASS a party that sees a wall in a hole again tells its base')
 
+-- A gap that a scout finds at a trap of its base is no fresh one (ruling T37-12): it
+-- shows open from outside, which the base knew.
+do
+  local w=world('trail')
+  require('field.traps').file(w.book,point(100,0),5,10)
+  w.leave(600)
+  local function gap(x) return {id=x..',0',position=point(x),span=30,seen=700} end
+  w.op.field_notes.weak_points={gap(110),gap(150)}
+  w.deliver(900)
+  equal(#w.book.weak_points,1,'gaps the base files')
+  equal(w.book.weak_points[1].position.x,150,'the gap away from the trap')
+  equal(#w.book.traps,1,'traps after the scout saw it open')
+end
+print('PASS a scout files no gap at a trap')
+
 -- One loss that a wave and a scout saw is one breach, and the book leads with
 -- the newest, however many a wave brings.
 do

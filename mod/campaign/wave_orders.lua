@@ -161,7 +161,7 @@ function orders.approach(s,wave)
   local corridor=c.direct
   if not corridor then
     corridor=c.left
-    if c.right and (not corridor or c.right.exposure<corridor.exposure) then corridor=c.right end
+    if c.right and (not corridor or staging.safer(c.right,corridor)) then corridor=c.right end
   end
   return corridor
 end

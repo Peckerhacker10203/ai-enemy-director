@@ -38,6 +38,7 @@ local weapons=require('compat.weapons')
 local industry=weapons.facility_roles
 local purpose=require('field.target_purpose')
 local arrival=require('field.arrival')
+local traps=require('field.traps')
 local work=require('campaign.work_phases')
 
 local function point(p) return {x=p.x,y=p.y} end
@@ -973,13 +974,14 @@ local function deliver_home(s,book,anchor,notes,op,tick,learn)
   if notes.missing then intel.forget_cards(book,{[notes.missing]=notes.missing_seen or op.spec.seen}) end
   -- A trail ties the cards it saw beyond the line to the gaps it filed.
   trail.tie(notes)
-  -- The base keeps the gaps a scout found; uncovered objectives travel as
-  -- cards. They go in first: a turret the trip saw later closes them.
+  -- The base keeps the gaps a scout found, none at a trap: it looked open before.
+  -- Uncovered objectives travel as cards. They go in first: a turret the trip saw later
+  -- closes them.
   if notes.weak_points then
     book.weak_points=book.weak_points or {}
     for i=#notes.weak_points,1,-1 do
       local row=notes.weak_points[i]
-      if row.span>0 then trail.file_weak_point(book.weak_points,row,kept.weak_points) end
+      if row.span>0 and not traps.at(book,row.position) then trail.file_weak_point(book.weak_points,row,kept.weak_points) end
     end
   end
   deliver_field(s,op,book,notes.cards,anchor,tick,learn)

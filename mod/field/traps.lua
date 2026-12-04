@@ -12,6 +12,7 @@
 -- * It ends with a wave that comes back alive from behind it after destroying
 --   something there (traps.clear), or once a unit saw its turrets gone
 --   (trail.open_traps).
+local exposure=require('field.walk_exposure')
 local traps={radius=24,limit=32}
 
 local RADIUS,LIMIT=traps.radius,traps.limit
@@ -34,6 +35,23 @@ end
 
 -- The trap the place belongs to, or nil.
 function traps.at(book,p) return (find(book.traps,p)) end
+
+-- The traps of the book as a walk meets them: {position, reach, lost}.
+function traps.circles(book)
+  local list={}
+  for i,row in ipairs(book.traps or {}) do list[i]={position=row.position,reach=RADIUS,lost=row.lost} end
+  return list
+end
+
+-- The slots lost in the traps that the walk along the path enters, and the tiles of it
+-- inside them.
+function traps.exposure(book,path)
+  local list,lost=traps.circles(book),0
+  for _,c in ipairs(list) do
+    if exposure.length({c},path)>0 then lost=lost+c.lost end
+  end
+  return lost,exposure.length(list,path)
+end
 
 -- Slots were lost in the trap at the place.
 function traps.file(book,p,lost,tick)
