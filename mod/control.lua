@@ -289,6 +289,10 @@ end
 -- with more the fronts take turns. Up to 320 fronts each have their turn
 -- within the 600 ticks a front stays watched without a confirming look.
 local FRONT_LOOKS = 32
+-- At most 16 commanded waves and their support groups are looked at by the front
+-- watch per cycle, in turns: all 256 within 960 ticks, about half the time a contact
+-- lasts.
+local WAVE_LOOKS = 16
 
 -- One 15-tick slot: the polls of every slot, and the 60-tick work of its
 -- phase (campaign.work_phases).
@@ -313,6 +317,14 @@ local function update(event)
       if rescue and recruitment.owned(rescue) then all[#all+1]=rescue.group end
     end
     for _,op in pairs(s and s.missions or {}) do all[#all+1]=op.group end
+    local commanded=waves.state()
+    local share
+    share,commanded.watched=work.share(ordered.keys(commanded.records),WAVE_LOOKS,commanded.watched or 0)
+    for _,id in ipairs(share) do
+      local wave=commanded.records[id]
+      all[#all+1]=wave.group
+      if wave.support then all[#all+1]=wave.support.group end
+    end
     watch.tick(event.tick,all,true)
   elseif phase==1 then watch.tick(event.tick,{},false) end
   local rules = budget.rules(options)

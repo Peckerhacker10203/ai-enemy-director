@@ -559,6 +559,45 @@ do
 end
 print('PASS hits of bought units in a wave pause the budget, those of native units and nest defenders do not')
 
+-- The front watch looks at the commanded waves and their support groups as at every
+-- other party, 16 waves at a time: each has its turn well within the 1,800 ticks a
+-- contact lasts, also with the 256 waves there may be.
+do
+  local waves,watch=require('campaign.waves'),require('interface.front_watch')
+  local poll,decide,field,look=waves.poll,waves.decide,waves.field,watch.tick
+  setup()
+  waves.poll=function() return 0,0 end
+  waves.decide,waves.field=function() end,function() return {breach=0,follow=0} end
+  local calls={}
+  watch.tick=function(tick,groups,enabled)
+    local seen={}
+    for _,g in ipairs(groups) do seen[#seen+1]=g.unique_id end
+    calls[#calls+1]={tick=tick,seen=seen,enabled=enabled}
+  end
+  local records=waves.state().records
+  for id=1300,1301 do records[id]={id=id,group={unique_id=id}} end
+  records[1300].support={id=1400,group={unique_id=1400}}
+  step(15)
+  assert(table.concat(calls[1].seen,' ')=='1300 1400 1301' and calls[1].enabled,
+    'the front watch saw '..table.concat(calls[1].seen,' '))
+  for id=1001,1254 do records[id]={id=id,group={unique_id=id}} end
+  calls={}
+  step(1800)
+  local last,longest={},0
+  for _,call in ipairs(calls) do
+    assert(#call.seen<=17,#call.seen..' groups of waves in one look')
+    for _,id in ipairs(call.seen) do
+      longest=math.max(longest,call.tick-(last[id] or 15))
+      last[id]=call.tick
+    end
+  end
+  for id in pairs(records) do assert(last[id],'the front watch never saw wave '..id) end
+  assert(last[1400] and longest<=960,'a wave was out of sight for '..longest..' ticks')
+  waves.poll,waves.decide,waves.field,watch.tick=poll,decide,field,look
+  storage.fed_waves=nil
+end
+print('PASS the front watch looks at every commanded wave in turns')
+
 -- A breach reaches the wave layer through the real wiring (5.2.6): the death
 -- event takes player turrets, walls and gates, a turret a wave member kills
 -- is queued, and the field work of the next phase 3 gives the witness its move.
