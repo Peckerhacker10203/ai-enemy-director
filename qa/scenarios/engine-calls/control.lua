@@ -16,6 +16,7 @@
 --   wall    the same with a wall around them
 --   islet   a target on an island, and the base's next wave
 --   fort    the same with a turret on the island
+--   alone   the same for the clutches of a base to which no engine group comes
 --   joined  a Director clutch that joins its base's next wave, over the unit limit
 --   returned  a called clutch that loses its wave and waits at its nest again
 --   ends    waves whose group something else destroys, and one that dies
@@ -36,6 +37,7 @@ local notes=require('campaign.wave_notes')
 local losses=require('campaign.death_memory')
 local adoption=require('campaign.wave_adoption')
 local roster=require('campaign.wave_roster')
+local targets=require('campaign.wave_targets')
 local chain=require('campaign.wave_chain')
 local waves=require('campaign.waves')
 local brood=require('campaign.brood')
@@ -1129,6 +1131,39 @@ focused('wall')
 
 -- islet, fort ---------------------------------------------------------------
 
+-- A card of the base at the point, with so many turrets it knows beside it.
+local function card(q,x,y,rank,guns)
+  local book=q.base.book
+  local e=build(q.s,'assembling-machine-1',at(q.o,x,y))
+  book.cards[#book.cards+1]={id=e.unit_number,name=e.name,kind=e.type,position={x=e.position.x,y=e.position.y},
+    seen=game.tick,purpose_rank=rank}
+  for i=1,guns do
+    local turret=build(q.s,'gun-turret',at(q.o,x,y+6-4*i))
+    book.defenses[#book.defenses+1]={id=turret.unit_number,name=turret.name,type=turret.type,
+      position={x=turret.position.x,y=turret.position.y},reach=18,seen=game.tick}
+  end
+  return e
+end
+
+-- A nest at the origin whose base knows two targets: the best on an island, and
+-- one it can walk to.
+local function island_and_shore(q,guns)
+  q.o={x=4000,y=4000}
+  q.s=prepare(q.o,-64,-160,256,64)
+  local tiles={}
+  for x=106,149 do
+    for y=-102,-59 do
+      if math.max(math.abs(x-127.5),math.abs(y+80.5))>8 then tiles[#tiles+1]={name='water',position=at(q.o,x,y)} end
+    end
+  end
+  q.s.set_tiles(tiles)
+  local nest=build(q.s,'biter-spawner',q.o,'enemy')
+  engagements.on_spawned{entity=nest,tick=game.tick}
+  q.base=assert(bases.of(storage.fed_combat,nest),'the nest has no base')
+  q.base.book.cards,q.base.book.defenses={},{}
+  q.best,q.other=card(q,128,-80,5,guns),card(q,192,0,1,2*guns)
+end
+
 -- The best target of a base lies on an island: its first wave finds no way
 -- there and comes home whole, and the next takes the target it can walk to. With
 -- no turret seen there the wave stages at the target; with one it stages on the
@@ -1137,39 +1172,12 @@ local function cut_off(name)
   local row={limit=30000}
   variants[name]=row
 
-  -- A card of the base at the point, with so many turrets it knows beside it.
-  local function card(q,book,x,y,rank,guns)
-    local e=build(q.s,'assembling-machine-1',at(q.o,x,y))
-    book.cards[#book.cards+1]={id=e.unit_number,name=e.name,kind=e.type,position={x=e.position.x,y=e.position.y},
-      seen=game.tick,purpose_rank=rank}
-    for i=1,guns do
-      local turret=build(q.s,'gun-turret',at(q.o,x,y+6-4*i))
-      book.defenses[#book.defenses+1]={id=turret.unit_number,name=turret.name,type=turret.type,
-        position={x=turret.position.x,y=turret.position.y},reach=18,seen=game.tick}
-    end
-    return e.unit_number
-  end
-
   function row.setup(q)
-    q.o={x=4000,y=4000}
-    q.s=prepare(q.o,-64,-160,256,64)
-    local tiles={}
-    for x=106,149 do
-      for y=-102,-59 do
-        if math.max(math.abs(x-127.5),math.abs(y+80.5))>8 then tiles[#tiles+1]={name='water',position=at(q.o,x,y)} end
-      end
-    end
-    q.s.set_tiles(tiles)
-    local nest=build(q.s,'biter-spawner',q.o,'enemy')
-    engagements.on_spawned{entity=nest,tick=game.tick}
-    local book=assert(bases.of(storage.fed_combat,nest),'the nest has no base').book
-    book.cards,book.defenses={},{}
-    local guns=name=='fort' and 1 or 0
-    q.book,q.best,q.other=book,card(q,book,128,-80,5,guns),card(q,book,192,0,1,2*guns)
+    island_and_shore(q,name=='fort' and 1 or 0)
     q.m.results,q.m.phases={},{}
     q.wave=adopted(q,'medium-biter',16,game.tick)
     q.units=q.wave.group.members
-    expect(q,q.wave.target.card and q.wave.target.card.id==q.best,'the first wave goes elsewhere')
+    expect(q,q.wave.target.card and q.wave.target.card.id==q.best.unit_number,'the first wave goes elsewhere')
   end
 
   function row.completed(q,event)
@@ -1189,14 +1197,80 @@ local function cut_off(name)
     expect(q,living==#q.units and wave.phase=='done',living..' of '..#q.units..' units live, the wave ended as '..wave.phase)
     expect(q,(q.m.results.fail or 0)>=3,'the order to the island did not fail')
     expect(q,(phases[2]=='dispatched')==(name=='fort'),'the wave was '..phases[2]..' after it staged')
-    expect(q,q.book.unreachable and q.book.unreachable[wave.target.sector],'the base does not know that the sector is out of reach')
+    expect(q,q.base.book.unreachable and q.base.book.unreachable[wave.target.sector],'the base does not know that the sector is out of reach')
     local next_card=adopted(q,'medium-biter',16,tick).target.card
-    expect(q,next_card and next_card.id==q.other,'the next wave does not go for the target it can walk to')
+    expect(q,next_card and next_card.id==q.other.unit_number,'the next wave does not go for the target it can walk to')
     finish(q)
   end
 end
 cut_off('islet')
 cut_off('fort')
+
+-- alone ---------------------------------------------------------------------
+
+-- A clutch of the base, so many hatchlings around the point, waits at the nest.
+local function hatched(q,p,count)
+  local s,nest=storage.fed_brood,q.s.find_entity('biter-spawner',q.o)
+  for _=1,count do
+    local spot=assert(q.s.find_non_colliding_position('small-biter',p,16,0.5),'no room for a hatchling')
+    local unit=build(q.s,'small-biter',spot,'enemy')
+    s.stock[unit.unit_number]={unit=unit,origin=nest.unit_number,home=nest,base=q.base.id,clutch=true}
+    units.wait_at_nest(unit)
+  end
+  s.stock_size,s.local_count[nest.unit_number]=count,count
+  storage.fed_cycle.bases[q.base.id].clutch={preset='nests',bought=game.tick}
+end
+
+local function new_cycle(q)
+  storage.fed_cycle={bases={[q.base.id]={}},bought=0,alone=0,ended={},outcomes={}}
+end
+
+-- The base's clutches go alone. The first finds no way to the island and comes
+-- home before it was ever sent. The base buys the next ones all the same, and they
+-- attack the target they can walk to, which is built again when it falls. Once the
+-- island has been out of reach for long enough the base may try it again.
+local alone={limit=60000}
+variants.alone=alone
+local FIRST,STRIKES=8,3
+
+function alone.setup(q)
+  island_and_shore(q,0)
+  new_cycle(q)
+  hatched(q,at(q.o,16,0),FIRST)
+  storage.fed_director.maturity,storage.fed_director.credits=100,100
+  q.seen,q.m.waves,q.m.felled,q.strikes={},{},0,0
+end
+
+function alone.update(q,tick)
+  if not q.other.valid then
+    q.m.felled=q.m.felled+1
+    q.other=card(q,192,0,1,0)
+  end
+  for id,wave in pairs(waves.state().records) do
+    local row=q.seen[id]
+    if not row then
+      row={began=tick-q.start,alone=wave.waited==true,members=table_size(wave.members),
+        east=wave.target.card~=nil and wave.target.card.position.x>q.o.x+160}
+      q.seen[id],q.m.waves[#q.m.waves+1]=row,row
+    end
+    if wave.sent and not row.sent then
+      row.sent=tick-q.start
+      if row.east then q.strikes=q.strikes+1 end
+    end
+  end
+  if q.strikes<STRIKES then return end
+  local first=q.m.waves[1]
+  q.m.home=#brood.free(q.base.id,true)
+  expect(q,not first.east and not first.sent and first.members==FIRST,'the first clutch did not set out for the island')
+  expect(q,next(q.base.book.unreachable or {}),'the base does not know that the island is out of reach')
+  for i,row in ipairs(q.m.waves) do
+    expect(q,row.alone,'wave '..i..' is no clutch that goes alone')
+    expect(q,i==1 or row.east or row.began-first.began>=targets.unreachable_ticks,'wave '..i..' set out for the island again')
+  end
+  q.m.health=round(q.other.health/q.other.max_health)
+  expect(q,q.m.felled>0 or q.m.health<1,'the waves did not hit the target they can walk to')
+  finish(q)
+end
 
 -- joined, returned ----------------------------------------------------------
 
@@ -1208,20 +1282,10 @@ local function calling(q,native)
   q.o={x=4000,y=4000}
   q.s=prepare(q.o,-64,-64,224,64)
   q.base=base_with_card(q,192)
-  local row={}
-  storage.fed_cycle={bases={[q.base.id]=row},bought=0,alone=0,ended={},outcomes={}}
+  new_cycle(q)
   q.native=adopted(q,'fed-swarm-biter-1',native,game.tick)
   -- Its hatchlings stand beside the wave, on the way to the staging point.
-  local nest=q.s.find_entity('biter-spawner',q.o)
-  local s=storage.fed_brood
-  for _=1,CLUTCH do
-    local spot=assert(q.s.find_non_colliding_position('small-biter',at(q.o,48,0),16,0.5),'no room for a hatchling')
-    local unit=build(q.s,'small-biter',spot,'enemy')
-    s.stock[unit.unit_number]={unit=unit,origin=nest.unit_number,home=nest,base=q.base.id,clutch=true}
-    units.wait_at_nest(unit)
-  end
-  s.stock_size,s.local_count[nest.unit_number]=CLUTCH,CLUTCH
-  row.clutch={preset='nests',bought=game.tick}
+  hatched(q,at(q.o,48,0),CLUTCH)
 end
 
 -- The called clutch, from the update after its call on.

@@ -13,6 +13,7 @@
   {"name":"wall","inMod":true},
   {"name":"islet","inMod":true},
   {"name":"fort","inMod":true},
+  {"name":"alone","inMod":true,"ticks":61000,"seconds":600},
   {"name":"joined","inMod":true},
   {"name":"returned","inMod":true},
   {"name":"ends","inMod":true}
