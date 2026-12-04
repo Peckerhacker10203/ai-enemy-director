@@ -11,7 +11,8 @@ local NAME='mod-removed'
 local WINDOW=600
 -- The ground of the fixture, where its six nests and four boilers stand.
 local FIXTURE={{3936,3936},{4064,4064}}
-local RUN=9000
+-- Long enough for a group that still takes down a boiler to end its order.
+local RUN=27000
 
 local state_names={}
 for name,value in pairs(defines.group_state) do state_names[value]=name end
