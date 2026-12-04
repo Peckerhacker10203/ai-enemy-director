@@ -24,7 +24,9 @@ local function at(x,y) return {x=ORIGIN.x+x,y=ORIGIN.y+y} end
 local function terrain(s)
   local gen=s.map_gen_settings
   for name in pairs(gen.autoplace_controls) do
-    if name~='trees' and name~='water' then gen.autoplace_controls[name]={frequency=1,size=0,richness=1} end
+    -- The ores stay in the rules of the map: the mod reads there what the player can build.
+    local size=prototypes.autoplace_control[name].category=='resource' and 1 or 0
+    if name~='trees' and name~='water' then gen.autoplace_controls[name]={frequency=1,size=size,richness=1} end
   end
   gen.autoplace_controls.water={frequency=1,size=0.5}
   gen.cliff_settings.richness=0
@@ -33,6 +35,8 @@ local function terrain(s)
   for _,e in ipairs(s.find_entities_filtered{force='enemy'}) do e.destroy() end
   s.request_to_generate_chunks(ORIGIN,CHUNKS)
   s.force_generate_chunk_requests()
+  -- The only ore near the factory is what its plan lays under the drills.
+  for _,e in ipairs(s.find_entities_filtered{type='resource'}) do e.destroy() end
 end
 
 -- Dry ground without trees and rocks, as under any factory.
