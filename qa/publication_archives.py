@@ -151,17 +151,13 @@ if __name__ == "__main__":
     result.update(windows_archive(host, game))
     gallery = ROOT/"docs/publication/gallery"
     result["gallery"] = {p.name: png_size(p.read_bytes()) for p in gallery.glob("*.png")}
-    # Each panel and the page that shows it.
-    expected_panels = {"decision-roles.png": ROOT/"README.md", "scouting-loop.png": ROOT/"README.md",
-                       "results.png": ROOT/"docs/publication/Testing.md",
-                       "assault.png": ROOT/"docs/How-the-director-works.md",
-                       "scout-way-home.png": ROOT/"docs/How-the-director-works.md",
-                       "megabase-timeline.png": ROOT/"docs/publication/Testing.md"}
-    assert set(result["gallery"]) == set(expected_panels), result["gallery"]
+    # The README shows every panel.
+    panels = {"breakthrough.png", "comparison.png", "decision-roles.png", "roles.png", "scout-way-home.png", "scouting-loop.png"}
+    assert set(result["gallery"]) == panels, result["gallery"]
     assert all(size == (1280, 720) for size in result["gallery"].values()), result["gallery"]
-    for panel, page in expected_panels.items():
-        link = (gallery/panel).relative_to(page.parent).as_posix()
-        assert f"]({link})" in page.read_text(encoding="utf-8"), (panel, page.name)
+    readme = (ROOT/"README.md").read_text(encoding="utf-8")
+    for panel in sorted(panels):
+        assert f"](docs/publication/gallery/{panel})" in readme, panel
     output = json.dumps(result, indent=2)
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)

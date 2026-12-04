@@ -1,86 +1,116 @@
 # How the Director works
 
-Every attack the Director plans starts with something a living enemy saw. A scout spots a building and carries the sighting home. The colony decides whether a raid on it is worth the animals, and Factorio checks the choice again before a group leaves. Nothing is read from the map that no unit has seen, and a nest only measures pollution at its own position.
+In the base game, pollution raises attack groups, and each group walks at your factory on its own. The Director leaves the raising to the game and takes over what comes after: when a group leaves, where it strikes, what it attacks first and what the others do when it opens a hole. It uses only what the colony's own units have seen. A nest measures pollution at its own position, and nothing else is read from the map.
 
-**The loop:** sighting → report delivered at the base → raid offered and chosen → the paid group hits its objective.
+## A wave, step by step
 
-![A scout trip recorded on a test map: the scout follows the rising pollution to a turret line, walks along it outside the reach of every gun, flamethrower and laser turret, looks through a 30-tile gap at a solar panel and walks home. Its report ties the panel to the gap, so a raid on the panel goes through the gap.](publication/gallery/scouting-loop.png)
+**1. It gathers at home.** The game forms attack groups from pollution as always. On Nauvis the Director takes over each one, except the parties that go out to build new nests. A group smaller than about four fifths of its base's wave size waits at its nests, and the next groups and the units the colony hatched join it. The wave size grows with evolution, and never above the map's own limit for groups:
 
-## The scouting loop
+| | Easy | Medium | Hard | Nightmare |
+| --- | ---: | ---: | ---: | ---: |
+| Wave size at evolution 0 | 8 | 12 | 16 | 20 |
+| Wave size at evolution 1 | 32 | 48 | 64 | 80 |
+| Longest wait at home | 1.5 min | 3 min | 4.5 min | 6 min |
 
-**1. A stock of scouts.** The pale scout biter is built for reconnaissance: 15 health, 40 tiles of vision, fast, no damage, and it never joins native attacks. Each colony keeps a minimum stock and hatches a clutch of two automatically, for two recon credits, when it drops below. While the stock, eggs included, is below six, Liquid can also choose to breed another clutch of two. [Scout unit](../mod/data.lua) · [Scout stock](../mod/campaign/brood.lua)
+An open hole in reach ends the wait at once. [Waves](../mod/campaign/waves.lua)
 
-**2. Following the pollution.** On Medium and above, nests that measure pollution can send a trail scout. It walks in 32-tile legs, measures pollution at its position and at five probe points ahead and turns toward the strongest rise, for up to 12 legs (about 380 tiles). Easy keeps short scouting trips. [Trail scouting](../mod/field/trail.lua)
+**2. It chooses a target.** An open hole nearby comes first. Next come outposts that lie apart and have no turret cover. After that, the base looks at all areas it knows and takes the one with the fewest turrets seen on the way and the fewest recent losses. A known gap makes an area more attractive. A sighting counts for ten minutes. A base that has seen nothing sends its wave along the pollution. [Targets](../mod/campaign/wave_targets.lua)
 
-**3. Searching a defended line.** Every leg is planned at least 8 tiles beyond the reach of each turret the scout has seen; walking can drift it a tile or so closer, never into reach. When no heading forward is safe, the scout has found a defended line: it follows the line outside turret reach and looks for a weak point, a stretch of at least 24 tiles that no seen turret's reach comes within 8 tiles of, or a building no seen turret covers.
+**3. It strikes one point.** The wave walks to a place just outside the reach of the turrets it knows, round the others on its way. From there it goes straight, by the left or right flank, or through a known gap. It attacks the turrets that cover its way one after another and leaves the rest alone. Tough units go in front, spitters follow behind them. [Order of targets](../mod/campaign/target_order.lua) · [Front and support](../mod/campaign/wave_chain.lua)
 
-**4. Bringing the report home.** A scout keeps every target it sees, up to 24 per trip, ranked by the turrets it saw covering each one, then by purpose and distance. It turns home when it sees an unguarded building worth attacking, when its time runs short or when its route ends, and delivers at the nearest living nest of its base. [Scout reports](../mod/field/intelligence.lua)
+**4. It does not turn back.** A wave fights until it is dead or nothing is left around it that it can attack. If your repairs outrun its damage, it gives that target up and takes the next one.
 
-**5. From sighting to raid.** A delivered sighting can draw a full-size raid, a *lead*, if the group can reach the target within 60 seconds of the delivery. The group musters and marches, through the weak point if the target was seen through one. It confirms the target as soon as its carrier sees it, with or without a dated report, and attacks it; a large lead that has not confirmed it when the window closes turns home. If the target changed or a turret now covers the gap, the lead ends and the base updates its notebook. A lead whose straight march or goal lies in the reach of turrets the base has seen gathers first, with at least seven units and one for every such turret, or waits while the base gathers an assault; when its leading unit falls, the next one leads on. Every lead fights its way in like a vanilla attack group at its target (it attacks the area around it, turning on the enemies it meets); on the way through a scouted gap or approach it fights only outside the reach of seen turrets. A lead is walked again if it ever stands without an order. [Raid recruitment](../mod/campaign/front_recruits.lua)
+## When the line breaks
 
-**5b. Assaults.** When a base's scouts saw only defended targets, it gathers a mass assault at its weakest known approach: the fresh sighting with the fewest seen turrets on the march and at the goal. It hatches its nests' own spawn for the current evolution from the bank, up to the largest group the colony can fund and book, at most the per-group maximum. A sighting stays current for 160 seconds after the scout saw it, and an assault starts only on one that still leaves time for the map's minimum group gathering time, the muster and the march. Like a vanilla attack group it gathers for at least that minimum and goes when it is full, or, with the floor it can reach (early in a game fewer than seven), at the maximum gathering time. On the last update its sighting allows, it turns to another sighting of the same area that still holds, if one exists, and keeps gathering; otherwise it goes with the units present, even before the minimum gathering time. If its target is gone, it turns to the freshest sighting of the same area, or else to the weakest approach. A muster (of an assault or any large raid) counts the units within the map's group radius for its size and advances once three quarters of them are present, or at the deadline that gives its farthest recruit time to arrive. Concurrent assaults share the bank and never count each other's units, and an assault always leaves the nursery room for the next scout clutch. The operation model still decides to launch it. Like every lead it fights its way in, attacking the enemies it meets as a vanilla attack group does. Survivors who come home after taking fire feed the raid trials that shift the next mix between biters and spitters. The next assault can start half a minute after the last one ended, however it went, once the scouts have delivered a fresh defended sighting. While a base gathers, its unguarded leads still go. [Assaults](../mod/campaign/assault.lua)
+**The hole.** When a turret, a wall or a gate falls in sight of a wave, the spot is recorded as a breach. The wave that opened it goes in if at least half of it is left and it has two units for each turret seen at the hole. Otherwise it widens the hole first, towards the side with fewer turrets.
 
-![An assault recorded in an engine test on a test map: the base's only sighting is a solar panel under two gun turrets. Its nests hatch 24 units beside them, the assault gathers from 20 to 44 units, and the 44 march and destroy the panel.](publication/gallery/assault.png)
+**The call.** Waves of any base nearby are called to the hole, also those that wait at home. The radius is 96 tiles on Easy, 128 on Medium, 160 on Hard and 192 on Nightmare. Each base calls at most once every ten seconds. The called waves widen the hole or go through it.
 
-**6. Learning from losses.** A base that loses a scout records the heading it sent the scout on, not where or how it died. For five minutes, new trails avoid headings within 45 degrees of it. After two losses within 45 degrees of each other, the colony can send a scout with up to four ordinary units that absorb fire but do not fight. Only the scout carries the report.
+**Inside.** A wave that is behind your line answers no more calls. It goes from building to building: those without turret cover first, and among them power, then factories that make ammunition, weapons or turret fuel, then other running machines. When nothing is left that it can take, it walks home.
+
+![A factory map from a test run: the line falls on one side, and the buildings behind it fall in the order in which the waves reached them.](publication/gallery/breakthrough.png)
+
+**Afterwards.** The hole stays a weak point in the base's notes for ten minutes. A wave that comes home alive through it keeps it there longer. A turret rebuilt in it or a wall seen closed ends it. [Breaches](../mod/field/breach.lua)
+
+## What a base remembers
+
+- **Deaths.** The colony counts where its units die, in squares of 32 tiles. Half of the count fades every five minutes, so a killing ground is avoided for a while.
+- **Traps.** A hole where a wave lost at least half of its units and destroyed nothing behind it is a trap. So is a hole from which a second wave did not come back. No wave is sent there any more. The base forgets a trap only when a wave comes back alive after destroying something there, or when a unit sees that its turrets are gone. [Traps](../mod/field/traps.lua)
+- **Failed mixes.** When one kind of wave fails twice in a row at a place, the base sends another kind there. [Composition](../mod/campaign/composition.lua)
+- **A second look.** On Medium and above, a scout can look again at a place where a wave was lost.
+- **Shared notes.** Nests within 32 tiles of the first one form a base, up to 16 nests. They share one notebook, so a report survives the nest that sent the scout. [Bases](../mod/field/bases.lua)
+
+With **Use past experience** on, a base also looks for new sites where power lines led to one before, comes back at the time of day when a machine had no power and stops searching for single radars.
+
+## Scouts
+
+![A scout's recorded trip on a test map: it follows the pollution to a turret line, walks along it out of reach, looks through a 30-tile gap at a solar panel and walks home.](publication/gallery/scouting-loop.png)
+
+**A stock of scouts.** The pale scout biter sees 40 tiles, is fast, does no damage and never joins an attack. Each colony keeps a small stock and hatches two new ones when it runs low. [Scout stock](../mod/campaign/brood.lua)
+
+**Along the pollution.** On Medium and above, scouts walk in legs of 32 tiles towards more pollution, for up to 12 legs or about 380 tiles. Easy has short trips only. [Trail scouting](../mod/field/trail.lua)
+
+**Along your walls.** A scout plans every leg at least 8 tiles outside the reach of each turret it has seen. When no way forward is safe, it has found a defended line. It follows the line and looks for a weak point: a stretch of at least 24 tiles that no seen turret's reach comes within 8 tiles of, or a building that no seen turret covers.
+
+**Home again.** The scout turns home when its time runs short, when it is hit or when it has seen an unguarded building worth an attack. A single cheap building does not send it home early. It reports at the nearest living nest of its base. [Scout reports](../mod/field/intelligence.lua)
+
+**Lost scouts.** A base that loses a scout avoids the direction it was sent in for five minutes. After two losses in similar directions, the next scout can come with up to four escorts.
 
 <details>
 <summary>Trail scouting in detail</summary>
 
-- **Origin.** The wave census already reads pollution at each nest's own position. The most polluted nests with a scout in stock take turns as trail origins, so no single nest holds the place. Only a nest whose ground leads three legs, 96 tiles, away can be an origin: a nest on an island or on a shore that water closes sends no trail scouts. A trail that cannot start, escorted or not, is not offered again from that nest for 30 seconds.
-- **Legs.** The first leg leaves toward the most polluted of twelve probe points around the nest, one every 30 degrees, skipping recently lost headings; an escorted scout instead sets out along its lost route. After that, at each leg end the scout compares the pollution where it stands with five probe points 32 tiles out, from 60 degrees left to 60 degrees right, all within its vision. It never turns more than 90 degrees from its mean outbound heading. Two legs without a rise end the outbound trip.
-- **Caution.** A leg is acceptable only if its planned path stays at least reach + 8 tiles from every turret seen on this trip. The scout judges its walk from where it actually stands at every update, out and home, because the engine can lead a group several tiles off its planned path: a walk that is no longer acceptable ends on the spot, and on the way home the scout backs out or goes around rather than cross a turret's margin. A newly visible turret cancels the current leg on the spot. When every heading has a recent loss, the margin grows to 16 tiles. Targets are observed from where they become visible; the scout does not approach them, and it turns home the first time it is hit. Every other scouting trip (search, probe, survey, relay, short scouting), whether a pale scout or an ordinary unit carries it, keeps the same margin from the base's current turret sightings and, when a pale scout carries it, from the turrets it sees on the way (an ordinary unit sees only 30 tiles, inside some turrets' margin), and observes a goal inside it from the farthest safe point on the line toward it. [Caution](../mod/field/trail.lua)
-- **Probing.** Along a defended line the scout moves in 16-tile steps, up to eight per side, toward the side with more pollution first. It records every turret it sees and delivers weak points and turret positions as dated observations.
-- **Budget and return.** The scout turns home when its elapsed time plus the walk back would exceed the mission budget, and returns along its own leg endpoints.
+- **Start.** The most polluted nests with a scout in stock take turns. A nest on an island or on a shore that water closes sends no trail scouts.
+- **Direction.** At each stop the scout compares the pollution where it stands with five points 32 tiles ahead, all within its sight. Two legs without a rise end the way out. At water it follows the shore.
+- **Caution.** The scout checks its walk from where it really stands, out and home. When a new turret comes into sight, it stops and plans again. When every direction has a recent loss, it keeps 16 tiles from turret reach instead of 8.
+- **Searching a line.** It moves in steps of 16 tiles, up to eight to each side, towards more pollution first.
 
-![A trail scout's way home, recorded in an engine test on a test map: a gun turret appears 20.7 tiles from the scout, inside its 26-tile margin. The scout backs out, walks on when it is put back behind its group, goes around the gun at least 27.8 tiles away and walks home.](publication/gallery/scout-way-home.png)
+![A scout's recorded way home: a gun turret appears 20.7 tiles from it, inside its 26-tile margin. It backs out, goes around the gun at least 27.8 tiles away and reaches its base.](publication/gallery/scout-way-home.png)
 
 </details>
 
-## Bases share what they learn
+## Role units
 
-Knowledge belongs to an enemy base, not to a single nest. A new nest joins the base whose first nest lies within 32 tiles, up to 16 nests per base. Its members share one notebook: the best 12 sightings, up to 128 dated turret sightings, weak points and lost routes. A returning scout delivers at whichever living member is nearest, so a report survives the loss of the nest that sent it. A raid recruits from the base's own nests first. [Bases](../mod/field/bases.lua)
+A colony hatches its own units to fill up its waves, paid from its wave credits. It picks a mix for the place: against a line of turrets, for an open site, against lasers, against flamethrowers or along a shore, or simply what its nests hatch anyway.
 
-## Reconnaissance has its own budget
+![The seven role units with their colors in five tiers, what each one does, and which damage each is strong or weak to.](publication/gallery/roles.png)
 
-Scouting never takes a raid front and never delays the next raid. The colony gains one recon credit every 30 seconds of game time. Each scouting trip costs one recon credit and a clutch of two scouts costs two. While the stock, eggs included, holds fewer scouts than one clutch or the minimum, whichever is smaller, and a clutch could start, the clutch's two credits are held back. Scouting trips spend only the credits above them, so they cannot starve a colony short of scouts. Only escorts are paid from wave credits, like any raid unit.
+- Each role has five tiers: Small, Medium, Big, Behemoth and Nightmare. They come with evolution 0, 0.2, 0.5, 0.9 and 0.95. The Nightmare tier exists only on Nightmare difficulty.
+- No resistance is above 70%, so every turret hurts every unit.
+- The artillery spitter reaches 16 to 22 tiles, less than a laser turret with its 24. A ranged unit comes only when your force can build a turret that outranges it by two tiles.
+
+Ordinary nests hatch vanilla units unless you change **Role units in native nests** in the startup settings. [Roles](../mod/campaign/roles.lua)
+
+## Budgets
+
+The colony pays for the units it hatches and recruits with wave credits. Scouting has slots and credits of its own, so it never takes the place of an attack. The colony gains one recon credit every 30 seconds. A scouting trip costs one, and a clutch of two scouts costs two.
 
 | | Easy | Medium | Hard | Nightmare |
 | --- | ---: | ---: | ---: | ---: |
-| Raid fronts at once | 1 | 1 | 2 | 3 |
+| Fronts at once, defending nests included | 1 | 1 | 2 | 3 |
 | Scouting missions at once | 1 | 2 | 2 | 3 |
 | Recon credits held at most | 4 | 6 | 8 | 10 |
-| Minimum scout stock | 1 | 2 | 2 | 3 |
-| Trail scouts | no | yes | yes | yes |
+| Smallest scout stock | 1 | 2 | 2 | 3 |
+| Scouts on the pollution trail | no | yes | yes | yes |
+| Rest after a heavy attack of its own units | 120 s | 90 s | 60 s | 30 s |
 
-Scout stock, trails and lost routes work whether or not **Use past experience** is enabled. If every scout dies, native attacks continue as in the base game. [Wave budget](../mod/campaign/wave_budget.lua)
+The groups that your pollution raises cost no credits and are not limited by fronts. [Wave budget](../mod/campaign/wave_budget.lua)
 
-## Who decides
+## Rules and the model
 
-![Factorio offers observed, affordable choices. Optional Mother Brain strategy can constrain Liquid's mission choices. Factorio checks a raid and recruits a group. Later, Laya can choose a move for that group, which Factorio checks again.](publication/diagrams/decision-path.svg)
+![A table of four questions: the mod's rules answer all of them, and with the host the model d1-2B may answer two.](publication/gallery/decision-roles.png)
 
-- **Liquid d1-2B** chooses colony operations in Dual mode. Factorio builds its menu from what the base has seen and checks wave credits, eligible recruits, the guards each nest keeps and the fronts already committed. Liquid can send a scout, fund a raid or a lead, defend a nest, breed scouts or wait, and on harder settings coordinate several groups. [Mission offers](../mod/campaign/operation_planner.lua)
-- **Laya 421M** handles the field. A witnessed event, such as turret fire or an opening in a wall, gives a group a short list of moves. In Compact mode one Laya worker answers both kinds of question. [Turret reactions](../mod/field/turret_reaction.lua)
-- **Factorio** owns budgets, pathfinding, movement and combat. It rejects expired replies and checks the current group, order and target before issuing a command. The colony pays for the animals the game actually books. [Reply checks](../mod/inference/map_session.lua)
-- **Mother Brain** is an optional strategic planner on a host-selected endpoint. An accepted strategy can give one target priority, concentrate several groups or hold credits for later. Liquid still chooses within that allowance, and the local models carry on if the planner is off or unreachable. [Planning conditions](../mod/campaign/directives.lua)
+The rules of the mod play the whole game. The Windows host adds one model, Liquid d1-2B, which is asked two questions:
 
-<details>
-<summary>When a wall opens</summary>
+1. **Where does this wave strike, or does it wait?** The game asks once, when the wave stands before your defense. The list of answers holds only targets that its base has seen. A wave can wait only while another wave is on its way to it. [Wave questions](../mod/campaign/wave_decisions.lua)
+2. **What does a group that defends a nest do?** It can go on, wait outside the fire or bring its wounded home.
 
-From Medium difficulty, a paid group that sees a gap between wall sections and a building beyond it can be offered the crossing. The game checks a path through the opening first. On Hard and Nightmare a second paid group can leave its own mission to reinforce, which needs its own operations decision. Rebuild the wall, add crossfire or remove the target before the answer arrives, and the game drops the move. A recruit earns credit only for an actual hit on the interior objective. [Crossing checks](../mod/field/breach_corridor.lua)
+A wave waits five seconds for its answer at most. When an answer is late or no longer fits the situation, the rule decides. How a wave attacks, what it does at a hole, what the colony hatches, where scouts go: all of that is rules. [Reply checks](../mod/inference/map_session.lua)
 
-</details>
+Why so little? Earlier versions gave models more to decide, and our tests did not show a more dangerous enemy for it. Today's models are not yet good enough to replace very well written scripts. The one that stays is there so that it can be tested further. [What the test shows](publication/Testing.md#the-war-map-three-ways-to-play-the-same-game)
 
 <details>
-<summary>What the colony remembers between raids</summary>
+<summary>Where the model runs and what is shared</summary>
 
-With **Use past experience** enabled, the save keeps up to 16 trials per front across up to 64 fronts. It compares recent, witnessed raids with similar objectives, starting health, group size and cost, scored by damage, survival and time. Repeated results can shift the ratio of biters to spitters the colony requests at that front, and periodic trials revisit other mixes. Which animals actually leave still depends on what the nests can spare. The model weights stay fixed during play. [Trial scoring](../mod/campaign/brood_trials.lua)
-
-</details>
-
-<details>
-<summary>Where the models run and what is shared</summary>
-
-One Windows host runs both models and returns choices to the shared simulation, so every player in a multiplayer game sees the same groups and orders. Local models process game observations on the host only. Enabling Mother Brain sends the selected endpoint a compact report of observations, and an observed-sector sketch only if both the host profile and the map allow it. For an admin, **Save support report** records the scouting funnel: missions launched, returned and lost, sightings delivered, leads offered, departed and confirmed, and hits by paid groups on their assigned objectives. [FAQ: privacy and diagnostics](publication/Portal-FAQ.md)
+The host runs the model on your PC and sends its choices into the shared game, so all players see the same groups and orders. Observations of the game stay on the host PC. An admin can choose **Save support report** to see the questions asked, answered and late, the scouting trips and the waves. [FAQ: data](publication/Portal-FAQ.md#what-data-leaves-the-computer)
 
 </details>
