@@ -172,18 +172,17 @@ function orders.gone(step)
 end
 
 -- The targets a wave does not go for again (wave.aside, the 64 newest): {id=} of a
--- building it gave up, {position=} of a strike that could not reach its place or had
--- no end, with everything within 16 tiles of it, and {id=, goal=true} of a building
--- that was its goal, which a strike beside it may still destroy.
+-- building that was its goal or that it gave up, {position=} of a strike that could not
+-- reach its place or had no end, with everything within 16 tiles of it.
 local function set_aside(wave,row)
   wave.aside=wave.aside or {}
   table.insert(wave.aside,row)
   if #wave.aside>ASIDE then table.remove(wave.aside,1) end
 end
 
-local function aside(wave,card,goals)
+local function aside(wave,card)
   for _,row in ipairs(wave.aside or {}) do
-    if row.id==card.id and (goals or not row.goal) or row.position and dist(row.position,card.position)<=ATTACK_RADIUS then return true end
+    if row.id==card.id or row.position and dist(row.position,card.position)<=ATTACK_RADIUS then return true end
   end
   return false
 end
@@ -197,14 +196,13 @@ function orders.give_up(wave,step)
 end
 
 -- The cards a wave knows, once each: those in its own notes, then those in its
--- base's book, less those it saw missing and those it has set aside, with goals also
--- those that were its goal.
-local function known_cards(s,wave,goals)
+-- base's book, less those it saw missing and those it has set aside.
+local function known_cards(s,wave)
   local base,own=bases.get(s,wave.base),wave.notes or {}
   local list,known={},{}
   for _,cards in ipairs{own.cards or {},base and base.book.cards or {}} do
     for _,card in ipairs(cards) do
-      if not (known[card.id] or own.missing and own.missing[card.id] or aside(wave,card,goals)) then
+      if not (known[card.id] or own.missing and own.missing[card.id] or aside(wave,card)) then
         known[card.id]=true
         list[#list+1]=card
       end
@@ -273,10 +271,12 @@ end
 -- the turrets. Each building is its goal once. inside is true for a wave behind the
 -- line. Returns a plan option (orders.take), or nil when nothing is left.
 function orders.further(s,wave,inside,tick)
-  if not notes.observer(wave) then return end
-  if notes.of(wave).scanned~=tick then notes.observe(s,wave,tick) end
+  local own=notes.of(wave)
+  if own.scanned~=tick then notes.observe(s,wave,tick) end
+  -- Without a member nobody looked.
+  if own.scanned~=tick then return end
   local from,rows=wave.group.position,{}
-  for _,card in ipairs(known_cards(s,wave,true)) do
+  for _,card in ipairs(known_cards(s,wave)) do
     local d=dist(card.position,from)
     if d<=RAZE_NEAR and card.seen<=tick and tick-card.seen<=targets.card_ticks then rows[#rows+1]={card=card,d=d} end
   end
@@ -288,9 +288,9 @@ function orders.further(s,wave,inside,tick)
   local option=order.further(s,wave,rows,inside,tick)
   if not option then return end
   option.kind='peripheral'
-  if option.corridor.estimate.band=='low' then option.steps=orders.strike(wave,planned(option.target.goal))
+  if option.corridor.estimate.band=='low' then option.steps={planned(option.target.goal)}
   else option.steps=orders.plan_steps(wave,option) end
-  set_aside(wave,{id=option.target.card.id,goal=true})
+  set_aside(wave,{id=option.target.card.id})
   return option
 end
 

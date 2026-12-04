@@ -768,10 +768,23 @@ do
   local c=support.command
   assert(c.type==C.attack and c.target==e and c.distraction==D.by_enemy,'the support group does not raze with the front')
   f.bury(e)
-  complete(g,500)
+  -- The wave goes on to the next target as a chain, from where its front stands.
+  local next_one=f.entity('assembling-machine','assembling-machine-1',240,0,f.player)
+  base.book.cards[2]={id=next_one.unit_number,name=next_one.name,kind='assembling-machine',position={x=240,y=0},seen=0,purpose_rank=1}
+  base.book.defenses={}
+  g.state=G.moving
+  game.tick,g.command=500,nil
+  waves.on_command_completed{unit_number=g.unique_id,result=defines.behavior_result.success,tick=500}
+  assert(wave.target.card==base.book.cards[2] and wave.support and wave.support.from.x==200 and wave.support.followed==500
+    and support.command.type==C.go_to_location,'the support group does not go on with the front')
+  f.bury(next_one)
+  base.book.cards={}
+  while wave.steps[wave.step].type~='attack_area' do wave.step=wave.step+1 end
+  move(g,240)
+  complete(g,600)
   assert(wave.phase=='home' and not wave.support)
 end
-print('PASS the support group razes a building with the front')
+print('PASS the support group razes a building with the front, and goes on with it')
 
 -- The next focused turret: the support group's attack goes over to it.
 do

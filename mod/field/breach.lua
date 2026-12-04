@@ -542,15 +542,14 @@ end
 -- The hole the wave came in through (ruling T37-11), or nil while it is not inside:
 -- the nearest to its way of the holes it knows, the one it was called to, those of its
 -- own notes and those its base knows, the gaps its scouts filed included. The hole
--- lies within 24 tiles of the straight way to where the wave stands, from the point
--- its attack began at (its staging point, or where a call found it) or from where it
--- gathered, and the wave stands behind the hole's spot as seen from there. A point that
--- lies behind the hole itself, as seen from where it gathered, shows nothing. A wave in
--- focus fire is still at the line.
+-- lies within 24 tiles of the straight way to where the wave stands, from where it
+-- gathered or where its attack began (its staging point, the target it goes on from, or
+-- where a call found it), and the wave stands behind the hole's spot as seen from there.
+-- A wave in focus fire is still at the line.
 function breach.passed(s,wave,tick)
   if suppresses(wave) then return end
   local b,at,base=wave.breach,wave.group.position,bases.get(s,wave.base)
-  local start=b and b.from or wave.corridor and wave.corridor.staging or wave.staging
+  local start=b and b.from or wave.corridor and wave.corridor.kind=='peripheral' and wave.corridor.staging or wave.staging
   local best,off
   -- How far q lies behind p as seen from a point.
   local function depth(from,p,q)
@@ -560,7 +559,7 @@ function breach.passed(s,wave,tick)
   for _,from in ipairs{wave.origin,start} do
     local function try(p)
       local d=breach.walk_dist2(p,from,at)
-      if d<=NEAR^2 and depth(from,p,at)>SPOT and depth(wave.origin,p,from)<=0 and (not best or d<off) then best,off=p,d end
+      if d<=NEAR^2 and depth(from,p,at)>SPOT and (not best or d<off) then best,off=p,d end
     end
     if b then try(b.point) end
     for _,row in ipairs(notes.of(wave).breaches) do try(row.position) end

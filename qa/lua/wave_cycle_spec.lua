@@ -700,6 +700,14 @@ for _,case in ipairs{'small','full','thinned'} do
   local buys=case=='small'
   assert(asked==(buys and 2 or 1) and eggs()==(buys and 6 or 0) and (row().owed==nil)==buys,
     case..': the dispatch of the clutch did not order the next one')
+  -- It goes on to the targets around its first one as any wave does (T37-10).
+  base.book.cards[2]=card(61,235,0,deadline)
+  local tick=deadline+1500
+  while clutch.target.card.id==60 and clutch.phase=='dispatched' and tick<deadline+9000 do
+    tick=tick+300
+    arrive(clutch.group,tick)
+  end
+  assert(clutch.phase=='dispatched' and clutch.target.card.id==61,case..': the lone clutch did not go on after its target')
   waves.dissolve(a,'disabled')
 end
 print('PASS a clutch without a vanilla group goes alone after one hold window, after three below the target size')

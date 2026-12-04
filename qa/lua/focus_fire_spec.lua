@@ -424,6 +424,7 @@ print('PASS a merge and a split make the wave plan again with the units it has')
 -- as new to its notes.
 local sightings={}
 notes.observe=function(_,wave,tick)
+  if not notes.observer(wave) then return {} end
   local new=sightings[wave.id] or {}
   sightings[wave.id]=nil
   local own=notes.of(wave)
@@ -1102,6 +1103,7 @@ do
   notes.observe=function(state,wave,tick)
     local new=turrets(state,wave,tick)
     local own,unit=notes.of(wave),notes.observer(wave)
+    if not unit then return new end
     for _,row in ipairs(sights) do
       local seen,e=contacts.look(unit,row)
       if e then
@@ -1288,7 +1290,11 @@ do
   razes(g,wave,near,'the second target of a push')
   assert(wave.phase=='breach' and not wave.steps[wave.step].plan,'a re-plan would lead back to the corridor')
   f.bury(near)
+  -- It was called before it took a decision at its staging point, and pushed at a card.
+  local came_for=wave.target
+  wave.aim,wave.breach_sector=nil,contacts.sector{x=170,y=0}
   complete(g,1300)
+  assert(wave.aim==came_for,'a called wave forgot what it stages for')
   assert(wave.phase=='dispatched' and not wave.breach and not wave.breach_sector and ahead(wave)=='attack_area 200,17',
     'after the push the wave goes on with '..ahead(wave))
   arrive(g,1400)
@@ -1445,6 +1451,13 @@ do
     assert(leaves or ahead(wave):find('attack 74; attack_area 255,0',1,true),name..' on the way gives '..ahead(wave))
   end
 
+  -- The target it came for it does not drop so: its plan was chosen for it.
+  goal,open=built(200,0,9),built(200,30,1)
+  g,wave=sent{goal,open}
+  sightings[wave.id]={turret(75,'fort-turret',200,8)}
+  waves.poll(1080,{})
+  assert(wave.target.kind~='further' and ahead(wave):find('attack 75; attack_area 200,0',1,true),'a wave dropped its first target: '..ahead(wave))
+
   -- The losses of one target: half the dispatch slots within 1,200 ticks of the first
   -- casualty there. It falls back for the target it came for.
   goal,second=built(200,0,9),built(230,0,1)
@@ -1500,9 +1513,14 @@ do
   waves.advance(wave,0)
   given=play(g,wave,60)
   assert(given=='strike 100,0; kill 100,0; strike 130,0; kill 130,0','a wave without a base goes on with '..given)
+  -- A group that lost its last member in this tick looks for nothing.
+  goal,second=built(200,0,9),built(230,0,5)
+  g,wave=sent{goal,second}
+  g.members={}
+  assert(not orders.further(s,wave,nil,900),'a wave without a member chose a target')
+
   -- At most 8 places are estimated, a target within 16 tiles of one shares its chance.
   local cards,guns={},{}
-  goal=built(200,0,9)
   for i=0,9 do
     local angle=i*math.pi/5
     local x,y=200+50*math.cos(angle),50*math.sin(angle)
@@ -1510,16 +1528,20 @@ do
     cards[#cards+1]=built(x+3,y,4)
     guns[#guns+1]=turret(80+i,'heavy-turret',x,y+1)
   end
-  table.insert(cards,goal)
-  g,wave=sent({goal},{})
-  base.book.cards,base.book.defenses=cards,guns
-  arrive(g,900)
-  f.bury(g.command.target)
-  local refresh,n=order.refresh,0
-  order.refresh=function(...) n=n+1 return refresh(...) end
-  complete(g,960)
-  order.refresh=refresh
-  assert(wave.phase=='home' and n==8,'the look estimated '..n..' places')
+  local refresh=order.refresh
+  for places,estimates in pairs{[3]=3,[10]=8} do
+    goal=built(200,0,9)
+    g,wave=sent({goal},{})
+    base.book.cards,base.book.defenses={goal},guns
+    for i=1,2*places do base.book.cards[i+1]=cards[i] end
+    arrive(g,900)
+    f.bury(g.command.target)
+    local n=0
+    order.refresh=function(...) n=n+1 return refresh(...) end
+    complete(g,960)
+    order.refresh=refresh
+    assert(wave.phase=='home' and n==estimates,'at '..places..' places the look estimated '..n)
+  end
 end
 print('PASS a wave goes on to the targets around it until nothing is left that it can take')
 
@@ -1527,11 +1549,12 @@ print('PASS a wave goes on to the targets around it until nothing is left that i
 do
   local breach=require('field.breach')
   -- The wave is on its first target at 200,0 with the cards around it; a hole lies at
-  -- 170,0, on its way.
+  -- 170,0, on its way from the staging point it held at.
   local function behind(cards,defenses,count,hole)
     local g,wave=sent(cards,nil,count)
     base.book.defenses=defenses or {}
     if hole~=false then base.book.breaches={hole or {position={x=170,y=0},tick=10,type='wall',near={}}} end
+    wave.staging={x=100,y=0}
     move(g,{x=200,y=0})
     return g,wave
   end
@@ -1556,9 +1579,27 @@ do
   assert(passes(200,0,gap(30)) and not passes(200,0,gap(0)),'a scout\'s gap, or an open target for one')
   assert(passes(174,0,known(170,0)) and not passes(172,0,known(170,0)) and not passes(150,0,known(170,0)),'the wave is inside before it stands behind the hole')
   assert(passes(200,0,known(170,23)) and not passes(200,0,known(170,26)),'a hole away from its way let the wave in')
-  assert(passes(200,0,function()
-    base.book.breaches={{position={x=180,y=20},tick=900,type='wall',near={}},{position={x=170,y=5},tick=900,type='wall',near={}}}
-  end).position.x==170,'the wave came in through the farther hole')
+  assert(not passes(200,0,function(wave) notes.of(wave).breaches={{position={x=170,y=26},tick=900,type='wall',near={}}} end),
+    'its own hole away from its way let the wave in')
+  assert(passes(200,0,function(wave)
+    wave.staging={x=200,y=-100}
+    known(170,0)()
+  end),'a hole on its way from home, not from its staging point')
+  -- Around the line, and in from its far side: from the target it went on from, not from
+  -- the point on the corridor of its first plan, where it may never have been.
+  for kind,expected in pairs{peripheral=true,left=false} do
+    local round=passes(240,0,function(wave)
+      wave.corridor={kind=kind,staging={x=300,y=0},path={},set={}}
+      known(260,0)()
+    end)
+    assert((round~=nil)==expected,'a hole on the far side, on the way from a '..kind..' point')
+  end
+  for _,first in ipairs{180,170} do
+    assert(passes(200,0,function()
+      local holes={[180]={position={x=180,y=20},tick=900,type='wall',near={}},[170]={position={x=170,y=5},tick=900,type='wall',near={}}}
+      base.book.breaches={holes[first],holes[350-first]}
+    end).position.x==170,'the wave came in through the farther hole')
+  end
   assert(not passes(200,0,known(170,0,-3000)),'an old breach let the wave in')
   assert(not passes(200,0,function(wave)
     known(170,0)()
@@ -1569,6 +1610,9 @@ do
     wave.phase,wave.breach='breach',{entry=1,point={x=170,y=0},from={x=100,y=0},tick=900,done={},pushed=true}
   end)
   assert(called and called.position.x==170,'a wave that pushed through its breach is not inside')
+  assert(passes(240,0,function(wave)
+    wave.phase,wave.breach='breach',{entry=1,point={x=260,y=0},from={x=300,y=0},tick=900,done={},pushed=true}
+  end),'a wave called from the far side is not inside')
   local g,wave=behind({goal})
   wave.phase='home'
   wave.steps={{type='go_to',destination={x=0,y=0},radius=8}}
