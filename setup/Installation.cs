@@ -194,7 +194,9 @@ public sealed class Installation(string root)
         var bundles = Path.Combine(Root,"bundles");
         Directory.CreateDirectory(bundles);
         var id = Guid.NewGuid().ToString("N");
-        var stage = Path.Combine(bundles, ".stage-" + id);
+        // As long as the final name, so that a path which is too long for the runtime shows before the bundle is activated.
+        var bundle = $"{Catalog.Build}-{backend}-{id}";
+        var stage = Path.Combine(bundles, ".stage".PadRight(bundle.Length-id.Length,'-') + id);
         Directory.CreateDirectory(stage);
         try
         {
@@ -235,7 +237,7 @@ public sealed class Installation(string root)
                 files.Add(new(Path.GetRelativePath(stage,path), await ArtifactCache.HashAsync(path,token),new FileInfo(path).Length));
             Save(Path.Combine(stage,"receipt.json"), new Receipt(key, files.ToArray()));
             var previous = await PreviousForUpdate(state,token);
-            var relative = Path.Combine("bundles", $"{Catalog.Build}-{backend}-{id}");
+            var relative = Path.Combine("bundles", bundle);
             // A running host keeps the models from its old slot resident.
             // Finish verifying the replacement before releasing that process.
             if (state != null) StopHost();

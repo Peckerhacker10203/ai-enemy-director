@@ -258,7 +258,7 @@ static class UpdateChecks
         Junction(pc.At(first.Directory,"weights","linked"),elsewhere);
         Directory.Delete(pc.At(first.Directory,"runtime"),true);
         Junction(pc.At(first.Directory,"runtime"),Path.Combine(elsewhere,"runtime"));
-        string stage=pc.At("bundles",".stage-"+new string('b',32));
+        string stage=pc.At("bundles",".stage--------"+new string('b',32));
         Directory.CreateDirectory(Path.Combine(stage,"runtime")); File.WriteAllText(Path.Combine(stage,"runtime","llama.dll"),"unfinished");
 
         await pc.Release("runtime 2",[Laya,D1]);
@@ -374,6 +374,7 @@ static class UpdateChecks
         string cuda=Catalog.Files("cuda")[^1].Sha256;
         var slot=await pc.Start(source:true);
         Check(slot.Backend=="vulkan","setup goes on to the next runtime");
+        Check(Hardware.Checked.Length==pc.At(slot.Directory,"runtime","llama-server.exe").Length,"the runtime is checked under a path as long as its final one");
         pc.Works(slot);
         for (int start=2;start<5;start++)
             Check(await pc.Start()==slot && File.Exists(pc.At("cache",cuda)),$"start {start} without a network needs no file again");

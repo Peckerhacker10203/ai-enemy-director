@@ -23,10 +23,12 @@ public static class Hardware
 {
     public static string Device="Vulkan0";
     public static string? BrokenBackend;
+    public static string Checked="";
     public static IOException? CppRuntime;
     public static IOException? CppRuntimeFault(string system) => CppRuntime;
     public static Task<string> VerifyRuntimeAsync(string exe,string backend,IReadOnlyList<Adapter> devices,CancellationToken token)
     {
+        Checked=exe;
         if (backend==BrokenBackend) throw new BackendUnavailable("fixture runtime does not start");
         if (!File.Exists(exe)) throw new BackendUnavailable("fixture executable missing");
         return Task.FromResult(Device);

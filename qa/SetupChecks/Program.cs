@@ -82,6 +82,7 @@ try
     Check(Hardware.CppRuntimeFault(windows) is { } partial && partial.Message.Contains("vcruntime140_1.dll") && !partial.Message.Contains("msvcp140.dll"), "an incomplete Visual C++ runtime");
     File.WriteAllText(Path.Combine(windows, cpp[2]), "");
     Check(Hardware.CppRuntimeFault(windows) == null, "a complete Visual C++ runtime");
+    Check(Hardware.StartFault("cpu", unchecked((int)0xC0000106)) is IOException and not BackendUnavailable, "a path that is too long is named and no other backend is tried");
     Check(Hardware.StartFault("cpu", 1) is BackendUnavailable && Hardware.StartFault("cpu", 0) == null, "other faults try the next backend");
     Check(DisplayDrivers.Matches("Display", @"PCI\VEN_10DE&DEV_0001&SUBSYS_12345678", nvidia), "exact PCI match");
     Check(!DisplayDrivers.Matches("Display", @"PCI\VEN_10DE&DEV_00010", nvidia), "accepted longer PCI id");

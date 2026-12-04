@@ -94,6 +94,7 @@ public static class Hardware
     {
         0 => null,
         0xC0000135 or 0xC0000139 => new IOException("The model runtime does not start with the Microsoft Visual C++ runtime of this Windows. " + CppRuntimeHelp),
+        0xC0000106 => new IOException("The path of the installation is too long for the model runtime. Choose a shorter one with -HostDirectory."),
         _ => new BackendUnavailable("Runtime check failed for " + backend + " (exit code " + code + ").")
     };
 

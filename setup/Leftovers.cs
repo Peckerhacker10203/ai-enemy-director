@@ -11,7 +11,7 @@ namespace EnemyDirector.Setup;
 internal sealed class Leftovers(string root, InstallationState state, Func<string,string> marker)
 {
     private static readonly Regex Bundle = new(@"^(.+-)[0-9a-f]{32}$");
-    private static readonly Regex Stage = new(@"^\.stage-[0-9a-f]{32}$");
+    private static readonly Regex Stage = new(@"^\.stage-+[0-9a-f]{32}$");
     private static readonly Regex Digest = new(@"^[0-9a-f]{64}$");
     // A link leads to files somewhere else.
     private static readonly EnumerationOptions NoLinks = new() { RecurseSubdirectories=true, AttributesToSkip=FileAttributes.ReparsePoint };
