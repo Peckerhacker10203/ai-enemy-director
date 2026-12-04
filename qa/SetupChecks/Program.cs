@@ -54,11 +54,9 @@ try
     }
     var nvidia = new Adapter("RTX", 0x10de, 1, 16000);
     var amd = new Adapter("Radeon", 0x1002, 1, 8000);
-    var compact = Catalog.Files("cpu", "compact");
-    Check(compact.Where(a => a.Name.EndsWith(".gguf")).Select(a => (a.Name,a.Size))
-            .SequenceEqual([("Laya-Q8_0.gguf",449397728L)]),
-        "compact installation must fetch only the pinned Laya weights");
-    Check(Catalog.Files("cpu").Count(a => a.Name.EndsWith(".gguf")) == 2, "default installation keeps both models");
+    foreach (string engine in Catalog.Engines.Where(e => e != "auto"))
+        Check(Catalog.Files(engine).Where(a => a.Name.EndsWith(".gguf")).Select(a => (a.Name,a.Size)).SequenceEqual([("d1-2B-Q4_K_M.gguf",1099629888L)]),
+            engine + " runs d1 and no other model");
     Check(Catalog.Select("auto", [nvidia], new Version(13,5)) == "cuda-13.5", "CUDA preference");
     Check(Catalog.Select("auto", [nvidia], new Version(13,4)) == "cuda-13.5", "a driver of an earlier CUDA 13 release runs the 13.5 build");
     Check(Catalog.Select("auto", [nvidia], new Version(13,1)) == "cuda-13.5", "the first driver branch without Pascal cards runs the 13.5 build");
@@ -66,6 +64,13 @@ try
     Check(Catalog.Select("auto", [nvidia], new Version(12,6)) == "cuda-12.4", "older driver");
     Check(Catalog.Select("auto", [nvidia], new Version(12,3)) == "vulkan", "driver below both CUDA builds");
     Check(Catalog.Select("auto", [amd], null) == "vulkan", "AMD Vulkan fallback");
+    Check(Catalog.Advice("vulkan", [amd]) == null && Catalog.Advice("vulkan", [amd with { DedicatedMiB = 4000 }]) == null, "a card with 4,000 MiB runs d1");
+    Check(Catalog.Advice("vulkan", [amd with { DedicatedMiB = 3999 }, amd with { DedicatedMiB = 512 }]) is { } small &&
+        small.Contains("3,999 MiB") && small.Contains("CPU") && small.Contains("mod also works alone"), "a smaller card gets the choice between the CPU and the mod alone");
+    Check(Catalog.Advice("cpu", [nvidia]) is { } slow && slow.Contains("CPU") && slow.Contains("mod also works alone"), "d1 on the CPU is announced as slow");
+    Check(Hardware.StartFault("cpu", unchecked((int)0xC0000135)) is IOException and not BackendUnavailable &&
+        Hardware.StartFault("cpu", unchecked((int)0xC0000139))!.Message.Contains("Visual C++"), "a missing Visual C++ runtime is named and no other backend is tried");
+    Check(Hardware.StartFault("cpu", 1) is BackendUnavailable && Hardware.StartFault("cpu", 0) == null, "other faults try the next backend");
     Check(DisplayDrivers.Matches("Display", @"PCI\VEN_10DE&DEV_0001&SUBSYS_12345678", nvidia), "exact PCI match");
     Check(!DisplayDrivers.Matches("Display", @"PCI\VEN_10DE&DEV_00010", nvidia), "accepted longer PCI id");
     Check(!DisplayDrivers.Matches("Media", @"PCI\VEN_10DE&DEV_0001", nvidia), "accepted other device class");
@@ -96,18 +101,19 @@ try
         reportRoot.GetProperty("roles").GetProperty("plan").GetProperty("state").GetString()=="response-refused","support classifies sanitized model errors");
     Check(!report.Contains("private") && !report.Contains("bearer-key") && !report.Contains("access-token"),"sensitive diagnostic details");
     File.WriteAllText(Path.Combine(install.Root,"active.json"),System.Text.Json.JsonSerializer.Serialize(
-        new InstallationState(new Slot("bundles/fixture","cpu","cpu","compact"),null)));
-    File.AppendAllText(Path.Combine(install.Data,"host.log"),"2026-01-01T00:00:04Z tactic ready model=Laya-Q8_0.gguf\n");
+        new InstallationState(new Slot("bundles/fixture","cpu","cpu"),null)));
+    File.AppendAllText(Path.Combine(install.Data,"host.log"),"2026-01-01T00:00:04Z d1 error HostFault: Worker exited (1).; retry in 3s\n2026-01-01T00:00:05Z d1 ready model=d1-2B-Q4_K_M.gguf\n");
     var sharedRoles=System.Text.Json.JsonDocument.Parse(HostSupport.Export(install)).RootElement.GetProperty("roles");
     Check(sharedRoles.GetProperty("tactic").GetProperty("state").GetString()=="ready" &&
-        sharedRoles.GetProperty("operation").GetProperty("state").GetString()=="ready","both Compact roles report Laya's state");
+        sharedRoles.GetProperty("operation").GetProperty("state").GetString()=="ready" &&
+        sharedRoles.GetProperty("operation").GetProperty("errors").GetInt32()==1,"both roles report the state of d1");
     File.AppendAllLines(Path.Combine(install.Data,"host.log"), [
         "2026-01-01T00:01:00Z decision metric session=1 mode=dual backend=cuda role=tactic result=sent ms=2000",
-        "2026-01-01T00:01:01Z decision metric session=2 mode=compact backend=vulkan role=tactic result=sent ms=18",
-        "2026-01-01T00:01:02Z decision metric session=2 mode=compact backend=vulkan role=tactic result=expired ms=325",
-        "2026-01-01T00:01:03Z decision metric session=2 mode=compact backend=vulkan role=tactic result=capacity ms=0"]);
+        "2026-01-01T00:01:01Z decision metric session=2 backend=vulkan role=tactic result=sent ms=18",
+        "2026-01-01T00:01:02Z decision metric session=2 backend=vulkan role=tactic result=expired ms=325",
+        "2026-01-01T00:01:03Z decision metric session=2 backend=vulkan role=tactic result=capacity ms=0"]);
     var scopes=System.Text.Json.JsonDocument.Parse(HostSupport.Export(install)).RootElement.GetProperty("decision_sessions");
-    Check(scopes.GetArrayLength()==2,"independent host sessions");
+    Check(scopes.GetArrayLength()==2,"independent host sessions, also of a host before this release");
     var tactic=scopes[1].GetProperty("roles").GetProperty("tactic");
     Check(tactic.GetProperty("p95_sent_ms").GetInt32()==18 && tactic.GetProperty("observations").GetInt32()==3 &&
         tactic.GetProperty("outcomes").GetProperty("expired").GetInt32()==1,"late/capacity denominator and scoped timing");

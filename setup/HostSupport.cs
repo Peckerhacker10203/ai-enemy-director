@@ -8,7 +8,7 @@ public static class HostSupport
     private static readonly object Gate = new();
     private static readonly Regex SetupEntry = new(@"^\d{4}-\d\d-\d\dT[0-9:.]+\+00:00 (install|rollback|probe|start-host|stop-host|play|driver|credential-migration) (started|completed|failed|canceled)( [A-Za-z]{1,64})?$");
     private static readonly Regex Choice = new(@"^choice role=(operation|tactic|plan) latency_ms=(\d{1,8})$");
-    private static readonly Regex Metric = new(@"^decision metric session=([a-f0-9]{1,12}) mode=(dual|compact) backend=(cpu|cuda|vulkan|rocm|unknown) role=(operation|tactic|plan) result=(sent|capacity|not-ready|closed|superseded|expired|invalid|unavailable) ms=([0-9]{1,8})\z");
+    private static readonly Regex Metric = new(@"^decision metric session=([a-f0-9]{1,12}) (?:mode=(?:dual|compact) )?backend=(cpu|cuda|vulkan|rocm|unknown) role=(operation|tactic|plan) result=(sent|capacity|not-ready|closed|superseded|expired|invalid|unavailable) ms=([0-9]{1,8})\z");
     private sealed class RoleSample
     {
         public readonly Dictionary<string,int> Outcomes = [];
@@ -26,7 +26,8 @@ public static class HostSupport
                 p50_sent_ms=Percentile(.50), p95_sent_ms=Percentile(.95), p99_sent_ms=Percentile(.99) };
         }
     }
-    private static readonly Regex Worker = new(@"^(operation|tactic) (?:health=)?(ready|stopped|error)\b");
+    // d1 serves both kinds of question. The hosts before it named each model after its kind.
+    private static readonly Regex Worker = new(@"^(operation|tactic|d1) (?:health=)?(ready|stopped|error)\b");
     private static readonly Regex Failure = new(@"^decision unavailable role=(operation|tactic|plan)\b");
     private static readonly Regex BrainCall = new(@"^brain call=(plan|probe|review) result=(ready|http-[1-5][0-9]{2}|response-malformed|response-too-large|choice-not-offered|response-truncated|response-refused|network-error|credentials-unavailable|timeout|invalid-request|busy|canceled|stale-front)\z");
 
@@ -53,8 +54,8 @@ public static class HostSupport
         var errors = delays.Keys.ToDictionary(k=>k,_=>0);
         var states = delays.Keys.ToDictionary(k=>k,_=>"unknown");
         var brainCalls = new Dictionary<string,Dictionary<string,int>>();
-        var sessions = new Dictionary<(string Id,string Mode,string Backend),Dictionary<string,RoleSample>>();
-        var order = new Queue<(string Id,string Mode,string Backend)>();
+        var sessions = new Dictionary<(string Id,string Backend),Dictionary<string,RoleSample>>();
+        var order = new Queue<(string Id,string Backend)>();
         foreach (string line in Lines(install.Data,"host.log"))
         {
             int split=line.IndexOf(' ');
@@ -63,16 +64,16 @@ public static class HostSupport
             var m=Metric.Match(message);
             if (m.Success)
             {
-                var key=(m.Groups[1].Value,m.Groups[2].Value,m.Groups[3].Value);
+                var key=(m.Groups[1].Value,m.Groups[2].Value);
                 if (!sessions.TryGetValue(key,out var roles))
                 {
                     if (order.Count == 16) sessions.Remove(order.Dequeue());
                     order.Enqueue(key);
                     sessions.Add(key,roles=[]);
                 }
-                string role=m.Groups[4].Value;
+                string role=m.Groups[3].Value;
                 if (!roles.TryGetValue(role,out var sample)) roles.Add(role,sample=new RoleSample());
-                sample.Add(m.Groups[5].Value,int.Parse(m.Groups[6].Value));
+                sample.Add(m.Groups[4].Value,int.Parse(m.Groups[5].Value));
                 continue;
             }
             m=Choice.Match(message);
@@ -84,9 +85,11 @@ public static class HostSupport
             m=Worker.Match(message);
             if (m.Success)
             {
-                string role=m.Groups[1].Value;
-                states[role]=m.Groups[2].Value;
-                if(states[role]=="error") errors[role]++;
+                foreach (string role in m.Groups[1].Value=="d1" ? ["operation","tactic"] : new[]{m.Groups[1].Value})
+                {
+                    states[role]=m.Groups[2].Value;
+                    if(states[role]=="error") errors[role]++;
+                }
                 continue;
             }
             m=Failure.Match(message);
@@ -110,20 +113,18 @@ public static class HostSupport
             int? Percentile(double p) => k.Value.Count==0 ? null : k.Value[(int)Math.Ceiling(p*k.Value.Count)-1];
             return new { count=k.Value.Count,p50_ms=Percentile(.50),p95_ms=Percentile(.95) };
         });
-        string backend="unknown", modelMode="unknown";
+        string backend="unknown";
         try
         {
             var current=install.Read()?.Current;
             if (current!=null && Catalog.Engines.Contains(current.Backend)) backend=current.Backend;
-            if (current?.ModelMode is "dual" or "compact") modelMode=current.ModelMode;
-            if (modelMode=="compact") states["operation"]=states["tactic"];
         }
         catch(Exception e) when(e is IOException or UnauthorizedAccessException or JsonException) { }
         return JsonSerializer.Serialize(new
         {
-            schema=2, time_utc=DateTimeOffset.UtcNow, runtime=Catalog.Build, backend, model_mode=modelMode,
+            schema=3, time_utc=DateTimeOffset.UtcNow, runtime=Catalog.Build, backend,
             roles=states.ToDictionary(k=>k.Key,k=>new { state=k.Value,errors=errors[k.Key] }),
-            decisions, decision_sessions=order.Select(k=>new { model_mode=k.Mode, backend=k.Backend,
+            decisions, decision_sessions=order.Select(k=>new { backend=k.Backend,
                 roles=sessions[k].ToDictionary(r=>r.Key,r=>r.Value.Summary()) }), brain_calls=brainCalls, setup=Lines(install.Data,"setup.log").Where(line=>SetupEntry.IsMatch(line)).TakeLast(24)
         },new JsonSerializerOptions { WriteIndented=true });
     }

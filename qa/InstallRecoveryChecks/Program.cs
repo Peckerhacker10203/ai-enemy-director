@@ -20,7 +20,8 @@ static class Program
             using var running=new EnemyDirector.Shared.HostControl(data,typeof(Program).Assembly.Location,stop);
             Directory.CreateDirectory(data);
             string ready=Path.Combine(data,"fixture.pid");
-            File.WriteAllLines(ready+".tmp",[Environment.ProcessId.ToString(),typeof(Program).Assembly.Location, args.Contains("--legacy-rcon-port") ? "rcon" : "udp"]);
+            File.WriteAllLines(ready+".tmp",[Environment.ProcessId.ToString(),typeof(Program).Assembly.Location, args.Contains("--legacy-rcon-port") ? "rcon" : "udp",
+                args.Contains("--model-mode") ? args[Array.IndexOf(args,"--model-mode")+1] : "none"]);
             File.Move(ready+".tmp",ready,true);
             try { await Task.Delay(Timeout.Infinite,stop.Token); } catch(OperationCanceledException) { }
             return;
@@ -59,11 +60,12 @@ static class Program
             PreferredSeries(scratch);
             await Install(scratch);
             await RetiredBackend(scratch);
+            await UpdateChecks.RunAsync(scratch);
             await ShortcutLaunch(scratch,false);
             await ShortcutLaunch(scratch,true);
             await StalledDownload(scratch);
             CredentialGate(scratch);
-            Console.WriteLine("PASS managed payload pins and repair, legacy slot migration and rollback, engine update with retired backend, verified launch paths, portable setup copies, receipt recovery, device rebinding, stalled HTTP and resumed downloads, credential migration gate.");
+            Console.WriteLine("PASS managed payload pins and repair, legacy slot migration and rollback, engine update with retired backend, updates from two models and from Laya alone, cleaning of old bundles and downloads, broken download, full disk, verified launch paths, portable setup copies, receipt recovery, device rebinding, stalled HTTP and resumed downloads, credential migration gate.");
         }
         finally { Directory.Delete(scratch,true); }
     }
@@ -108,7 +110,14 @@ static class Program
             files.Add(new(name,await ArtifactCache.HashAsync(path,default),new FileInfo(path).Length));
         }
         File.WriteAllText(Path.Combine(slot,"receipt.json"),JsonSerializer.Serialize(new Receipt("fixture",files.ToArray())));
-        File.WriteAllText(Path.Combine(kit.Root,"active.json"),JsonSerializer.Serialize(new InstallationState(new(relative,"cpu","cpu"),null)));
+        // A slot of a release with two models can need its model mode, and its host still knows the option.
+        string? mode=nativeUdp ? null : "compact";
+        File.WriteAllText(Path.Combine(kit.Root,"active.json"),JsonSerializer.Serialize(new InstallationState(new(relative,"cpu","cpu",mode),null)));
+        string id="fixture-cpu-"+new string('e',32);
+        var older=Directory.CreateDirectory(Path.Combine(kit.Root,"bundles",id)).FullName;
+        File.WriteAllText(Path.Combine(older,"llama.dll"),"old");
+        File.WriteAllText(Path.Combine(older,"receipt.json"),JsonSerializer.Serialize(new Receipt("fixture-cpu-x-y",[new("llama.dll",new string('0',64),3)])));
+        if (nativeUdp) UpdateChecks.Works(kit,relative);
         var pid=Path.Combine(kit.Data,"fixture.pid");
         if (nativeUdp) kit.RememberLaunch(false,61344,"2.1",Path.Combine(temp,"fresh 2.1 mods"));
         int prepared=0;
@@ -123,6 +132,8 @@ static class Program
                 "fixture registered its matching running entry: "+readiness[1]);
             Check(nativeUdp ? first.Config==null && readiness[2]=="udp" : File.Exists(first.Config) && readiness[2]=="rcon",
                 "fresh shortcut launches the transport selected at installation");
+            Check(readiness[3]==(mode ?? "none"),"only a slot with a recorded Laya mode passes it to its host");
+            Check(Directory.Exists(older)!=nativeUdp,"a launch removes older bundles once the active one has worked");
             string mods=Path.Combine(temp,"custom mod profile");
             kit.StartHost(modDirectory:mods,beforeLaunch:()=>prepared++);
             var next=new Installation(kit.Root).StartHost(beforeLaunch:()=>prepared++);
@@ -188,35 +199,6 @@ static class Program
             return await kit.InstallAsync("vulkan",[],host,source,true,null,default);
         }
         var initial=await Build("A");
-        var compactKit=new Installation(Path.Combine(temp,"compact kit"));
-        // A previous installation used the same 'compact' preference with Liquid-only weights.
-        Catalog.LegacyCompact=true;
-        var previousCompact=await compactKit.InstallAsync("vulkan",[],host,source,true,null,default,"compact");
-        Catalog.LegacyCompact=false;
-        string oldWeight=Path.Combine(compactKit.Root,previousCompact.Directory,"weights","d1-2B-Q4_K_M.gguf");
-        Check(File.Exists(oldWeight),"legacy Compact fixture has Liquid");
-        try { compactKit.StartHost(); throw new Exception("an outdated Compact shortcut started its old worker"); }
-        catch(IOException e) when(e.Message.Contains("update the Compact model to Laya")) {}
-        using var stop=new CancellationTokenSource();
-        var running=new EnemyDirector.Shared.HostControl(compactKit.Data,host,stop);
-        var untilStopped=Task.Run(async () => {
-            try { await Task.Delay(Timeout.Infinite,stop.Token); } catch (OperationCanceledException) { }
-            running.Dispose();
-        });
-        var compact=await compactKit.InstallAsync("vulkan",[],host,source,true,null,default,"compact");
-        bool stopped=stop.IsCancellationRequested;
-        await stop.CancelAsync();
-        await untilStopped;
-        Check(stopped,"completed Compact migration must stop the old worker");
-        Check(compact.Directory!=previousCompact.Directory && File.Exists(oldWeight),"Compact migration must preserve the old slot");
-        string[] compactWeights=Directory.GetFiles(Path.Combine(compactKit.Root,compact.Directory,"weights"));
-        Check(compactWeights.Length==1 && Path.GetFileName(compactWeights[0])=="Laya-Q8_0.gguf" &&
-            compact.ModelMode=="compact","compact installation must contain only the pinned Laya model");
-        Check(await compactKit.InstallAsync("vulkan",[],host,source,true,null,default)==compact,
-            "repair preserves compact mode and reuses the verified slot");
-        var dual=await compactKit.InstallAsync("vulkan",[],host,source,true,null,default,"dual");
-        Check(dual.ModelMode=="dual" && dual.Directory!=compact.Directory && await compactKit.RollbackAsync(default)==compact,
-            "two-model upgrade can roll back to the verified single-model slot");
         var initialDir=Path.Combine(kit.Root,initial.Directory);
         Check(File.Exists(Path.Combine(initialDir,"EnemyDirector.Host.dll")) &&
             File.ReadAllText(Path.Combine(initialDir,"EnemyDirector.Host.deps.json"))=="deps fixture" &&
@@ -233,14 +215,7 @@ static class Program
         Hardware.Device="Vulkan1";
         var again=await Build("A");
         Check(again.Directory==a.Directory && again.Device=="Vulkan1" && kit.Read()!.Current.Device=="Vulkan1","verified device persisted for unchanged installation");
-        void Mark(Slot slot)
-        {
-            string path=Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(kit.Root,slot.Directory))).ToUpperInvariant();
-            string key=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)));
-            string folder=Directory.CreateDirectory(Path.Combine(kit.Data,"validated-slots")).FullName;
-            File.WriteAllText(Path.Combine(folder,key+".ok"),"v1");
-        }
-        Mark(a);
+        UpdateChecks.Works(kit,a.Directory);
         var b=await Build("B");
         var c=await Build("C");
         Check(b!=c && kit.Read()!.Previous?.Directory==a.Directory,"two unconfirmed updates retain validated slot");

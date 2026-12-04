@@ -8,13 +8,10 @@ public static class Catalog
 {
     public const string Build = "fixture";
     public static Asset[] Assets = [];
-    public static bool LegacyCompact;
     // Like the real catalog, the fixture knows only the runtimes of the present release.
     public static string? OnlyBackend;
-    public static Asset[] Models(string mode) =>
-        Assets.Where(a=>a.Name.EndsWith(".gguf") && (mode!="compact" || !a.Name.StartsWith(LegacyCompact ? "Laya-" : "d1-"))).ToArray();
-    public static Asset[] Files(string backend,string mode="dual") =>
-        OnlyBackend!=null && backend!=OnlyBackend ? throw new KeyNotFoundException(backend) : [..Models(mode),..Assets.Where(a=>!a.Name.EndsWith(".gguf"))];
+    public static Asset[] Files(string backend) =>
+        OnlyBackend!=null && backend!=OnlyBackend ? throw new KeyNotFoundException(backend) : Assets;
     public static string Select(string requested,IReadOnlyList<Adapter> devices,Version? cuda) => requested;
 }
 public static class Hardware
@@ -31,4 +28,6 @@ public static class Hardware
 internal static class NativeFiles
 {
     internal static bool TryLink(string name,string existing) => false;
+    internal static long Free=1L<<40;
+    internal static long FreeBytes(string directory) => Free;
 }

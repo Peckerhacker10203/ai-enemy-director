@@ -8,10 +8,8 @@ public static class Catalog
     public const string Build = "b12973";
     private const string Release = "https://github.com/ggml-org/llama.cpp/releases/download/b12973/";
     private static Asset Zip(string name, long size, string hash) => new(name, Release + name, hash, size);
-    private static readonly Asset[] Weights = [
-        new("Laya-Q8_0.gguf", "https://huggingface.co/ggml-org/Laya-GGUF/resolve/f9a697b4e5a39d085bded9576a592e6850d139e7/Laya-Q8_0.gguf", "ac6a51fd7a7907bc9dd61e85f7e6b989f57a635e2232a8f0345f5c51ca6cb3ea", 449397728),
-        new("d1-2B-Q4_K_M.gguf", "https://huggingface.co/LiquidAI/d1-2B-GGUF/resolve/4a181094d1b6addfaa3a0956f78e7ab2aa406a0c/d1-2B-Q4_K_M.gguf", "adca5789ad30ae6027e8e936749bb9f19673097492ab26fa1c5b69643ca50b4b", 1099629888)
-    ];
+    private static readonly Asset Weights =
+        new("d1-2B-Q4_K_M.gguf", "https://huggingface.co/LiquidAI/d1-2B-GGUF/resolve/4a181094d1b6addfaa3a0956f78e7ab2aa406a0c/d1-2B-Q4_K_M.gguf", "adca5789ad30ae6027e8e936749bb9f19673097492ab26fa1c5b69643ca50b4b", 1099629888);
     private static readonly Dictionary<string, Asset[]> Backends = new() {
         ["cpu"] = [Zip("llama-b12973-bin-win-cpu-x64.zip",25598826,"617e10f8d9ad0029660fa2507c330e2141f98fb29c8712af6f4e4af7a2b3785f")],
         ["vulkan"] = [Zip("llama-b12973-bin-win-vulkan-x64.zip",38599366,"773341304d3cec928b746586ecc2d7d08a8a03e12dbaef13bc01b5353b1de87e")],
@@ -24,14 +22,7 @@ public static class Catalog
         ["rocm-10.0"] = [Zip("llama-b12973-bin-win-rocm-10.0-x64.zip",314779373,"4dd0d9d7f11d464c2f27d43a21428a2d4d381aa3def3dbd7c69359f9a3a0b924")]
     };
     public static string[] Engines => ["auto", .. Backends.Keys];
-    // An installed slot can carry a backend that this release no longer offers, so its check names only the models.
-    public static Asset[] Models(string modelMode) => modelMode switch
-    {
-        "dual" => Weights,
-        "compact" => [Weights[0]],
-        _ => throw new ArgumentException("Choose dual or compact model mode.")
-    };
-    public static Asset[] Files(string engine, string modelMode = "dual") => [.. Models(modelMode), .. Backends[engine]];
+    public static Asset[] Files(string engine) => [Weights, .. Backends[engine]];
     public static string Select(string requested, IReadOnlyList<Adapter> devices, Version? cuda)
     {
         if (requested != "auto")
@@ -43,5 +34,16 @@ public static class Catalog
         if (preferred.VendorId == 0x10de && cuda >= new Version(13,1)) return "cuda-13.5";
         if (preferred.VendorId == 0x10de && cuda >= new Version(12,4)) return "cuda-12.4";
         return "vulkan";
+    }
+
+    // d1 takes about 1.5 GB of graphics memory beside the game. On a smaller card setup leaves the choice to the player.
+    public const ulong EnoughMiB = 4000;
+    public static string? Advice(string engine, IReadOnlyList<Adapter> devices)
+    {
+        const string Alone = "The mod also works alone, without this host.";
+        if (engine == "cpu") return "d1-2B runs on the CPU and takes seconds for an answer. " + Alone;
+        ulong memory = devices.Select(d => d.DedicatedMiB).DefaultIfEmpty().Max();
+        return memory >= EnoughMiB ? null : string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"This graphics card has {memory:N0} MiB of its own memory. d1-2B needs about 1.5 GB beside the game, so the game can stutter below {EnoughMiB:N0} MiB. Choose the CPU backend for slower answers. {Alone}");
     }
 }

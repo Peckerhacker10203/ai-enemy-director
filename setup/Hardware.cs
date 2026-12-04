@@ -79,6 +79,15 @@ public static class Hardware
         { return null; }
     }
 
+    // Every backend needs the Visual C++ runtime, so without it no other backend starts either.
+    public static IOException? StartFault(string backend, int code) => (uint)code switch
+    {
+        0 => null,
+        0xC0000135 or 0xC0000139 => new IOException("Windows found no current Microsoft Visual C++ runtime for the model runtime. " +
+            "Install the x64 package from https://aka.ms/vs/17/release/vc_redist.x64.exe and run setup again."),
+        _ => new BackendUnavailable("Runtime check failed for " + backend + " (exit code " + code + ").")
+    };
+
     public static async Task<string> VerifyRuntimeAsync(string exe, string backend, IReadOnlyList<Adapter> adapters, CancellationToken token)
     {
         (int code, string output) probe;
@@ -87,7 +96,7 @@ public static class Hardware
                                   e is OperationCanceledException && !token.IsCancellationRequested)
         { throw new BackendUnavailable("Could not start the runtime for " + backend); }
         var (code, output) = probe;
-        if (code != 0) throw new BackendUnavailable("Runtime check failed for " + backend + " (exit code " + code + ").");
+        if (StartFault(backend,code) is { } fault) throw fault;
         if (backend == "cpu") return "cpu";
         var prefix = backend.StartsWith("cuda") ? "CUDA" : backend.StartsWith("rocm") ? "(?:ROCm|HIP)" : "Vulkan";
         var matches = Regex.Matches(output, @"(?mi)^\s*(" + prefix + @"\d+):\s*(.+)$").Cast<Match>().ToList();
@@ -107,4 +116,9 @@ internal static class NativeFiles
     [DllImport("kernel32.dll", EntryPoint="CreateHardLinkW", CharSet=CharSet.Unicode, SetLastError=true)]
     private static extern bool CreateHardLink(string name, string existing, IntPtr reserved);
     internal static bool TryLink(string name, string existing) => CreateHardLink(name, existing, IntPtr.Zero);
+
+    [DllImport("kernel32.dll", EntryPoint="GetDiskFreeSpaceExW", CharSet=CharSet.Unicode, SetLastError=true)]
+    private static extern bool GetDiskFreeSpace(string directory, out ulong available, out ulong total, out ulong free);
+    internal static long FreeBytes(string directory) => GetDiskFreeSpace(directory, out ulong available, out _, out _)
+        ? (long)Math.Min(available, long.MaxValue) : throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
 }
