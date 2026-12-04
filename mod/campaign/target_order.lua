@@ -604,11 +604,11 @@ function order.estimate(s,wave,corridor,set,tick,unfocused)
     damage_taken=taken,win=win,band=band(win),destroyed_value=value}
 end
 
--- The filed weak points leading to the target, one per section, at most 4:
+-- The weak points of the base leading to the target, one per section, at most 4:
 -- the one its card was seen through, the book's uncovered scout-filed weak
 -- points near the walk, none of them a trap, then the breaches the book holds as weak
 -- points near it, less those the wave saw closed.
-local function weak_points(base,wave,seen,tick)
+function order.weak_points(base,wave,target,seen,tick)
   local list,taken={},{}
   local function add(p)
     local key=section(p)
@@ -617,8 +617,7 @@ local function weak_points(base,wave,seen,tick)
       list[#list+1]=p
     end
   end
-  local book,target=base.book,wave.target
-  local card=target.card
+  local book,card=base.book,target.card
   local w=card and card.weak_point and trail.find_weak_point(book.weak_points or {},card.weak_point)
   if w then add(w.position) end
   for _,row in ipairs(book.weak_points or {}) do
@@ -676,7 +675,7 @@ local function plan(s,wave,tick)
   end
   local approaches=#list
   if approaches>0 then
-    for _,p in ipairs(weak_points(base,wave,seen,tick)) do list[#list+1]=through(list,approaches,base,p,target.goal,seen) end
+    for _,p in ipairs(order.weak_points(base,wave,target,seen,tick)) do list[#list+1]=through(list,approaches,base,p,target.goal,seen) end
   end
   local protection=order.protection(seen,current(base.book,tick),list,target.card)
   local rows={}

@@ -90,6 +90,7 @@ local targets=require('campaign.wave_targets')
 local session=require('inference.map_session')
 local bases=require('field.bases')
 local breach=require('field.breach')
+local traps=require('field.traps')
 local ordered=require('field.ordered')
 local decisions={}
 
@@ -236,11 +237,20 @@ local function losses(n)
   return n..' recent loss'..(n==1 and '' or 'es')
 end
 
+-- What the base knows of the way to the target: a trap, else a hole that a corridor may
+-- lead through.
+local function way(base,wave,target,seen,tick)
+  if traps.exposure(base.book,{base.anchor,target.goal})>0 then return ', a known trap on the way' end
+  return order.weak_points(base,wave,target,seen,tick)[1] and ', an open hole on the way' or ''
+end
+
 -- "Attack the sector with 3 seen gun turrets, 12 recent losses, 34 slots now",
--- for a target of the base and the turrets the wave counts as standing.
+-- for a target of the base and the turrets the wave counts as standing. With turrets of
+-- every class it stays below the 240 characters the host reads.
 local function attack(s,wave,base,noun,target,seen,tick)
   local picture=composition.approach(s,base,target,seen,tick)
-  return string.format('Attack the %s with %s, %s, %d slots now',noun,composition.seen(picture),losses(picture.deaths),wave.slots)
+  return string.format('Attack the %s with %s, %s%s, %d slots now',noun,composition.seen(picture),losses(picture.deaths),
+    way(base,wave,target,seen,tick),wave.slots)
 end
 
 -- The wave's menu and its default option's id. A menu without a choice
