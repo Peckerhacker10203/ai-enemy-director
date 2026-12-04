@@ -2,10 +2,10 @@
 -- the two Nauvis kinds stand in smoke at a fixed evolution, and every unit the
 -- engine hatches is counted by name and taken away, so the nest hatches on.
 --
---   off            fed-native-roles off (the default): vanilla units only
---   default        fed-native-roles default at 0.95: each role of the table
+--   off            fed-role-units off (the default): vanilla units only
+--   on             fed-role-units on at 0.95: each role of the table
 --                  hatches, and no artillery above tier 1
---   default-early  the same at 0.3, where tier 1 hatches: the artillery
+--   on-early       the same at 0.3, where tier 1 hatches: the artillery
 --                  spitter hatches, and only its tier 1 is in the nests
 --   nightmare      fed-native-hatching nightmare at 1.0: tier 5 hatches
 --
@@ -50,7 +50,7 @@ VARIANTS.off={evolution=0.95,hatches=late_vanilla(),listed={}}
 do
   local hatches=late_vanilla()
   add(hatches,late_roles())
-  VARIANTS.default={evolution=0.95,hatches=hatches,listed={roles.name('artillery',1)},
+  VARIANTS.on={evolution=0.95,hatches=hatches,listed={roles.name('artillery',1)},
     unlisted={roles.name('artillery',2),roles.name('artillery',3),roles.name('artillery',4),roles.name('artillery',5),
       roles.name('swarm',5),roles.name('spitter',5)}}
 end
@@ -59,7 +59,7 @@ do
   local hatches={'small-biter','medium-biter','small-spitter'}
   for _,role in ipairs{'swarm','runner','tank'} do add(hatches,tiers(role,1,2)) end
   add(hatches,{roles.name('artillery',1)})
-  VARIANTS['default-early']={evolution=0.3,hatches=hatches,listed={roles.name('artillery',1)},
+  VARIANTS['on-early']={evolution=0.3,hatches=hatches,listed={roles.name('artillery',1)},
     unlisted={roles.name('artillery',2),roles.name('artillery',3),roles.name('artillery',4),roles.name('artillery',5)}}
 end
 
