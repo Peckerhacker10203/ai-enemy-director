@@ -363,7 +363,7 @@ end
 local west,side,south=nest(0,0),nest(10,4),nest(0,600)
 local east=build('assembling-machine','assembling-machine-1',250,0,300)
 local north=build('assembling-machine','assembling-machine-1',0,-230,300)
-local far=build('assembling-machine','assembling-machine-1',200,600,300)
+local far=build('assembling-machine','assembling-machine-1',200,600,30000)
 local guns={gun(236,-14),gun(234,0),gun(236,14),gun(0,-216),gun(190,594),gun(190,606)}
 for _,e in ipairs{east,north,far,guns[1],guns[2],guns[3],guns[4],guns[5],guns[6]} do built[#built+1]=e end
 
@@ -395,6 +395,8 @@ play(2400)
 gather(3,3,12,0)
 play(4600)
 gather(2,602,12,0)
+play(6000)
+gather(2,602,6,0)
 play(9000)
 delay=400
 gather(3,3,18,8)

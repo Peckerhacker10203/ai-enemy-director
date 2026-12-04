@@ -267,7 +267,7 @@ end
 print('PASS outposts among themselves follow the sector order')
 
 -- Step 1 before step 2: an open breach entry in reach beats a flagged
--- outpost; a Director clutch, which joins no breach, gets the outpost.
+-- outpost.
 do
   local a,b,t=front()
   local out=card(3,100,-70)
@@ -277,11 +277,9 @@ do
   local probe={base=base.id,slots=12,group={position={x=0,y=0}}}
   local target=targets.choose(s,probe,20,rules())
   assert(target.kind=='breach' and target.entry==1,'a flagged outpost beat a breach in reach')
-  probe.clutch=20
-  assert(targets.choose(s,probe,20,rules()).card==out,'a Director clutch did not get the outpost')
   storage.fed_breaches=nil
 end
-print('PASS a breach in reach beats an outpost; a clutch gets the outpost')
+print('PASS a breach in reach beats an outpost')
 
 -- An adopted wave takes the outpost as its target and walks to its staging
 -- point in the adoption tick; with no seen turret that is the card itself.

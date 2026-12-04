@@ -53,6 +53,12 @@ local function adopt()
   save.handlers.on_unit_group_finished_gathering{group=group,tick=game.tick}
   return assert(storage.fed_waves.records[group.unique_id],'the native group was not adopted')
 end
+-- The next adopted wave takes them all along.
+local function go_with(list)
+  local wave=adopt()
+  equal(together(list),wave,'the wave of the fighters')
+  return wave
+end
 -- The wave carries a stocked fighter.
 local function brought(wave)
   for _,u in ipairs(wave.group.members) do
@@ -80,8 +86,8 @@ local function breeds_after(wave)
 end
 
 -- The east nest falls a second after the load. A wave that is adopted while the
--- raider walks home leaves the clutch together; the walks of a scout and of
--- another base's fighters do not hold it up.
+-- raider walks home leaves the clutch together, and calls it once it is complete;
+-- the walks of a scout and of another base's fighters do not hold it up.
 start()
 local runners=crowd()
 local all={save.tanks[1],save.tanks[2],save.raider,save.held,table.unpack(runners)}
@@ -106,7 +112,7 @@ all={save.tanks[1],save.tanks[2],save.raider,save.held,table.unpack(runners)}
 f.bury(save.east)
 save.load()
 play(15)
-breeds_after(together(all))
+breeds_after(go_with(all))
 print('PASS the fighters of a nest that fell with the save join the first clutch')
 
 -- The same when nobody else of the base waits: they alone are its clutch, and
@@ -148,7 +154,7 @@ for _,id in ipairs(ordered(save.stock)) do
   if id>save.native.unit_number and u.name:find('^medium') then hatchlings[#hatchlings+1]=u end
 end
 equal(#hatchlings,2,'the hatched eggs')
-together(hatchlings)
+go_with(hatchlings)
 print('PASS the eggs of a base without fighters are its first clutch')
 
 -- A tier that is not unlocked yet waits (T16-R1) while the others go, also
@@ -159,7 +165,7 @@ local siege={stocked('fed-tank-biter-4',13,4,save.east),stocked('fed-tank-biter-
 local other=save.keep(save.standing(save.unit('fed-tank-biter-4',-300,3)),save.far,2)
 save.load()
 play(15)
-local old=together{save.tanks[1],save.tanks[2],save.raider,save.held}
+local old=go_with{save.tanks[1],save.tanks[2],save.raider,save.held}
 equal(wave_of(siege[1]),nil,'the wave of a fighter whose tier is locked')
 assert(not brought(adopt()),'a wave took a fighter whose tier is locked')
 save.fielded['tank-4']=true
@@ -203,7 +209,7 @@ save.fielded['tank-4']=true
 adopt()
 equal(wave_of(walker),nil,'the wave of a fighter that is not home')
 equal(save.stock[walker.unit_number].homing,homing,'the walk home of a fighter after a wave was adopted')
-assert(save.stock[walker.unit_number].inherited,'a fighter that no wave took lost its mark')
+assert(save.stock[walker.unit_number].clutch,'a fighter that no wave took left its clutch')
 print('PASS a fighter whose walk home just ended joins no wave from there')
 
 -- A runner that escorts a trip whose party the engine took apart stays with
@@ -245,7 +251,7 @@ for _,party in ipairs{'wave','trip','defense'} do
     kill(save.broken_trip.scout)
   else
     play(15)
-    local wave=together{save.tanks[1],fighter}
+    local wave=go_with{save.tanks[1],fighter}
     fighter.position=save.at(90,40)
     waves.dissolve(wave,'disabled')
     if party=='defense' then
@@ -278,7 +284,7 @@ for _,party in ipairs{'wave','trip','defense'} do
   if party=='trip' then
     -- The base's first clutch still hatches.
     play(15)
-    together{save.tanks[1],fighter}
+    go_with{save.tanks[1],fighter}
   else
     local next_wave=adopt()
     equal(wave_of(fighter),next_wave,'the wave of a fighter that came home from its '..party)
@@ -307,7 +313,7 @@ local function wander(u)
   u.commandable.parent_group=nil
   u.commandable.command={type=defines.command.wander,radius=10}
 end
-local wave=together{pledged,waiting,homeless}
+local wave=go_with{pledged,waiting,homeless}
 for _,u in ipairs{pledged,homeless,lone,save.resting} do wander(u) end
 wander(waiting)
 save.standing(waiting)

@@ -5,9 +5,10 @@ local funnel={}
 -- returned, lost, timed out or failed; a defense ended. A chosen
 -- reconnaissance option that never launches is unlaunched. Every attack is a
 -- commanded wave: waves adopted, dispatched, merged and released, and the
--- Director clutches bought and formed into waves. Every trail ends once, for
--- one reason (trail.finish); lure_continue counts trails that a possible decoy
--- would have ended.
+-- Director clutches bought, and those that left their nests as a group of their
+-- own (called to a wave, or alone). Every trail ends once, for one reason
+-- (trail.finish); lure_continue counts trails that a possible decoy would have
+-- ended.
 local KEYS={"recon_launched","recon_returned","recon_lost","recon_timeout","recon_failed","recon_unlaunched","cards_delivered",
   "waves_adopted","waves_dispatched","waves_merged","waves_released","clutches_bought","clutch_waves",
   "raids_launched","raids_ended","paid_objective_hits",

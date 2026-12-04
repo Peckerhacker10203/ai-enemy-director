@@ -413,33 +413,27 @@ do
 end
 print('PASS commanded waves are answered in their completion event and dissolved by reference or peaceful mode')
 
--- The budget's pause reaches the wave layer through the real 15-tick wiring:
--- a lone Director clutch past its hold deadline holds while the budget holds
--- to defense (the grace period) and goes at the first phase 2 after it.
+-- The budget's pause reaches the Director clutches through the real 15-tick
+-- wiring: in every phase 0 the cycle knows whether the budget holds to defense
+-- (the grace period).
 do
-  local waves=require('campaign.waves')
-  defines.command.stop=9
   setup()
-  local g={unique_id=903,valid=true,members={units[1]},position={x=2,y=0},surface=surface,force=enemy,
-    state=1}
-  g.set_command=function(c) g.command=c end
-  g.destroy=function() g.valid,g.command=false,nil end
-  local w=waves.register(g,nil,0)
-  w.phase,w.hold_deadline,w.clutch='holding',0,0
-  w.steps={{type='stop',ticks=600,distraction='none'},{type='go_to',destination={x=-90,y=0},radius=8,distraction='none'}}
-  waves.advance(w,0)
-  assert(storage.fed_director.grace_until>90)
-  step(90)
-  assert(w.phase=='holding' and g.command.type==defines.command.stop,'a lone clutch went alone in the grace period')
+  local cycle=require('campaign.wave_cycle')
+  local update,paused=cycle.update,{}
+  cycle.update=function(s,tick,rules)
+    paused[#paused+1]=tick..' '..tostring(rules.defense_only)
+    return update(s,tick,rules)
+  end
+  assert(storage.fed_director.grace_until>120)
+  step(75)
+  step(120)
   storage.fed_director.grace_until=game.tick
-  step(149)
-  assert(w.phase=='holding','the clutch went outside phase 2')
-  step(150)
-  assert(w.phase=='dispatched' and g.command.destination.x==-90 and iface.status().waves.cycle.alone==1,
-    'the lone clutch did not go after the pause')
-  waves.dissolve_all('disabled')
+  step(180)
+  cycle.update=update
+  local got=table.concat(paused,', ')
+  assert(got=='60 true, 120 true, 180 false','the cycle ran at '..got)
 end
-print('PASS the budget pause holds a lone clutch through the real wiring')
+print('PASS the budget pause reaches the clutches through the real wiring')
 
 -- The pause after a heavy attack (5.2.11) through the real damage event: the
 -- buildings hit by the units of a wave that the Director bought, its support

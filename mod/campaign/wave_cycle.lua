@@ -16,8 +16,8 @@
 --   still meets it.
 -- * The 0.20 pause: while the budget holds to defense (rules.defense_only:
 --   the grace period and the rest after a heavy attack) no clutch is bought
---   and no ready clutch goes alone (waves.lua); it waits and may go once the
---   pause ends. The hits of the units the Director bought start that rest
+--   and no ready clutch goes alone; it waits and may go once the pause ends. The
+--   hits of the units the Director bought start that rest
 --   (cycle.strikes), whatever wave they go with. Native units start none, else a
 --   map with many of them would never leave it.
 -- * The clutch: the chosen composition's units (composition.clutch: the
@@ -48,19 +48,20 @@
 --   when it comes home after destroying one. A destroyed target is a turret
 --   its survivors saw gone (wave_notes). A wave without a chosen
 --   composition (the nests' mix by default) records nothing.
--- * Hatched, the clutch's units form a group registered as a wave whose
---   clutch field holds the tick it was bought and whose buyer field names the
---   wave that bought it. It walks to the staging point of a staged wave of
---   its base adopted in or after that tick (not the buyer, nor the half the
---   buyer split off), or to its own, and holds there with renewed finite
---   stops until the base's next adopted wave joins it (waves.lua). A hatched
---   clutch whose base knows no witnessed target waits at its nests and joins
---   the next adopted wave of its base, whatever that wave's order. Its hold
---   counts from its formation: with no vanilla group of the base it goes
---   alone, through the same dispatch as any wave, after one hold window with
---   the base's target size, and after three below it (ruling N-6: native
---   waves of a base come further apart than one window, and a small clutch
---   alone wastes what it cost).
+-- * Hatched, the clutch waits at its nests (ruling N-10: at a staging point,
+--   clutches that waited for a wave were shot down), and its base's next
+--   adopted wave takes it along, whatever that wave's order. A clutch that
+--   hatched after that wave set out is called to the wave's staging point, when
+--   it gets there before the wave leaves: its units form a group registered as a
+--   wave whose clutch field holds the clutch. It serves a wave adopted in or
+--   after the tick it was bought, not its buyer, nor the half the buyer split
+--   off. Without its wave it returns to its nests (waves.lua) and waits on.
+-- * With no vanilla group of the base it goes alone, as a wave like any other,
+--   once its base knows a witnessed target: after one hold window with the
+--   base's target size, after three below it (ruling N-6: native waves of a
+--   base come further apart than one window, and a small clutch alone wastes what
+--   it cost). The wait counts from the tick it was ready, and its living units
+--   count. It waited at its nests, so it holds at its staging point for no size.
 -- * Kept from the 0.20 assaults: the sector retarget (R90) and the pause.
 --   Their start rule, card filter, card-window arithmetic, march estimate,
 --   gathering timers and cooldown are gone.
@@ -81,12 +82,15 @@ local cycle={}
 
 -- The nests' mix: the base's own spawn by evolution.
 local NESTS='nests'
-local STAGED={staging=true,holding=true}
+-- The hold windows a ready clutch waits at its nests for a wave of its base:
+-- with the target size, and below it (ruling N-6).
+local FULL_WINDOWS,SMALL_WINDOWS=1,3
 
 local services
 -- The wave services: register(group, base, tick), start(wave, tick, rules),
--- take(wave, units), target_slots(rules, evolution), hold_deadline(rules,
--- tick), slots_of(name).
+-- host(base, clutch, units, tick), call(clutch wave, wave, tick), take(wave,
+-- units), target_slots(rules, evolution), hold_deadline(rules, tick, windows),
+-- slots_of(name).
 function cycle.bind(given) services=given end
 
 local function wave_services()
@@ -201,13 +205,14 @@ local function ready(row,base_id,tick)
   if not clutch or tick<clutch.due or brood.assault_eggs(base_id)>0 then return false end
   local living,away=brood.clutch(base_id)
   if living==0 then row.clutch=nil end
-  return living>0 and not away
+  if living==0 or away then return false end
+  clutch.ready=clutch.ready or tick
+  return true
 end
 
 -- A base's first adopted wave goes with its nests' mix and starts the
 -- base's first cycle: the clutch it buys serves the base's second wave. A
--- hatched clutch still waiting at its nests (its base knew no target) joins
--- the adopted wave whatever that wave's order, and the wave takes its mix.
+-- ready clutch joins the adopted wave, and the wave takes its mix.
 -- The base's inherited fighters join any adopted wave, and so do hatchlings whose
 -- clutch is none any more. Called before the wave's first order.
 function cycle.on_adopted(s,wave,tick,rules)
@@ -226,41 +231,65 @@ function cycle.on_adopted(s,wave,tick,rules)
   wave_services().take(wave,list)
 end
 
--- The base's ready clutch, registered as a wave and on its way to its
--- staging point or holding there; nil when there is none.
-function cycle.clutch_wave(s,base)
+-- The base's clutch that a wave called, on its way there or back: its wave
+-- record, nil when there is none.
+function cycle.called(base)
   local row=storage.fed_cycle and storage.fed_cycle.bases[base]
   local wave=row and row.wave and storage.fed_waves and storage.fed_waves.records[row.wave]
-  return wave and wave.clutch and STAGED[wave.phase] and bases.get(s,base) and wave or nil
+  return wave and wave.clutch and wave or nil
 end
 
 -- A wave of the base goes (a dispatch, or the first leg of a trail march):
 -- the base orders the next cycle's clutch, unless its clutch still hatches
--- or waits for its wave, or its composition waits for its answer. A clutch
--- going alone is counted.
+-- or waits for its wave, or its composition waits for its answer.
 function cycle.on_dispatch(s,wave,tick,rules)
-  local root=state()
-  if wave.clutch then
-    root.alone=root.alone+1
-    wave.clutch=nil
-  end
   if not wave.base then return end
-  local row=root.bases[wave.base]
-  if row and (row.clutch or row.order or cycle.clutch_wave(s,wave.base)) then return end
+  local row=state().bases[wave.base]
+  if row and (row.clutch or row.order or cycle.called(wave.base)) then return end
   order(s,wave,tick,rules,wave.dispatch_slots or wave.slots)
 end
 
--- The hatched clutch forms a group where its first unit stands and starts as
--- a wave of its base.
-local function form(row,base_id,list,tick,rules)
+-- The called clutch is back at its nests and waits there again.
+function cycle.on_returned(wave,list,tick)
+  brood.wait(list,tick)
+  local row=state().bases[wave.base]
+  if row then row.clutch=wave.clutch end
+end
+
+-- The ready clutch has waited long enough for a wave of its base to go alone
+-- with the given units.
+local function waited(clutch,list,tick,rules)
+  local services=wave_services()
+  local slots=0
+  for _,unit in ipairs(list) do slots=slots+services.slots_of(unit.name) end
+  local full=slots>=services.target_slots(rules,game.forces.enemy.get_evolution_factor(game.surfaces.nauvis))
+  return tick>=services.hold_deadline(rules,clutch.ready,full and FULL_WINDOWS or SMALL_WINDOWS)
+end
+
+-- The ready clutch leaves its nests when a wave of its base calls it, or alone
+-- when its wait is over: its free units form a group where the first of them
+-- stands.
+local function send(s,base_id,row,tick,rules)
   local services,clutch=wave_services(),row.clutch
+  local list=brood.free(base_id,true)
+  if #list==0 then return end
+  local host=services.host(base_id,clutch,list,tick)
+  if not host and (rules.defense_only or not waited(clutch,list,tick,rules) or not targets.candidates(s,base_id,tick)[1]) then return end
+  row.clutch=nil
+  brood.take(base_id,true)
   local first=list[1]
   local group=first.surface.create_unit_group{position=first.position,force=first.force}
   for _,unit in ipairs(list) do group.add_member(unit) end
   local wave=services.register(group,base_id,tick)
-  wave.clutch,wave.buyer,wave.mix,wave.mix_front=clutch.bought,clutch.buyer,clutch.preset,clutch.front
-  row.clutch,row.wave=nil,wave.id
+  wave.mix,wave.mix_front=clutch.preset,clutch.front
   funnel.count('clutch_waves',1)
+  if host then
+    wave.clutch,row.wave=clutch,wave.id
+    return services.call(wave,host,tick)
+  end
+  local root=state()
+  root.alone=root.alone+1
+  wave.waited=true
   services.start(wave,tick,rules)
 end
 
@@ -271,8 +300,8 @@ function cycle.strikes(unit,target)
 end
 
 -- Every 60 ticks, after the brood hatched: a base whose composition is
--- decided (answered, or past its window) buys its clutch, and a hatched
--- clutch forms its wave once its base has a witnessed target. A base that
+-- decided (answered, or past its window) buys its clutch, and a ready clutch
+-- is called by a wave or goes alone. A base that
 -- left the registry ends its cycle and its question; its stocked units stay
 -- at their nests.
 function cycle.update(s,tick,rules)
@@ -290,10 +319,7 @@ function cycle.update(s,tick,rules)
         row.order=nil
         buy(s,id,row,purchase,chosen,tick,rules)
       end
-    elseif ready(row,id,tick) and targets.candidates(s,id,tick)[1] then
-      local list=brood.take(id,true)
-      if #list>0 then form(row,id,list,tick,rules) end
-    end
+    elseif ready(row,id,tick) then send(s,id,row,tick,rules) end
   end
 end
 
@@ -390,10 +416,8 @@ function cycle.status()
   if not root then return status end
   for _,id in ipairs(ordered.keys(root.bases)) do
     local row=root.bases[id]
-    if row.clutch then status.hatching=status.hatching+1 end
-    if row.wave and storage.fed_waves and storage.fed_waves.records[row.wave] and storage.fed_waves.records[row.wave].clutch then
-      status.waiting=status.waiting+1
-    end
+    if row.clutch and not row.clutch.ready then status.hatching=status.hatching+1
+    elseif row.clutch or cycle.called(id) then status.waiting=status.waiting+1 end
   end
   status.bought,status.alone=root.bought,root.alone
   for reason,n in pairs(root.ended) do status.ended[reason]=n end

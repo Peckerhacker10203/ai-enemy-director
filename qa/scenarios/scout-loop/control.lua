@@ -1522,7 +1522,7 @@ function whole.setup(tick)
   local s=prepare(o,-352,-352,160,160)
   pollution.enemy_attack_pollution_consumption_modifier=modifier
   game.forces.enemy.set_evolution_factor(0.3,s)
-  local q={factory=o,plan=factory_plan(),built={},waves={},cells={}}
+  local q={factory=o,plan=factory_plan(),built={},waves={},hatched={},cells={}}
   rebuild(q)
   for i,p in ipairs{at(o,-224,0),at(o,0,-224)} do
     nest_with(s,p,5)
@@ -1532,8 +1532,12 @@ function whole.setup(tick)
   return q
 end
 
--- What the living waves have done so far, by wave.
+-- What the living waves have done so far, by wave, and the clutches' hatchlings
+-- at their nests.
 local function watch_waves(q)
+  for id,record in pairs(storage.fed_brood and storage.fed_brood.stock or {}) do
+    if record.clutch then q.hatched[id]=true end
+  end
   for id,wave in pairs(storage.fed_waves and storage.fed_waves.records or {}) do
     local row=q.waves[id] or {phases={},closest=math.huge}
     q.waves[id]=row
@@ -1555,7 +1559,7 @@ local function losses()
 end
 
 local function summary(q)
-  local seen={waves=0,staged=0,dispatched=0,reached=0,fought=0}
+  local seen={waves=0,staged=0,dispatched=0,reached=0,fought=0,hatched=table_size(q.hatched)}
   for _,row in pairs(q.waves) do
     seen.waves=seen.waves+1
     if row.phases.staging or row.phases.holding then seen.staged=seen.staged+1 end
@@ -1582,7 +1586,7 @@ function whole.update(q,tick)
   local seen,f=result.seen,result.funnel
   check(f.waves_adopted>0 and seen.staged>0 and f.waves_dispatched>0,'no wave was adopted, staged and dispatched',result)
   check(seen.reached>0 and seen.fought>0 and next(result.losses),'no wave reached and damaged the factory',result)
-  check(f.clutches_bought>0 and f.clutch_waves>0,'no clutch was bought and hatched',result)
+  check(f.clutches_bought>0 and seen.hatched>0,'no clutch was bought and hatched',result)
   if q.variant=='whole-run' then check(f.recon_returned>0 and f.cards_delivered>0,'no scout came home with a report',result) end
   return pass(result)
 end

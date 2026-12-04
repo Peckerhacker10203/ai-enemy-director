@@ -2,8 +2,7 @@
 -- book in the adoption tick, without a model call.
 --
 -- 1. A breach in reach (5.2.6): an open breach queue entry within the call
---    radius of the wave, which the wave joins. A Director clutch serves its
---    base's next wave and joins no breach.
+--    radius of the wave, which the wave joins.
 -- 2. A new weaker outpost (5.2.8): a current card of an outpost. The
 --    book's cards chained within 32 tiles of each other form one outpost,
 --    old cards included. It is flagged when every one of its cards lies
@@ -221,7 +220,7 @@ end
 -- The wave's target under the wave rules: a breach in reach, the first
 -- candidate of its base for the wave's slots, or the pollution trail.
 function targets.choose(s,wave,tick,rules)
-  local entry=not wave.clutch and breach.open_near(s,wave.base,wave.group.position,tick,rules)
+  local entry=breach.open_near(s,wave.base,wave.group.position,tick,rules)
   if entry then return {kind='breach',entry=entry.id,sector=contacts.sector(entry.position),goal=point(entry.position)} end
   return targets.candidates(s,wave.base,tick,wave.slots)[1] or {kind='trail'}
 end

@@ -36,18 +36,14 @@
 --   longer valid (the wave it held for arrived, the sector or outpost left
 --   the base's knowledge) gives way to the default. An answer decides only
 --   the staging decision it was asked for: once the wave goes (except to
---   walk to its turn), is called away (to a breach, or a clutch to a wave)
---   or its sector left the book, the question closes and the answer and its
+--   walk to its turn), is called away (to a breach) or its sector left the book, the question closes and the answer and its
 --   turn are spent, so a wave that regroups later holds by the default rules
 --   (a reserve to its deadline).
--- * A lone clutch (5.2.11) holds to its hold deadline whatever its size, so a
---   wave of its base can take it along, and is asked its wave question in the
---   last 300 ticks before it.
 -- * Commit (5.2.7): while every candidate of the base is a killing ground, a
 --   wave holds to its full size or its hold deadline, then goes at its
 --   target. Until then its menu would offer no go, so it is not asked and
 --   takes the default, which holds it so; an answer that came before is
---   spent. What calls a wave away (a breach, a clutch's wave) still does.
+--   spent. A breach that calls a wave away still does.
 -- * Plans (5.2.14 point 7): each time a wave stands at its staging point
 --   with its plan to choose, it is on the default plan of its menu
 --   (target_order) and has one plan question, asked once its target is fixed
@@ -199,10 +195,10 @@ end
 local function full(wave) return wave.target_slots~=nil and wave.slots>=wave.target_slots end
 
 -- The wave holds by default before its hold deadline while it is below its
--- target size or a lone clutch, or its plan waits to merge and a wave to merge
--- with is still on its way.
+-- target size, or its plan waits to merge and a wave to merge with is still on
+-- its way.
 local function by_default(wave,tick)
-  return tick<wave.hold_deadline and (wave.clutch~=nil or (wave.merging and order.coming(wave)) or not full(wave))
+  return tick<wave.hold_deadline and ((wave.merging and order.coming(wave)) or not full(wave))
 end
 
 -- The commit of its base keeps the wave at its staging point. A base is judged
@@ -313,27 +309,17 @@ function decisions.leave(wave)
   if queued then waiting[wave.id]=nil end
 end
 
--- A waiting wave can be asked: before its hold deadline, not while it rests
--- as a lone clutch in the budget's pause (resting), and not once the engine
+-- A waiting wave can be asked: before its hold deadline, and not once the engine
 -- took its group apart: its record stays until the next check, and what a
 -- menu reads is gone.
-local function askable(wave,tick,resting)
-  return wave.group.valid and tick<wave.hold_deadline and not (resting and wave.clutch)
-end
-
--- A lone clutch waits for the next wave of its base, so its wave question comes
--- only when its hold ends within the reply window (ruling N-6): every answer but
--- a hold sends it.
-local function early(wave,tick)
-  return wave.clutch~=nil and tick<wave.hold_deadline-WINDOW.operation
-end
+local function askable(wave,tick) return wave.group.valid and tick<wave.hold_deadline end
 
 -- Closes the questions of waves that left their staging point (merged,
 -- released, dead) and asks waiting waves before their hold deadline by rank
 -- while the operation role has room, once per tick unless a wave arrived
 -- since. A wave asked so is always before its deadline, so its hold option
 -- needs only the wave on its way.
-local function ask_waiting(s,tick,resting)
+local function ask_waiting(s,tick)
   local root=state()
   if root.passed==tick then return end
   root.passed=tick
@@ -346,7 +332,7 @@ local function ask_waiting(s,tick,resting)
       if not wave then root.waves[id]=nil end
     else
       if wave.phase~='holding' then end_plan(q,id) end
-      if q.queued and askable(wave,tick,resting) and not early(wave,tick) then queue[#queue+1]={wave=wave,value=value(wave,wave.target)} end
+      if q.queued and askable(wave,tick) then queue[#queue+1]={wave=wave,value=value(wave,wave.target)} end
     end
   end
   if not session.ready('operation') then return end
@@ -467,20 +453,20 @@ end
 -- The wave waits for its plan question: it holds with its plan to choose, its
 -- target fixed and no turn to another one to take, with at least the given
 -- slots.
-local function due(q,wave,tick,least,resting)
+local function due(q,wave,tick,least)
   return q.aim~=nil and not q.menu and not q.turn and wave.phase=='holding' and fixed(q) and wave.slots>=least
-    and askable(wave,tick,resting)
+    and askable(wave,tick)
 end
 
 -- Asks the waves whose plan question is due by rank while the tactic role
 -- has room, and marks them as passed at the tick.
-local function ask_plans(s,tick,least,resting)
+local function ask_plans(s,tick,least)
   local root=state()
   local records=storage.fed_waves.records
   local queue={}
   for _,id in ipairs(ordered.keys(root.waves)) do
     local q,wave=root.waves[id],records[id]
-    if wave and due(q,wave,tick,least,resting) then
+    if wave and due(q,wave,tick,least) then
       q.passed=tick
       queue[#queue+1]={wave=wave,value=value(wave,q.aim)}
     end
@@ -507,14 +493,14 @@ end
 -- True while the wave waits for the reply to its plan question, which is
 -- asked here once it can be. One pass per tick asks all waves due then; only
 -- a wave that became due since starts another.
-local function plan_open(s,wave,q,tick,least,resting)
+local function plan_open(s,wave,q,tick,least)
   if not q.menu then
     if sent_at(q,wave.target) and not sent_at(q,q.aim) then
       end_plan(q,wave.id)
       session.tally('plan','defaulted')
       return false
     end
-    if q.passed~=tick and session.ready('tactic') and due(q,wave,tick,least,resting) then ask_plans(s,tick,least,resting) end
+    if q.passed~=tick and session.ready('tactic') and due(q,wave,tick,least) then ask_plans(s,tick,least) end
     return q.menu~=nil
   end
   local choice=decisions.answer('plan',wave.id,tick)
@@ -528,10 +514,9 @@ end
 
 -- Whether the wave holds at its staging point now (true) or goes (false).
 -- The wave layer asks this at every decision on a holding wave; least is
--- the base's B slots (5.2.4), resting true while the budget's pause keeps
--- lone clutches back.
-function decisions.hold(s,wave,tick,least,resting)
-  ask_waiting(s,tick,resting)
+-- the base's B slots (5.2.4).
+function decisions.hold(s,wave,tick,least)
+  ask_waiting(s,tick)
   local q=state().waves[wave.id]
   local hold=q and decide(s,wave,q,tick)
   local default=hold==nil
@@ -543,7 +528,7 @@ function decisions.hold(s,wave,tick,least,resting)
     end
   end
   if q and q.aim and not q.turn then
-    if plan_open(s,wave,q,tick,least,resting) then return true end
+    if plan_open(s,wave,q,tick,least) then return true end
     -- The plan the wave is on now may wait to merge.
     if default then hold=by_default(wave,tick) end
     if q.aim and not hold then
@@ -571,13 +556,8 @@ end
 -- closes. Then the hold decision, with a hold while a turn waits for the
 -- wave's next decision, and staged: false when no corridor leads to the
 -- target. A wave that took its turn goes when this is the target it chose,
--- read before the plan may choose a peripheral one. A lone clutch that rests
--- in the budget's pause holds whatever it was answered, is asked nothing, and
--- no reply is read. After the pause an answer read before it decides, and so
--- does a reply that arrived within its window, unless the pause ended more
--- than 600 ticks past that window (map_session): then the default decides.
--- least and resting as for decisions.hold.
-function decisions.at_staging(s,wave,tick,least,resting)
+-- read before the plan may choose a peripheral one. least as for decisions.hold.
+function decisions.at_staging(s,wave,tick,least)
   local root=state()
   local turned=root.waves[wave.id]
   if turned and turned.turned then
@@ -594,7 +574,7 @@ function decisions.at_staging(s,wave,tick,least,resting)
     end_plan(q,wave.id)
     q.aim,root.passed=aim,nil
   end
-  local hold=(resting and wave.clutch~=nil) or decisions.hold(s,wave,tick,least,resting)
+  local hold=decisions.hold(s,wave,tick,least)
   local q=root.waves[wave.id]
   return {staged=true,hold=hold or (q~=nil and q.turn~=nil)}
 end

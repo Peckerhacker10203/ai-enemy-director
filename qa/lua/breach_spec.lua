@@ -292,7 +292,7 @@ do
   reset()
   local w=wave_at(0,0,3,base.id)
   local clutch=wave_at(-10,0,2,base.id,{phase='holding'})
-  clutch.clutch=0
+  clutch.clutch={bought=0}
   local reserve=wave_at(-12,0,2,base.id,{phase='holding'})
   reserve.reserve=true
   local back=wave_at(-14,0,2,base.id,{phase='regrouping'})
@@ -315,10 +315,11 @@ do
 end
 print('PASS clutches, reserves, waves going back or home are not called; a rebuilt breach calls nobody')
 
--- T17 M7: a Director clutch on its way to, or waiting at, the staging point
--- of a wave the breach takes goes to the breach with it, as that wave's part:
+-- T17 M7: a Director clutch called to the staging point of a wave the breach
+-- takes goes to the breach with it, as that wave's part:
 -- it does not count as a clutch going alone, and the wave's dispatch starts
--- the base's next cycle once. A clutch with another staging point, the
+-- the base's next cycle once. A clutch with another staging point or on its way
+-- back to its nests, the
 -- clutch the wave itself bought, one whose wave left the staging point
 -- before, one whose group is gone, and one beyond the 4 waves of the entry
 -- stay as they are.
@@ -337,7 +338,7 @@ do
     w.sent=o.sent
     if o.out then w.phase='dispatched' end
     local clutch,g=wave_at(-190,0,4,base.id,{phase=o.phase or 'staging',staging=o.staging or {x=-40,y=0},tick=0})
-    clutch.clutch,clutch.buyer,clutch.target=0,o.buyer and w.id or 0,w.target
+    clutch.clutch,clutch.target={bought=0,buyer=o.buyer and w.id or 0},w.target
     storage.fed_cycle={bases={[base.id]={wave=clutch.id}},bought=0,alone=0,ended={},outcomes={}}
     local entry=kill(turret(5,0),0,witness.group.members[1])
     entry.waves=o.waves or 0
@@ -352,12 +353,12 @@ do
       'the clutch was left behind')
     -- No turret is seen at the breach: the clutch pushes 32 tiles through it.
     assert(entry.waves==2 and attack(g,16,'by_enemy',37,0),'the clutch has no breach order')
-    assert(clutch.clutch==nil and clutch.buyer==nil and storage.fed_cycle.alone==0,'the clutch went as a clutch alone')
+    assert(clutch.clutch==nil and storage.fed_cycle.alone==0,'the clutch went as a clutch alone')
     assert(asked==(o.sent and 0 or 1),'the base started '..asked..' cycles')
   end
-  for _,o in ipairs{{staging={x=-100,y=0}},{buyer=true},{out=true},{gone=true},{waves=3}} do
+  for _,o in ipairs{{staging={x=-100,y=0}},{phase='home'},{buyer=true},{out=true},{gone=true},{waves=3}} do
     local clutch,_,entry=scene(o)
-    assert(clutch.phase=='staging' and not clutch.breach and clutch.clutch==0,'a clutch that does not wait for the wave went with it')
+    assert(clutch.phase==(o.phase or 'staging') and not clutch.breach and clutch.clutch,'a clutch that does not wait for the wave went with it')
     assert(entry.waves==(o.waves or 0)+1)
   end
   decisions.composition,storage.fed_director=composition,nil
@@ -646,9 +647,6 @@ do
   assert(storage.fed_funnel.waves_dispatched==dispatched+1)
   local probe={base=base.id,group={position={x=-190,y=0}}}
   assert(targets.choose(s,probe,300,rules()).kind=='breach')
-  probe.clutch=300
-  assert(targets.choose(s,probe,300,rules()).kind=='sector','a Director clutch joined a breach')
-  probe.clutch=nil
   probe.group.position={x=-140+129,y=0}
   assert(targets.choose(s,probe,300,rules()).kind=='sector','a breach beyond the call radius was in reach')
   probe.group.position={x=-190,y=0}

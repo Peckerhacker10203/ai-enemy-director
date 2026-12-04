@@ -255,22 +255,41 @@ function brood.clutch(base_id)
   return living,away
 end
 
--- Hands a wave the base's inherited fighters, and with clutch its clutch, that
--- are free at their nests. With any of them the clutch has gone: what it leaves
--- behind (in a fight, with a party, or of a tier that is not fielded now) goes
--- with a later clutch or wave.
-function brood.take(base_id,clutch)
+-- The base's inherited fighters, and with clutch those of its clutch, that are
+-- free at their nests, and the records of the others.
+function brood.free(base_id,clutch)
   local list,rest={},{}
+  local allowed
   for _,record in ipairs(waiting(base_id,clutch)) do
-    if not record.homing and record.home.valid and recruitment.eligible(record.unit,record.home) then
-      record.inherited,record.clutch=nil,nil
+    if not allowed and units.branch(record.unit.name) then allowed=tech.allowed(game.forces.enemy) end
+    if not record.homing and record.home.valid and recruitment.eligible(record.unit,record.home,nil,allowed) then
       list[#list+1]=record.unit
     else rest[#rest+1]=record end
   end
-  if #list>0 then
-    for _,record in ipairs(rest) do record.inherited,record.clutch=true,nil end
-  end
+  return list,rest
+end
+
+-- Hands a wave the free ones. With any of them the clutch has gone: what it
+-- leaves behind (in a fight, with a party, or of a tier that is not fielded now)
+-- goes with a later clutch or wave.
+function brood.take(base_id,clutch)
+  local list,rest=brood.free(base_id,clutch)
+  if #list==0 then return list end
+  local stock=storage.fed_brood.stock
+  for _,unit in ipairs(list) do stock[unit.unit_number].inherited,stock[unit.unit_number].clutch=nil,nil end
+  for _,record in ipairs(rest) do record.inherited,record.clutch=true,nil end
   return list
+end
+
+-- A clutch that comes back waits at its nests again.
+function brood.wait(list,tick)
+  for _,unit in ipairs(list) do
+    local record=storage.fed_brood.stock[unit.unit_number]
+    if record then
+      record.clutch=true
+      brood.release(unit,tick)
+    end
+  end
 end
 
 -- The home walk of a released scout reports its own command result. The

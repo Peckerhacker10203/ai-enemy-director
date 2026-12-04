@@ -1,10 +1,10 @@
 -- The wave cycle and Director clutches (spec 5.2.11, 5.5.4, 5.9.7 in-flight
 -- assaults): a base's cycle runs from one dispatched wave to the next. At
 -- dispatch the base asks the next cycle's composition and buys its clutch at
--- once; the clutch hatches ahead, holds at the base's staging point and joins
--- the next adopted wave, or goes alone when no vanilla group of the base
--- gathers within its hold window, or within three when it is below the target
--- size. The 0.20 assault start rule is gone.
+-- once; the clutch hatches ahead, waits at its nests and joins the next adopted
+-- wave there or at that wave's staging point, or goes alone when no vanilla group
+-- of the base gathers within its hold window, or within three when it is below the
+-- target size. The 0.20 assault start rule is gone.
 package.path='mod/?.lua;'..package.path
 local f=dofile('qa/lua/front_fixture.lua')()
 settings={global={}}
@@ -30,7 +30,8 @@ script.register_on_object_destroyed=function(object) return object.unique_id end
 prototypes.mod_data={['fed-roles']={data={units={['small-biter']={role='biter',tier=1,slots=1,price=1,evolution=0},
   ['big-biter']={role='biter',tier=3,slots=2,price=3,evolution=.5},
   ['fed-swarm-biter-1']={role='swarm',tier=1,chassis='biter',slots=1,price=1,evolution=0},
-  ['fed-runner-biter-1']={role='runner',tier=1,chassis='biter',slots=1,price=1,evolution=0}}}}}
+  ['fed-runner-biter-1']={role='runner',tier=1,chassis='biter',slots=1,price=1,evolution=0},
+  ['fed-scout-biter-1']={role='scout',tier=1,chassis='biter',slots=1,price=1,evolution=0}}}}}
 local fielded={['swarm-1']=true,['runner-1']=true}
 package.loaded['campaign.brood_technology']={allowed=function() return fielded end,kept=function() return fielded end}
 prototypes.entity['small-biter'].speed=.2
@@ -193,6 +194,54 @@ local function clutch_waves()
   return list
 end
 
+-- The base's cycle.
+local function row() return storage.fed_cycle.bases[base.id] end
+-- The wave of a clutch that goes alone, as it sets out.
+local function alone()
+  for _,id in ipairs(require('field.ordered').keys(waves.state().records)) do
+    local w=waves.state().records[id]
+    if w.waited then return w end
+  end
+end
+-- The living units hatched for the base, by unit number.
+local function hatchlings()
+  local list={}
+  for _,id in ipairs(require('field.ordered').keys(storage.fed_brood.stock)) do
+    local u=storage.fed_brood.stock[id].unit
+    if u.valid and not born.is_scout(u.name) then list[#list+1]=u end
+  end
+  return list
+end
+-- The minutes go by until the base's clutch is ready and waits, or was called at
+-- once. Returns that tick; with before, the minute before it is the last to go by.
+local function hatch(before)
+  local tick=60*math.floor(game.tick/60)
+  while true do
+    tick=tick+60
+    local clutch=row().clutch
+    if before and clutch and tick>=clutch.due then return tick end
+    minute(tick)
+    if not row().order and (not row().clutch or row().clutch.ready) then return tick end
+  end
+end
+-- The next wave of the base (o.wave, or one of o.size units adopted 600 ticks
+-- before the clutch is due) is out when the clutch is ready, and calls it: the wave
+-- holds at its staging point, or walks there (o.walks). Returns the clutch on its way and the wave.
+local function called(o)
+  o=o or {}
+  local wave=o.wave
+  if not wave then
+    while game.tick+660<row().clutch.due do minute(60*math.floor(game.tick/60)+60) end
+    local g=vanilla(5,0,o.size or 3)
+    wave=gathered(g,game.tick+10)
+    if not o.walks then arrive(g,game.tick+10) end
+    -- The wave holds for a strike at another sector than the one it came for.
+    if o.peripheral then wave.target={kind='sector',card=card(68,-60,-200),sector=contacts.sector({x=-60,y=-200}),goal={x=-60,y=-200}} end
+  end
+  hatch()
+  return clutch_waves()[1],wave
+end
+
 -- The first adopted wave of a base asks the composition once and buys the
 -- second wave's clutch: min(bank, target - its size) slots within the brood
 -- room, here 12 - 5 = 7 small biters from a bank of 20. The wave itself goes
@@ -264,21 +313,16 @@ do
     assert(eggs()==case.size,'after a wave of '..case.last..' the clutch holds '..eggs()..' units')
   end
   group.max_unit_group_size=200
-  -- The clutch waits at the staging point, where the next large group takes it
-  -- in and goes with it.
+  -- The next large group takes the clutch in and goes with it.
   reset()
   local first=vanilla(5,0,40)
   local a=gathered(first,0)
   arrive(first,100)
   assert(a.phase=='dispatched','a wave above its target size did not go at once')
-  for tick=120,2400,60 do minute(tick) end
-  local clutch=assert(clutch_waves()[1],'the clutch did not hatch beside a large group')
-  arrive(clutch.group,2430)
   local second=vanilla(5,0,40)
-  local b=gathered(second,2460)
-  arrive(second,2500)
-  assert(b.phase=='dispatched' and b.slots==46 and #second.members==46 and b.mix=='flood' and clutch.phase=='merged',
-    'a large wave did not go with its clutch')
+  local b=gathered(second,hatch()+10)
+  arrive(second,game.tick+1500)
+  assert(b.phase=='dispatched' and b.slots==46 and #second.members==46 and b.mix=='flood','a large wave did not go with its clutch')
 end
 print('PASS a clutch is at least half the target size, also after a larger wave')
 
@@ -345,16 +389,6 @@ do
     storage.fed_link.median_ms={operation=1000}
   end
   local g,wave
-  -- A lone clutch at its staging point is asked in the last 300 ticks of its
-  -- hold: every answer but a hold sends it. Returns the tick.
-  local function until_asked(clutch,tick)
-    local due=clutch.hold_deadline-300
-    assert(due==clutch.adopted+10500,'the clutch does not hold three windows')
-    for t=tick+60,due-60,60 do minute(t) end
-    assert(not storage.fed_link.pending['operation:wave:'..clutch.id],'the clutch was asked with time left for a wave of its base')
-    minute(due)
-    return due
-  end
   -- A wave of the size adopted at the tick stands at its staging point 100
   -- ticks later and is asked.
   local function staged(size,tick)
@@ -492,25 +526,7 @@ do
   arrive(g,4300)
   minute(4380)
   assert(wave.phase=='holding','an answer asked for another card sent the wave')
-  -- A clutch called to the staging point of its base's next wave waits there.
-  ask_model{credits=20}
-  waves.dissolve(gathered(vanilla(5,0,5),0),'disabled')
-  local now=0
-  while not clutch_waves()[1] do
-    now=now+60
-    minute(now)
-  end
-  local called=clutch_waves()[1]
-  arrive(called.group,now+10)
-  now=until_asked(called,now)
-  assert(storage.fed_link.pending['operation:wave:'..called.id] and called.target.card.id==61)
-  answer('wave:'..called.id,'wave:'..called.id..':go:'..east,now+20)
-  base.book.cards={card(60,200,0)}
-  gathered(vanilla(5,0,2),now+30)
-  assert(called.phase=='staging' and called.target.card.id==60,'the clutch was not called to the wave')
-  arrive(called.group,now+50)
-  assert(called.phase=='holding','the clutch went alone on the answer from its old staging point')
-  print('PASS an answer ends with what it was asked about: a breach call, a card that went, a clutch called to a wave')
+  print('PASS an answer ends with what it was asked about: a breach call, a card that went')
 
   -- Commit (5.2.7): both sectors are killing grounds, the north the less bad
   -- one. A wave holds there to its deadline, or goes as a merge fills it, and
@@ -553,215 +569,318 @@ do
   end
   print('PASS in commit mode a wave goes at its full size or deadline to the least-bad sector, not on an early answer')
 
-  -- A lone clutch in the budget's pause renews its hold and goes on its answer
-  -- when the pause ends within the reply's window: the one it got where it
-  -- holds, and the one it follows to another sector.
-  for _,turned in ipairs{false,true} do
+  -- A clutch that goes alone takes part in the menus: at its staging point it is
+  -- asked and goes on its answer, or by default once the window has passed.
+  for _,answered in ipairs{true,false} do
     ask_model{credits=20}
-    local a=gathered(vanilla(5,0,5),0)
-    waves.dissolve(a,'disabled')
-    local tick=0
-    while not clutch_waves()[1] do
-      tick=tick+60
-      minute(tick)
+    waves.dissolve(gathered(vanilla(5,0,5),0),'disabled')
+    local ready=hatch()
+    for tick=ready+60,ready+10800,60 do minute(tick) end
+    local clutch=assert(alone())
+    local tick=ready+12000
+    arrive(clutch.group,tick)
+    assert(clutch.slots==7 and clutch.phase=='holding' and storage.fed_link.pending['operation:wave:'..clutch.id],'the lone clutch was not asked')
+    if answered then answer('wave:'..clutch.id,'wave:'..clutch.id..':go:'..clutch.target.sector,tick+20) end
+    minute(tick+60)
+    assert((clutch.phase=='dispatched')==answered,'the answer did not decide')
+    if not answered then
+      for t=tick+120,tick+300,60 do minute(t) end
+      assert(clutch.phase=='holding','the lone clutch did not wait for its reply')
+      minute(tick+360)
+      assert(clutch.phase=='dispatched','the lone clutch holds past its reply window')
     end
-    local clutch=clutch_waves()[1]
-    local cg=clutch.group
-    tick=tick+60
-    arrive(cg,tick)
-    tick=until_asked(clutch,tick)
-    assert(storage.fed_link.pending['operation:wave:'..clutch.id],'the clutch at its staging point was not asked')
-    local own=clutch.target.card.id
-    local sector=contacts.sector(card(0,turned==(own==61) and 200 or 0,turned==(own==61) and 0 or -200).position)
-    answer('wave:'..clutch.id,'wave:'..clutch.id..':go:'..sector,tick+10)
-    if turned then
-      minute(tick+60)
-      assert(clutch.phase=='staging' and clutch.target.card.id~=own,'the answer did not turn the clutch')
-    end
-    storage.fed_director.grace_until=tick+200
-    if turned then arrive(cg,tick+80) else complete(cg,tick+80) end
-    assert(clutch.phase=='holding' and cg.command.type==defines.command.stop,'the paused clutch did not hold')
-    minute(tick+120)
-    assert(clutch.phase=='holding','the clutch went alone in the pause')
-    minute(tick+240)
-    assert(clutch.phase=='dispatched','the pause spent the go answer of the clutch'..(turned and ' that turned' or ''))
   end
-  print('PASS a clutch goes on its answer when the pause ends within the reply window')
+  print('PASS a clutch that goes alone is asked at its staging point as any wave')
 end
 
 -- The cycle: the first wave goes without its clutch, and its dispatch buys
--- nothing while that clutch waits. The clutch hatches, walks to the staging
--- point and holds there with finite orders; the next adopted wave walks to
--- it and they merge; that dispatch buys the next cycle's clutch exactly once.
+-- nothing while that clutch waits. The clutch hatches and waits at its nests; the
+-- next adopted wave takes it along as it is adopted, whatever their sectors, and
+-- that dispatch buys the next cycle's clutch exactly once.
 do
   reset()
   local ag=vanilla(5,0,5)
   local a=gathered(ag,0)
   arrive(ag,100)
   assert(a.phase=='holding')
-  local due=storage.fed_brood.assault_jobs[home.unit_number].due
-  for tick=60,due+60,60 do minute(tick) end
-  local clutch=assert(clutch_waves()[1],'the hatched clutch did not form a wave')
-  assert(clutch.slots==7 and clutch.mix=='flood' and clutch.base==base.id,'the clutch wave holds the wrong units')
-  local cg=clutch.group
-  for _,u in ipairs(cg.members) do
-    assert(born.origin(u)==home.unit_number,'the clutch took a unit it did not hatch')
+  local ready=hatch()
+  for tick=ready+60,3540,60 do minute(tick) end
+  local clutch=hatchlings()
+  assert(#clutch==7 and not clutch_waves()[1] and not alone(),'the clutch left its nests')
+  for _,u in ipairs(clutch) do
+    assert(not u.commandable.parent_group and born.standby(u,u.commandable.command),'a hatchling does not wait at its nest')
   end
-  assert(cg.command.type==defines.command.go_to_location,'the clutch did not walk to the staging point')
-  arrive(cg,due+120)
-  assert(clutch.phase=='holding' and cg.command.type==defines.command.stop and cg.command.ticks_to_wait<=600,
-    'the clutch does not hold with a finite stop')
-  assert(waves.state().records[a.id] and a.slots==5,'the clutch merged into the wave of its own cycle')
-  complete(cg,due+720)
-  assert(cg.command.type==defines.command.stop and cg.command.ticks_to_wait<=600,'the clutch hold was not renewed')
   -- The first wave goes at its deadline with its own units; the waiting
   -- clutch keeps the cycle's purchase.
   minute(3600)
   assert(a.phase=='dispatched' and a.dispatch_slots==5,'the first wave did not go with its own units')
-  assert(asked==1 and eggs()==0,'the first dispatch bought while its clutch waited')
-  -- The clutch joins the next vanilla group, never the other way round
-  -- (T10 M3): the wave keeps its own default target, now in another sector,
-  -- and the clutch walks to the wave's staging point. The merged wave keeps
-  -- the earlier hold deadline, here the wave's, as the clutch would wait three
-  -- windows, and goes with 10 of its 12 slots, so its dispatch buys a clutch of
-  -- half the target size, once.
+  assert(asked==1 and eggs()==0 and row().clutch,'the first dispatch bought while its clutch waited')
+  -- The wave keeps its own default target, now in another sector. It goes with 10
+  -- of its 12 slots at its own deadline, so its dispatch buys a clutch of half the
+  -- target size, once.
   base.book.cards[2]=card(66,0,-200)
   local bg=vanilla(5,0,3)
   local b=gathered(bg,3700)
-  assert(b.target.card.id==66,'the next wave dropped its own target for the clutch')
-  assert(clutch.phase=='staging' and clutch.staging.x==b.staging.x and clutch.staging.y==b.staging.y
-    and cg.command.type==defines.command.go_to_location and cg.command.destination.y==b.staging.y,
-    'the clutch did not walk to the next wave')
+  assert(b.target.card.id==66 and b.slots==10 and b.mix=='flood' and not row().clutch,'the next wave did not take the clutch along')
+  for _,u in ipairs(clutch) do assert(u.commandable.parent_group==bg) end
   arrive(bg,3800)
-  arrive(cg,3820)
-  assert(waves.state().records[clutch.id] and not waves.state().records[b.id],'the clutch did not take in the next wave')
-  assert(clutch.target.card.id==66,'the merged wave did not keep the next wave\'s target')
-  assert(clutch.slots==10 and clutch.phase=='holding' and clutch.mix=='flood' and not clutch.clutch,
-    'the merged wave does not hold as a wave with the mix of the clutch')
   for tick=3840,7260,60 do minute(tick) end
-  assert(clutch.phase=='holding' and asked==1,'the merged wave went before the hold deadline of the next wave')
+  assert(b.phase=='holding' and asked==1,'the wave went before its hold deadline')
   minute(7320)
-  assert(clutch.phase=='dispatched' and clutch.dispatch_slots==10,'the merged wave did not go at its deadline')
+  assert(b.phase=='dispatched' and b.dispatch_slots==10,'the wave did not go at its deadline')
   assert(asked==2 and eggs()==6 and storage.fed_cycle.bought==2,'the second dispatch did not buy the next clutch')
   for tick=7380,7920,60 do minute(tick) end
   assert(asked==2 and storage.fed_cycle.bought==2,'the next clutch was bought more than once')
-  assert(waves.status().cycle.alone==0,'a merged clutch counted as going alone')
+  assert(waves.status().cycle.alone==0,'a clutch that joined counted as going alone')
 end
-print('PASS the clutch holds at staging, joins the next wave, and each dispatch buys once')
-
--- The base's clutch has formed and holds at its staging point; returns it and
--- the tick it was ready.
-local function waiting(size)
-  local ag=vanilla(5,0,size or 5)
-  local a=gathered(ag,0)
-  arrive(ag,100)
-  local tick=0
-  while not clutch_waves()[1] do
-    tick=tick+60
-    minute(tick)
-  end
-  local clutch=clutch_waves()[1]
-  arrive(clutch.group,tick+60)
-  return clutch,tick,a
-end
+print('PASS the clutch waits at its nests, joins the next wave, and each dispatch buys once')
 
 -- Fallback: with no vanilla group of the base after the clutch is ready, the
 -- clutch goes as its own wave through staging and the dispatch order, and its
--- dispatch buys the next clutch. It goes after one hold window with the base's
--- target size, after three below it (ruling N-6). Its living slots count: a
--- full clutch that lost units waits as a small one.
+-- dispatch buys the next clutch. It leaves its nests after one hold window with the
+-- base's target size, after three below it (ruling N-6), and holds no window
+-- more at its staging point. Its living slots count: a full clutch that lost units
+-- waits as a small one.
 for _,case in ipairs{'small','full','thinned'} do
   -- Bought for the 16 slots of Hard, 14 slots are more than the 12 of Medium.
   reset{difficulty=case~='small' and 'hard' or nil}
-  local clutch,ready,a=waiting(case=='small' and 5 or 2)
+  local a=gathered(vanilla(5,0,case=='small' and 5 or 2),0)
+  local ready=hatch()
   settings.global['fed-difficulty'].value='medium'
-  assert(clutch.phase=='holding' and clutch.slots==(case=='small' and 7 or 14),case..': a clutch of '..clutch.slots..' slots')
-  if case=='thinned' then
-    for _=1,3 do
-      local u=table.remove(clutch.group.members)
-      u.valid=false
-      waves.entity_died{entity=u,damage_type={name='bullet'},tick=ready+100}
-    end
-  end
+  local list=hatchlings()
+  assert(#list==(case=='small' and 7 or 14),case..': a clutch of '..#list..' units')
+  if case=='thinned' then for i=1,3 do list[i].valid=false end end
   local deadline=ready+(case=='full' and 3600 or 10800)
-  for tick=ready+120,deadline-60,60 do minute(tick) end
-  assert(clutch.phase=='holding' and asked==1,case..': the clutch went before its hold ended')
+  for tick=ready+60,deadline-60,60 do minute(tick) end
+  assert(not alone() and asked==1,case..': the clutch went before its wait ended')
   minute(deadline)
-  local c=clutch.group.command
+  local clutch=assert(alone(),case..': the clutch did not go alone')
+  assert(clutch.phase=='staging' and not row().clutch and waves.status().cycle.alone==1 and asked==1,
+    case..': the lone clutch does not stage as a wave')
+  arrive(clutch.group,deadline+1500)
   -- Its default plan (5.2.14): the seen turret covers the goal, so it walks
   -- to its corridor's staging point first and ends at the goal.
-  local last=clutch.steps[#clutch.steps]
-  assert(clutch.phase=='dispatched' and c.type==defines.command.go_to_location,case..': the clutch did not go alone')
+  local c,last=clutch.group.command,clutch.steps[#clutch.steps]
+  assert(clutch.phase=='dispatched' and c.type==defines.command.go_to_location,case..': the clutch holds at its staging point')
   assert(c.destination.x==clutch.corridor.staging.x and last.type=='attack_area' and last.destination.x==200,
     'the clutch did not go through its staging point to the goal')
   -- A nest with 14 living fighters has no room for more.
   assert(asked==2 and (eggs()>0)==(case~='full'),case..': the dispatch of the clutch did not buy the next one')
-  assert(waves.status().cycle.alone==1,'the lone clutch was not counted')
-  assert(a.phase=='dispatched')
+  waves.dissolve(a,'disabled')
 end
 print('PASS a clutch without a vanilla group goes alone after one hold window, after three below the target size')
 
--- A clutch meets the base's next wave whatever their sectors: a wave adopted
--- after the purchase already stages elsewhere, so the clutch walks to it and
--- not to the wave of its own cycle.
+-- A wave of the base that stages where a lone clutch does merges with it, and the
+-- two hold for the target size as any wave does.
 do
+  reset{credits=7}
+  gathered(vanilla(5,0,5),0)
+  local ready=hatch()
+  for tick=ready+60,ready+10800,60 do minute(tick) end
+  local clutch=alone()
+  local g=vanilla(5,0,3)
+  local wave=gathered(g,ready+10900)
+  assert(wave.slots==3)
+  -- The clutch is asked nothing here, so it waits for no reply.
+  arrive(g,ready+12000)
+  arrive(clutch.group,ready+12100)
+  assert(wave.phase=='merged' and clutch.phase=='holding' and clutch.slots==10 and clutch.target_slots==12,
+    'the wave and the lone clutch did not merge to a wave that holds')
+end
+print('PASS a lone clutch that merges holds as any wave')
+
+-- A clutch meets the base's next wave whatever their sectors (5.2.11): the wave was
+-- adopted after the purchase and set out before the clutch was ready, so it calls
+-- the clutch to its staging point; the wave of the clutch's own cycle does not. They
+-- merge there, whichever is the larger, for the wave's target, and the merged
+-- wave keeps the wave's hold.
+for _,case in ipairs{'larger','smaller','first','peripheral'} do
   reset()
   local ag=vanilla(5,0,5)
   local a=gathered(ag,0)
   arrive(ag,100)
-  base.book.cards={card(60,200,0),card(67,0,-200)}
-  local ng=vanilla(5,0,2)
-  local n=gathered(ng,10)
-  assert(n.target.card.id==67 and n.staging.y<0)
-  base.book.cards={card(60,200,0)}
-  local due=storage.fed_brood.assault_jobs[home.unit_number].due
-  for tick=60,due+60,60 do minute(tick) end
-  local clutch=assert(clutch_waves()[1])
-  assert(clutch.staging.x==n.staging.x and clutch.staging.y==n.staging.y and clutch.target.card.id==67,
-    'the clutch did not walk to the next wave of its base')
-  assert(a.staging.y==0)
-end
-print('PASS a clutch walks to the next wave of its base in any sector')
-
--- So it is when the wave stages at the very point where the clutch holds, for a
--- target in another sector: the clutch takes the wave's target there, and they
--- merge as the wave arrives, whichever is the larger. A turret that reaches the
--- point before that moves both for the wave's target, and the base's first wave,
--- which holds there as well, for its own.
-for _,case in ipairs{'larger','smaller','moved'} do
-  reset()
-  local clutch,ready,first=waiting()
-  base.book.cards={card(67,190,0)}
-  local g=vanilla(5,0,case=='smaller' and 3 or 9)
-  local wave=gathered(g,ready+120)
-  local host,donor=wave,clutch
-  if case=='smaller' then host,donor=clutch,wave end
-  assert(wave.staging.x==150 and clutch.staging.x==150 and first.staging.x==150,case..': the waves do not share a staging point')
-  assert(wave.target.card.id==67 and clutch.target.card.id==67,case..': the clutch kept a target of its own')
-  arrive(clutch.group,ready+180)
-  assert(clutch.phase=='holding',case..': the clutch does not hold for the wave')
-  if case=='moved' then
-    base.book.defenses[2]=gun(2,150,10)
-    minute(ready+240)
-    assert(first.phase=='staging' and first.staging.x<150 and first.target.card.id==60,'the first wave did not stage again for its target')
-    assert(clutch.phase=='staging' and clutch.staging.x<150 and clutch.target.card.id==67,'the clutch did not stage again for the wave')
-    assert(wave.staging.x==clutch.staging.x and wave.target.card.id==67,'the wave does not come along for its own target')
-    arrive(clutch.group,ready+300)
+  base.book.cards={card(67,0,-200)}
+  local clutch,wave=called{size=case=='larger' and 9 or 3,walks=case=='first',peripheral=case=='peripheral'}
+  base.book.cards[2]=card(60,200,0)
+  assert(clutch.slots==7 and clutch.staging.y==wave.staging.y and wave.staging.y<0 and clutch.target.card.id==67 and a.staging.y==0,
+    case..': the clutch was not called to the next wave of its base')
+  assert(not row().clutch and waves.status().cycle.waiting==1)
+  local g,tick=wave.group,game.tick
+  arrive(clutch.group,tick+600)
+  if case=='first' then
+    -- The clutch is there first: it holds while the wave is on its way.
+    local c=clutch.group.command
+    assert(clutch.phase=='holding' and c.type==defines.command.stop and c.ticks_to_wait<=600,'the clutch does not hold for its wave')
+    complete(clutch.group,tick+1200)
+    minute(tick+1260)
+    assert(clutch.phase=='holding' and clutch.group.command.type==defines.command.stop,'the clutch did not renew its hold')
+    arrive(g,tick+1300)
   end
-  arrive(g,ready+360)
-  assert(donor.phase=='merged' and host.slots==(case=='smaller' and 10 or 16) and not host.clutch,case..': the clutch and the wave did not merge')
-  assert(waves.status().cycle.alone==0,case..': the clutch went alone')
+  local host,donor=wave,clutch
+  if case~='larger' then host,donor=clutch,wave end
+  assert(donor.phase=='merged' and host.phase~='merged' and not host.clutch and host.slots==(case=='larger' and 16 or 10),
+    case..': the clutch and the wave did not merge')
+  assert(host.target.card.id==67 and host.hold_from==wave.adopted and host.mix=='flood' and waves.status().cycle.alone==0,
+    case..': the merged wave does not go on as the wave')
 end
--- A clutch that holds at another point for the wave's own sector is called, too.
+print('PASS a clutch that was ready late is called to the next wave of its base')
+
+-- A clutch is called only to a wave it reaches before that one leaves: at its hold
+-- deadline, or as it arrives with its target size. One that went, is due for its
+-- release or lost its group calls none.
+do
+  for _,o in ipairs{{size=3,left=1900,goes=true},{size=3,left=1400},{size=12},{size=12,x=-20,goes=true},
+      {size=3,left=1900,release_due='bound'},{size=3,left=1900,phase='dispatched'},{size=3,left=1900,gone=true}} do
+    reset()
+    gathered(vanilla(5,0,5),0)
+    local g=vanilla(5,0,o.size)
+    local wave=gathered(g,10)
+    local ready=hatch(true)
+    if o.left then
+      arrive(g,ready-30)
+      wave.hold_from=ready+o.left-3600
+      minute(ready-30)
+    else move(g,{x=o.x or 10,y=0}) end
+    wave.release_due,wave.phase=o.release_due,o.phase or wave.phase
+    if o.gone then g.valid=false end
+    -- 145 tiles to the staging point, at half the speed of a swarm biter.
+    minute(ready)
+    assert((clutch_waves()[1]~=nil)==(o.goes or false) and (row().clutch==nil)==(o.goes or false),
+      string.format('a wave of %d slots, %s ticks before it leaves',o.size,tostring(o.left)))
+  end
+end
+print('PASS a clutch is called only where it arrives in time')
+
+-- A called clutch whose wave leaves without it does not wait at the staging point
+-- (ruling N-10): it walks back, waits at its nests as before, and the next
+-- adopted wave takes it. Nothing is bought meanwhile. One whose wave moved, or
+-- which another wave can take, walks there.
+for _,case in ipairs{'leaves','arrives late','moves','turns','another','gone'} do
+  reset()
+  gathered(vanilla(5,0,5),0)
+  local clutch,wave=called()
+  local record,ready,cg,tick=clutch.clutch,clutch.clutch.ready,clutch.group,game.tick
+  local function back()
+    assert(clutch.phase=='home' and cycle.called(base.id)==clutch and cg.command.distraction==defines.distraction.none,
+      case..': the clutch does not walk back')
+  end
+  if case=='moves' then
+    base.book.defenses[2]=gun(2,150,10)
+    minute(tick+60)
+    assert(wave.phase=='staging' and wave.staging.x<150 and clutch.phase=='staging' and clutch.staging.x==wave.staging.x,
+      'the clutch did not follow its wave to another staging point')
+  elseif case=='turns' then
+    base.book.cards={card(67,0,-200)}
+    wave.hold_from=tick+60-3600
+    minute(tick+60)
+    assert(wave.phase=='staging' and wave.staging.y<0 and clutch.phase=='staging' and clutch.staging.y==wave.staging.y
+      and clutch.target.card.id==67,'the clutch did not follow its wave to another target')
+  elseif case=='another' then
+    local g=vanilla(5,0,2)
+    base.book.cards[2]=card(67,0,-200)
+    base.book.deaths[contacts.sector({x=200,y=0})]={count=20,tick=0,by_type={}}
+    local other=gathered(g,tick+10)
+    assert(other.staging.y<0 and other.slots==2,'the second wave stages at the same point')
+    waves.dissolve(wave,'disabled')
+    clutch.restaged=1
+    minute(tick+60)
+    assert(clutch.phase=='staging' and clutch.staging.y==other.staging.y and clutch.target.card.id==67 and not clutch.restaged,
+      'the clutch was not called to the other wave')
+  else
+    if case=='gone' then waves.dissolve(wave,'disabled')
+    else
+      wave.hold_from,wave.hold_deadline=tick+60-3600,tick+60
+      if case=='leaves' then minute(tick+60) else
+        complete(wave.group,tick+60)
+        arrive(cg,tick+70)
+      end
+      assert(wave.phase=='dispatched')
+    end
+    if case=='gone' then minute(tick+60) end
+    back()
+    assert(storage.fed_cycle.bought==1 and asked==1 and waves.status().cycle.waiting==1,case..': the base bought beside its clutch')
+    local orders=#cg.log
+    minute(game.tick+60)
+    assert(#cg.log==orders,case..': the clutch got another order on its way back')
+    for _,u in ipairs(cg.members) do u.commandable.command=nil end
+    while clutch.phase=='home' do arrive(cg,game.tick+100) end
+    assert(row().clutch==record and record.ready==ready and not cg.valid and not waves.status().cycle.outcomes.done,
+      case..': the clutch does not wait again')
+    for _,u in ipairs(hatchlings()) do assert(born.standby(u,u.commandable.command),'a hatchling does not wait at its nest') end
+    local next_wave=gathered(vanilla(5,0,3),game.tick+10)
+    assert(next_wave.slots==10 and next_wave.mix=='flood',case..': the next wave did not take the clutch')
+  end
+end
+print('PASS a called clutch follows its wave, or returns to its nests without one')
+
+-- A called clutch that died, or whose group the engine took apart, waits for its
+-- check.
+for _,case in ipairs{'died','taken apart'} do
+  reset()
+  waves.dissolve(gathered(vanilla(5,0,5),0),'disabled')
+  local clutch,wave=called()
+  waves.dissolve(wave,'disabled')
+  local tick=game.tick
+  if case=='died' then
+    for _,u in ipairs{table.unpack(clutch.group.members)} do
+      u.valid=false
+      waves.entity_died{entity=u,damage_type={name='bullet'},tick=tick+10}
+      u.commandable.parent_group=nil
+    end
+    clutch.group.members={}
+  else clutch.group.valid=false end
+  minute(tick+60)
+  assert(cycle.called(base.id)==clutch and clutch.phase=='staging',case..': the clutch got an order')
+  waves.poll(tick+75,{})
+  if case=='died' then assert(waves.status().cycle.outcomes.destroyed==1 and not cycle.called(base.id),'the dead clutch was not reported') end
+end
+print('PASS a called clutch that is gone gets no order')
+
+-- A called clutch that cannot get to the staging point is no clutch any more: it
+-- goes home as a released wave does, and its fighters join the next wave.
 do
   reset()
-  local clutch,ready,first=waiting()
-  clutch.staging={x=100,y=0}
-  local wave=gathered(vanilla(5,0,3),ready+120)
-  assert(wave.staging.x==first.staging.x and clutch.phase=='staging' and clutch.staging.x==wave.staging.x,
-    'the clutch was not called to the wave of its own sector')
+  gathered(vanilla(5,0,5),0)
+  local clutch=called()
+  waves.release(clutch,'stale')
+  assert(clutch.phase=='home' and not cycle.called(base.id))
+  while clutch.phase=='home' do arrive(clutch.group,game.tick+100) end
+  assert(not row().clutch and waves.status().cycle.outcomes.done==1,'a released clutch waits again')
 end
-print('PASS a clutch merges with the next wave of its base that comes to its own staging point for another sector')
+print('PASS a released clutch is none any more')
+
+-- A clutch of which nobody lives is none any more, though its base's scouts live.
+-- One that is in a fight when its wait ends goes after it. The fighters of a
+-- clutch whose base left the registry go with a later wave.
+do
+  reset()
+  storage.fed_director.recon_credits=2
+  gathered(vanilla(5,0,5),0)
+  local ready=hatch()
+  local scouts=0
+  for _,r in pairs(storage.fed_brood.stock) do scouts=scouts+(born.is_scout(r.unit.name) and 1 or 0) end
+  assert(scouts>0)
+  for _,u in ipairs(hatchlings()) do u.valid=false end
+  minute(ready+60)
+  assert(not row().clutch,'a dead clutch waits')
+  reset()
+  gathered(vanilla(5,0,5),0)
+  ready=hatch()
+  for tick=ready+60,ready+10740,60 do minute(tick) end
+  for _,u in ipairs(hatchlings()) do u.commandable.distraction_command={type=defines.command.attack} end
+  minute(ready+10800)
+  assert(row().clutch and not alone(),'a clutch in a fight went alone')
+  for _,u in ipairs(hatchlings()) do u.commandable.distraction_command=nil end
+  s.bases[base.id]=nil
+  minute(ready+10860)
+  s.bases[base.id]=base
+  assert(not row(),'the cycle of a base that left goes on')
+  storage.fed_director.credits=0
+  gathered(vanilla(5,0,3),ready+10870)
+  local wave=gathered(vanilla(5,0,3),ready+10880)
+  assert(wave.slots==10 and wave.mix=='nests','the fighters of a clutch that is none any more did not join a wave')
+end
+print('PASS a clutch without a living fighter is none any more, and one in a fight waits on')
 
 -- Fix round 1 (I1, the 0.20 pause): while the budget holds to defense (the
 -- grace period, or the pause after a heavy attack of its own) no clutch is
@@ -778,27 +897,13 @@ do
   local ag=vanilla(5,0,5)
   local a=gathered(ag,0)
   arrive(ag,100)
-  local due=storage.fed_brood.assault_jobs[home.unit_number].due
-  local ready
-  for tick=60,due+60,60 do
-    minute(tick)
-    if not ready and clutch_waves()[1] then ready=tick end
-  end
-  local clutch=clutch_waves()[1]
-  arrive(clutch.group,ready+60)
+  local ready=hatch()
   storage.fed_director.grace_until=ready+12200
-  for tick=ready+120,ready+10740,60 do minute(tick) end
-  -- Past its three hold windows in the pause the clutch keeps holding: the
-  -- minute gives it no order, its completion renews the stop.
-  local orders=#clutch.group.log
-  for tick=ready+10800,ready+12180,60 do minute(tick) end
-  assert(clutch.phase=='holding' and #clutch.group.log==orders,'a ready clutch went alone during the pause')
+  for tick=ready+60,ready+12180,60 do minute(tick) end
+  assert(row().clutch and not alone(),'a ready clutch went alone during the pause')
   assert(a.phase=='dispatched','the pause held back a vanilla wave at its deadline')
-  complete(clutch.group,ready+12190)
-  assert(clutch.phase=='holding' and clutch.group.command.type==defines.command.stop and clutch.group.command.ticks_to_wait<=600,
-    'the paused clutch did not renew its hold')
   minute(ready+12240)
-  assert(clutch.phase=='dispatched','the clutch did not go once the pause ended')
+  assert(alone(),'the clutch did not go once the pause ended')
 end
 print('PASS no clutch is bought and none goes alone while the budget holds to defense')
 
@@ -856,12 +961,10 @@ do
   local same=gathered(vanilla(5,0,2),0)
   assert(same.target.card.id==67)
   base.book.cards={card(60,200,0)}
-  local due=storage.fed_brood.assault_jobs[home.unit_number].due
-  for tick=60,due+60,60 do minute(tick) end
-  local clutch=assert(clutch_waves()[1])
-  assert(clutch.staging.x==same.staging.x and clutch.staging.y==same.staging.y,
+  same.hold_deadline=1e6
+  local clutch=assert(called{wave=same},'the wave adopted in the purchase tick did not call the clutch')
+  assert(clutch.staging.x==same.staging.x and clutch.staging.y==same.staging.y and a.slots==5,
     'the clutch did not meet the wave adopted in its purchase tick')
-  assert(a.slots==5)
 end
 print('PASS a wave adopted in the purchase tick meets the clutch; the buyer does not')
 
@@ -879,11 +982,8 @@ do
   stock.stock_size=stock.stock_size+1
   stock.local_count[home.unit_number]=(stock.local_count[home.unit_number] or 0)+1
   gathered(vanilla(5,0,5),0)
-  local due=stock.assault_jobs[home.unit_number].due
-  for tick=60,due+60,60 do minute(tick) end
-  local clutch=assert(clutch_waves()[1])
-  for _,u in ipairs(clutch.group.members) do assert(u~=old,'the clutch took an older stocked unit') end
-  assert(clutch.slots==7 and not old.commandable.parent_group)
+  local wave=gathered(vanilla(5,0,3),hatch()+10)
+  assert(wave.slots==10 and not old.commandable.parent_group,'the clutch took an older stocked unit')
 end
 print('PASS a clutch takes only its own hatchlings')
 
@@ -964,118 +1064,41 @@ for _,late in ipairs{false,true} do
   minute(60)
   local homing=assert(stock.stock[survivor.unit_number].homing,'the survivor does not walk home')
   if not late then survivor.position=homing.tile end
-  local due=storage.fed_brood.assault_jobs[home.unit_number].due
-  for tick=120,due+60,60 do minute(tick) end
-  local clutch=assert(clutch_waves()[1],'the clutch waits for a survivor')
+  local ready=hatch()
+  assert(ready==60*math.ceil(row().clutch.due/60),'the clutch waits for a survivor')
+  local g=vanilla(5,0,5)
+  local wave=gathered(g,ready+10)
   local taken=0
-  for _,u in ipairs(clutch.group.members) do taken=taken+(u==survivor and 1 or 0) end
-  assert(taken==(late and 0 or 1) and #clutch.group.members==(late and 7 or 8),
-    'the clutch has '..#clutch.group.members..' members and the survivor '..taken..' times')
+  for _,u in ipairs(g.members) do taken=taken+(u==survivor and 1 or 0) end
+  assert(taken==(late and 0 or 1) and wave.slots==(late and 12 or 13),
+    'the wave has '..wave.slots..' slots and the survivor '..taken..' times')
   if late then
     survivor.position=homing.tile
-    minute(due+120)
-    local g=vanilla(5,0,5)
-    local wave=gathered(g,due+130)
-    assert(survivor.commandable.parent_group==g and wave.slots==6,'the next wave did not take the survivor')
+    minute(ready+60)
+    local h=vanilla(5,0,5)
+    local next_wave=gathered(h,ready+70)
+    assert(survivor.commandable.parent_group==h and next_wave.slots==6,'the next wave did not take the survivor')
   end
 end
 print('PASS a survivor that comes home goes with a clutch or wave and keeps none waiting')
 
--- T10 re-review (pause bypass): a clutch that reaches its staging point in
--- the budget's pause or before its hold deadline holds there, even when its card
--- left the book and its base knows no other target; it does not march the trail
--- alone.
-for _,case in ipairs{'pause','late in the pause','before its deadline'} do
-  local pause=case~='before its deadline'
-  reset()
-  local ag=vanilla(5,0,5)
-  gathered(ag,0)
-  arrive(ag,100)
-  local due=storage.fed_brood.assault_jobs[home.unit_number].due
-  local ready
-  for tick=60,due+60,60 do
-    minute(tick)
-    if not ready and clutch_waves()[1] then ready=tick end
-  end
-  local clutch=clutch_waves()[1]
-  if pause then storage.fed_director.grace_until=ready+5000 end
-  if case=='late in the pause' then clutch.hold_from=ready-3*3600 end
-  base.book.cards={}
-  arrive(clutch.group,ready+60)
-  assert(clutch.phase=='holding' and not clutch.march and clutch.group.command.type==defines.command.stop,
-    'a clutch marched the trail alone from its staging point')
-  if case=='late in the pause' then goto next end
-  for tick=ready+120,ready+10740,60 do minute(tick) end
-  assert(clutch.phase=='holding','the clutch went before its hold deadline')
-  minute(ready+10800)
-  assert(clutch.phase~='holding','the clutch without a target holds on')
-  ::next::
-end
-print('PASS a clutch at its staging point holds in the pause and before its deadline whatever its card')
-
--- A turret over its staging point moves a clutch in the pause twice as it
--- moves any wave (ruling N-3); after that the clutch stays until the pause ends.
-for _,called in ipairs{false,true} do
-  reset()
-  gathered(vanilla(5,0,5),0)
-  local due=storage.fed_brood.assault_jobs[home.unit_number].due
-  local ready
-  for tick=60,due+60,60 do
-    minute(tick)
-    if not ready and clutch_waves()[1] then ready=tick end
-  end
-  local clutch=clutch_waves()[1]
-  storage.fed_director.grace_until=ready+5000
-  arrive(clutch.group,ready+60)
-  for i=1,3 do
-    assert(clutch.phase=='holding')
-    local from=clutch.staging.x
-    base.book.defenses[#base.book.defenses+1]=gun(10+i,from,10)
-    minute(ready+i*240)
-    if i<3 then
-      assert(clutch.phase=='staging' and clutch.staging.x<from,'the paused clutch did not stage again')
-      arrive(clutch.group,ready+i*240+120)
-    end
-  end
-  assert(clutch.phase=='holding','the clutch under a turret went alone in the pause')
-  -- Called to another wave's staging point it counts anew.
-  if called then
-    base.book.cards={card(61,0,200)}
-    gathered(vanilla(5,0,3),ready+960)
-    assert(clutch.phase=='staging' and clutch.staging.y==200 and not clutch.restaged,'the called clutch keeps its count')
-    goto next
-  end
-  complete(clutch.group,ready+1200)
-  assert(clutch.phase=='holding' and clutch.group.command.type==defines.command.stop,'the paused clutch did not renew its hold')
-  minute(ready+5040)
-  assert(clutch.phase=='dispatched','the clutch did not go once the pause ended')
-  ::next::
-end
-print('PASS a clutch under a turret in the pause moves twice, then stays')
-
--- The larger wave that takes a clutch in keeps its own, earlier hold deadline. The
--- hits of the clutch's units start the budget's rest there as well, those of the
--- wave's own and of the buyer do not (control_spec).
+-- The larger wave that calls a clutch keeps its own hold deadline. The hits of the
+-- clutch's units start the budget's rest there as well, those of the wave's own
+-- and of the buyer do not (control_spec).
 do
   reset()
   local ag=vanilla(5,0,5)
   local a=gathered(ag,0)
-  arrive(ag,100)
-  local due=storage.fed_brood.assault_jobs[home.unit_number].due
-  for tick=60,due+60,60 do minute(tick) end
-  local clutch=clutch_waves()[1]
-  local bought,buyer=clutch.group.members[1],ag.members[1]
-  arrive(clutch.group,due+120)
+  local buyer=ag.members[1]
+  base.book.cards={card(67,0,-200)}
+  local clutch,b=called{size=11}
+  local bought,native=clutch.group.members[1],b.group.members[1]
+  assert(a.slots==5)
   local wall=f.entity('wall','stone-wall',150,0,f.player)
   assert(cycle.strikes(bought,wall) and not cycle.strikes(buyer,wall),'the clutch strikes not, or its buyer does')
-  waves.dissolve(a,'disabled')
-  local bg=vanilla(5,0,11)
-  local native=bg.members[1]
-  local b=gathered(bg,due+200)
-  arrive(clutch.group,due+300)
-  arrive(bg,due+320)
-  assert(waves.state().records[b.id] and not waves.state().records[clutch.id],'the wave did not take the clutch in')
-  assert(b.hold_from==due+200,'the larger wave took the later deadline of the small clutch')
+  arrive(clutch.group,game.tick+60)
+  assert(waves.state().records[b.id] and clutch.phase=='merged','the wave did not take the clutch in')
+  assert(b.hold_from==b.adopted and b.slots==18,'the larger wave took the deadline of the small clutch')
   assert(cycle.strikes(bought,wall) and not cycle.strikes(native,wall),'a hit counts by the wave and not by the unit')
 end
 print('PASS a larger wave takes a clutch in with its own deadline, and the units of the clutch alone strike')
@@ -1096,12 +1119,10 @@ do
   assert(w.sent and half.sent,'a split half was not counted dispatched')
   -- The half regrouped and holds at the staging point.
   half.phase='holding'
-  local due=storage.fed_brood.assault_jobs[home.unit_number].due
-  for tick=160,due+160,60 do minute(tick) end
-  local clutch=assert(clutch_waves()[1],'the buyer did not buy a clutch')
-  arrive(clutch.group,due+220)
-  assert(waves.state().records[clutch.id] and waves.state().records[half.id] and clutch.clutch,
-    'the clutch met the split half of its buyer')
+  half.hold_deadline=1e6
+  local ready=hatch()
+  for tick=ready+60,ready+600,60 do minute(tick) end
+  assert(row().clutch and not clutch_waves()[1],'the split half of its buyer called the clutch')
 end
 print('PASS the split half of the buyer does not meet the clutch')
 
@@ -1114,19 +1135,16 @@ do
   local ag=vanilla(5,0,5)
   local a=gathered(ag,0)
   arrive(ag,100)
-  local due=storage.fed_brood.assault_jobs[home.unit_number].due
-  for tick=60,due+60,60 do minute(tick) end
-  local clutch=assert(clutch_waves()[1])
-  arrive(clutch.group,due+120)
+  base.book.cards={card(67,0,-200)}
+  local clutch=called()
+  base.book.cards[2]=card(60,200,0)
+  arrive(clutch.group,game.tick+60)
   minute(3600)
   assert(a.phase=='dispatched')
-  local bg=vanilla(5,0,3)
-  gathered(bg,3700)
-  arrive(bg,3800)
   waves.dissolve(clutch,'disabled')
   local counts=require('field.funnel').status()
   assert(counts.waves_adopted==2 and counts.waves_dispatched==1 and counts.waves_merged==1 and counts.waves_released==1
-    and counts.clutches_bought==1 and counts.clutch_waves==1,
+    and counts.clutches_bought==2 and counts.clutch_waves==1,
     string.format('wave counts: adopted %d dispatched %d merged %d released %d bought %d clutch waves %d',
       counts.waves_adopted,counts.waves_dispatched,counts.waves_merged,counts.waves_released,counts.clutches_bought,counts.clutch_waves))
 end
@@ -1146,35 +1164,31 @@ do
 end
 print('PASS a wave going from its staging point checks its card once')
 
--- A hatched clutch forms only with no egg left and while its base knows a
--- witnessed target; until then its units wait at their nests. A clutch
--- walking home is no longer waiting: the next wave stages on its own.
+-- A clutch is ready only with no egg left, and goes alone only while its base knows
+-- a witnessed target; until then its units wait at their nests.
 do
   reset()
-  local first=gathered(vanilla(5,0,5),0)
+  gathered(vanilla(5,0,5),0)
   local due=storage.fed_brood.assault_jobs[home.unit_number].due
   local find=f.map.find_non_colliding_position
   f.map.find_non_colliding_position=function() end
   for tick=60,due+120,60 do minute(tick) end
-  assert(eggs()==7 and not clutch_waves()[1],'a clutch formed before it hatched')
+  local status=waves.status().cycle
+  assert(eggs()==7 and not row().clutch.ready and status.hatching==1 and status.waiting==0,'a clutch was ready before it hatched')
   f.map.find_non_colliding_position=find
   base.book.cards={}
-  for tick=due+180,due+300,60 do minute(tick) end
-  assert(eggs()==0 and not clutch_waves()[1],'a clutch formed without a witnessed target')
+  for tick=due+180,due+11040,60 do minute(tick) end
+  status=waves.status().cycle
+  assert(eggs()==0 and row().clutch.ready==due+180 and status.hatching==0 and status.waiting==1 and not alone(),
+    'a clutch went alone without a witnessed target')
   for _,r in pairs(storage.fed_brood.stock) do
     assert(not r.unit.commandable.parent_group,'a waiting clutch unit left its nest')
   end
   base.book.cards={card(60,200,0)}
-  minute(due+360)
-  local clutch=assert(clutch_waves()[1],'the waiting clutch did not form once a target was known')
-  assert(clutch.slots==7)
-  waves.dissolve(first,'disabled')
-  clutch.phase,clutch.staging='home',{x=-500,y=-500}
-  local g=vanilla(5,0,3)
-  local w=gathered(g,due+400)
-  assert(w.phase=='staging' and w.staging.x>0,'a wave walked to a clutch on its way home')
+  minute(due+11100)
+  assert(alone().slots==7,'the waiting clutch did not go alone once a target was known')
 end
-print('PASS a clutch forms once hatched and its base knows a target; a clutch walking home waits for no wave')
+print('PASS a clutch is ready once hatched and goes alone once its base knows a target')
 
 -- R90, moved from the assault: a wave whose card left the base book turns to
 -- the freshest card of its sector, else to the base's weakest target, and
@@ -1282,10 +1296,9 @@ do
   local front=contacts.sector({x=200,y=0})
   local a=gathered(vanilla(5,0,5),0)
   assert(storage.fed_cycle.bases[base.id].clutch.front==front,'the clutch did not keep the front it was chosen for')
-  local due=storage.fed_brood.assault_jobs[home.unit_number].due
-  for tick=60,due+60,60 do minute(tick) end
-  local cw=assert(clutch_waves()[1])
-  assert(cw.mix=='flood' and cw.mix_front==front,'the clutch wave does not carry its composition and front')
+  local due=hatch()
+  local cw=gathered(vanilla(5,0,3),due+10)
+  assert(cw.mix=='flood' and cw.mix_front==front,'the wave with the clutch does not carry its composition and front')
   -- The base's default target now lies in another sector.
   base.book.cards={card(66,0,-200)}
   local other=contacts.sector({x=0,y=-200})
@@ -1304,7 +1317,7 @@ do
   end
   waves.poll(due+120,{})
   local e=evidence(front,due+120)
-  assert(not waves.state().records[cw.id] and e.samples==1 and e.failures.flood==1,'the destroyed clutch wave recorded no failure')
+  assert(not waves.state().records[cw.id] and e.samples==1 and e.failures.flood==1,'the destroyed wave recorded no failure')
   assert(evidence(other,due+120).samples==0,'the trial went to the wave\'s later target')
   cycle.on_outcome(s,cw,'destroyed',due+130)
   assert(evidence(front,due+130).samples==1,'a wave recorded its trial twice')

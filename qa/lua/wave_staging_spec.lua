@@ -878,7 +878,7 @@ do
   arrive(big,1100)
   local small=vanilla(5,0,3)
   local clutch=gathered(small,0)
-  clutch.clutch,clutch.buyer,clutch.mix,clutch.mix_front=0,0,'flood','front-a'
+  clutch.clutch,clutch.mix,clutch.mix_front={bought=0},'flood','front-a'
   arrive(small,1200)
   assert(host.mix=='flood' and host.mix_front=='front-a','the host did not take the clutch\'s front with its mix')
   -- The host merges into a larger arrival: the front goes on with its mix, and
@@ -905,7 +905,7 @@ do
     arrive(ag,1100)
     local b=gathered(bg,1100)
     a.mix,a.mix_front,b.mix,b.mix_front='flood','front-a','siege','front-b'
-    if bought=='host' then a.clutch,a.buyer=0,0 elseif bought=='donor' then b.clutch,b.buyer=0,0 end
+    if bought=='host' then a.clutch={bought=0} elseif bought=='donor' then b.clutch={bought=0} end
     arrive(bg,1200)
     assert(waves.state().records[a.id] and not waves.state().records[b.id] and a.mix=='flood' and a.mix_front=='front-a' and not a.clutch,
       'the host did not keep its own front; the clutch: '..bought)

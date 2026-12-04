@@ -548,16 +548,12 @@ do
   orders.plan_default=plan
   w.phase,w.reserve,w.target_slots='holding',true,nil
   assert(decisions.hold(s,w,tick+1200)==true,'a regrouped reserve was sent home by the answer that turned it')
-  -- Called away on its way, and where the pause held it.
-  for _,paused in ipairs{false,true} do
-    w=turned(paused and 945 or 944)
-    w.clutch=paused and 0 or nil
-    if paused then assert(decisions.at_staging(s,w,tick+900,12,true).hold==true,'the paused wave did not hold') end
-    w.phase='breach'
-    decisions.hold(s,wave(946,10),tick+960)
-    w.phase='holding'
-    assert(decisions.at_staging(s,w,tick+1020).hold==true,'a wave called away kept the answer that turned it')
-  end
+  -- Called away on its way.
+  w=turned(944)
+  w.phase='breach'
+  decisions.hold(s,wave(946,10),tick+960)
+  w.phase='holding'
+  assert(decisions.at_staging(s,w,tick+1020).hold==true,'a wave called away kept the answer that turned it')
 end
 print('PASS the answer that turned a wave sends it from the sector it chose, once')
 

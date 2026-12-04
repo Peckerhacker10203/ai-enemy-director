@@ -161,8 +161,8 @@ equal(storage.fed_funnel.by_kind.recon_returned.trail,1,'the returned trail')
 assert(not state.recon_booked[scout_id],'the returned scout kept its booking')
 print('PASS the scout of the save goes on and delivers')
 
--- The raider is home and the eggs have hatched: the clutch forms, and the
--- next adopted wave of the base meets it at one staging point.
+-- The raider is home and the eggs have hatched: the clutch waits at its nests, and
+-- the next adopted wave of the base takes it along.
 local walk=raider.commandable.command.destination
 raider.position=at(walk.x,walk.y)
 step(TICK+3720)
@@ -173,28 +173,13 @@ local function wave_of(u)
   local parent=u.commandable.parent_group
   return parent and storage.fed_waves.records[storage.fed_waves.groups[parent.unique_id] or parent.unique_id]
 end
-local clutch=assert(wave_of(tanks[1]),'the old fighters formed no wave')
-assert(clutch.base==1 and clutch.clutch,'the old fighters are no Director clutch of their base')
-for _,u in ipairs(fighters) do equal(wave_of(u),clutch,'the wave of an old fighter') end
-equal(#clutch.group.members,6,'the fighters and their hatched eggs')
+assert(storage.fed_cycle.bases[1].clutch.ready,'the first clutch is not ready')
+for _,u in ipairs(fighters) do equal(wave_of(u),nil,'the wave of an old fighter that waits') end
 local natives={}
 for i=1,6 do natives[i]=unit('medium-biter',1,-i,west) end
 local group=group_of(natives,1,-3)
 handlers.on_unit_group_finished_gathering{group=group,tick=game.tick}
-assert(storage.fed_waves.records[group.unique_id],'the native group was not adopted')
-for _=1,8 do
-  for _,id in ipairs(ordered.keys(storage.fed_waves.records)) do
-    local wave=storage.fed_waves.records[id]
-    if wave and wave.phase=='staging' then
-      local to=wave.group.command.destination or wave.group.command.commands[1].destination
-      wave.group.position=at(to.x,to.y)
-      for _,u in ipairs(wave.group.members) do u.position=at(to.x,to.y) end
-      wave.group.command=nil
-      handlers.on_ai_command_completed{unit_number=id,result=defines.behavior_result.success,tick=game.tick}
-    end
-  end
-  step(game.tick+15)
-end
-local host=wave_of(natives[1])
-for _,u in ipairs(fighters) do equal(wave_of(u),host,'the wave of an old fighter after the meeting') end
+local wave=assert(storage.fed_waves.records[group.unique_id],'the native group was not adopted')
+for _,u in ipairs(fighters) do equal(wave_of(u),wave,'the wave of an old fighter') end
+equal(#group.members,12,'the natives, the fighters and their hatched eggs')
 print('PASS the old fighters join the next wave of their base')

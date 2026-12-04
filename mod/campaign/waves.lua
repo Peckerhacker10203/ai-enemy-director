@@ -43,6 +43,7 @@ local bases=require('field.bases')
 local arrival=require('field.arrival')
 local trail=require('field.trail')
 local orders=require('campaign.wave_orders')
+local deadlines=require('field.deadlines')
 local map_rules=require('campaign.map_rules')
 local budget=require('campaign.wave_budget')
 local adoption=require('campaign.wave_adoption')
@@ -68,9 +69,6 @@ local SENT={dispatched=true,breach=true}
 -- Target size base B and hold window by difficulty (5.2.4).
 local BASE_SLOTS={easy=8,medium=12,hard=16,nightmare=20}
 local HOLD_TICKS={easy=1800,medium=3600,hard=5400,nightmare=7200}
--- The hold windows a lone clutch below the target size waits for the next wave
--- of its base (ruling N-6).
-local LONE_WINDOWS=3
 -- Regroup (5.2.7): half the dispatch slots lost within 1,200 ticks of the
 -- first casualty.
 local REGROUP_TICKS=1200
@@ -234,9 +232,11 @@ end
 -- The wave walks home in legs without fighting, so it leaves the fight it is
 -- in and its notes arrive (ruling N-2), or is dissolved in place when no home
 -- is in reach. A trail march, a breach or a chain ends either way. wave.left
--- is the distance to its home at the last look or completed leg.
-local function walk_home(wave,tick)
-  wave.march,wave.breach=nil,nil
+-- is the distance to its home at the last look or completed leg. A clutch that
+-- no wave takes any more keeps it on its way back (clutch), to wait at its nests
+-- again; any other wave is a clutch no longer.
+local function walk_home(wave,tick,clutch)
+  wave.march,wave.breach,wave.clutch=nil,nil,clutch
   end_chain(wave,'home')
   local tile=home_tile(wave)
   if not tile then return waves.dissolve(wave,'home_unreachable') end
@@ -293,28 +293,22 @@ function waves.target_slots(rules,evolution)
   return math.min(game.map_settings.unit_group.max_unit_group_size,size)
 end
 
--- The hold deadline of a wave whose hold counts from the tick.
-function waves.hold_deadline(rules,adopted)
-  return adopted+HOLD_TICKS[rules.difficulty]
+-- The end of a hold that counts from the tick: one window, or so many.
+function waves.hold_deadline(rules,from,windows)
+  return from+(windows or 1)*HOLD_TICKS[rules.difficulty]
 end
 
 local function evolution() return game.forces.enemy.get_evolution_factor(game.surfaces.nauvis) end
 -- The map's rules with the budget's pause (defense_only) at the tick.
 local function rules_now(tick) return budget.wave_rules(storage.fed_director,budget.rules(map_rules.get()),tick) end
 
--- The start of the last window the wave holds: a lone clutch with fewer living
--- slots than the target size holds three, any other wave one.
-local function last_window(wave,rules)
-  local more=wave.clutch and wave.slots<wave.target_slots and LONE_WINDOWS-1 or 0
-  return wave.hold_from+more*HOLD_TICKS[rules.difficulty]
-end
-
 -- The wave's target size and hold deadline under the current rules; a
--- reserve holds to its deadline whatever its size.
+-- reserve holds to its deadline whatever its size, and a clutch that waited at
+-- its nests for a wave of its base (waited) needs no size more.
 local function refresh(wave,rules,evo)
   if not wave.hold_from then return end
-  if not wave.reserve then wave.target_slots=waves.target_slots(rules,evo) end
-  wave.hold_deadline=waves.hold_deadline(rules,last_window(wave,rules))
+  if not wave.reserve then wave.target_slots=wave.waited and 0 or waves.target_slots(rules,evo) end
+  wave.hold_deadline=waves.hold_deadline(rules,wave.hold_from)
 end
 
 local on_target
@@ -334,12 +328,6 @@ local function leave(wave,tick)
   dispatched(wave)
   if chain.depart(waves.state(),wave,tick) then recount(wave) end
   waves.advance(wave,tick)
-end
-
--- A lone Director clutch does not go while the budget holds to defense
--- (under the rules, or those at the tick).
-local function paused(wave,tick,rules)
-  return wave.clutch~=nil and (rules or rules_now(tick)).defense_only
 end
 
 -- The wave leaves with what it has on its current steps and counts as
@@ -392,6 +380,8 @@ local function attack(wave,target,tick)
 end
 
 local STAGED={staging=true,holding=true,regrouping=true}
+-- Waves that have not left their staging point.
+local STAYING={staging=true,holding=true}
 local HOLDING={holding=true}
 -- Waves on their way to a staging point.
 local COMING={staging=true,regrouping=true}
@@ -402,24 +392,26 @@ local MERGE_NEAR=16
 -- adopted in or after the tick the clutch was bought, never the wave that
 -- bought it or the half that wave split off. The clutch of a migrated brood has
 -- no buyer (cycle.migrate).
+local function serves(clutch,wave)
+  return wave.adopted>=clutch.bought and not (clutch.buyer and (wave.id==clutch.buyer or wave.half_of==clutch.buyer))
+end
+
 local function joins(a,b)
-  local clutch,other=a,b
-  if not clutch.clutch then clutch,other=b,a end
-  return not clutch.clutch or (other.adopted>=clutch.clutch
-    and not (clutch.buyer and (other.id==clutch.buyer or other.half_of==clutch.buyer)))
+  if a.clutch then return serves(a.clutch,b) end
+  return not b.clutch or serves(b.clutch,a)
 end
 
 -- Another wave of the base in one of the phases with a staging point for
--- the same target sector, or for any sector with any_sector (the lowest
+-- the same target sector, for a called clutch whatever its sector (the lowest
 -- unique_id); with near, only one whose staging point lies within that many
--- tiles of the wave's. A wave whose group the engine took apart keeps its
--- record until the next check and is none.
-local function fellow(wave,phases,near,any_sector)
+-- tiles of the wave's. A wave whose group the engine took apart keeps its record
+-- until the next check and is none.
+local function fellow(wave,phases,near)
   local s=waves.state()
   for _,id in ipairs(ordered.keys(s.records)) do
     local other=s.records[id]
     if other~=wave and other.group.valid and other.base==wave.base and other.staging and phases[other.phase]
-        and other.target and (any_sector or other.target.sector==wave.target.sector) and joins(wave,other)
+        and other.target and (wave.clutch or other.target.sector==wave.target.sector) and joins(wave,other)
         and (not near or (other.staging.x-wave.staging.x)^2+(other.staging.y-wave.staging.y)^2<=near^2) then
       return other
     end
@@ -448,31 +440,65 @@ local function own_staging(wave,target,tick)
   end
 end
 
--- The base's hatched clutch that waits for a wave and may join this one.
-local function clutch_for(wave)
-  local clutch=cycle.clutch_wave(storage.fed_combat,wave.base)
-  return clutch and clutch.group.valid and joins(wave,clutch) and clutch or nil
+-- The ticks a group of the units takes from one point to another at its pace.
+local function walk_ticks(units,from,to) return deadlines.length{from,to}/deadlines.pace(units) end
+
+-- The tick the wave leaves its staging point: as it arrives with its target size,
+-- else at its hold deadline.
+local function leaves(wave,tick)
+  if not (wave.target_slots and wave.slots>=wave.target_slots) then return wave.hold_deadline end
+  return tick+(wave.phase=='staging' and walk_ticks(wave.group.members,wave.group.position,wave.staging) or 0)
 end
 
--- True when the clutch's staging point is the wave's.
-local function shares_staging(clutch,wave)
-  return clutch.staging.x==wave.staging.x and clutch.staging.y==wave.staging.y
+-- The wave of the base that a clutch of the given units, which stand together
+-- with the first of them, can join at its staging point before it leaves (the
+-- lowest unique_id).
+local function host(base,clutch,units,tick)
+  local s=waves.state()
+  for _,id in ipairs(ordered.keys(s.records)) do
+    local wave=s.records[id]
+    if wave.base==base and wave.group.valid and STAYING[wave.phase] and not wave.clutch and not wave.release_due
+        and serves(clutch,wave) and tick+walk_ticks(units,units[1].position,wave.staging)<=leaves(wave,tick) then
+      return wave
+    end
+  end
 end
+
+-- The target a wave stages for, also while its plan strikes a peripheral one.
+local function stages_for(wave) return wave.phase=='holding' and wave.aim or wave.target end
 
 -- A Director clutch and its base's next wave meet whatever their sectors
--- (5.2.11); the clutch joins the wave, never the other way round. A clutch
--- walks to a staged wave of its base adopted in or after the tick it was
--- bought (not its buyer). A wave that stages while its base's clutch waits
--- keeps its own target and calls the clutch to its staging point, also one that
--- waits at that very point for another sector.
-local function summon(wave,tick)
-  local clutch=clutch_for(wave)
-  if not clutch or (shares_staging(clutch,wave) and clutch.target.sector==wave.target.sector) then return end
-  decisions.leave(clutch)
-  clutch.target,clutch.staging,clutch.restaged=wave.target,wave.staging,nil
+-- (5.2.11): the clutch takes the wave's target and walks to its staging point.
+-- The merged wave keeps the wave's hold.
+local function call(clutch,wave,tick)
+  clutch.target,clutch.staging,clutch.hold_from,clutch.restaged=stages_for(wave),wave.staging,wave.hold_from,nil
   clutch.phase,clutch.arrival='staging','staging'
   clutch.steps,clutch.step=orders.walk(clutch,wave.staging,'by_damage'),1
   waves.advance(clutch,tick)
+end
+
+-- A called clutch does not wait at a staging point without its wave (ruling
+-- N-10): it walks on while a wave it may join is on its way to the point or holds
+-- there, else to another it still reaches in time, else back to its nests. With
+-- stands it is at the point and needs an order: it holds while the wave comes.
+-- One without a living member waits for its check.
+local function follow(clutch,tick,stands)
+  if next(clutch.members)==nil then return end
+  if fellow(clutch,STAYING,MERGE_NEAR) then
+    if not stands then return end
+    orders.hold(clutch,{})
+    return waves.advance(clutch,tick)
+  end
+  local wave=host(clutch.base,clutch.clutch,roster.units(clutch),tick)
+  if wave then return call(clutch,wave,tick) end
+  walk_home(clutch,tick,clutch.clutch)
+end
+
+-- The clutch called to the wave's staging point.
+local function clutch_for(wave)
+  local clutch=cycle.called(wave.base)
+  return clutch and STAYING[clutch.phase] and clutch.group.valid and joins(wave,clutch)
+    and clutch.staging.x==wave.staging.x and clutch.staging.y==wave.staging.y and clutch or nil
 end
 
 -- The wave leaves its own order for a breach order.
@@ -484,15 +510,12 @@ end
 
 -- The wave takes a breach order (5.2.6) in place of its own: a wave not
 -- sent yet (on its way to or holding at its staging point, or just adopted)
--- leaves with it as its dispatch. The base's clutch on its way to the
--- wave's staging point, or waiting there, goes to the breach with it as its
--- part, while the entry takes another wave: it serves the wave now and no
--- longer waits for one.
+-- leaves with it as its dispatch. The clutch called to its staging point goes to
+-- the breach with it as its part, while the entry takes another wave.
 local function to_breach(wave,order,tick,rules)
   local entry=breach.entry(wave.breach.entry)
   local clutch=STAGED[wave.phase] and entry.waves<breach.waves_per_entry and clutch_for(wave)
-  if clutch and not shares_staging(clutch,wave) then clutch=nil end
-  if clutch then clutch.clutch,clutch.buyer=nil,nil end
+  if clutch then clutch.clutch=nil end
   take_breach(wave,order)
   if wave.sent then leave(wave,tick) else launch(wave,tick,rules) end
   if not clutch then return end
@@ -502,13 +525,12 @@ local function to_breach(wave,order,tick,rules)
 end
 
 -- The wave walks to the staging point of its target (5.2.5): the one a wave
--- of its base already uses for that sector, for a clutch the one of the
--- wave it serves, else its own; a target without one gives way to the next
--- candidate. With no standable staging point for any of three targets the
--- wave is released.
+-- of its base already uses for that sector, else its own; a target without one
+-- gives way to the next candidate. With no standable staging point for any of
+-- three targets the wave is released.
 local function stage(wave,target,tick,rules)
   wave.target,wave.march,wave.first_casualty,wave.restaged=target,nil,nil,nil
-  local other=fellow(wave,STAGED) or (wave.clutch and fellow(wave,STAGED,nil,true))
+  local other=fellow(wave,STAGED)
   if other then wave.target,wave.staging=other.target,other.staging
   else wave.staging=own_staging(wave,target,tick) end
   if not wave.staging then return waves.release(wave,'no_staging') end
@@ -517,7 +539,6 @@ local function stage(wave,target,tick,rules)
   wave.phase,wave.arrival='staging','staging'
   wave.steps,wave.step=orders.walk(wave,wave.staging,'by_damage'),1
   waves.advance(wave,tick)
-  if not wave.clutch then summon(wave,tick) end
 end
 
 -- One step of the pollution-trail march becomes the wave's next order: the
@@ -606,16 +627,13 @@ end
 -- The wave holds on, unless a turret it has learned of reaches its staging
 -- point (ruling N-3) or the place where it stands, which after a march lies on
 -- the turret's side of the point: then it stages again, at most twice for its
--- target, and after that it goes. A lone clutch in the budget's pause stays. With
--- renew its stop is given again.
+-- target, and after that it goes. With renew its stop is given again.
 local function stay(wave,tick,rules,renew)
   local seen=order.seen(storage.fed_combat,wave)
   if trail.in_reach(seen,wave.staging) or trail.in_reach(seen,wave.group.position) then
     if (wave.restaged or 0)<RESTAGES and restage(wave,tick) then return end
-    if not paused(wave,tick,rules) then
-      decisions.leave(wave)
-      return go(wave,tick,rules)
-    end
+    decisions.leave(wave)
+    return go(wave,tick,rules)
   end
   if renew then waves.advance(wave,tick) end
 end
@@ -624,21 +642,20 @@ end
 -- book turns first (R90); it holds on its plan while wave_decisions says so
 -- (its wave and plan questions, else the default: below target size before
 -- the deadline, or while its plan waits to merge), then goes on it; with no
--- corridor left the wave is released. A lone clutch in the budget's pause or
--- before its hold deadline holds and checks its card when it goes.
+-- corridor left the wave is released.
 local function at_staging(wave,tick,rules)
-  local rest=wave.clutch and (rules.defense_only or tick<wave.hold_deadline)
-  if not rest and not on_target(wave,tick) then return end
+  if not on_target(wave,tick) then return end
   wave.aim=wave.target
-  local d=decisions.at_staging(storage.fed_combat,wave,tick,base_slots(rules),rules.defense_only)
+  local d=decisions.at_staging(storage.fed_combat,wave,tick,base_slots(rules))
   if not d.staged then return waves.release(wave,'no_staging') end
   if d.hold then return stay(wave,tick,rules,true) end
   go(wave,tick,rules,true)
 end
 
--- The wave takes its decision where it stands: a reserve holds to its deadline,
--- any other wave takes the staging decision.
+-- The wave takes its decision where it stands: a called clutch follows its wave, a
+-- reserve holds to its deadline, any other wave takes the staging decision.
 local function decide_here(wave,tick,rules)
+  if wave.clutch then return follow(wave,tick,true) end
   refresh(wave,rules,evolution())
   if wave.reserve then
     orders.hold(wave,{})
@@ -651,16 +668,17 @@ end
 -- purchase's outcome, so a donor's front goes with its mix to a host without
 -- one. When both carry a front the host keeps its own, and the donor's
 -- purchase ends without a trial: the merged wave's result cannot be
--- separated. A host that was a clutch, or took one in, is none any more.
+-- separated. A host that was a clutch is none any more, and takes the size of any
+-- wave.
 local function take_mix(host,donor)
   if donor.mix_front and not host.mix_front then host.mix,host.mix_front=donor.mix,donor.mix_front end
-  host.clutch,host.buyer=nil,nil
+  host.clutch,host.waited=nil,nil
 end
 
 -- Arrived at the staging point, or back at it to regroup as a reserve. A
--- wave of the base holding there for the same sector merges with it: the
--- smaller into the larger (ties into the older), and the donor's notes go to
--- the host, which keeps the earlier hold deadline. If a group turns invalid
+-- wave of the base holding there for the same sector, for a called clutch any wave
+-- it serves, merges with it: the smaller into the larger (ties into the older), and the
+-- donor's notes go to the host, which keeps the earlier hold deadline. If a group turns invalid
 -- mid-merge, the other wave keeps what it holds, its own notes included. The
 -- wave that stays takes the staging decision, which replaces any hold it had.
 local function arrive(wave,tick)
@@ -672,7 +690,7 @@ local function arrive(wave,tick)
   if other then
     local host,donor=other,wave
     if wave.slots>other.slots or (wave.slots==other.slots and wave.id<other.id) then host,donor=wave,other end
-    local from=math.min(last_window(host,rules),last_window(donor,rules))
+    local from=math.min(host.hold_from,donor.hold_from)
     orders.merge(host,donor,tick)
     if host.group.valid then
       if not donor.group.valid or next(donor.members)==nil then
@@ -695,20 +713,21 @@ local function arrive(wave,tick)
 end
 
 -- Arrived home: the wave delivers its notes, the group is unlinked and its
--- units stand idle.
+-- units stand idle. A clutch that came back waits at its nests again.
 local function finish(wave,tick)
   notes.deliver(storage.fed_combat,wave,tick)
-  cycle.on_outcome(storage.fed_combat,wave,'done',tick)
+  if not wave.clutch then cycle.on_outcome(storage.fed_combat,wave,'done',tick) end
   wave.phase='done'
   remove(wave)
+  local units=roster.units(wave)
   wave.group.destroy()
+  if wave.clutch then cycle.on_returned(wave,units,tick) end
 end
 
--- A holding wave waits while the budget's pause keeps a lone clutch back, in
--- which no reply is read (wave_decisions.at_staging), or while wave_decisions
--- holds it (a reply that may come, its answer, or the default).
+-- A holding wave waits while wave_decisions holds it: a reply that may come, its
+-- answer, or the default.
 local function waits(wave,tick,rules)
-  return paused(wave,tick,rules) or decisions.hold(storage.fed_combat,wave,tick,base_slots(rules),rules.defense_only)
+  return decisions.hold(storage.fed_combat,wave,tick,base_slots(rules))
 end
 
 -- The wave's current order completed: a release falls due, the march takes
@@ -717,6 +736,7 @@ end
 local function proceed(wave,tick)
   if wave.release_due then return waves.release(wave,wave.release_due) end
   if wave.march then return march(wave,wave_trail.step(storage.fed_combat,wave,tick),tick) end
+  if wave.phase=='holding' and wave.clutch then return follow(wave,tick,true) end
   if wave.phase=='holding' and wave.hold_deadline then
     local rules=rules_now(tick)
     if waits(wave,tick,rules) then return stay(wave,tick,rules,true) end
@@ -1132,14 +1152,15 @@ end
 
 -- Decisions due every 60 ticks: each holding wave's target size and hold
 -- deadline follow the current difficulty and evolution, and a holding wave
--- that no longer waits goes, and one under a turret moves off. One whose group
--- is gone waits for its check.
+-- that no longer waits goes, and one under a turret moves off. A called clutch
+-- follows its wave. One whose group is gone waits for its check.
 function waves.decide(tick,rules)
   local s=waves.state()
   local evo
   for _,id in ipairs(ordered.keys(s.records)) do
     local wave=s.records[id]
-    if wave and wave.phase=='holding' and wave.group.valid then
+    if wave and wave.clutch and STAYING[wave.phase] and wave.group.valid then follow(wave,tick)
+    elseif wave and wave.phase=='holding' and wave.group.valid then
       if wave.hold_from then
         evo=evo or evolution()
         refresh(wave,rules,evo)
@@ -1205,7 +1226,7 @@ end
 -- the wave's for its sector, where they would merge (5.2.14 merge).
 local function coming(wave) return fellow(wave,COMING,MERGE_NEAR)~=nil end
 
-cycle.bind{register=waves.register,start=start,take=take,target_slots=waves.target_slots,
+cycle.bind{register=waves.register,start=start,host=host,call=call,take=take,target_slots=waves.target_slots,
   hold_deadline=waves.hold_deadline,slots_of=waves.slots_of}
 order.bind{slots_of=waves.slots_of,coming=coming,steps=orders.plan_steps}
 

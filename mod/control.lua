@@ -333,7 +333,7 @@ local function update(event)
   if phase==0 and (rules.model_missions or storage.fed_brood) then
     brood.update(event.tick,rules,planner.scout_nursery(event.tick))
   end
-  -- Hatched Director clutches form their waves after the brood's work.
+  -- Ready Director clutches leave their nests after the brood's work.
   if commanding and phase==0 then cycle.update(engagements.state(),event.tick,wave_rules) end
   if not options.reference and not storage.fed_link.roles and next(state.booked)==nil and next(state.recon_booked)==nil then
     return

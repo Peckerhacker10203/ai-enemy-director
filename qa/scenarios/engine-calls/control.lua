@@ -1054,9 +1054,10 @@ shore('island')
 
 -- joined --------------------------------------------------------------------
 
--- A clutch holds at its staging point, its base's next wave comes, and the two
--- become one of more units than max_unit_group_size, which goes as two. All
--- orders are the product's own.
+-- A base's wave is on its way to its staging point when the base's clutch is
+-- ready. The clutch is called there, waits for the wave, and the two become one of
+-- more units than max_unit_group_size, which goes as two. All orders are the
+-- product's own.
 local joined={limit=6000}
 variants.joined=joined
 local CLUTCH,NATIVE=20,190
@@ -1065,20 +1066,36 @@ function joined.setup(q)
   q.o={x=4000,y=4000}
   q.s=prepare(q.o,-64,-64,224,64)
   local base=base_with_card(q,192)
-  q.clutch=adopted(q,'fed-swarm-biter-1',CLUTCH,game.tick)
-  q.clutch.clutch,q.clutch.buyer=q.clutch.adopted,0
-  storage.fed_cycle={bases={[base.id]={wave=q.clutch.id}},bought=1,alone=0,ended={},outcomes={}}
+  storage.fed_cycle={bases={[base.id]={}},bought=0,alone=0,ended={},outcomes={}}
+  q.native=adopted(q,'fed-swarm-biter-1',NATIVE,game.tick)
+  -- Its hatchlings stand beside the wave, on the way to the staging point.
+  local nest=q.s.find_entity('biter-spawner',q.o)
+  local brood=storage.fed_brood
+  for _=1,CLUTCH do
+    local spot=assert(q.s.find_non_colliding_position('small-biter',at(q.o,48,0),16,0.5),'no room for a hatchling')
+    local unit=build(q.s,'small-biter',spot,'enemy')
+    brood.stock[unit.unit_number]={unit=unit,origin=nest.unit_number,home=nest,base=base.id,clutch=true}
+    units.wait_at_nest(unit)
+  end
+  brood.stock_size,brood.local_count[nest.unit_number]=CLUTCH,CLUTCH
+  storage.fed_cycle.bases[base.id].clutch={preset='nests',bought=game.tick,due=game.tick}
 end
 
 function joined.update(q,tick)
   local clutch,native=q.clutch,q.native
-  if not native then
-    if clutch.phase~='holding' then return end
-    q.m.clutch_holds=tick-q.start
-    q.native=adopted(q,'fed-swarm-biter-1',NATIVE,tick)
-    expect(q,q.native.phase=='staging' and q.native.staging.x==clutch.staging.x,'the wave does not come to its clutch')
+  if not clutch then
+    for _,wave in pairs(waves.state().records) do
+      if wave.clutch then q.clutch=wave end
+    end
+    if not q.clutch then
+      if tick-q.start>600 then error('the wave called no clutch') end
+      return
+    end
+    q.m.called=tick-q.start
+    expect(q,q.clutch.phase=='staging' and q.clutch.staging.x==native.staging.x,'the clutch does not go to its wave')
     return
   end
+  if clutch.phase=='holding' then q.m.clutch_holds=q.m.clutch_holds or tick-q.start end
   if clutch.phase~='merged' and native.phase~='merged' and tick-q.start<5900 then return end
   local rows,units={},0
   for id,wave in pairs(waves.state().records) do
