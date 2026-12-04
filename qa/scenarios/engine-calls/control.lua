@@ -1296,8 +1296,8 @@ end
 -- ends ----------------------------------------------------------------------
 
 -- Two waves of a base lose their group to another script, one whole and one
--- after a death; both end at their end (done) without a loss record. A third
--- dies to the last unit and is a loss.
+-- after a death; both end at their end (done). A third dies to the last unit and
+-- is a loss. Every death counts once for the sector the wave was sent to.
 local ends={limit=1200}
 variants.ends=ends
 local ENDS={{'whole',0,'done'},{'after_a_loss',1,'done'},{'died',5,'destroyed'}}
@@ -1365,7 +1365,8 @@ function ends.update(q,tick)
       expect(q,n==(kind==outcome and 1 or 0),name..': '..n..' waves ended as '..kind)
     end
     q.before=outcomes
-    expect(q,(loss>0)==(outcome=='destroyed'),name..': the loss record is '..loss)
+    -- The memory decays by a few thousandths until here.
+    expect(q,math.abs(loss-deaths)<0.1,name..': the base counts '..loss..' of '..deaths..' deaths')
     q.wave=nil
   end
 end
