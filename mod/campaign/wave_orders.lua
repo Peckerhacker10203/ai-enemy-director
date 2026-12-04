@@ -188,20 +188,41 @@ local function set_aside(wave,row)
   if #wave.aside>ASIDE then table.remove(wave.aside,1) end
 end
 
+local function means(row,card) return row.id==card.id or row.position and dist(row.position,card.position)<=ATTACK_RADIUS end
+
 local function aside(wave,card)
   for _,row in ipairs(wave.aside or {}) do
-    if row.id==card.id or row.position and dist(row.position,card.position)<=ATTACK_RADIUS then return true end
+    if means(row,card) then return true end
   end
   return false
 end
 
 -- The strike or the razing the step stands for has failed for good, is stale or makes no
--- headway.
-function orders.give_up(wave,step)
+-- headway. What it fought for without end (held) counts again once nothing else is left
+-- (orders.further).
+function orders.give_up(wave,step,held)
   local last=step and step.commands and step.commands[#step.commands] or step
-  if not last then return end
-  if last.raze then set_aside(wave,{id=last.target_id})
-  elseif last.strike then set_aside(wave,{position=last.destination}) end
+  if not (last and (last.raze or last.strike)) then return end
+  set_aside(wave,{id=last.target_id,position=last.destination,held=held})
+  local goal=wave.target and wave.target.card
+  for _,row in ipairs(held and wave.aside or {}) do
+    if row.id and row.id==(last.target_id or goal and goal.id) then row.held=true end
+  end
+end
+
+-- What the wave gave up without headway and sees now is a target again. True when there
+-- was any.
+local function take_back(wave,tick)
+  local kept,any={},false
+  for _,row in ipairs(wave.aside or {}) do
+    local back=false
+    for _,card in ipairs(row.held and notes.of(wave).cards or {}) do
+      back=back or card.seen==tick and means(row,card)
+    end
+    if back then any=true else kept[#kept+1]=row end
+  end
+  wave.aside=kept
+  return any
 end
 
 -- The cards a wave knows, once each: those in its own notes, then those in its
@@ -278,7 +299,8 @@ end
 -- ticks, are its next targets in the razing order (target_order.further chooses). It
 -- takes the way there like a peripheral strike; with a low chance it does not stop for
 -- the turrets. Each building is its goal once. inside is true for a wave behind the
--- line. Returns a plan option (orders.take), or nil when nothing is left.
+-- line: with nothing else left it goes again for what it sees and gave up without
+-- headway. Returns a plan option (orders.take), or nil when nothing is left.
 function orders.further(s,wave,inside,tick)
   local own=notes.of(wave)
   if own.scanned~=tick then notes.observe(s,wave,tick) end
@@ -295,7 +317,7 @@ function orders.further(s,wave,inside,tick)
       goal={x=card.position.x,y=card.position.y}}}
   end
   local option=order.further(s,wave,rows,inside,tick)
-  if not option then return end
+  if not option then return inside and take_back(wave,tick) and orders.further(s,wave,inside,tick) or nil end
   option.kind='peripheral'
   if option.corridor.estimate.band=='low' then option.steps={planned(option.target.goal)}
   else option.steps=orders.plan_steps(wave,option) end

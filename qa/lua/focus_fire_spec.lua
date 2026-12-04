@@ -1898,6 +1898,35 @@ do
   fights(g,4945,6160,function(tick) hit(g,77,100,tick) end)
   assert(wave.phase=='home','the wave still tears at the wall: '..ahead(wave))
 
+  -- Inside nobody goes home for it: each target without headway is out, and once none is
+  -- left the wave attacks what it sees once more, one after the other.
+  local goal,first=built(200,0,9)
+  local near,second=built(225,0,5)
+  local last=built(200,40,3)
+  g,wave=sent{goal,near,last}
+  wave.inside={position={x=170,y=0},tick=300,slots=12}
+  arrive(g,900)
+  assert(g.command.target==first)
+  sights={goal,near}
+  local given,tick={},900
+  for _=1,7 do
+    given[#given+1]=ahead(wave)
+    fights(g,tick+15,tick+1245)
+    tick=tick+1245
+    assert(wave.phase=='dispatched' and wave.stale==0,'a wave inside goes home for lack of headway: '..table.concat(given,'; '))
+  end
+  given=table.concat(given,'; ')
+  assert(given=='attack '..first.unit_number..'; attack_area 225,0; attack_area 200,40; attack_area 200,0; attack_area 225,0; attack_area 200,0; attack_area 225,0',
+    'inside the wave attacks '..given)
+  -- Nor after 18,000 ticks in which it got no order done, however much falls.
+  local standing=wave.steps[wave.step]
+  fights(g,tick+15,tick+40000,function(now) hit(g,now,0,now) end)
+  assert(wave.phase=='dispatched' and wave.steps[wave.step]~=standing,'the ceiling sent a wave inside home')
+  -- What it only knows it does not go back for.
+  sights={}
+  fights(g,tick+40015,tick+46000)
+  assert(wave.phase=='home','a wave that sees nothing attacks on: '..ahead(wave))
+
   -- A wave that fights on its way strikes nothing.
   g=vanilla(5,0,10)
   wave=gathered(g,0)

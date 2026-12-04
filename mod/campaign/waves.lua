@@ -34,7 +34,8 @@
 --   1,200 ticks and brought nothing to a new lowest health is given up like a stale
 --   order: nothing can hurt its target, or repair of it or of what stands before it
 --   wins. The target is out for this wave, and its notes tell the base that the sector
---   is out of reach. The second in a row ends the attacks.
+--   is out of reach. Outside the second in a row ends the attacks. Inside none does: the
+--   wave takes its next target, and once none is left it attacks what it sees again.
 -- * Going on (5.2.14 point 5, rulings T37-10 and T37-11): once the steps of a wave
 --   that was sent are done it looks around and takes its next target from where it
 --   stands (wave_orders.further), until nothing is left it can take; then it walks
@@ -1175,10 +1176,14 @@ local function attacking(group)
 end
 
 -- The wave's order is stale: it goes on without it, and after the second in a row home.
-local function stale(wave,tick)
-  wave.stale,wave.stale_tick=wave.stale+1,tick
-  if wave.stale>=STALE_LIMIT then return waves.release(wave,'stale') end
-  orders.give_up(wave,wave.steps[wave.step])
+-- A wave that fights inside never goes home for it.
+local function stale(wave,tick,fights)
+  wave.stale_tick=tick
+  if not (fights and inside(wave,tick)) then
+    wave.stale=wave.stale+1
+    if wave.stale>=STALE_LIMIT then return waves.release(wave,'stale') end
+  end
+  orders.give_up(wave,wave.steps[wave.step],fights)
   proceed(wave,tick)
 end
 
@@ -1203,7 +1208,7 @@ local function lift(wave,tick)
   if target and target.sector and not wave.breach and not (focus and focus.raze and not (target.card and target.card.id==focus.id)) then
     bases.note_unreachable(notes.of(wave),target.sector,tick)
   end
-  stale(wave,tick)
+  stale(wave,tick,true)
 end
 
 -- A budgeted visit: the members are settled, the wave observes and delivers
@@ -1227,9 +1232,9 @@ local function check(wave,tick)
   -- the count, so a wave stale twice in a row had none in between. A stale
   -- walk home gets its leg again while it comes nearer; else it ends in place.
   local quiet=math.max(wave.completed,wave.stale_tick or wave.completed)
-  if (g.state==defines.group_state.finished and not g.command) or tick-math.max(quiet,wave.fought or quiet)>=STALE
-      or tick-quiet>=STALE_CEILING then
-    if wave.phase~='home' then return stale(wave,tick) end
+  local idle=(g.state==defines.group_state.finished and not g.command) or tick-math.max(quiet,wave.fought or quiet)>=STALE
+  if idle or tick-quiet>=STALE_CEILING then
+    if wave.phase~='home' then return stale(wave,tick,not idle) end
     wave.stale,wave.stale_tick=wave.stale+1,tick
     local left=orders.left(wave)
     if left>wave.left-HOME_GAIN then return waves.dissolve(wave,'home_unreachable') end
