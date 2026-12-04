@@ -47,7 +47,10 @@ local function gather(x, tick)
   assert(waves.state().records[group.unique_id], "the product did not adopt the group")
 end
 
+local native_tick = script.get_event_handler(defines.events.on_tick)
+
 script.on_event(defines.events.on_tick, function(event)
+  native_tick(event)
   if not game.get_player(1) then return end
   if not storage.qa_radars then
     storage.qa_radars = {}
