@@ -146,8 +146,8 @@ do
 end
 print('PASS a base holds its 32 newest traps')
 
--- The wave keeps the gap or breach the base sent it through: on the straight way to its
--- staging point, on the corridor of its plan, or the breach it was called to.
+-- The wave keeps the gap or breach the base sent it through: on the corridor of its plan,
+-- or the breach it was called to; none on its way to the staging point.
 do
   local function way(wave) return wave.way and string.format('%d,%d:%g',wave.way.position.x,wave.way.position.y,wave.way.slots) end
   reset{card(200,0)}
@@ -156,7 +156,14 @@ do
   local g=group(5,0,8)
   local wave=gathered(g,0)
   assert(wave.staging.x==200 and wave.phase=='staging','without a seen turret the wave walks to its target')
-  assert(way(wave)=='195,0:8','the wave was sent through '..tostring(way(wave)))
+  assert(not wave.way,'on its way to the staging point it was sent through '..tostring(way(wave)))
+  -- Lost there, or while it holds, it proves nothing (review 6).
+  die(g,4,100)
+  move(g,wave.staging.x,0)
+  complete(g,300)
+  assert(wave.phase=='holding')
+  die(g,4,400)
+  assert(not book.lost_ways,'a wave that was never sent is lost in '..at(book.lost_ways))
   -- A hole before which it stages is none it is led through.
   reset{card(200,0)}
   book.defenses={gun(50,200,0)}
@@ -181,6 +188,13 @@ do
   -- Of the holes on several legs the one nearest to the way.
   book.traps,book.breaches=nil,{hole(50,4),hole(100,60)}
   notes.of(wave).closed=nil
+  -- Beside its way, farther than the hole is wide and 6 tiles, it is led through none.
+  for _,row in ipairs{{hole(50,6),50},{hole(50,7)},{hole(50,-7)},{gap(50,21),50},{gap(50,22)}} do
+    book.breaches,book.weak_points=row[1].type and {row[1]},not row[1].type and {row[1]} or nil
+    local p=breach.led(s,wave,{{x=0,y=0},{x=100,y=0}},10)
+    assert((p and p.x)==row[2],'the way past '..row[1].position.y..' leads through it or not')
+  end
+  book.weak_points,book.breaches=nil,{hole(50,4),hole(100,60)}
   assert(breach.led(s,wave,{{x=0,y=0},{x=100,y=0},{x=100,y=200}},10).y==60)
   assert(breach.led(s,wave,{{x=100,y=200},{x=100,y=0},{x=0,y=0}},10).y==60,'the last leg counts more than the nearest hole')
   -- A plan that goes through a hole leads it through that, not through one beside its way.
@@ -221,39 +235,58 @@ print('PASS a wave keeps the way its base sent it through')
 
 -- A wave lost for good leaves its way: the second makes the gap a trap.
 do
-  reset{card(200,0)}
-  book.weak_points={gap(100,10)}
+  local function known()
+    reset{card(200,0)}
+    book.defenses={gun(50,200,0)}
+    book.weak_points={gap(175,4)}
+  end
+  known()
   local function sent(count,tick)
     local g=group(5,0,count)
     local wave=gathered(g,tick)
-    assert(wave.way.position.y==10)
+    move(g,wave.staging.x,0)
+    complete(g,tick+300)
+    if wave.phase~='dispatched' then complete(g,tick+3700) end
+    assert(wave.way and wave.way.position.y==4,'the wave has no way through its gap')
     return g,wave
   end
   local g=sent(8,0)
-  die(g,8,100)
-  assert(not book.traps and at(book.lost_ways)=='100,10:8','the first loss files '..at(book.traps)..' / '..at(book.lost_ways))
+  die(g,8,4000)
+  assert(not book.traps and at(book.lost_ways)=='175,4:8','the first loss files '..at(book.traps)..' / '..at(book.lost_ways))
   -- Split in two, both halves lost: one wave.
-  reset{card(200,0)}
-  book.weak_points={gap(100,10)}
+  known()
   game.map_settings.unit_group.max_unit_group_size=5
   local wave
-  g,wave=sent(8,200)
-  move(g,wave.staging.x,0)
-  complete(g,300)
-  if wave.phase~='dispatched' then complete(g,3900) end
+  g,wave=sent(8,5000)
   game.map_settings.unit_group.max_unit_group_size=200
   local other
   for _,w in pairs(waves.state().records) do if w.half_of==wave.id then other=w end end
   assert(other and wave.way.slots==4 and other.way.slots==4 and other.way~=wave.way,'the split half has no way of its own')
-  die(g,4,4000)
-  die(other.group,4,4100)
-  assert(not book.traps and at(book.lost_ways)=='100,10:8','a split wave is two: '..at(book.traps)..' / '..at(book.lost_ways))
-  g=sent(6,5000)
-  die(g,6,5100)
-  assert(at(book.traps)=='100,10:14' and #book.lost_ways==0,'two lost waves: '..at(book.traps))
+  die(g,4,9000)
+  die(other.group,4,9100)
+  assert(not book.traps and at(book.lost_ways)=='175,4:8','a split wave is two: '..at(book.traps)..' / '..at(book.lost_ways))
+  g=sent(6,10000)
+  die(g,6,14000)
+  assert(at(book.traps)=='175,4:14' and #book.lost_ways==0,'two lost waves: '..at(book.traps))
   -- A third, which nobody saw die, adds its slots; one dissolved on its way home too.
-  traps.file(book,{x=100,y=10},3,5200)
-  assert(at(book.traps)=='100,10:17')
+  traps.file(book,{x=175,y=4},3,14200)
+  assert(at(book.traps)=='175,4:17')
+
+  -- Sent at the gun with an open hole 20 tiles beside: two such waves are no evidence
+  -- against it (review 6).
+  reset{card(260,0)}
+  book.defenses={gun(50,200,12),gun(51,260,0)}
+  for i=1,2 do
+    book.breaches={hole(200,-20,10000+5000*i)}
+    g=group(5,0,8)
+    wave=gathered(g,10000+5000*i)
+    move(g,wave.staging.x,wave.staging.y)
+    complete(g,10000+5000*i+300)
+    if wave.phase~='dispatched' then complete(g,10000+5000*i+3600) end
+    assert(wave.phase=='dispatched' and not wave.corridor.weak_point and not wave.way,'the wave was sent through a hole beside its way')
+    die(g,8,10000+5000*i+3700)
+  end
+  assert(not book.traps and not book.lost_ways and #breach.weak_points(book,base.anchor,{x=260,y=0},30000)==1)
 end
 print('PASS the second wave lost on its way through a gap makes it a trap')
 

@@ -364,13 +364,17 @@ end
 -- ranged members, with a head start of its support group.
 local function leave(wave,tick)
   dispatched(wave)
+  if not wave.inside then breach.track(wave) end
   if chain.depart(waves.state(),wave,tick) then recount(wave) end
   waves.advance(wave,tick)
 end
 
 -- A wave that was sent is inside from the first look that finds it behind a hole.
 inside=function(wave,tick)
-  if not wave.inside and SENT[wave.phase] then wave.inside=breach.passed(storage.fed_combat,wave,tick) end
+  if not wave.inside and SENT[wave.phase] then
+    wave.inside=breach.passed(storage.fed_combat,wave,tick)
+    if wave.inside then wave.track=nil end
+  end
   return wave.inside~=nil
 end
 
@@ -386,13 +390,6 @@ onward=function(wave,tick)
   leave(wave,tick)
 end
 
--- The way its base sends the wave (wave.way): the hole it knows that the straight walk
--- along the points leads through. Without one the last stays.
-local function send_through(wave,points,tick)
-  local p=breach.led(storage.fed_combat,wave,points,tick)
-  if p then wave.way={position=p} end
-end
-
 -- The wave leaves with what it has on its current steps and counts as
 -- dispatched: a wave too large for one group splits (wave_orders), the second
 -- group 60 ticks behind on the same steps and the same breach. The base's next cycle
@@ -404,7 +401,8 @@ local function launch(wave,tick,rules)
   elseif wave.corridor and not wave.breach then
     local points={wave.group.position}
     for i=2,#wave.corridor.path do points[i]=wave.corridor.path[i] end
-    send_through(wave,points,tick)
+    local p=breach.led(storage.fed_combat,wave,points,tick)
+    wave.way=p and {position=p}
   end
   local second=orders.split(wave,tick,waves.register,waves.slots)
   if second then
@@ -614,8 +612,6 @@ local function stage(wave,target,tick,rules)
   if other then wave.target,wave.staging=stages_for(other),other.staging
   else wave.staging=own_staging(wave,target,tick) end
   if not wave.staging then return waves.release(wave,'no_staging') end
-  send_through(wave,{wave.group.position,wave.staging},tick)
-  if wave.way then wave.way.slots=wave.slots end
   wave.hold_from=wave.adopted
   refresh(wave,rules,evolution())
   wave.phase,wave.arrival='staging','staging'
@@ -1356,6 +1352,7 @@ function waves.poll(tick,rules)
   for _,id in ipairs(ids) do
     local wave=s.records[id]
     if wave and wave.group.valid then
+      if SENT[wave.phase] and not wave.inside then breach.track(wave) else wave.track=nil end
       local fighting=attacking(wave.group)
       if fighting then wave.fought=tick end
       if fighting and stuck(wave,tick) then lift(wave,tick)

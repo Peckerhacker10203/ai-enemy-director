@@ -1557,7 +1557,7 @@ do
     local g,wave=sent(cards,nil,count)
     base.book.defenses=defenses or {}
     if hole~=false then base.book.breaches={hole or {position={x=170,y=0},tick=10,type='wall',near={}}} end
-    wave.staging={x=100,y=0}
+    wave.staging,wave.track={x=100,y=0},{{x=100,y=0}}
     move(g,{x=200,y=0})
     return g,wave
   end
@@ -1598,27 +1598,62 @@ do
     'a wave behind its own hole is not inside')
   assert(passes(200,0,gap(30)) and not passes(200,0,gap(0)),'a scout\'s gap, or an open target for one')
   assert(passes(174,0,known(170,0)) and not passes(172,0,known(170,0)) and not passes(150,0,known(170,0)),'the wave is inside before it stands behind the hole')
-  assert(passes(200,0,known(170,23)) and not passes(200,0,known(170,26)),'a hole away from its way let the wave in')
-  assert(not passes(200,0,function(wave) notes.of(wave).breaches={{position={x=170,y=26},tick=900,type='wall',near={}}} end),
-    'its own hole away from its way let the wave in')
-  assert(passes(200,0,function(wave)
-    wave.staging={x=200,y=-100}
-    known(170,0)()
-  end),'a hole on its way from home, not from its staging point')
-  -- Around the line, and in from its far side: from the target it went on from, not from
-  -- the point on the corridor of its first plan, where it may never have been.
-  for kind,expected in pairs{peripheral=true,left=false} do
-    local round=passes(240,0,function(wave)
-      wave.corridor={kind=kind,staging={x=300,y=0},path={},set={}}
-      known(260,0)()
-    end)
-    assert((round~=nil)==expected,'a hole on the far side, on the way from a '..kind..' point')
+  -- Its members crossed the line there, or it is at no hole (review 6): nothing of a line
+  -- stands here, so the hole is as wide as it is known to be, with 6 tiles beside.
+  local function gap_at(y) return function() base.book.weak_points={{id='g',position={x=170,y=y},span=30,seen=900}} end end
+  assert(passes(200,0,known(170,5)) and not passes(200,0,known(170,7)),'a hole beside its way let the wave in')
+  assert(passes(200,0,gap_at(19)) and not passes(200,0,gap_at(23)),'a gap beside its way let the wave in')
+  assert(not passes(200,0,function(wave) notes.of(wave).breaches={{position={x=170,y=7},tick=900,type='wall',near={}}} end),
+    'its own hole beside its way let the wave in')
+  -- A line across the way with the hole in it: from aside the wave comes to an intact part
+  -- of it, and is not behind it.
+  local line={}
+  for y=-30,30 do if math.abs(y)>2 then line[#line+1]=f.entity('wall','stone-wall',170,y,f.player) end end
+  local function from(x,y) return function(wave) wave.track=known(170,0)() or {{x=x,y=y}} end end
+  for _,y in ipairs{-30,-60,-90} do
+    assert(not passes(168,20,from(130,y)) and passes(174,3,function(wave)
+      from(130,y)(wave)
+      wave.track[2]={x=168,y=0}
+    end),'from aside, '..y)
   end
+  -- Through another hole of that line it is inside, and is evidence for none.
+  local beside=passes(200,20,from(100,20))
+  assert(beside.beside and beside.position.x==170 and beside.position.y==20 and beside.slots==12,'a wave behind the line is outside')
+  assert(not passes(200,0,from(100,0)).beside)
+  for _,e in ipairs(line) do f.bury(e) end
+  -- Around the line and in from its far side.
+  assert(passes(240,0,function(wave)
+    known(260,0)()
+    wave.track={{x=300,y=0}}
+  end),'a hole on the far side')
+  -- Of two holes the nearer to its way; what one crossing proves of neither, nobody asks again.
   for _,first in ipairs{180,170} do
     assert(passes(200,0,function()
-      local holes={[180]={position={x=180,y=20},tick=900,type='wall',near={}},[170]={position={x=170,y=5},tick=900,type='wall',near={}}}
+      local holes={[180]={position={x=180,y=5},tick=900,type='wall',near={}},[170]={position={x=170,y=3},tick=900,type='wall',near={}}}
       base.book.breaches={holes[first],holes[350-first]}
     end).position.x==170,'the wave came in through the farther hole')
+  end
+  do
+    local g,wave=behind({goal},nil,12)
+    move(g,{x=165,y=0})
+    local find,looks=f.map.find_entities_filtered,0
+    f.map.find_entities_filtered=function(q) if q.radius==24 then looks=looks+1 end return find(q) end
+    for tick=1000,1150,15 do waves.poll(tick,{}) end
+    assert(looks==1 and #wave.track==2,'a wave that stands before the line looked at it '..looks..' times')
+    move(g,{x=172,y=0})
+    waves.poll(1165,{})
+    assert(looks==2 and not wave.inside)
+    -- Far from every hole only its last place is kept.
+    base.book.breaches=nil
+    move(g,{x=160,y=0})
+    waves.poll(1180,{})
+    assert(looks==2 and #wave.track==1 and wave.track[1].x==160)
+    f.map.find_entities_filtered=find
+    -- In the slots in between it keeps its track, and behind the line none.
+    base.book.breaches={{position={x=170,y=0},tick=900,type='wall',near={}}}
+    move(g,{x=190,y=0})
+    waves.poll(1195,{})
+    assert(wave.inside and not wave.track,'a wave inside keeps a track')
   end
   assert(passes(200,0,known(170,0,-34999)) and not passes(200,0,known(170,0,-35000)),'a breach is known for 36,000 ticks')
   assert(not passes(200,0,function(wave)
@@ -1632,6 +1667,7 @@ do
   assert(called and called.position.x==170,'a wave that pushed through its breach is not inside')
   assert(passes(240,0,function(wave)
     wave.phase,wave.breach='breach',{entry=1,point={x=260,y=0},from={x=300,y=0},tick=900,done={},pushed=true}
+    wave.track={{x=300,y=0}}
   end),'a wave called from the far side is not inside')
   local g,wave=behind({goal})
   wave.phase='home'

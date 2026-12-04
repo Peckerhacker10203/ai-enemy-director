@@ -320,6 +320,7 @@ end
 local function verdict(wave,ending)
   local way=wave.inside
   if not way or way.told then return end
+  if way.beside and not way.razed then return end
   local out=not ending and (wave.phase=='dispatched' or wave.phase=='breach')
   if way.razed then return not out and 'open' or not way.known and 'won' or nil end
   local sent=wave.dispatch_slots or way.slots
@@ -352,8 +353,7 @@ function notes.deliver(s,wave,tick,ending)
   if judged then
     local way=wave.inside
     if judged=='trap' then traps.file(book,way.position,lost,way.tick)
-    elseif judged=='open' then traps.clear(book,way.position)
-    else traps.won(book,way.position) end
+    elseif not way.beside then (judged=='open' and traps.clear or traps.won)(book,way.position) end
     way.known,way.told=way.razed,judged~='won' or nil
   end
   trail.open_traps(book)
