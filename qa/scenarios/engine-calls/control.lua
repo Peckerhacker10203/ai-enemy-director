@@ -17,6 +17,7 @@
 --   islet   a target on an island, and the base's next wave
 --   fort    the same with a turret on the island
 --   alone   the same for the clutches of a base to which no engine group comes
+--   razed   a small wave at an outpost without a defense, until nothing stands
 --   joined  a Director clutch that joins its base's next wave, over the unit limit
 --   returned  a called clutch that loses its wave and waits at its nest again
 --   ends    waves whose group something else destroys, and one that dies
@@ -1132,9 +1133,9 @@ focused('wall')
 -- islet, fort ---------------------------------------------------------------
 
 -- A card of the base at the point, with so many turrets it knows beside it.
-local function card(q,x,y,rank,guns)
+local function card(q,x,y,rank,guns,name)
   local book=q.base.book
-  local e=build(q.s,'assembling-machine-1',at(q.o,x,y))
+  local e=build(q.s,name or 'assembling-machine-1',at(q.o,x,y))
   book.cards[#book.cards+1]={id=e.unit_number,name=e.name,kind=e.type,position={x=e.position.x,y=e.position.y},
     seen=game.tick,purpose_rank=rank}
   for i=1,guns do
@@ -1267,8 +1268,48 @@ function alone.update(q,tick)
     expect(q,row.alone,'wave '..i..' is no clutch that goes alone')
     expect(q,i==1 or row.east or row.began-first.began>=targets.unreachable_ticks,'wave '..i..' set out for the island again')
   end
-  q.m.health=round(q.other.health/q.other.max_health)
-  expect(q,q.m.felled>0 or q.m.health<1,'the waves did not hit the target they can walk to')
+  expect(q,q.m.felled>=STRIKES-1,q.m.felled..' of '..STRIKES-1 ..' strikes destroyed the target')
+  finish(q)
+end
+
+-- razed ---------------------------------------------------------------------
+
+-- The base knows the assembler of an outpost, and a solar panel 40 tiles off that
+-- the wave razes after it. What else stands there the wave sees itself. A strike is
+-- done when its targets are gone, not when the engine reports it as completed.
+local razed={limit=12000}
+variants.razed=razed
+local OUTPOST={{'assembling-machine-1',192,0},{'solar-panel',198,4},{'small-electric-pole',188,-6},{'iron-chest',197,-6},
+  {'transport-belt',190,7},{'solar-panel',192,40}}
+
+function razed.setup(q)
+  q.o={x=4000,y=4000}
+  q.s=prepare(q.o,-64,-64,256,96)
+  local nest=build(q.s,'biter-spawner',q.o,'enemy')
+  engagements.on_spawned{entity=nest,tick=game.tick}
+  q.base=assert(bases.of(storage.fed_combat,nest),'the nest has no base')
+  q.base.book.cards,q.base.book.defenses,q.outpost={},{},{}
+  for i,row in ipairs(OUTPOST) do
+    local known=i==1 or i==#OUTPOST
+    q.outpost[i]=known and card(q,row[2],row[3],i==1 and 5 or 1,0,row[1]) or build(q.s,row[1],at(q.o,row[2],row[3]))
+  end
+  q.wave=adopted(q,'small-biter',12,game.tick)
+  q.units=q.wave.group.members
+end
+
+function razed.update(q,tick)
+  local wave=q.wave
+  if wave.phase=='dispatched' then q.m.sent=q.m.sent or tick-q.start end
+  if wave.phase=='home' then q.m.left=q.m.left or tick-q.start end
+  if waves.state().records[wave.id] then return end
+  local standing,living={},0
+  for i,e in ipairs(q.outpost) do
+    if e.valid then standing[#standing+1]=OUTPOST[i][1]..' '..round(e.health) end
+  end
+  for _,u in ipairs(q.units) do living=living+(u.valid and 1 or 0) end
+  q.m.ended,q.m.living=tick-q.start,living
+  expect(q,#standing==0,'the wave went home with '..table.concat(standing,', ')..' standing')
+  expect(q,wave.phase=='done' and living==#q.units,living..' of '..#q.units..' units live, the wave ended as '..wave.phase)
   finish(q)
 end
 
