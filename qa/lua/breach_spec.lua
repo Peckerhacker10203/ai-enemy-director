@@ -5,7 +5,7 @@
 -- in reach is step 1 of the default order (5.2.3).
 package.path='mod/?.lua;'..package.path
 local f=dofile('qa/lua/front_fixture.lua')()
-settings={global={}}
+settings={global={},startup={['fed-role-units']={value='on'}}}
 data={extend=function(_,rows) for _,row in ipairs(rows) do settings.global[row.name]={value=row.default_value} end end}
 dofile('mod/settings.lua')
 storage.enemy_director={enabled=true,recruitment='free-units',surface_scope='nauvis',initialized_tick=0}

@@ -209,7 +209,7 @@ defines={events=setmetatable({},{__index=function(_,name) return name end})}
 remote={add_interface=function(_,interface) api=interface end}
 commands={add_command=function() end}
 package.preload['mod-gui']=function() return {} end
-settings={global={}}
+settings={global={},startup={['fed-role-units']={value='on'}}}
 data={extend=function(_,rows) for _,row in ipairs(rows) do settings.global[row.name]={value=row.default_value} end end}
 dofile('mod/settings.lua')
 settings.global['fed-wave-start'].value=15
