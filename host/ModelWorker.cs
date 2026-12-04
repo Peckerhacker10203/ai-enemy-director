@@ -80,6 +80,8 @@ internal sealed class ModelWorker : IAsyncDisposable
     private readonly Task supervisor;
     private volatile ModelServer? current;
     private volatile string status = "loading";
+    // Seconds until the next start. They grow only while the model does not become ready.
+    private int retry = 3;
 
     public ModelWorker(Settings settings, HostLog log, ModelProfile model)
     {
@@ -134,7 +136,6 @@ internal sealed class ModelWorker : IAsyncDisposable
     }
     private async Task SuperviseAsync(CancellationToken token)
     {
-        int retry = 3;
         while (!token.IsCancellationRequested)
         {
             try
@@ -233,6 +234,7 @@ internal sealed class ModelWorker : IAsyncDisposable
             var watchdog = new WorkerWatchdog(TimeSpan.FromSeconds(5), model.ProbeTimeout);
             current = new(http, watchdog);
             status = "ready";
+            retry = 3;
             log.Write($"{model.Name} ready model={model.File} sha256={model.Sha256} device={cfg.Device} gpu_offload_verified={!cpu} pid={process.Id}");
             async Task<bool> Health(CancellationToken probe)
             {
