@@ -79,12 +79,21 @@ public static class Hardware
         { return null; }
     }
 
-    // Every backend needs the Visual C++ runtime, so without it no other backend starts either.
+    // The llama.cpp files import these libraries of Windows' optional Visual C++ runtime, and no package has them.
+    private static readonly string[] CppRuntime = ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"];
+    private const string CppRuntimeHelp = "Install the x64 package from https://aka.ms/vc14/vc_redist.x64.exe and run setup again. The mod alone works without it.";
+    public static IOException? CppRuntimeFault(string system)
+    {
+        var missing = CppRuntime.Where(name => !File.Exists(Path.Combine(system, name))).ToArray();
+        return missing.Length == 0 ? null : new IOException("The model runtime needs Microsoft's Visual C++ runtime for x64, and Windows does not have " +
+            string.Join(", ", missing) + ". " + CppRuntimeHelp);
+    }
+
+    // Every backend needs the Visual C++ runtime, so with an old or damaged one no other backend starts either.
     public static IOException? StartFault(string backend, int code) => (uint)code switch
     {
         0 => null,
-        0xC0000135 or 0xC0000139 => new IOException("Windows found no current Microsoft Visual C++ runtime for the model runtime. " +
-            "Install the x64 package from https://aka.ms/vs/17/release/vc_redist.x64.exe and run setup again."),
+        0xC0000135 or 0xC0000139 => new IOException("The model runtime does not start with the Microsoft Visual C++ runtime of this Windows. " + CppRuntimeHelp),
         _ => new BackendUnavailable("Runtime check failed for " + backend + " (exit code " + code + ").")
     };
 

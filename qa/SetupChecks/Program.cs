@@ -73,6 +73,15 @@ try
     Check(Catalog.Advice("cpu", [nvidia]) is { } slow && slow.Contains("CPU") && slow.Contains("mod also works alone"), "d1 on the CPU is announced as slow");
     Check(Hardware.StartFault("cpu", unchecked((int)0xC0000135)) is IOException and not BackendUnavailable &&
         Hardware.StartFault("cpu", unchecked((int)0xC0000139))!.Message.Contains("Visual C++"), "a missing Visual C++ runtime is named and no other backend is tried");
+    // A folder stands in for the system directory of a Windows with and without the Visual C++ runtime.
+    var windows = Directory.CreateDirectory(Path.Combine(scratch, "system32")).FullName;
+    string[] cpp = ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"];
+    Check(Hardware.CppRuntimeFault(windows) is { } absent && cpp.All(absent.Message.Contains) && absent.Message.Contains("https://aka.ms/vc14/vc_redist.x64.exe") &&
+        absent.Message.Contains("mod alone works without it"), "a Windows without the Visual C++ runtime gets its name, its address and the way without it");
+    foreach (string name in cpp[..2]) File.WriteAllText(Path.Combine(windows, name), "");
+    Check(Hardware.CppRuntimeFault(windows) is { } partial && partial.Message.Contains("vcruntime140_1.dll") && !partial.Message.Contains("msvcp140.dll"), "an incomplete Visual C++ runtime");
+    File.WriteAllText(Path.Combine(windows, cpp[2]), "");
+    Check(Hardware.CppRuntimeFault(windows) == null, "a complete Visual C++ runtime");
     Check(Hardware.StartFault("cpu", 1) is BackendUnavailable && Hardware.StartFault("cpu", 0) == null, "other faults try the next backend");
     Check(DisplayDrivers.Matches("Display", @"PCI\VEN_10DE&DEV_0001&SUBSYS_12345678", nvidia), "exact PCI match");
     Check(!DisplayDrivers.Matches("Display", @"PCI\VEN_10DE&DEV_00010", nvidia), "accepted longer PCI id");

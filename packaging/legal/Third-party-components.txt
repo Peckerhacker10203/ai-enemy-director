@@ -33,7 +33,7 @@ https://docs.nvidia.com/cuda/pdf/EULA.pdf
 The llama.cpp runtime uses Microsoft's Visual C++ runtime for x64, which is
 already on most computers. Microsoft supplies it and its terms directly.
 
-https://aka.ms/vs/17/release/vc_redist.x64.exe
+https://aka.ms/vc14/vc_redist.x64.exe
 
 Factorio and optional game mods come from their respective publishers. A
 separately configured Mother Brain endpoint is covered by its provider's

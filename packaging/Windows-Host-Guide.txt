@@ -28,8 +28,10 @@ Hosting or playing alone
    Vulkan, 660 to 770 MB for NVIDIA cards. Review the model and runtime terms
    in the legal folder before installation. Setup checks every download
    against its pinned SHA-256 and reuses verified files after an interruption.
-   If setup asks for Microsoft's Visual C++ runtime, install the x64 package
-   from https://aka.ms/vs/17/release/vc_redist.x64.exe and run Start.cmd again.
+   The llama.cpp runtime needs Microsoft's Visual C++ runtime for x64, which
+   most PCs have. Setup checks for it before the download. If it is missing, get
+   it from Microsoft at https://aka.ms/vc14/vc_redist.x64.exe and run Start.cmd
+   again. The mod alone works without it.
 4. The launcher installs the included mod in %APPDATA%\Factorio\mods, selects
    its version and starts the model host and Factorio through Steam.
 5. Enable "AI Enemy Director for new maps" in the mod settings before starting

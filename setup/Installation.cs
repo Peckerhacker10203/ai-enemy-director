@@ -173,6 +173,7 @@ public sealed class Installation(string root)
                 return verified;
             }
         }
+        if (Hardware.CppRuntimeFault(Environment.SystemDirectory) is { } fault) throw fault;
         using var http = new HttpClient { Timeout=TimeSpan.FromMinutes(25) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"FactorioEnemyDirector/{typeof(Installation).Assembly.GetName().Version!.ToString(3)}");
         var cache = new ArtifactCache(Blobs, http);

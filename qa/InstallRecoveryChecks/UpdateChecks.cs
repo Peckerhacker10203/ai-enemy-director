@@ -116,6 +116,7 @@ static class UpdateChecks
         await FromLayaAlone(temp);
         await Leftovers(temp);
         await BrokenDownload(temp);
+        await MissingCppRuntime(temp);
         await FullDisk(temp);
     }
 
@@ -263,6 +264,21 @@ static class UpdateChecks
         var slot=await pc.Install(offline:false);
         Check(pc.Kit.Read()!.Previous==old && File.ReadAllText(pc.At(slot.Directory,"runtime","llama-server.exe"))=="own runtime",
             "the next run finishes the update");
+    }
+
+    static async Task MissingCppRuntime(string temp)
+    {
+        using var server=new Server();
+        var pc=new Machine(temp,"no c++ runtime");
+        await pc.Release("old runtime",[Laya,D1]);
+        var old=await pc.Install();
+        await pc.Release("own runtime",[D1],server.Url);
+        pc.Forget("runtime.zip");
+        Hardware.CppRuntime=new IOException("no c++ runtime");
+        try { await pc.Install(offline:false); throw new Exception("setup went on without the Visual C++ runtime"); }
+        catch (IOException e) when (e==Hardware.CppRuntime) { }
+        finally { Hardware.CppRuntime=null; }
+        Check(server.Requests.Count==0 && pc.Kit.Read()!.Current==old && pc.Keeps(old),"a missing Visual C++ runtime is named before any download");
     }
 
     static async Task FullDisk(string temp)
