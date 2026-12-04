@@ -269,8 +269,10 @@ static class UpdateChecks
         Check(await pc.Install()==third && File.Exists(pc.At(first.Directory,"receipt.json")) && File.Exists(laya+".part") && Directory.Exists(stage),
             "nothing goes before the new slot worked");
         // Downloads of an update that is not finished are newer than the active bundle.
-        string next=pc.At("cache",new string('c',64)+".part");
-        File.WriteAllText(next,"half of the next release");
+        string next=pc.At("expanded",new string('c',64),"files","llama-server.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(next)!); File.WriteAllText(next,"runtime of the next release");
+        File.WriteAllText(pc.At("expanded",new string('c',64),"committed-files.json"),
+            JsonSerializer.Serialize(new Dictionary<string,FileStamp> { ["llama-server.exe"]=new("llama-server.exe",new string('0',64),27) }));
         pc.Works(third);
         Check(await pc.Install()==third,"the third slot is up to date");
         Check(Directory.Exists(pc.At(second.Directory)) && pc.Weights(second).Length==2 && File.Exists(laya),
@@ -282,7 +284,7 @@ static class UpdateChecks
         Check(File.ReadAllText(Path.Combine(renamed,"runtime","llama-server.exe"))=="mine","the receipt of another bundle removes nothing");
         Check(File.ReadAllText(linked)=="mine" && Directory.Exists(Path.Combine(elsewhere,"empty")) && File.Exists(Path.Combine(elsewhere,"receipt.json")),
             "nothing behind a link goes");
-        Check(File.Exists(next),"an unfinished download of the next update stays");
+        Check(File.Exists(next),"what an unfinished update unpacked stays");
         Check(await pc.Kit.RollbackAsync(default)==second && await pc.Kit.VerifiedRollbackAsync(default),"the rollback works after the cleaning");
         third=await pc.Install();
         pc.Works(third);
@@ -310,8 +312,13 @@ static class UpdateChecks
         var receipt=JsonSerializer.Deserialize<Receipt>(File.ReadAllText(pc.At(fourth.Directory,"receipt.json")))!;
         File.WriteAllText(pc.At(fourth.Directory,"receipt.json"),JsonSerializer.Serialize(receipt with { Key="legacy-release-key" }));
         await pc.Install();
-        Check(File.Exists(thirdZip) && !File.Exists(pc.At(third.Directory,"runtime","llama-server.exe")),"downloads stay while a kept bundle does not name its own");
+        Check(File.Exists(thirdZip) && File.Exists(pc.At(third.Directory,"receipt.json")) && !File.Exists(pc.At(third.Directory,"runtime","llama-server.exe")),"downloads stay while a kept bundle does not name its own");
         File.WriteAllText(pc.At(fourth.Directory,"receipt.json"),JsonSerializer.Serialize(receipt));
+        var downloaded=File.GetLastWriteTimeUtc(thirdZip);
+        File.SetLastWriteTimeUtc(thirdZip,DateTime.UtcNow.AddHours(1));
+        await pc.Install();
+        Check(File.Exists(thirdZip) && File.Exists(pc.At(third.Directory,"receipt.json")),"a download younger than the active bundle stays, and so does the receipt that names it");
+        File.SetLastWriteTimeUtc(thirdZip,downloaded);
         await pc.Install();
         Check(!File.Exists(thirdZip) && !Directory.Exists(pc.At(third.Directory)),"a download of no kept bundle goes");
     }
@@ -345,7 +352,11 @@ static class UpdateChecks
         string files=Move(pc.At("expanded",first.Zip,"files"),"moved files");
         await Update(2);
         await Update(3);
+        // The player emptied the cache, and the download that followed stopped half way.
+        string half=pc.Cached(D1)+".part";
+        File.Delete(pc.Cached(D1)); File.WriteAllText(half,"half"); File.SetCreationTimeUtc(half,new(2026,1,1)); File.SetLastWriteTimeUtc(half,new(2026,1,1));
         await pc.Install();
+        Check(File.Exists(half),"a half download that is still needed stays");
         Check(!Directory.Exists(pc.At(first.Slot.Directory)) && !File.Exists(pc.At("cache",first.Zip)),"the first bundle goes with its download");
         Check(foreign.All(path=>File.ReadAllText(path)=="mine"),"a name like that of a download does not make a file ours");
         Check(File.ReadAllText(Path.Combine(files,"llama-server.exe"))=="runtime 1","the unpacked files behind a link stay");
