@@ -273,6 +273,29 @@ for _,engine in ipairs{"2.0","2.1"} do
 end
 print("PASS role prototypes on 2.0 and 2.1")
 
+-- A mod that loads earlier may leave a vanilla unit several corpses, of which the
+-- role units copy the first, or none. Without a vanilla unit there is no role unit.
+do
+  local raw=fixture("2.1").raw
+  local second=table.deepcopy(raw.corpse["big-biter-corpse"])
+  second.name,second.dying_speed="another-corpse",9
+  raw.corpse["another-corpse"]=second
+  raw.unit["big-biter"].corpse={"big-biter-corpse","another-corpse"}
+  raw.unit["small-biter"].corpse=nil
+  dofile("mod/data.lua")
+  same(raw.unit["fed-tank-biter-3"].corpse,"fed-tank-biter-3-corpse","the corpse of a unit with two")
+  same(raw.corpse["fed-tank-biter-3-corpse"].dying_speed,raw.corpse["big-biter-corpse"].dying_speed,"the first of them")
+  same(raw.unit["fed-tank-biter-1"].corpse,nil,"a role unit whose anchor has no corpse")
+  same(raw.corpse["fed-tank-biter-1-corpse"],nil,"its corpse")
+  assert(raw.corpse["fed-tank-biter-2-corpse"],"the other corpses")
+  raw=fixture("2.1").raw
+  raw.unit["behemoth-biter"]=nil
+  local ok,message=pcall(dofile,"mod/data.lua")
+  assert(not ok and message:find("no vanilla behemoth%-biter"),"a missing vanilla unit was not reported")
+  data,settings,mods,table.deepcopy=nil,nil,nil,nil
+end
+print("PASS a vanilla unit with several corpses or none")
+
 -- 0.30.0 migration (design 5.9.7): exactly the six renames.
 do
   local file=assert(io.open("mod/migrations/0.30.0.json","rb"))
