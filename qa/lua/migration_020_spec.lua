@@ -89,7 +89,7 @@ print('PASS a trip under way keeps its cards and forgets the old weapon reaches'
 local function waiting(home)
   local list={}
   for _,record in pairs(stock) do
-    if record.inherited and record.home==home then list[#list+1]=record.unit.name end
+    if record.clutch and record.home==home then list[#list+1]=record.unit.name end
   end
   table.sort(list)
   return table.concat(list,' ')
@@ -97,9 +97,9 @@ end
 equal(waiting(west),'fed-tank-biter-3 fed-tank-biter-3 fed-tank-biter-3','the fighters of the west nest')
 equal(waiting(east),'fed-runner-biter-3','the fighters of the east nest')
 equal(waiting(far),'fed-runner-biter-3 fed-runner-biter-3 medium-spitter','the fighters of the far nest')
-assert(brood_state.assault_jobs[west.unit_number].inherited,'the eggs of the old brood wait for nothing')
+equal(brood_state.assault_jobs[west.unit_number].assault,1,'the base whose clutch the eggs of the old brood are')
 for id=1,2 do
-  equal(canonical(storage.fed_cycle.bases[id]),canonical{clutch={preset='nests',bought=TICK,due=TICK,nests={}}},'the first clutch')
+  equal(canonical(storage.fed_cycle.bases[id]),canonical{clutch={preset='nests',bought=TICK,due=TICK}},'the first clutch')
 end
 equal(storage.fed_cycle.bases[3],nil,'a clutch of a base without a nest')
 for _,u in ipairs(tanks) do equal(u.commandable.command.ticks_to_wait,2147480000+u.unit_number%8191,'the wait of a fighter at its nest') end

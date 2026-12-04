@@ -196,19 +196,17 @@ end
 -- hits it. Nothing left to hit within the radius completes the attack.
 local built={}
 local function strike(g,target)
-  local hit=0
-  for _,u in ipairs(g.members) do
-    if gap(u.position,target.position)<=math.max(4,u.prototype.attack_parameters.range) then hit=hit+4 end
-  end
-  if hit==0 then return end
-  g.state=defines.group_state.attacking_target
-  local cause=g.members[1]
-  target.health=target.health-hit
-  raise('on_entity_damaged',{entity=target,cause=cause,original_damage_amount=hit,final_damage_amount=hit,final_health=target.health,force=f.enemy,
-    damage_type={name='physical'}})
-  if target.health<=0 and target.valid then
-    raise('on_entity_died',{entity=target,cause=cause,damage_type={name='physical'},force=f.enemy})
-    target.valid=false
+  for _,u in ipairs{table.unpack(g.members)} do
+    if target.valid and gap(u.position,target.position)<=math.max(4,u.prototype.attack_parameters.range) then
+      g.state=defines.group_state.attacking_target
+      target.health=target.health-4
+      raise('on_entity_damaged',{entity=target,cause=u,original_damage_amount=4,final_damage_amount=4,final_health=target.health,force=f.enemy,
+        damage_type={name='physical'}})
+      if target.health<=0 then
+        raise('on_entity_died',{entity=target,cause=u,damage_type={name='physical'},force=f.enemy})
+        target.valid=false
+      end
+    end
   end
 end
 local function nearest(p,radius)

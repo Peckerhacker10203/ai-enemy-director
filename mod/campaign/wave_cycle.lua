@@ -33,11 +33,11 @@
 --   the first cycle, whose wave has no staging point yet at adoption), each
 --   part no larger than can hatch within one hold window. The bank pays at
 --   purchase, so the clutches of all bases share one account and no credit is
---   spent twice. Only the units hatched for the clutch belong to it: stocked
---   units of the same name standing at the nest at purchase stay out. The
---   fighters inherited from a save from before the wave Director
---   (brood.inherit) are their base's first clutch, at whichever of its nests
---   they stand. One that missed it goes with the base's next clutch or
+--   spent twice. Only the units hatched for the clutch belong to it, at
+--   whichever nest of their base they stand: one whose nest falls walks to
+--   another and stays in its clutch, which waits for it. The fighters of a save
+--   from before the wave Director (brood.inherit) are their base's first
+--   clutch. One that missed its clutch goes with the base's next clutch or
 --   adopted wave that can take it, and so does every stocked fighter that came
 --   home from a group that ended.
 -- * Trials (5.5.5): the clutch keeps the front its composition was chosen
@@ -75,7 +75,6 @@ local targets=require('campaign.wave_targets')
 local bases=require('field.bases')
 local contacts=require('field.contact_map')
 local ordered=require('field.ordered')
-local recruitment=require('field.recruitment')
 local roster=require('campaign.wave_roster')
 local funnel=require('field.funnel')
 local cycle={}
@@ -83,8 +82,6 @@ local cycle={}
 -- The nests' mix: the base's own spawn by evolution.
 local NESTS='nests'
 local STAGED={staging=true,holding=true}
--- Free units stand within 20 tiles of their nest (recruitment.free_units).
-local FREE_RADIUS=20
 
 local services
 -- The wave services: register(group, base, tick), start(wave, tick, rules),
@@ -131,32 +128,6 @@ local function heaviest(nest,base_id,mix)
   return heaviest_of(names)
 end
 
--- The stocked units born at the nest under the names, within the free-unit
--- radius, by unit number. The scan names the units and has no count limit,
--- so other units crowding a nest never hide them.
-local function stocked(nest,names)
-  local list={}
-  local nearby=nest.surface.find_entities_filtered{position=nest.position,radius=FREE_RADIUS,force=nest.force,
-    type='unit',name=names}
-  table.sort(nearby,function(a,b) return a.unit_number<b.unit_number end)
-  for _,unit in ipairs(nearby) do
-    if units.origin(unit)==nest.unit_number then list[#list+1]=unit end
-  end
-  return list
-end
-
--- The distinct names of a unit list, in list order.
-local function names_of(list)
-  local names,seen={},{}
-  for _,name in ipairs(list) do
-    if not seen[name] then
-      seen[name]=true
-      names[#names+1]=name
-    end
-  end
-  return names
-end
-
 -- The base buys the next cycle's clutch of the chosen preset for the
 -- purchase its cycle ordered ({buyer, from, last, front, tick}): the slot
 -- gap between the last wave's slots and the target size, at least half the
@@ -182,23 +153,21 @@ local function buy(s,base_id,row,purchase,chosen,tick,rules)
   end)
   local nursery=budget.scout_nursery(director,s,tick)
   local by=services.hold_deadline(rules,tick)
-  local clutch={preset=chosen,front=purchase.front,bought=purchase.tick,buyer=purchase.buyer,due=tick,nests={}}
+  local clutch={preset=chosen,front=purchase.front,bought=purchase.tick,buyer=purchase.buyer,due=tick}
+  local hatching=false
   for _,n in ipairs(nests) do
     local each=heaviest(n,base_id,mix)
     local want=each>0 and math.floor(gap/each) or 0
     if want>=1 then
       local started,due,list=brood.start_assault(n,want,tick,rules,base_id,nursery,by,mix)
       if started>0 then
-        -- Stocked units of these names already at the nest are not the clutch's.
-        local older={}
-        for _,unit in ipairs(stocked(n,names_of(list))) do older[unit.unit_number]=true end
-        clutch.nests[n.unit_number]={nest=n,units=list,older=older}
+        hatching=true
         clutch.due=math.max(clutch.due,due)
         for _,name in ipairs(list) do gap=gap-services.slots_of(name) end
       end
     end
   end
-  if next(clutch.nests) then
+  if hatching then
     row.clutch=clutch
     root.bought=root.bought+1
     funnel.count('clutches_bought',1)
@@ -224,61 +193,37 @@ local function order(s,wave,tick,rules,last)
   row.order=purchase
 end
 
--- The clutch's units: at each of its nests, the free units hatched there for
--- it under the names that nest hatched, none that stood stocked at purchase,
--- newest first: a survivor of an earlier clutch that came home after the
--- purchase is older than the clutch's own. The base's inherited fighters go with
--- them, and such a survivor is one.
-local function hatched(clutch,base_id)
-  local list={}
-  for _,number in ipairs(ordered.keys(clutch.nests)) do
-    local part=clutch.nests[number]
-    local nest=part.nest
-    if nest.valid then
-      local wanted={}
-      for _,name in ipairs(part.units) do wanted[name]=(wanted[name] or 0)+1 end
-      local candidates=stocked(nest,names_of(part.units))
-      for i=#candidates,1,-1 do
-        local unit=candidates[i]
-        if not part.older[unit.unit_number] and (wanted[unit.name] or 0)>0 and recruitment.eligible(unit,nest) then
-          wanted[unit.name]=wanted[unit.name]-1
-          list[#list+1]=unit
-        end
-      end
-    end
-  end
-  for _,unit in ipairs(brood.take_heirs(base_id)) do list[#list+1]=unit end
-  return list
-end
-
--- The clutch has hatched: past its due tick with no egg left. The first clutch
--- of a migrated base, which no wave bought, also waits for the inherited
--- fighters still on their way home.
-local function ready(clutch,base_id,tick)
-  return tick>=clutch.due and brood.assault_eggs(base_id)==0 and (clutch.buyer~=nil or not brood.heirs_away(base_id))
+-- The base's clutch has hatched: past its due tick with no egg left, and none
+-- of its hatchlings on the way to a nest. One of which nobody lives is none any
+-- more.
+local function ready(row,base_id,tick)
+  local clutch=row.clutch
+  if not clutch or tick<clutch.due or brood.assault_eggs(base_id)>0 then return false end
+  local living,away=brood.clutch(base_id)
+  if living==0 then row.clutch=nil end
+  return living>0 and not away
 end
 
 -- A base's first adopted wave goes with its nests' mix and starts the
 -- base's first cycle: the clutch it buys serves the base's second wave. A
 -- hatched clutch still waiting at its nests (its base knew no target) joins
 -- the adopted wave whatever that wave's order, and the wave takes its mix.
--- Inherited fighters join it too, unless they wait for the base's first clutch.
--- Called before the wave's first order.
+-- The base's inherited fighters join any adopted wave, and so do hatchlings whose
+-- clutch is none any more. Called before the wave's first order.
 function cycle.on_adopted(s,wave,tick,rules)
   wave.mix,wave.mix_front=NESTS,nil
   if not wave.base then return end
   local row=state().bases[wave.base]
   if not row then return order(s,wave,tick,rules,wave.slots) end
+  local joins=ready(row,wave.base,tick)
   local clutch=row.clutch
-  local list
-  if clutch and ready(clutch,wave.base,tick) then
+  local list=brood.take(wave.base,joins or not clutch)
+  if #list==0 then return end
+  if joins then
     row.clutch=nil
-    list=hatched(clutch,wave.base)
-    if #list>0 then wave.mix,wave.mix_front=clutch.preset,clutch.front end
-  elseif not clutch or clutch.buyer then
-    list=brood.take_heirs(wave.base)
+    wave.mix,wave.mix_front=clutch.preset,clutch.front
   end
-  if list and #list>0 then wave_services().take(wave,list) end
+  wave_services().take(wave,list)
 end
 
 -- The base's ready clutch, registered as a wave and on its way to its
@@ -307,14 +252,14 @@ end
 
 -- The hatched clutch forms a group where its first unit stands and starts as
 -- a wave of its base.
-local function form(row,base_id,clutch,list,tick,rules)
-  local services=wave_services()
+local function form(row,base_id,list,tick,rules)
+  local services,clutch=wave_services(),row.clutch
   local first=list[1]
   local group=first.surface.create_unit_group{position=first.position,force=first.force}
   for _,unit in ipairs(list) do group.add_member(unit) end
   local wave=services.register(group,base_id,tick)
   wave.clutch,wave.buyer,wave.mix,wave.mix_front=clutch.bought,clutch.buyer,clutch.preset,clutch.front
-  row.wave=wave.id
+  row.clutch,row.wave=nil,wave.id
   funnel.count('clutch_waves',1)
   services.start(wave,tick,rules)
 end
@@ -335,7 +280,6 @@ function cycle.update(s,tick,rules)
   if not root then return end
   for _,id in ipairs(ordered.keys(root.bases)) do
     local row=root.bases[id]
-    local clutch=row.clutch
     if not bases.get(s,id) then
       if row.order then decisions.close('mix',id) end
       root.bases[id]=nil
@@ -346,10 +290,9 @@ function cycle.update(s,tick,rules)
         row.order=nil
         buy(s,id,row,purchase,chosen,tick,rules)
       end
-    elseif clutch and ready(clutch,id,tick) and targets.candidates(s,id,tick)[1] then
-      row.clutch=nil
-      local list=hatched(clutch,id)
-      if #list>0 then form(row,id,clutch,list,tick,rules) end
+    elseif ready(row,id,tick) and targets.candidates(s,id,tick)[1] then
+      local list=brood.take(id,true)
+      if #list>0 then form(row,id,list,tick,rules) end
     end
   end
 end
@@ -437,7 +380,7 @@ function cycle.migrate()
     for _,card in ipairs(book.cards or {}) do card.assault_until=nil end
   end
   for _,id in ipairs(brood.inherit(game.tick)) do
-    root.bases[id]={clutch={preset=NESTS,bought=game.tick,due=game.tick,nests={}}}
+    root.bases[id]={clutch={preset=NESTS,bought=game.tick,due=game.tick}}
   end
 end
 

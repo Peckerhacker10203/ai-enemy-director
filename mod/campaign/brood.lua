@@ -195,14 +195,16 @@ local function base_of(record)
   return bases.get(combat,record.base)
 end
 
--- An inherited fighter belongs to no clutch: it waits at its nest, or walks there
--- from where its group left it, until a wave of its base takes it. The fighters
--- of a save from before the wave Director are inherited, and the queued assault
--- eggs hatch inherited fighters. So is every stocked fighter whose group ended
--- (rejoin): a wave, a trip, a defense or a colony party.
+-- A stocked fighter waits at its nest for a wave of its base. A hatchling is
+-- part of its base's clutch (record.clutch) until the clutch goes, whatever
+-- becomes of its nest (rehome). An inherited fighter (record.inherited) belongs
+-- to no clutch and goes with any: one that the clutch left behind, and every one
+-- whose group ended (rejoin): a wave, a trip, a defense or a colony party.
+-- The fighters of a save from before the wave Director are the first clutch of
+-- their base, as are its queued assault eggs. One left in the field walks home.
 -- A fighter in a group or pledged to a trip stays with it, and a record from
 -- before 0.7.3 names no home. Returns the ids of the bases with a living nest
--- that have inherited fighters or eggs, in order.
+-- that have such fighters or eggs, in order.
 function brood.inherit(tick)
   local s=storage.fed_brood
   local found={}
@@ -212,47 +214,61 @@ function brood.inherit(tick)
     local u=record.unit
     if record.home and u.valid and u.force==game.forces.enemy and not units.is_scout(u.name)
         and not u.commandable.parent_group and not recruitment.pledged(id) then
-      record.inherited=true
+      record.clutch=true
       brood.release(u,tick)
       local base=base_of(record)
       if bases.home(storage.fed_combat,base,u) then found[base.id]=true end
     end
   end
   for _,job in pairs(s.assault_jobs) do
-    job.inherited=true
     local base=bases.of(storage.fed_combat,job.nest)
     if base then found[base.id]=true end
   end
   return ordered.keys(found)
 end
 
--- An inherited fighter of the base still walks home, or lost its home and has
--- not been sent to another one yet (rehome).
-function brood.heirs_away(base_id)
-  for _,record in pairs(storage.fed_brood and storage.fed_brood.stock or {}) do
-    local u=record.unit
-    if record.inherited and u.valid and u.force==game.forces.enemy and (record.homing or not record.home.valid) then
+-- The base's fighters that wait for a wave, by unit number: the inherited ones,
+-- and with clutch the hatchlings of its clutch.
+local function waiting(base_id,clutch)
+  local stock=storage.fed_brood and storage.fed_brood.stock or {}
+  local list={}
+  for _,id in ipairs(ordered.keys(stock)) do
+    local record=stock[id]
+    if (record.inherited or (clutch and record.clutch)) and record.unit.valid and record.unit.force==game.forces.enemy then
       local base=base_of(record)
-      if base and base.id==base_id then return true end
+      if base and base.id==base_id then list[#list+1]=record end
     end
   end
-  return false
+  return list
 end
 
--- Hands a wave the base's inherited fighters that are free at their nests, by
--- unit number. One of a tier that is not fielded now waits for a later wave.
-function brood.take_heirs(base_id)
-  local s=storage.fed_brood
-  local list={}
-  for _,id in ipairs(ordered.keys(s and s.stock or {})) do
-    local record=s.stock[id]
-    if record.inherited and not record.homing and record.home.valid and recruitment.eligible(record.unit,record.home) then
-      local base=base_of(record)
-      if base and base.id==base_id then
-        record.inherited=nil
-        list[#list+1]=record.unit
-      end
+-- The number of living hatchlings of the base's clutch, and whether one of them
+-- walks to its nest, or lost its nest and has not been sent to another yet.
+function brood.clutch(base_id)
+  local living,away=0,false
+  for _,record in ipairs(waiting(base_id,true)) do
+    if record.clutch then
+      living=living+1
+      away=away or record.homing~=nil or not record.home.valid
     end
+  end
+  return living,away
+end
+
+-- Hands a wave the base's inherited fighters, and with clutch its clutch, that
+-- are free at their nests. With any of them the clutch has gone: what it leaves
+-- behind (in a fight, with a party, or of a tier that is not fielded now) goes
+-- with a later clutch or wave.
+function brood.take(base_id,clutch)
+  local list,rest={},{}
+  for _,record in ipairs(waiting(base_id,clutch)) do
+    if not record.homing and record.home.valid and recruitment.eligible(record.unit,record.home) then
+      record.inherited,record.clutch=nil,nil
+      list[#list+1]=record.unit
+    else rest[#rest+1]=record end
+  end
+  if #list>0 then
+    for _,record in ipairs(rest) do record.inherited,record.clutch=true,nil end
   end
   return list
 end
@@ -479,14 +495,14 @@ local function bring_home(s,tick)
 end
 
 -- A stocked fighter whose group ended stands or wanders where it was left, and
--- nothing takes it there: it is inherited again and goes home. One in a fight
--- goes once the fight is over.
+-- nothing takes it there: it goes home, inherited unless its clutch still waits.
+-- One in a fight goes once the fight is over.
 local function rejoin(id,record,tick)
   local u,home=record.unit,record.home
   local ai=u.commandable
   if units.is_scout(u.name) or record.homing or not (home and home.valid) or ai.parent_group or ai.distraction_command
       or units.standby(u,ai.command) or recruitment.pledged(id) then return end
-  record.inherited=true
+  record.inherited=not record.clutch or nil
   brood.release(u,tick)
 end
 
@@ -658,7 +674,7 @@ local function hatch(s,jobs,id,tick,rules,fair)
     local u=surface.create_entity{name=name,position=pos,force=j.nest.force,raise_built=true}
     if not u or not u.valid then break end
     local base=bases.of(storage.fed_combat,j.nest)
-    s.stock[u.unit_number]={unit=u,origin=id,home=j.nest,base=base and base.id,inherited=j.inherited}
+    s.stock[u.unit_number]={unit=u,origin=id,home=j.nest,base=base and base.id,clutch=j.assault~=nil or nil}
     units.wait_at_nest(u)
     s.stock_size=s.stock_size+1;s.local_count[id]=(s.local_count[id] or 0)+1
     s.born=s.born+1;j.remaining=j.remaining-1

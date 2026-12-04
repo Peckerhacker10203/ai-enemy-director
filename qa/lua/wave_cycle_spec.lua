@@ -887,6 +887,65 @@ do
 end
 print('PASS a clutch takes only its own hatchlings')
 
+-- A hatchling whose nest falls before its clutch went walks to another nest of
+-- its base and stays in its clutch: no wave takes a part of the clutch before it
+-- is there, not the one at a nest that stands nor one whose defense ended, and the
+-- next wave takes all of it. A clutch in a fight goes with the wave after it.
+do
+  reset()
+  local second=f.entity('unit-spawner','biter-spawner',20,0,f.enemy)
+  local number=second.unit_number
+  second.prototype=home.prototype
+  s.nests[2]={id=second.unit_number,nest=second}
+  s.index[second.unit_number]=2
+  bases.migrate(s)
+  local anchor=base.anchor
+  base.anchor={x=20,y=0}
+  gathered(vanilla(5,0,5),0)
+  base.anchor=anchor
+  local due=assert(storage.fed_brood.assault_jobs[second.unit_number],'the second nest does not hatch the clutch').due
+  base.book.cards={}
+  for tick=60,due+60,60 do minute(tick) end
+  assert(eggs()==0)
+  local clutch={}
+  for _,id in ipairs(require('field.ordered').keys(storage.fed_brood.stock)) do
+    local record=storage.fed_brood.stock[id]
+    if not born.is_scout(record.unit.name) then clutch[#clutch+1]=record end
+  end
+  assert(#clutch==7)
+  -- One defended the other nest, where its party ended.
+  local guard=clutch[1]
+  guard.home,guard.origin=home,home.unit_number
+  storage.fed_brood.local_count[number],storage.fed_brood.local_count[home.unit_number]=6,1
+  guard.unit.position,guard.unit.commandable.command={x=60,y=0},{type=defines.command.wander}
+  minute(due+120)
+  local function arrives(record) record.unit.position=assert(record.homing,'a hatchling does not walk to a nest').tile end
+  arrives(guard)
+  minute(due+180)
+  assert(not guard.homing)
+  f.bury(second)
+  local function none(tick,why)
+    local wave=gathered(vanilla(5,0,3),tick)
+    assert(wave.slots==3 and wave.mix=='nests','a wave took '..wave.slots-3 ..' hatchlings '..why)
+  end
+  none(due+190,'of a clutch whose nest just fell')
+  for i=2,7 do clutch[i].unit.position={x=60,y=0} end
+  minute(due+240)
+  none(due+250,'of a clutch on its way to another nest')
+  for i=2,7 do arrives(clutch[i]) end
+  minute(due+300)
+  for _,record in ipairs(clutch) do record.unit.commandable.distraction_command={type=defines.command.attack} end
+  none(due+310,'in a fight')
+  for _,record in ipairs(clutch) do record.unit.commandable.distraction_command=nil end
+  local g=vanilla(5,0,3)
+  local wave=gathered(g,due+320)
+  assert(wave.slots==10 and wave.mix=='flood','the wave took '..wave.slots-3 ..' hatchlings of a nest that fell')
+  for _,record in ipairs(clutch) do assert(record.unit.commandable.parent_group==g) end
+  s.nests[2],s.index[number]=nil,nil
+  table.remove(base.members)
+end
+print('PASS a hatchling whose nest falls stays in its clutch')
+
 -- T10 re-review (M6 rest): the survivor of an earlier clutch, of the same name,
 -- walks home after the purchase. Home before the clutch forms it goes with all its
 -- hatchlings, once. The clutch does not wait for it: still on its way, or home

@@ -207,7 +207,7 @@ assert(not (brood_state.research or brood_state.research_spent or brood_state.un
   and not storage.fed_brood_trials and type(brood_state.spots)=='table','the 0.11 research or trials stayed')
 local waiting={}
 for _,record in pairs(brood_state.stock) do
-  if record.inherited then waiting[#waiting+1]=record.unit.name..' '..record.origin end
+  if record.clutch then waiting[#waiting+1]=record.unit.name..' '..record.origin end
 end
 assert(table.concat(waiting,',')=='fed-runner-biter-3 40,fed-runner-biter-3 40' and storage.fed_cycle.bases[base.id].clutch,
   'the stocked runners are not the clutch of their base')
