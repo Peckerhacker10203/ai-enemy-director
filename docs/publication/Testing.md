@@ -24,7 +24,7 @@ The next table compares the arms in pairs of the same seed. Each field shows the
 
 [[table_gains]]
 
-**The model in these runs.** Waves asked it [[model_asked]] times, and [[model_answered]] answers came in time. A typical answer took [[model_p50]] ms on our test PC.
+**The model in these runs.** Waves asked it [[model_asked]] times, and [[model_answered]] answers came in time. A typical answer took [[model_p50]] ms on our test PC. An earlier version of the question offered every target the base knew. The model then sent one wave in five to a better defended place, and the mod destroyed 12% less with it than alone (interval -23% to -2%, 25 other seeds on each engine). That is why it now chooses only among targets that are no better defended than the one of the rule.
 
 **What the test does not show.** It is one kind of factory at one stage of the game and one difficulty. It says nothing about the first hours, megabases, Space Age weapons or games of many hours. A script is no human player. The figures are sums over many runs, and single runs differ a lot.
 

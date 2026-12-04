@@ -103,7 +103,7 @@ The groups that your pollution raises cost no credits and are not limited by fro
 
 The rules of the mod play the whole game. The Windows host adds one model, Liquid d1-2B, which is asked two questions:
 
-1. **Where does this wave strike, or does it wait?** The game asks once, when the wave stands before your defense. The list of answers holds only targets that its base has seen. A wave can wait only while another wave is on its way to it. [Wave questions](../mod/campaign/wave_decisions.lua)
+1. **Where does this wave strike, or does it wait?** The game asks once, when the wave stands before your defense. The list of answers holds only targets that its base has seen. Another target is on it only if the base knows of no more turrets and losses there than at the one the rule chose. A wave can wait only while another wave is on its way to it. [Wave questions](../mod/campaign/wave_decisions.lua)
 2. **What does a group that defends a nest do?** It can go on, wait outside the fire or bring its wounded home.
 
 A wave waits five seconds for its answer at most. When an answer is late or no longer fits the situation, the rule decides. How a wave attacks, what it does at a hole, what the colony hatches, where scouts go: all of that is rules. [Reply checks](../mod/inference/map_session.lua)
