@@ -244,7 +244,7 @@ def run_phases(root, work, retained, package, player_save, case, config, previou
                 +'  '+variable+'.receive(event,true)\nend')
     check_module = mod/'enemy-director-qa-phase.lua'
     check_module.write_text('return false\n')
-    (mods/'mod-settings.dat').write_bytes(runtime_settings(VERSION, config.get('runtimeGlobalSettings', {})))
+    (mods/'mod-settings.dat').write_bytes(runtime_settings(VERSION, config.get('runtimeGlobalSettings', {}), config.get('startupSettings')))
     space_age = bool(config.get('spaceAge'))
     mod_list(mods, qa=qa_name, active=not config.get('createWithoutMod'), dlc=space_age)
     initial = world/'saves'/'initial.zip'

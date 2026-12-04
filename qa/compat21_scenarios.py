@@ -71,8 +71,9 @@ def run_variant(engine, scratch, evidence, package, directory, variant, previous
         knob.write_text('return false\n')
         space_age = bool(variant.get('spaceAge'))
         mod_list(mods, qa=qa_name, active=not variant.get('createWithoutMod'), dlc=space_age)
-        if variant.get('runtimeGlobalSettings'):
-            (mods/'mod-settings.dat').write_bytes(runtime_settings(VERSION, variant['runtimeGlobalSettings']))
+        if variant.get('runtimeGlobalSettings') or variant.get('startupSettings'):
+            (mods/'mod-settings.dat').write_bytes(runtime_settings(VERSION, variant.get('runtimeGlobalSettings', {}),
+                variant.get('startupSettings')))
         save = world / 'saves' / 'initial.zip'
         logged([*command, '--create', save, '--map-gen-seed', '104729'], logs/'create.log')
         if variant.get('createWithoutMod'):
