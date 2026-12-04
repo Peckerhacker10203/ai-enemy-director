@@ -183,8 +183,12 @@ local function seen_near(wave,p)
   return by_distance(list,p)
 end
 
--- An entry leaves the queue once old, with its question decided.
+-- An entry leaves the queue once old, with its question decided, and the tick
+-- of a base's call once it may call again.
 local function prune(st,tick)
+  for _,base in ipairs(ordered.keys(st.called)) do
+    if tick-st.called[base]>=BASE_COOLDOWN then st.called[base]=nil end
+  end
   for i=#st.queue,1,-1 do
     if tick-st.queue[i].tick>=OPEN and st.queue[i].question~='open' then table.remove(st.queue,i) end
   end

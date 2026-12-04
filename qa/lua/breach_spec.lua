@@ -254,6 +254,13 @@ do
   assert(second.called==120,'the next entry waited more than 60 ticks')
   assert(not kill(turret(6,0),599,a.group.members[1]),'a base called twice within 600 ticks')
   assert(kill(turret(7,0),600,a.group.members[1]),'a base did not call again after 600 ticks')
+  -- The call of a base that calls no more is forgotten then.
+  local called=breach.state().called
+  assert(called[base.id]==600 and not called[base.id+1],'the calls of 600 ticks ago are still held')
+  breach.update(s,1199,rules(),default)
+  assert(called[base.id]==600,'a call was forgotten before its 600 ticks')
+  breach.update(s,1200,rules(),default)
+  assert(not next(called),'the call of a base that calls no more is held for good')
 end
 print('PASS the queue holds 16 entries, processes one per 60 ticks, and a base calls once per 600 ticks')
 
