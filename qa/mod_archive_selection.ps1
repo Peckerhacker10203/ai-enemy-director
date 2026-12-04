@@ -22,6 +22,13 @@ function New-GameZip($Directory,$Version,$Series,$Id='factorio-enemy-director') 
     return $path
 }
 function Check([bool] $Ok,[string]$Message){ if(-not $Ok){throw $Message} }
+# Start.cmd passes no arguments, and setup then keeps the backend the player chose before.
+$parameter=$ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'Backend' }
+Check ($null -eq $parameter.DefaultValue) 'The launcher names a backend that the player did not choose.'
+$installOptions=@(Get-InstallOptions 'C:\Director' '' '' '' $false)
+Check (($installOptions -join ' ') -ceq '--install --root C:\Director') 'Start.cmd passes an option that the player did not choose.'
+$installOptions=@(Get-InstallOptions 'C:\Director' 'cpu' 'cancel' 'D:\Models' $true)
+Check (($installOptions -join ' ') -ceq '--install --root C:\Director --backend cpu --cancel-event cancel --import D:\Models --offline') 'The launcher lost an option of the player.'
 $scratch=[IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ("ai-director-archives-"+[guid]::NewGuid().ToString('N')))).FullName
 try {
     . (Join-Path $PSScriptRoot '../packaging/Release-Target.ps1')

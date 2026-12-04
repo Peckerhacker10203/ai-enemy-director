@@ -127,6 +127,7 @@ internal sealed class SetupForm : Form
 
     private async Task Detect()
     {
+        backend.SelectedItem=install.Choice(null);
         adapters=await Task.Run(Hardware.Adapters);
         cuda=await Hardware.CudaAsync(default);
         hardware.Text=adapters.Count==0 ? "No graphics adapter was detected. The CPU is available." :

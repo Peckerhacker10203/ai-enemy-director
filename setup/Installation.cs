@@ -13,7 +13,9 @@ namespace EnemyDirector.Setup;
 // The releases with two models recorded a model mode ("dual" or "compact"). Only a rollback to such a slot still uses it.
 public sealed record Slot(string Directory, string Backend, string Device,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ModelMode = null);
-public sealed record InstallationState(Slot Current, Slot? Previous, bool RolledBack = false);
+// Choice is the backend the player named. Start.cmd names none, and without a choice setup takes what fits the hardware.
+public sealed record InstallationState(Slot Current, Slot? Previous, bool RolledBack = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Choice = null);
 public sealed record FileStamp(string Name, string Sha256, long Bytes);
 public sealed record Receipt(string Key, FileStamp[] Files);
 public sealed record GameLaunch(string? Config, string? ModDirectory);
@@ -56,14 +58,21 @@ public sealed class Installation(string root)
         File.Move(temp, path, true);
     }
 
-    public async Task<Slot> InstallBestAsync(string requested, IReadOnlyList<Adapter> devices, Version? cuda,
+    // The requested backend, or the one the player chose before, as long as this release has it.
+    public string Choice(string? requested) =>
+        requested ?? (Read()?.Choice is { } kept && Catalog.Engines.Contains(kept) ? kept : "auto");
+
+    public async Task<Slot> InstallBestAsync(string? requested, IReadOnlyList<Adapter> devices, Version? cuda,
         string host,string? import,bool offline,IProgress<string>? progress,CancellationToken token)
     {
-        var selected = Catalog.Select(requested,devices,cuda);
-        var candidates = requested=="auto" && selected!="cpu" ? new[]{selected,"vulkan","cpu"}.Distinct().ToArray() : [selected];
+        string choice = Choice(requested);
+        var selected = Catalog.Select(choice,devices,cuda);
+        // A backend the player names now is the only one. One from an earlier choice gives way when it no longer starts, or a
+        // new graphics card would keep the game from starting.
+        var candidates = (requested is null or "auto") && selected!="cpu" ? new[]{selected,"vulkan","cpu"}.Distinct().ToArray() : [selected];
         for (int i=0;i<candidates.Length;i++)
         {
-            try { return await InstallAsync(candidates[i],devices,host,import,offline,progress,token); }
+            try { return await InstallAsync(candidates[i],devices,host,import,offline,progress,token,choice=="auto" ? null : choice); }
             catch (BackendUnavailable e) when (i+1<candidates.Length)
             { progress?.Report(e.Message + " Trying the next backend: " + candidates[i+1]); }
         }
@@ -142,7 +151,7 @@ public sealed class Installation(string root)
     }
 
     public async Task<Slot> InstallAsync(string backend, IReadOnlyList<Adapter> adapters, string host,
-        string? import, bool offline, IProgress<string>? progress, CancellationToken token)
+        string? import, bool offline, IProgress<string>? progress, CancellationToken token, string? choice = null)
     {
         using var fileLock = Lock();
         var hostFiles = ManagedApplication.Files(ManagedApplication.Host);
@@ -166,7 +175,8 @@ public sealed class Installation(string root)
             {
                 string device = await Hardware.VerifyRuntimeAsync(Path.Combine(current,"runtime","llama-server.exe"), backend, adapters, token);
                 var verified = state.Current with { Device = device, Backend = backend };
-                if (verified != state.Current || state.RolledBack) Save(StatePath,state with { Current = verified, RolledBack = false });
+                if (verified != state.Current || state.RolledBack || state.Choice != choice)
+                    Save(StatePath,state with { Current = verified, RolledBack = false, Choice = choice });
                 RefreshOwnedShortcuts();
                 RemoveLeftovers(state);
                 progress?.Report("Verified all installed files. The local installation is up to date.");
@@ -232,7 +242,7 @@ public sealed class Installation(string root)
             Directory.Move(stage, Child(Root, relative));
             var slot = new Slot(relative,backend,device);
             Directory.CreateDirectory(Data);
-            Save(StatePath, new InstallationState(slot, previous));
+            Save(StatePath, new InstallationState(slot, previous, Choice:choice));
             RefreshOwnedShortcuts();
             return slot;
         }
@@ -307,7 +317,7 @@ public sealed class Installation(string root)
         var state = Read() ?? throw new IOException("No package has been activated yet.");
         if (state.Previous is not { } previous || !await ValidSlotAsync(Child(Root,previous.Directory), null, token))
             throw new IOException("No verified previous package is available.");
-        Save(StatePath, new InstallationState(state.Previous, state.Current, RolledBack:true));
+        Save(StatePath, state with { Current = state.Previous, Previous = state.Current, RolledBack = true });
         return state.Previous;
     }
 

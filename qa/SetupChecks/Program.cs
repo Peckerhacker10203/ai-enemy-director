@@ -114,6 +114,32 @@ try
     Check(!report.Contains("private") && !report.Contains("bearer-key") && !report.Contains("access-token"),"sensitive diagnostic details");
     File.WriteAllText(Path.Combine(install.Root,"active.json"),System.Text.Json.JsonSerializer.Serialize(
         new InstallationState(new Slot("bundles/fixture","cpu","cpu"),null)));
+    void Keep(string? choice) => File.WriteAllText(Path.Combine(install.Root,"active.json"),System.Text.Json.JsonSerializer.Serialize(
+        install.Read()! with { Choice=choice }));
+    // What the window shows first is what it installs.
+    string? Shown()
+    {
+        string? shown=null;
+        Exception? fault=null;
+        var window=new Thread(() =>
+        {
+            try
+            {
+                var type=typeof(Installation).Assembly.GetType("EnemyDirector.Setup.SetupForm",true)!;
+                using var form=(System.Windows.Forms.Form)Activator.CreateInstance(type,install)!;
+                type.GetMethod("Detect",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.Invoke(form,null);
+                shown=(string?)((System.Windows.Forms.ComboBox)type.GetField("backend",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance)!.GetValue(form)!).SelectedItem;
+            }
+            catch (Exception e) { fault=e; }
+        });
+        window.SetApartmentState(ApartmentState.STA); window.Start(); window.Join();
+        return fault==null ? shown : throw fault;
+    }
+    Check(install.Choice(null)=="auto" && Shown()=="auto","without a choice setup decides");
+    Keep("cpu");
+    Check(install.Choice(null)=="cpu" && install.Choice("auto")=="auto" && Shown()=="cpu","a kept backend is the one setup and its window start with");
+    Keep("rocm-10.0");
+    Check(install.Choice(null)=="auto" && Shown()=="auto","a retired backend is no choice");
     File.AppendAllText(Path.Combine(install.Data,"host.log"),"2026-01-01T00:00:04Z d1 error HostFault: Worker exited (1).; retry in 3s\n2026-01-01T00:00:05Z d1 ready model=d1-2B-Q4_K_M.gguf\n");
     var sharedRoles=System.Text.Json.JsonDocument.Parse(HostSupport.Export(install)).RootElement.GetProperty("roles");
     Check(sharedRoles.GetProperty("tactic").GetProperty("state").GetString()=="ready" &&

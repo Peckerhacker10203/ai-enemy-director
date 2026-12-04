@@ -47,7 +47,8 @@ card or none you have two choices. Play with the mod alone: install only the
 game mod ZIP, and the enemy follows its built-in rules. Or run d1 on the CPU:
   .\Install-and-Play.ps1 -Action Install -Backend cpu
 An answer then takes seconds instead of a fraction of one, so the enemy uses
-fewer of them.
+fewer of them. Start.cmd and later updates keep this choice. To give it back
+to setup, run the same command with -Backend auto.
 
 Joining another player's game
 
@@ -134,8 +135,9 @@ Hardware and local connections
 
 Setup automatically tries CUDA on a compatible NVIDIA driver, Vulkan on
 supported graphics hardware, and CPU as a fallback. -Backend cpu selects CPU
-explicitly. The advanced window can check for matching optional graphics
-drivers and open Windows Update, where you choose whether to install an update.
+explicitly, and setup keeps a selected backend for the next starts. The
+advanced window can check for matching optional graphics drivers and open
+Windows Update, where you choose whether to install an update.
 
 The host and its logs normally live in %LOCALAPPDATA%\FactorioEnemyDirector.
 The launcher supplies --enable-lua-udp 61345. On Factorio 2.1.25 the host

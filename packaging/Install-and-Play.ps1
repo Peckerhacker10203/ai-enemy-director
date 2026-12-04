@@ -17,7 +17,8 @@ param(
     [string] $HostDirectory = (Join-Path $env:LOCALAPPDATA 'FactorioEnemyDirector'),
     [string] $ModDirectory = (Join-Path $env:APPDATA 'Factorio\mods'),
     [ValidateSet('auto','cuda-13.5','cuda-12.4','vulkan','cpu')]
-    [string] $Backend = 'auto',
+    # Without a name setup keeps the backend chosen before, or chooses one itself.
+    [string] $Backend,
     # Old shortcuts and scripts can still pass a mode.
     [Parameter(DontShow)][string] $ModelMode,
     [string] $ImportDirectory,
@@ -103,6 +104,14 @@ function Invoke-DirectorSetup([string[]] $Arguments) {
             throw "Setup $($Arguments[0]) exited with code $($process.ExitCode). See $installRoot\data\setup.log."
         }
     } finally { $process.Dispose() }
+}
+
+function Get-InstallOptions([string] $Root, [string] $Backend, [string] $CancelEvent, [string] $Import, [bool] $Offline) {
+    '--install'; '--root'; $Root
+    if ($Backend) { '--backend'; $Backend }
+    if ($CancelEvent) { '--cancel-event'; $CancelEvent }
+    if ($Import) { '--import'; $Import }
+    if ($Offline) { '--offline' }
 }
 
 function Get-PackageHash([string] $File) {
@@ -335,11 +344,8 @@ try {
     Confirm-ProjectNotice
     if ($Action -eq 'Install' -or -not (Test-CurrentHost $installRoot $PSScriptRoot)) {
         Write-Host 'Checking the model host, its model and its runtime.'
-        $options = @('--install','--root',$installRoot,'--backend',$Backend)
-        if ($InstallCancelEvent) { $options += @('--cancel-event',$InstallCancelEvent) }
-        if ($ImportDirectory) { $options += @('--import', (Resolve-Path -LiteralPath $ImportDirectory).Path) }
-        if ($Offline) { $options += '--offline' }
-        Invoke-DirectorSetup $options
+        $import = if ($ImportDirectory) { (Resolve-Path -LiteralPath $ImportDirectory).Path }
+        Invoke-DirectorSetup @(Get-InstallOptions $installRoot $Backend $InstallCancelEvent $import $Offline)
     }
     if ($InstallCancelEvent) {
         $cancel = [Threading.EventWaitHandle]::OpenExisting($InstallCancelEvent)

@@ -76,7 +76,7 @@ static class UpdateChecks
         }
         // What Start.cmd does. Without a source every file must already be here.
         public Task<Slot> Start(string? backend=null,bool source=false) =>
-            Kit.InstallBestAsync(backend ?? "auto",[],null,host,source ? this.source : null,true,new Reports(Notices),default);
+            Kit.InstallBestAsync(backend,[],null,host,source ? this.source : null,true,new Reports(Notices),default);
         // Removes what the release would be imported from, so that it can only come from the disk or the network.
         public void Forget(string name) => File.Delete(Path.Combine(source,name));
         public byte[] Served(string name) => File.ReadAllBytes(Path.Combine(source,name));
@@ -147,7 +147,7 @@ static class UpdateChecks
         try { await Leftovers(temp); await ForeignDownloads(temp); }
         // Deleting a folder with everything in it fails at a junction.
         finally { foreach (string link in links) Directory.Delete(link); }
-        try { await BrokenFirstChoice(temp); }
+        try { await BrokenFirstChoice(temp); await KeptChoice(temp); }
         finally { Hardware.BrokenBackend=null; Catalog.Backends=[]; }
         await BrokenDownload(temp);
         await MissingCppRuntime(temp);
@@ -382,6 +382,34 @@ static class UpdateChecks
         await pc.Start();
         Check(second!=slot && !File.Exists(pc.At("cache",cuda)) && !Directory.Exists(pc.At("expanded",cuda)) && File.Exists(pc.At("cache",Catalog.Files("cuda")[^1].Sha256)),
             "the runtime that never started goes with its release");
+    }
+
+    // Start.cmd names no backend, so what the player chose must hold without being named again.
+    static async Task KeptChoice(string temp)
+    {
+        var pc=new Machine(temp,"kept choice");
+        Hardware.BrokenBackend=null;
+        await pc.ReleaseBackends("runtime 1","cuda","vulkan","cpu");
+        Check((await pc.Start(source:true)).Backend=="cuda" && !File.ReadAllText(pc.At("active.json")).Contains("Choice"),"without a choice setup takes what fits the hardware");
+        var chosen=await pc.Start("cpu",source:true);
+        Check(chosen.Backend=="cpu" && pc.Kit.Choice(null)=="cpu" && await pc.Start(source:true)==chosen,"the next start keeps the chosen runtime");
+        await pc.ReleaseBackends("runtime 2","cuda","vulkan","cpu");
+        Check(await pc.Start(source:true) is { Backend:"cpu" } updated && updated!=chosen,"an update keeps the chosen runtime");
+        await pc.Kit.RollbackAsync(default);
+        Check(await pc.Start(source:true) is { Backend:"cpu" },"the choice holds after a rollback");
+        // A choice of the slot that is already active changes no file but must still be kept.
+        Check((await pc.Start("auto",source:true)).Backend=="cuda" && (await pc.Start(source:true)).Backend=="cuda" && pc.Kit.Choice(null)=="auto","auto gives the choice back to setup");
+        await pc.Start("cuda",source:true);
+        Check(pc.Kit.Choice(null)=="cuda","a choice of the active runtime is kept too");
+        // The player named it once. A card or a driver that is gone must not keep the game from starting.
+        Hardware.BrokenBackend="cuda";
+        Check((await pc.Start(source:true)).Backend=="vulkan" && pc.Kit.Choice(null)=="cuda","a kept runtime that no longer starts gives way to the next");
+        try { await pc.Start("cuda",source:true); throw new Exception("setup replaced a runtime the player named"); }
+        catch (BackendUnavailable) { }
+        await pc.ReleaseBackends("runtime 3","vulkan","cpu");
+        Check((await pc.Start(source:true)).Backend=="vulkan" && pc.Kit.Choice(null)=="auto","a retired runtime is no choice any more");
+        await pc.ReleaseBackends("runtime 4","cuda","vulkan","cpu");
+        Check(pc.Kit.Choice(null)=="auto","a forgotten choice does not come back");
     }
 
     static async Task BrokenDownload(string temp)
