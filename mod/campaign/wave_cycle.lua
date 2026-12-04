@@ -379,8 +379,8 @@ end
 
 -- Every 60 ticks, after the brood hatched: a base whose composition is
 -- decided (answered, or past its window) and one that owes a clutch buy it when
--- they can, and a ready clutch is called by a wave or goes alone. A base that left the registry ends its cycle and
--- its question; its stocked units stay at their nests.
+-- they can, and a ready clutch is called by a wave or goes alone. A base that left
+-- the registry ends its cycle and its question; its stocked units stay at their nests.
 function cycle.update(s,tick,rules)
   local root=storage.fed_cycle
   if not root then return end
