@@ -571,7 +571,6 @@ end
 
 local function search_mission(n,card)
   local v=card_mission(n,"search",card,card.id..":"..card.seen,"Search old position of "..card.name)
-  v.pursuit="card:"..card.id
   if card.purpose then v.label=v.label.." ("..card.purpose..")" end
   if card.front then v.label=v.label.." [last observed "..contacts.brief(card.front).."]" end
   return v
@@ -585,6 +584,14 @@ end
 local function pursued(s,base,pursuit)
   for _,trip in pairs(s.missions or {}) do
     if trip.base==base.id and trip.spec.pursuit==pursuit then return true end
+  end
+  return false
+end
+
+-- Whether a scout of the base is out to look at the card, on a search or a probe.
+local function sought(s,base,card)
+  for _,trip in pairs(s.missions or {}) do
+    if trip.base==base.id and trip.spec.contact_id==card.id then return true end
   end
   return false
 end
@@ -660,7 +667,8 @@ end
 
 -- The probe after a lost wave (spec 5.2.7): one scout looks at the sector of the
 -- freshest loss that no scout has looked at since (death_memory), at its best
--- card. One probe of a base is out at a time.
+-- card, unless a search of that card is out. One probe of a base is out at a
+-- time.
 local function loss_probe(s,base,ranked,tick,rules,spare)
   if pursued(s,base,"probe") then return end
   local among={}
@@ -670,7 +678,7 @@ local function loss_probe(s,base,ranked,tick,rules,spare)
   end
   local sector,lost=deaths.open(base.book,among,tick)
   local card=among[sector]
-  local origin=card and origin_for(s,base,card.position,rules,spare)
+  local origin=card and not sought(s,base,card) and origin_for(s,base,card.position,rules,spare)
   if not origin then return end
   local v=card_mission(origin,"probe",card,sector..":"..lost,"Look from outside the known reach at what stands where the last wave was lost")
   v.pursuit="probe"
@@ -733,7 +741,7 @@ function intel.propose(s,n,tick,rules,memo)
       local bias=learn and get(book.radars,key(card.position))
       if age>=0 and age<=report_ticks and searchable(card,tick)
         and not (card.kind=="radar" and bias and bias.count>=2 and tick-bias.seen<=report_ticks)
-        and not pursued(s,base,"card:"..card.id) then
+        and not sought(s,base,card) then
         local origin=origin_for(s,base,card.position,rules,spare)
         if origin then
           result[#result+1]=search_mission(origin,card)

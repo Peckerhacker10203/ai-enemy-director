@@ -227,11 +227,42 @@ do
   assert(w.probes(9360),'a lost search ended the offer')
   op=w.launch(search,9400)
   w.walk(op,9600)
-  assert(w.probes(9620),'the base knows a look before the scout is back')
+  assert(deaths.open(w.book,{[EAST]=true},9620),'the base knows a look before the scout is back')
   w.walk(op,10200)
   assert(not w.probes(10260),'the look of another scout did not end the offer')
 end
 print('PASS the look of any scout ends the offer, a wave has not looked')
+
+-- A probe and a search never leave for the same card at the same time: neither
+-- is offered, nor still valid when chosen, while the other is out. The trips to
+-- other cards are, and so are those of another base to the same card.
+do
+  local function offered(w,kind,id,tick)
+    for _,v in ipairs(intel.propose(w.s,w.nest,tick,w.offer(tick))) do
+      if v.kind==kind and v.contact_id==id then return v end
+    end
+  end
+  for _,first in ipairs{'search','probe'} do
+    local second=first=='search' and 'probe' or 'search'
+    local w=scene()
+    w.lost(EAST,9000)
+    local trip,other=offered(w,first,60,9060),offered(w,second,60,9060)
+    assert(trip and other and offered(w,'search',61,9060),'the base does not offer both trips')
+    local op=w.launch(trip,9060)
+    assert(not offered(w,second,60,9120),'a '..second..' is offered for the card of a '..first)
+    assert(not intel.eligible(w.s,other,9120,w.offer(9120)),'a chosen '..second..' is valid while a '..first..' is out')
+    assert(offered(w,'search',61,9120),'the search of another card ended')
+    local base=op.base
+    op.base='another'
+    assert(offered(w,second,60,9120),'the '..first..' of another base ended the offer')
+    op.base=base
+    op.scout.valid=false
+    missions.update(w.s,9300,w.offer(9300))
+    equal(offered(w,'search',60,9360)~=nil,true,'the search once the '..first..' is lost')
+    equal(offered(w,'probe',60,9360)~=nil,first=='search','the probe once the '..first..' is lost')
+  end
+end
+print('PASS a probe and a search never leave for the same card at the same time')
 
 -- The planner: one colony job makes a front to plan for.
 colonies.propose=function(_,n)
