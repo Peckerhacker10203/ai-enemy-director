@@ -168,11 +168,11 @@ end
 local function outpost()
   book({card(50,200,0,3)},{turret(30,'light-turret',190,-12),turret(20,'gun-turret',215,8),turret(10,'gun-turret',188,10)})
 end
--- Another card of the base, north, in a sector of heavy losses: the
--- objective at 200,0 stays the wave's default target.
+-- Another card of the base, north, behind as many turrets: the objective at 200,0 is
+-- worth more and stays the wave's default target.
 local function north()
   base.book.cards[2]=card(60,0,-200,1)
-  base.book.deaths[contacts.sector{x=0,y=-200}]={count=20,tick=0,by_type={}}
+  for i=1,3 do table.insert(base.book.defenses,turret(90+i,'gun-turret',-20+10*i,-190)) end
 end
 -- A filed gap at 180,60 leads to the objective.
 local function gap()
@@ -250,15 +250,16 @@ do
     assert(wave.phase=='dispatched' and wave.plan=='suppress' and wave.target.card.id==60,
       size..': the sent wave attacks card '..wave.target.card.id..' by '..wave.plan)
   end
-  -- A wave that turned to a sector it cannot win does not go back.
+  -- A wave that turned to a sector which then proves too strong does not go back.
   reset('ready')
-  book({card(60,200,0,3),card(70,0,300,1,'radar')},{turret(61,'heavy-turret',0,290)})
+  book({card(60,200,0,3),card(70,0,300,1,'radar')},{})
   local g=vanilla(5,0,8)
   local wave=gathered(g,0)
   arrive(g,300)
-  go(wave,0,300)
+  reply(wave,'outpost:70',310)
   decide(360)
   assert(wave.phase=='staging' and wave.target.card.id==70,'the wave did not turn')
+  base.book.defenses={turret(61,'heavy-turret',0,290)}
   arrive(g,900)
   assert(wave.phase=='dispatched' and wave.plan~='peripheral' and wave.target.card.id==70,'the turned wave went back to card '..wave.target.card.id)
   -- A wave that waits to merge.
@@ -334,7 +335,8 @@ do
   local function menu(seen)
     reset('ready')
     book({card(60,200,0,3),card(70,0,300,1,'radar')},{})
-    base.book.deaths[contacts.sector{x=0,y=300}]={count=5,tick=0,by_type={}}
+    base.book.deaths[contacts.sector{x=0,y=300}]={count=4,tick=0,by_type={}}
+    base.book.deaths[contacts.sector{x=200,y=0}]={count=4,tick=0,by_type={}}
     local g=vanilla(5,0,14)
     local wave=gathered(g,0)
     notes.of(wave).defenses=seen
@@ -343,15 +345,15 @@ do
     local options=sent(wave).options
     return wave,options[1].label,options[2].id..' '..options[2].label
   end
-  local far='wave:%d:%s Attack the %s (turrets: %s; losses: few; medium wave): %s, 5 recent losses, 14 slots now'
+  local far='wave:%d:%s Attack the %s (turrets: %s; losses: few; medium wave): %s, 4 recent losses, 14 slots now'
   local wave,own,other=menu({})
-  equal(own,'Attack the outpost (turrets: none; losses: none; medium wave): no seen turrets, no recent losses, 14 slots now','the label of an outpost')
+  equal(own,'Attack the outpost (turrets: none; losses: few; medium wave): no seen turrets, 4 recent losses, 14 slots now','the label of an outpost')
   equal(other,far:format(wave.id,'outpost:70','outpost','none','no seen turrets'),'the label of another outpost')
   wave,own,other=menu({turret(101,'gun-turret',190,0),turret(102,'gun-turret',210,5)})
-  equal(own,'Attack the sector (turrets: few; losses: none; medium wave): 2 seen gun turrets, no recent losses, 14 slots now','the label of a defended sector')
+  equal(own,'Attack the sector (turrets: few; losses: few; medium wave): 2 seen gun turrets, 4 recent losses, 14 slots now','the label of a defended sector')
   equal(other,far:format(wave.id,'outpost:70','outpost','none','no seen turrets'),'the label far from the turrets')
-  wave,own,other=menu({turret(101,'gun-turret',0,290)})
-  equal(own,'Attack the outpost (turrets: none; losses: none; medium wave): no seen turrets, no recent losses, 14 slots now','the label of the open target')
+  wave,own,other=menu({turret(101,'gun-turret',0,290),turret(102,'gun-turret',190,0)})
+  equal(own,'Attack the sector (turrets: few; losses: few; medium wave): 1 seen gun turret, 4 recent losses, 14 slots now','the label of a target defended alike')
   equal(other,far:format(wave.id,'go:'..contacts.sector{x=0,y=300},'sector','few','1 seen gun turret'),'the label of a defended alternative')
   -- 40 tiles off, out of reach of the card and of the walk there.
   wave,own,other=menu({turret(101,'gun-turret',40,310)})
@@ -427,7 +429,7 @@ do
       assert(open(w[i]),way..': the wave was not asked its target')
     end
     w[2].phase,w[2].arrival,w[2].staging='staging','staging',w[1].staging
-    base.book.defenses[4]=turret(40,'gun-turret',100,5)
+    base.book.defenses[#base.book.defenses+1]=turret(40,'gun-turret',100,5)
     if way=='turns' then f.map.find_non_colliding_position=function(_,p) return p.x<50 and p.y<-50 and {x=p.x,y=p.y} or nil end end
     if way=='goes' then w[1].restaged=2 end
     decide(360)

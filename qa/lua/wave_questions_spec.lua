@@ -279,6 +279,34 @@ do
   -- within 96 bytes, no retired prefix), and the menu offers only wave
   -- options, so the host asks its wave question.
   dofile('qa/lua/host_contract.lua')(packet.options,'wave menu','wave')
+  -- No target worse than the one it came for is offered: more seen turrets on the way or
+  -- more losses there. A wave without another choice is asked nothing.
+  local north={gun(1,60,5),gun(2,5,-60),gun(3,5,-100)}
+  world{defenses=north}
+  decisions.at_staging(s,wave(914,10),tick)
+  assert(not link.pending['operation:wave:914'],'a better defended sector was offered')
+  world{defenses={gun(1,60,5),gun(2,5,-60)}}
+  decisions.at_staging(s,wave(915,10),tick)
+  equal(ids(sent('wave:915').options),'wave:915:go:'..EAST..',wave:915:go:'..NORTH,'menu of two sectors alike')
+  deaths.record(s,3,NORTH,'physical',12,tick)
+  decisions.at_staging(s,wave(916,10),tick)
+  assert(not link.pending['operation:wave:916'],'a sector with more losses was offered')
+  -- An outpost that cost the base more is no choice either.
+  world{cards={card(60,200,0,1),card(62,0,300,1)},defenses={}}
+  outposts[62]=true
+  deaths.record(s,3,contacts.sector{x=0,y=300},'physical',12,tick)
+  decisions.at_staging(s,wave(917,10),tick)
+  assert(not link.pending['operation:wave:917'],'an outpost with more losses was offered')
+  -- What the wave itself saw counts too, and the slots lost in a known trap on the way.
+  world{defenses={gun(1,60,5),gun(2,5,-60)}}
+  local scouted=wave(918,10)
+  scouted.notes={defenses={gun(3,5,-100)}}
+  decisions.at_staging(s,scouted,tick)
+  assert(not link.pending['operation:wave:918'],'a sector the wave saw better defended was offered')
+  world{defenses={gun(1,60,5),gun(2,5,-60)}}
+  require('field.traps').file(base.book,{x=5,y=-150},4,tick)
+  decisions.at_staging(s,wave(919,10),tick)
+  assert(not link.pending['operation:wave:919'],'a sector behind a known trap was offered')
   -- Past the deadline a wave is not asked, so no hold is offered; a queued
   -- wave whose deadline passed while it waited for room is not asked either.
   world()
@@ -683,7 +711,7 @@ print('PASS a wave without a choice takes its default at once')
 
 -- The default option names an outpost when the wave's own target is one.
 do
-  world()
+  world{defenses={}}
   outposts[61]=true
   local w=wave(980,10,base.book.cards[2])
   decisions.at_staging(s,w,tick)
