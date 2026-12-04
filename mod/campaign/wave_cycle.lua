@@ -256,8 +256,7 @@ end
 
 -- A clutch, or a wave that may have taken one along, ended before it was sent, with
 -- so many slots left: the base owes a clutch, unless it has one or ordered one since.
--- Else a base that gets no native group would never attack again. A clutch that died
--- at its nests is owed for the wave that ordered it.
+-- A clutch that died at its nests is owed for the wave that ordered it.
 local function owe(base_id,last,tick,buyer)
   local row,base=state().bases[base_id],bases.get(storage.fed_combat,base_id)
   if row and base and storage.fed_director and not (row.clutch or row.owed) then
