@@ -20,6 +20,7 @@ prototypes={entity={},mod_data={['fed-roles']={data={units={
   ['small-biter']={slots=1},['fed-tank-biter-3']={slots=3},['fed-swarm-biter-1']={slots=0.5}}}}}}
 local surface={name='nauvis',index=1,peaceful_mode=false}
 surface.find_non_colliding_position=function(_,p) return {x=p.x+3,y=p.y} end
+surface.is_chunk_generated=function() return true end
 game={tick=0,forces={enemy={name='enemy'}},surfaces={nauvis=surface},map_settings={unit_group={max_unit_group_size=200}}}
 local enemy=game.forces.enemy
 local nest={valid=true,name='biter-spawner',type='unit-spawner',unit_number=1,active=true,force=enemy,surface=surface,
@@ -384,6 +385,24 @@ do
   assert(not g.valid and s.released.home_unreachable==1,'a wave that came no nearer still walks')
 end
 print('PASS a slow walk home goes on while it comes nearer')
+
+-- Nearer counts from the last completed leg: a wave stuck after one has gained
+-- nothing since.
+do
+  local s=fresh()
+  local g=group(45)
+  rawset(g,'position',{x=753,y=0})
+  local wave=waves.register(g,1,0)
+  waves.release(wave,'stale')
+  assert(#wave.steps==3,'the way home is not three legs')
+  rawset(g,'position',{x=500,y=0})
+  complete(g,'success',2000)
+  for t=2010,5595,15 do waves.poll(t,{}) end
+  assert(s.records[45] and wave.step==2)
+  waves.poll(5610,{})
+  assert(not g.valid and s.released.home_unreachable==1,'a wave stuck since its last leg still walks')
+end
+print('PASS a walk home that came no nearer since its last leg ends')
 
 -- Something else destroys the group of a living wave (a script of another
 -- mod). 2.0 reports every member as removed from a group that is invalid by

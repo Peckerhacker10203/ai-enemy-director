@@ -234,7 +234,7 @@ end
 -- The wave walks home in legs without fighting, so it leaves the fight it is
 -- in and its notes arrive (ruling N-2), or is dissolved in place when no home
 -- is in reach. A trail march, a breach or a chain ends either way. wave.left
--- is the distance to its home at the last look.
+-- is the distance to its home at the last look or completed leg.
 local function walk_home(wave,tick)
   wave.march,wave.breach=nil,nil
   end_chain(wave,'home')
@@ -710,8 +710,11 @@ local function proceed(wave,tick)
     if waits(wave,tick,rules) then return stay(wave,tick,rules,true) end
     return go(wave,tick,rules)
   end
+  if wave.phase=='home' then
+    if not wave.steps[wave.step+1] then return finish(wave,tick) end
+    wave.left=orders.left(wave)
+  end
   if wave.steps[wave.step+1] then return next_step(wave,tick) end
-  if wave.phase=='home' then return finish(wave,tick) end
   if wave.arrival then return arrive(wave,tick) end
   next_step(wave,tick)
 end
