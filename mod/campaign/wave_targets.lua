@@ -34,9 +34,10 @@
 -- 4. No witnessed target (no current card, or no base): the wave marches the
 --    pollution trail (wave_trail).
 --
--- A target is {kind="breach"|"sector"|"trail", card=, sector=, goal=,
+-- A target is {kind="breach"|"sector"|"trail"|"further", card=, sector=, goal=,
 -- score=, seen_turrets=, deaths=, last="lured"|"unreachable"|nil}; a breach
--- target holds its queue entry's id in entry=, and a trail target before any
+-- target holds its queue entry's id in entry=, a further one is where a wave goes on
+-- after its plan (wave_orders.further), and a trail target before any
 -- sighting only its kind. At the end of a march it may be a turret's place:
 -- sector and goal without a card. A sector target is a card taken from the
 -- book, an outpost's included, so the sector retarget (R90, cycle.retarget)

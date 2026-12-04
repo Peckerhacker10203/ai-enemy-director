@@ -40,7 +40,11 @@
 --   approach runs from where the wave came from (a called wave: where the call
 --   found it; the witness: its staging point, else where it gathered) through
 --   the breach. A wave attacks each turret once, so its widening ends. After
---   the push it razes the targets around it (ruling T37-1b, wave_orders).
+--   the push it goes on with the targets around it like any wave
+--   (wave_orders.further).
+-- * Inside (ruling T37-11, breach.passed). A wave that stands behind a hole of the
+--   line is inside: wave.inside={position=the hole, tick, razed=true once it destroyed
+--   a building there}. It takes no more calls and no move at a breach.
 -- * The witness takes its move, one of breach:widen-left,
 --   breach:widen-right, breach:push or breach:hold (a hold renews its finite
 --   stops while the breach is younger than 3,600 ticks). The field model is
@@ -71,10 +75,10 @@
 -- assigned={[turret id]=true}, called=tick, question="open"|"decided" when
 -- the witness was asked}; a filed breach is {position,
 -- tick, type, near}; wave.breach = {entry=id, point, from, tick,
--- done={[turret id]=true}, pushed, razed, holding, own=true for the witness};
+-- done={[turret id]=true}, pushed, holding, own=true for the witness};
 -- wave.breach_sector is the sector of the breach it was called to, none once it
 -- pushes at its own goal (wave_notes); an order is
--- {kind="widen"|"wait"|"push"|"raze"|"hold", position}.
+-- {kind="widen"|"wait"|"push"|"hold", position}.
 local notes=require('campaign.wave_notes')
 local exposure=require('field.walk_exposure')
 local units=require('campaign.brood_units')
@@ -359,8 +363,8 @@ local function learn(wave,turrets)
   end
 end
 
--- A copy of a wave's breach state for another wave (a split half, before any
--- razing): every field, its tables copied.
+-- A copy of a wave's breach state for another wave (a split half): every field,
+-- its tables copied.
 function breach.copy(b)
   local done={}
   for id in pairs(b.done) do done[id]=true end
@@ -500,17 +504,11 @@ end
 -- The wave's next order after its breach order ended, as its members see it
 -- now: a hold renewed while the breach is young, the first standing turret
 -- of its widen order it has not attacked, a hold while turrets it attacked
--- still stand and the breach is young, the push once none stands, and after it
--- the razing around the place it pushed at; nil after that or once the breach
--- is old.
+-- still stand and the breach is young, the push once none stands; nil after that
+-- or once the breach is old.
 function breach.next(s,wave,tick)
   local b=wave.breach
-  if b.pushed then
-    if b.razed then return end
-    b.razed=true
-    if notes.of(wave).scanned~=tick then notes.observe(s,wave,tick) end
-    return {kind='raze',position=breach.struck(wave)}
-  end
+  if b.pushed then return end
   local young=tick-b.tick<OPEN
   if b.holding then
     if young then return HOLD end
@@ -541,12 +539,46 @@ local function suppresses(wave,dead)
   return false
 end
 
+-- The hole the wave came in through (ruling T37-11), or nil while it is not inside:
+-- the nearest to its way of the holes it knows, the one it was called to, those of its
+-- own notes and those its base knows, the gaps its scouts filed included. The hole
+-- lies within 24 tiles of the straight way to where the wave stands, from the point
+-- its attack began at (its staging point, or where a call found it) or from where it
+-- gathered, and the wave stands behind the hole's spot as seen from there. A point that
+-- lies behind the hole itself, as seen from where it gathered, shows nothing. A wave in
+-- focus fire is still at the line.
+function breach.passed(s,wave,tick)
+  if suppresses(wave) then return end
+  local b,at,base=wave.breach,wave.group.position,bases.get(s,wave.base)
+  local start=b and b.from or wave.corridor and wave.corridor.staging or wave.staging
+  local best,off
+  -- How far q lies behind p as seen from a point.
+  local function depth(from,p,q)
+    local length=math.sqrt(dist2(from,p))
+    return length>0 and ((q.x-p.x)*(p.x-from.x)+(q.y-p.y)*(p.y-from.y))/length or 0
+  end
+  for _,from in ipairs{wave.origin,start} do
+    local function try(p)
+      local d=breach.walk_dist2(p,from,at)
+      if d<=NEAR^2 and depth(from,p,at)>SPOT and depth(wave.origin,p,from)<=0 and (not best or d<off) then best,off=p,d end
+    end
+    if b then try(b.point) end
+    for _,row in ipairs(notes.of(wave).breaches) do try(row.position) end
+    for _,row in ipairs(base and breach.weak_points(base.book,from,at,tick) or {}) do try(row.position) end
+    for _,row in ipairs(base and base.book.weak_points or {}) do
+      -- Without a span it is an open target, not a gap.
+      if row.span>0 then try(row.position) end
+    end
+  end
+  return best and {position=point(best),tick=tick}
+end
+
 -- The wave can take an order of the breach entry now: on its way to or at its
--- staging point or out at a target, not in focus fire, and not redirected
--- within 1,800 ticks.
+-- staging point or out at a target, not inside, not in focus fire, and not
+-- redirected within 1,800 ticks.
 function breach.callable(wave,entry,tick)
   return wave.group.valid and CALLED[wave.phase] and not wave.release_due and not wave.clutch and not wave.reserve
-    and next(wave.members)~=nil and not (wave.redirected and tick-wave.redirected<WAVE_COOLDOWN)
+    and not wave.inside and next(wave.members)~=nil and not (wave.redirected and tick-wave.redirected<WAVE_COOLDOWN)
     and not suppresses(wave,entry.dead)
 end
 

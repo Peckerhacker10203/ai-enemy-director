@@ -924,7 +924,7 @@ do
   g.state=G.attacking_target
   waves.poll(330,{})
   assert(support.command.type==C.attack)
-  local function bite(u,amount,tick) waves.hit{cause=u,entity=live[10],final_damage_amount=amount,tick=tick} end
+  local function bite(u,amount,tick) waves.hit{cause=u,entity=live[10],final_damage_amount=amount,final_health=live[10].health,tick=tick} end
   bite(g.members[1],1000,340)
   waves.poll(345,{})
   for tick=495,645,150 do
@@ -1084,6 +1084,17 @@ do
   assert(count(waves.state().groups)==1 and waves.state().groups[host.support.id]==host.id,'the index kept a group that is gone')
 end
 print('PASS when the front dies the support group regroups as the wave')
+
+-- Behind the line it does not (ruling T37-11): it goes on with what is left.
+do
+  local wave,g,support=marching()
+  wave.inside={position={x=170,y=0},tick=390}
+  for _,u in ipairs{table.unpack(g.members)} do die(u,400) end
+  waves.poll(405,{})
+  assert(wave.group==support and wave.slots==4 and wave.phase=='dispatched' and support.command.type~=C.go_to_location
+    and wave.inside.position.x==170,'the support group inside turned back')
+end
+print('PASS when the front dies inside the support group goes on')
 
 -- The wave that fell back is a wave like any other: it dies once, with one
 -- loss record, and its last registration cleans up.

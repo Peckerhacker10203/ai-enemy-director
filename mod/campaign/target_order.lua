@@ -124,10 +124,13 @@ local roster=require('campaign.wave_roster')
 local staging=require('campaign.wave_staging')
 local targets=require('campaign.wave_targets')
 local order={sample=4,objective_area=8,attack_radius=16,replan_ticks=120,high=0.6,medium=0.3,weak_corridors=4,
-  peripheral_targets=3}
+  peripheral_targets=3,further_places=8}
 
 local SAMPLE,AREA,ATTACK_RADIUS,REPLAN=order.sample,order.objective_area,order.attack_radius,order.replan_ticks
 local HIGH,MEDIUM,WEAK_CORRIDORS,PERIPHERAL=order.high,order.medium,order.weak_corridors,order.peripheral_targets
+local FURTHER=order.further_places
+-- The win chances, best first.
+local BANDS={high=1,medium=2,low=3}
 local INF=math.huge
 local KINDS={direct=1,left=2,right=3,weak=4}
 -- The prototype types whose final attack result the runtime reads.
@@ -141,8 +144,8 @@ local function section(p) return string.format('%d,%d',math.floor(p.x+.5),math.f
 
 local services
 -- The wave services: slots_of(name); coming(wave), true while another wave
--- of the base walks to a staging point the wave would merge at; steps(s,
--- wave, option, tick), a plan option's steps.
+-- of the base walks to a staging point the wave would merge at;
+-- steps(wave, option), a plan option's steps.
 function order.bind(given) services=given end
 
 local function wave_services()
@@ -742,6 +745,12 @@ function order.repair(entity,health,ticks)
   return weapons.profile(entity.prototype,entity.name,entity.type).class,health*60/ticks
 end
 
+-- The straight way to the target from where the wave stands.
+local function straight(wave,target)
+  local from=point(wave.group.position)
+  return {kind='peripheral',staging=from,path={from,from,point(target.goal)},objective=target.card}
+end
+
 -- The peripheral strike (point 4): of the base's next candidates for the
 -- wave's slots besides its own target (at most 3), the first whose
 -- objective no seen turret covers, else the first the wave wins with at
@@ -752,19 +761,48 @@ function order.peripheral(s,wave,tick)
   local base=bases.get(s,wave.base)
   if not base then return end
   local seen=order.seen(s,wave)
-  local from=point(wave.group.position)
   local own=wave.target and wave.target.card
   local tried,beaten=0
   for _,t in ipairs(targets.candidates(s,wave.base,tick,wave.slots)) do
     if not (own and t.card.id==own.id) then
       tried=tried+1
       if tried>PERIPHERAL or t.last=='unreachable' or t.last and beaten then break end
-      local c=order.refresh(s,wave,{kind='peripheral',staging=from,path={from,from,point(t.goal)},objective=t.card},tick)
+      local c=order.refresh(s,wave,straight(wave,t),tick)
       if not trail.in_reach(seen,t.goal) then return {target=t,corridor=c} end
       if not beaten and c.estimate.band~='low' then beaten={target=t,corridor=c} end
     end
   end
   return beaten
+end
+
+-- The next target of a wave that is done with its plan (point 5, rulings T37-10 and
+-- T37-11), among the rows {target=, seen=} in razing order, seen when a member sees it
+-- now: the first whose straight way and surroundings no seen turret covers, else the
+-- one with the best win chance for the slots the wave has left, at least medium. A
+-- wave that is inside takes one it sees with a low chance too. Ties go to the first
+-- row. At most 8 places are estimated: a target within 16 tiles of one shares its
+-- chance, and beyond them the chance counts as low. Returns {target, corridor} or nil.
+function order.further(s,wave,rows,inside,tick)
+  local seen=order.seen(s,wave)
+  local function plan(target) return {target=target,corridor=order.refresh(s,wave,straight(wave,target),tick)} end
+  for _,row in ipairs(rows) do
+    if not trail.in_reach(seen,row.target.goal) and open(seen,straight(wave,row.target)) then return plan(row.target) end
+  end
+  local places={}
+  local function chance(target)
+    for _,place in ipairs(places) do
+      if dist2(place.target.goal,target.goal)<=ATTACK_RADIUS^2 then return place.corridor.estimate.band end
+    end
+    if #places>=FURTHER then return 'low' end
+    places[#places+1]=plan(target)
+    return places[#places].corridor.estimate.band
+  end
+  local best,band
+  for _,row in ipairs(rows) do
+    local b=BANDS[chance(row.target)]
+    if (b<BANDS.low or inside and row.seen) and (not best or b<band) then best,band=row.target,b end
+  end
+  return best and plan(best)
 end
 
 local function seconds(ticks) return math.floor(ticks/60+.5) end
@@ -835,7 +873,7 @@ end
 -- Each option is {id, kind, label, steps, time_under_fire, destroyed_value,
 -- band, corridor, estimate}, a peripheral strike's also target; an
 -- unkillable estimate has no time under fire. The steps come from the
--- bound steps(s, wave, option, tick). No corridor leads to the target: no
+-- bound steps(wave, option). No corridor leads to the target: no
 -- options and no default.
 function order.options(s,wave,tick,leaving,sent)
   local list=order.corridors(s,wave,tick)
@@ -872,7 +910,7 @@ function order.options(s,wave,tick,leaving,sent)
       end
     end
   end
-  for _,o in ipairs(options) do o.steps=helpers.steps(s,wave,o,tick) end
+  for _,o in ipairs(options) do o.steps=helpers.steps(wave,o) end
   return options,chosen.id
 end
 

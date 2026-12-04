@@ -21,6 +21,7 @@
 local deadlines=require('field.deadlines')
 local bases=require('field.bases')
 local breach=require('field.breach')
+local notes=require('campaign.wave_notes')
 local contacts=require('field.contact_map')
 local seen_turret=require('field.seen_turret')
 local staging=require('campaign.wave_staging')
@@ -28,11 +29,11 @@ local targets=require('campaign.wave_targets')
 local order=require('campaign.target_order')
 local roster=require('campaign.wave_roster')
 local orders={leg_ticks=3000,walk_radius=8,attack_radius=order.attack_radius,hold_ticks=600,split_slots=150,split_delay=60,
-  raze_near=64,raze_steps=4}
+  raze_near=64,aside_limit=64}
 
 local COMMANDS={go_to='go_to_location',attack_area='attack_area',attack='attack',stop='stop',compound='compound'}
 local LEG_TICKS,WALK_RADIUS,ATTACK_RADIUS=orders.leg_ticks,orders.walk_radius,orders.attack_radius
-local RAZE_NEAR,RAZE_STEPS=orders.raze_near,orders.raze_steps
+local RAZE_NEAR,ASIDE=orders.raze_near,orders.aside_limit
 -- How far a group spreads per root of its members, and the search for ground.
 local SPREAD,LEG_SEARCH=1.4,4
 
@@ -170,6 +171,48 @@ function orders.gone(step)
   return step.type=='attack' and not seen_turret.find(step.target_id,step)
 end
 
+-- The targets a wave does not go for again (wave.aside, the 64 newest): {id=} of a
+-- building it gave up, {position=} of a strike that could not reach its place or had
+-- no end, with everything within 16 tiles of it, and {id=, goal=true} of a building
+-- that was its goal, which a strike beside it may still destroy.
+local function set_aside(wave,row)
+  wave.aside=wave.aside or {}
+  table.insert(wave.aside,row)
+  if #wave.aside>ASIDE then table.remove(wave.aside,1) end
+end
+
+local function aside(wave,card,goals)
+  for _,row in ipairs(wave.aside or {}) do
+    if row.id==card.id and (goals or not row.goal) or row.position and dist(row.position,card.position)<=ATTACK_RADIUS then return true end
+  end
+  return false
+end
+
+-- The strike or the razing the step stands for has failed for good, or is stale.
+function orders.give_up(wave,step)
+  local last=step and step.commands and step.commands[#step.commands] or step
+  if not last then return end
+  if last.raze then set_aside(wave,{id=last.target_id})
+  elseif last.strike then set_aside(wave,{position=last.destination}) end
+end
+
+-- The cards a wave knows, once each: those in its own notes, then those in its
+-- base's book, less those it saw missing and those it has set aside, with goals also
+-- those that were its goal.
+local function known_cards(s,wave,goals)
+  local base,own=bases.get(s,wave.base),wave.notes or {}
+  local list,known={},{}
+  for _,cards in ipairs{own.cards or {},base and base.book.cards or {}} do
+    for _,card in ipairs(cards) do
+      if not (known[card.id] or own.missing and own.missing[card.id] or aside(wave,card,goals)) then
+        known[card.id]=true
+        list[#list+1]=card
+      end
+    end
+  end
+  return list
+end
+
 -- The order in which a wave razes: the rows {card=, d=} at its goal first, then by
 -- purpose rank, distance, lower id.
 local function in_raze_order(rows)
@@ -181,34 +224,6 @@ local function in_raze_order(rows)
     return a.card.id<b.card.id
   end)
   return rows
-end
-
--- Razing (5.2.14 point 5): the base's current cards within 64 tiles of the
--- goal that the objective's attack_area (radius 16) does not reach, less those
--- the wave saw missing, by purpose rank, then distance to the goal, then the
--- lower id; a card within 16 tiles of one taken before is razed with it. At most
--- 4 steps of attack_area (radius 16, by_enemy).
-function orders.raze(s,wave,goal,tick)
-  local base=bases.get(s,wave.base)
-  local missing=wave.notes and wave.notes.missing or {}
-  local rows={}
-  for _,card in ipairs(base and base.book.cards or {}) do
-    local d=dist(card.position,goal)
-    if card.seen<=tick and tick-card.seen<=targets.card_ticks and d>ATTACK_RADIUS and d<=RAZE_NEAR and not missing[card.id] then
-      rows[#rows+1]={card=card,d=d}
-    end
-  end
-  local steps={}
-  for _,row in ipairs(in_raze_order(rows)) do
-    if #steps>=RAZE_STEPS then break end
-    local p=row.card.position
-    local near=false
-    for _,step in ipairs(steps) do
-      if dist(step.destination,p)<=ATTACK_RADIUS then near=true end
-    end
-    if not near then steps[#steps+1]=planned(p) end
-  end
-  return steps
 end
 
 -- What the strike that the engine reports as completed left standing (ruling
@@ -223,7 +238,7 @@ end
 function orders.left_standing(s,wave,step)
   local strike=step.commands and step.commands[#step.commands] or step
   if not strike.strike then return {} end
-  local base,goal,rows,known=bases.get(s,wave.base),wave.target and wave.target.goal,{},{}
+  local goal,rows,known=wave.target and wave.target.goal,{},{}
   local function add(sighting)
     local d=dist(sighting.position,strike.destination)
     if d<=ATTACK_RADIUS and not known[sighting.id] then
@@ -232,11 +247,9 @@ function orders.left_standing(s,wave,step)
     end
   end
   if wave.target and wave.target.card then add(wave.target.card) end
-  local own=wave.notes
-  for _,card in ipairs(base and base.book.cards or {}) do add(card) end
-  for _,card in ipairs(own and own.cards or {}) do add(card) end
+  for _,card in ipairs(known_cards(s,wave)) do add(card) end
   -- A march without a card ends at a turret.
-  for _,d in ipairs(own and own.defenses or {}) do
+  for _,d in ipairs(wave.notes and wave.notes.defenses or {}) do
     if goal and contacts.on_spot(d.position,goal) then add(d) end
   end
   local members,steps=roster.units(wave),{}
@@ -253,11 +266,39 @@ function orders.left_standing(s,wave,step)
   return steps
 end
 
+-- Where a wave goes on once its steps are done (5.2.14 point 5, rulings T37-10 and
+-- T37-11): it looks around, and the cards it knows within 64 tiles, seen within 36,000
+-- ticks, are its next targets in the razing order (target_order.further chooses). It
+-- takes the way there like a peripheral strike; with a low chance it does not stop for
+-- the turrets. Each building is its goal once. inside is true for a wave behind the
+-- line. Returns a plan option (orders.take), or nil when nothing is left.
+function orders.further(s,wave,inside,tick)
+  if not notes.observer(wave) then return end
+  if notes.of(wave).scanned~=tick then notes.observe(s,wave,tick) end
+  local from,rows=wave.group.position,{}
+  for _,card in ipairs(known_cards(s,wave,true)) do
+    local d=dist(card.position,from)
+    if d<=RAZE_NEAR and card.seen<=tick and tick-card.seen<=targets.card_ticks then rows[#rows+1]={card=card,d=d} end
+  end
+  for i,row in ipairs(in_raze_order(rows)) do
+    local card=row.card
+    rows[i]={seen=card.seen==tick,target={kind='further',card=card,sector=contacts.sector(card.position),
+      goal={x=card.position.x,y=card.position.y}}}
+  end
+  local option=order.further(s,wave,rows,inside,tick)
+  if not option then return end
+  option.kind='peripheral'
+  if option.corridor.estimate.band=='low' then option.steps=orders.strike(wave,planned(option.target.goal))
+  else option.steps=orders.plan_steps(wave,option) end
+  set_aside(wave,{id=option.target.card.id,goal=true})
+  return option
+end
+
 -- Focus fire (5.2.14 point 5) on the corridor: a per-entity attack
 -- (distraction none) on each turret of its set in the estimate's focus
--- order, then through its weak point if it has one, the objective's
--- attack_area (radius 16, by_enemy) and the razing.
-function orders.focus_steps(s,wave,corridor,tick)
+-- order, then through its weak point if it has one, and the objective's
+-- attack_area (radius 16, by_enemy).
+function orders.focus_steps(wave,corridor)
   local steps,seen={},{}
   for _,t in ipairs(corridor.set) do seen[t.id]=t end
   for _,id in ipairs(corridor.estimate.focus) do
@@ -270,35 +311,31 @@ function orders.focus_steps(s,wave,corridor,tick)
     steps[#steps+1]={type='attack_area',destination={x=w.position.x,y=w.position.y},radius=w.radius,distraction='by_enemy',
       plan=true}
   end
-  local goal=corridor.path[#corridor.path]
-  steps[#steps+1]=planned(goal)
-  for _,step in ipairs(orders.raze(s,wave,goal,tick)) do steps[#steps+1]=step end
+  steps[#steps+1]=planned(corridor.path[#corridor.path])
   return steps
 end
 
 -- The steps of a plan option (target_order.options):
 -- * a direct strike, or an option whose corridor has no suppression set,
---   is the compound dispatch (5.2.5), then the razing;
+--   is the compound dispatch (5.2.5);
 -- * a suppression or breach walks to its corridor's staging point
 --   (by_damage, radius 8), then takes the focus steps;
 -- * a peripheral strike walks in legs toward its target, then takes the
 --   focus steps (the last leg is the first of them);
 -- * waiting to merge has no steps: the wave holds.
-function orders.plan_steps(s,wave,option,tick)
+function orders.plan_steps(wave,option)
   if option.kind=='merge' then return {} end
   local c=option.corridor
   local goal=c.path[#c.path]
   if option.kind=='direct' or (#c.set==0 and option.kind~='peripheral') then
-    local steps=orders.dispatch_steps(wave,c,{goal=goal})
-    for _,step in ipairs(orders.raze(s,wave,goal,tick)) do steps[#steps+1]=step end
-    return steps
+    return orders.dispatch_steps(wave,c,{goal=goal})
   end
   local steps
   if option.kind=='peripheral' then
     steps=orders.walk(wave,goal,'by_damage')
     steps[#steps]=nil
   else steps={to_staging(c)} end
-  for _,step in ipairs(orders.focus_steps(s,wave,c,tick)) do steps[#steps+1]=step end
+  for _,step in ipairs(orders.focus_steps(wave,c)) do steps[#steps+1]=step end
   return steps
 end
 
@@ -347,7 +384,9 @@ end
 -- kind: it takes its own corridor worked out again as it counts the turrets
 -- now. Returns the focus steps that replace its plan from the given step
 -- on, or nil when no standing turret joined the corridor's set: then the
--- plan stands. In place of the compound dispatch (a direct strike, or a
+-- plan stands. With a low chance it stands too for a wave that is inside, which goes
+-- on for what it can destroy (ruling T37-11), and a wave outside drops a target it went
+-- on to: no steps. In place of the compound dispatch (a direct strike, or a
 -- breach without a set) the wave first walks to the corridor's staging
 -- point unless that lies behind it.
 function orders.replan(s,wave,step,tick)
@@ -357,13 +396,18 @@ function orders.replan(s,wave,step,tick)
   wave.corridor=corridor
   local steps,joined={},false
   if step.type=='compound' and not past_staging(wave,corridor) then steps[1]=to_staging(corridor) end
-  for _,focus in ipairs(orders.focus_steps(s,wave,corridor,tick)) do
+  for _,focus in ipairs(orders.focus_steps(wave,corridor)) do
     if not orders.gone(focus) then
       steps[#steps+1]=focus
       if focus.type=='attack' and not known[focus.target_id] then joined=true end
     end
   end
-  return joined and steps or nil
+  if not joined then return end
+  if corridor.estimate.band=='low' then
+    if wave.inside then return end
+    if wave.target.kind=='further' then return {} end
+  end
+  return steps
 end
 
 -- The wave holds: a stop of 600 ticks, renewed in each completion until it

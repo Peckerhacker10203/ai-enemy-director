@@ -182,9 +182,11 @@ end
 -- card judges the spot. It is a lure when the wave saw a building there, stood
 -- within half its sight of it, and saw no other objective and no turret within
 -- 24 tiles of it on the whole way. An objective on the spot itself is that
--- building: a decoy may have been built again. A crowded scan proves nothing.
+-- building: a decoy may have been built again. A target the wave goes on to says
+-- nothing: it may have razed the others itself. A crowded scan proves nothing.
 local function judge(wave,own,unit,cards,defenses,tick)
-  local card=wave.phase=='dispatched' and wave.target and wave.target.card
+  local target=wave.phase=='dispatched' and wave.target
+  local card=target and target.kind~='further' and target.card
   if not card then return end
   if not own.spot or own.spot.id~=card.id then
     keep_lure(own)
