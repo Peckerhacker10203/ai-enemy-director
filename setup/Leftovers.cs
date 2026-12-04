@@ -11,6 +11,8 @@ internal sealed class Leftovers(string root, InstallationState state, Func<strin
     private static readonly Regex Bundle = new(@"^(.+-)[0-9a-f]{32}$");
     private static readonly Regex Stage = new(@"^\.stage-[0-9a-f]{32}$");
     private static readonly Regex Download = new(@"^([0-9a-f]{64})(\.import|\.part(?:\.etag)?)?$");
+    // A link leads to files somewhere else.
+    private static readonly EnumerationOptions NoLinks = new() { RecurseSubdirectories=true, AttributesToSkip=FileAttributes.ReparsePoint };
     private readonly string[] kept = [.. new[]{state.Current,state.Previous}.OfType<Slot>().Select(slot=>Installation.Child(root,slot.Directory))];
 
     // Call this only under the setup lock, and only once the active bundle has worked.
@@ -40,7 +42,6 @@ internal sealed class Leftovers(string root, InstallationState state, Func<strin
     private string[] Folders(string name)
     {
         var parent = new DirectoryInfo(Path.Combine(root,name));
-        // A link leads to files somewhere else.
         return parent.Exists ? [.. parent.GetDirectories().Where(d=>d.LinkTarget==null).Select(d=>d.FullName)] : [];
     }
 
@@ -78,11 +79,12 @@ internal sealed class Leftovers(string root, InstallationState state, Func<strin
 
     private static bool DeleteListed(string dir, IEnumerable<string> names)
     {
+        if (!Directory.Exists(dir)) return true;
+        var listed = names.Select(name=>Installation.Child(dir,name)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         bool complete = true;
-        foreach (var name in names)
+        foreach (var path in Directory.GetFiles(dir,"*",NoLinks).Where(listed.Contains))
         {
-            string path = Installation.Child(dir,name);
-            try { if (File.Exists(path)) File.Delete(path); }
+            try { File.Delete(path); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { complete = false; }
         }
         return complete;

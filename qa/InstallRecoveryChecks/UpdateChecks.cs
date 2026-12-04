@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
@@ -75,6 +76,15 @@ static class UpdateChecks
         public string[] Bundles() => Directory.GetDirectories(At("bundles")).Select(p=>Path.Combine("bundles",Path.GetFileName(p))).Order().ToArray();
         public bool Keeps(params Slot[] slots) => Bundles().SequenceEqual(slots.Select(s=>s.Directory).Order());
     }
+    static readonly List<string> links=[];
+    static void Junction(string link,string target)
+    {
+        // Unlike a symbolic link it needs no right of an administrator.
+        using var made=Process.Start(new ProcessStartInfo("cmd.exe",$"/d /c mklink /J \"{link}\" \"{target}\"") { UseShellExecute=false, CreateNoWindow=true, RedirectStandardOutput=true })!;
+        made.StandardOutput.ReadToEnd(); made.WaitForExit();
+        Check(new DirectoryInfo(link).LinkTarget!=null,"the fixture has a link");
+        links.Add(link);
+    }
     sealed class Reports(List<string> lines) : IProgress<string> { public void Report(string value) => lines.Add(value); }
 
     // Serves the bytes it is given to one request after the other and counts them.
@@ -114,7 +124,9 @@ static class UpdateChecks
     {
         await FromTwoModels(temp);
         await FromLayaAlone(temp);
-        await Leftovers(temp);
+        try { await Leftovers(temp); }
+        // Deleting a folder with everything in it fails at a junction.
+        finally { foreach (string link in links) Directory.Delete(link); }
         await BrokenDownload(temp);
         await MissingCppRuntime(temp);
         await FullDisk(temp);
@@ -194,6 +206,18 @@ static class UpdateChecks
         // A bundle whose receipt is missing or is of another bundle says nothing about its files.
         string unknown=pc.At("bundles","fixture-vulkan-"+new string('a',32));
         Directory.CreateDirectory(unknown); File.WriteAllText(Path.Combine(unknown,"llama.dll"),"?");
+        string renamed=pc.At("bundles","my-copy-"+new string('a',32));
+        Directory.CreateDirectory(Path.Combine(renamed,"runtime")); File.WriteAllText(Path.Combine(renamed,"runtime","llama-server.exe"),"mine");
+        File.Copy(pc.At(first.Directory,"receipt.json"),Path.Combine(renamed,"receipt.json"));
+        // Links lead to files somewhere else, under the name of a bundle and inside one.
+        string elsewhere=Path.Combine(temp,"another drive"), linked=Path.Combine(elsewhere,"runtime","llama-server.exe");
+        Directory.CreateDirectory(Path.Combine(elsewhere,"runtime")); File.WriteAllText(linked,"mine");
+        Directory.CreateDirectory(Path.Combine(elsewhere,"empty"));
+        File.Copy(pc.At(first.Directory,"receipt.json"),Path.Combine(elsewhere,"receipt.json"));
+        Junction(pc.At("bundles",first.Directory[8..^32]+new string('e',32)),elsewhere);
+        Junction(pc.At(first.Directory,"weights","linked"),elsewhere);
+        Directory.Delete(pc.At(first.Directory,"runtime"),true);
+        Junction(pc.At(first.Directory,"runtime"),Path.Combine(elsewhere,"runtime"));
         string stage=pc.At("bundles",".stage-"+new string('b',32));
         Directory.CreateDirectory(Path.Combine(stage,"runtime")); File.WriteAllText(Path.Combine(stage,"runtime","llama.dll"),"unfinished");
 
@@ -202,7 +226,8 @@ static class UpdateChecks
         pc.Works(second);
         await pc.Release("runtime 3",[D1]);
         var third=await pc.Install();
-        Check(Directory.Exists(pc.At(first.Directory)) && File.Exists(laya),"nothing goes before the new slot worked");
+        Check(await pc.Install()==third && File.Exists(pc.At(first.Directory,"receipt.json")) && File.Exists(laya+".part") && Directory.Exists(stage),
+            "nothing goes before the new slot worked");
         // Downloads of an update that is not finished are newer than the active bundle.
         string next=pc.At("cache",new string('c',64)+".part");
         File.WriteAllText(next,"half of the next release");
@@ -210,10 +235,13 @@ static class UpdateChecks
         Check(await pc.Install()==third,"the third slot is up to date");
         Check(Directory.Exists(pc.At(second.Directory)) && pc.Weights(second).Length==2 && File.Exists(laya),
             "the previous bundle and Laya in it stay for the rollback");
-        Check(!File.Exists(pc.At(first.Directory,"receipt.json")) && !Directory.Exists(pc.At(first.Directory,"runtime")) &&
+        Check(!File.Exists(pc.At(first.Directory,"receipt.json")) && !File.Exists(pc.At(first.Directory,"weights",Laya)) &&
             !File.Exists(firstMarker) && !File.Exists(firstZip) && !File.Exists(laya+".part") && !Directory.Exists(expanded) && !Directory.Exists(stage),
             "the bundle before the previous one goes with its downloads");
         Check(foreign.All(path=>File.ReadAllText(path)=="mine") && File.Exists(Path.Combine(unknown,"llama.dll")),"files of the player stay");
+        Check(File.ReadAllText(Path.Combine(renamed,"runtime","llama-server.exe"))=="mine","the receipt of another bundle removes nothing");
+        Check(File.ReadAllText(linked)=="mine" && Directory.Exists(Path.Combine(elsewhere,"empty")) && File.Exists(Path.Combine(elsewhere,"receipt.json")),
+            "nothing behind a link goes");
         Check(File.Exists(next),"an unfinished download of the next update stays");
         Check(await pc.Kit.RollbackAsync(default)==second && await pc.Kit.VerifiedRollbackAsync(default),"the rollback works after the cleaning");
         third=await pc.Install();
