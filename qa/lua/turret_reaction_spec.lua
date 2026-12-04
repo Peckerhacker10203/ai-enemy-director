@@ -46,6 +46,21 @@ hit(a,32);update(45);assert(#packets==1,"repeated fire bypassed cooldown")
 local foreign=f.map.create_unit_group{force=f.enemy,position=a.position}
 foreign.add_member(a);foreign.add_member(b)
 hit(a,301);update(315);assert(#packets==1,"script group was taken over")
+-- A commanded wave keeps its orders too: its adopted engine group is not
+-- script-driven, as the engine leaves it.
+local adopted=f.map.create_unit_group{force=f.enemy,position=a.position}
+adopted.is_script_driven=false
+local soldier=fighter(12)
+adopted.add_member(soldier)
+storage.fed_waves={records={[adopted.unique_id]={id=adopted.unique_id,group=adopted,members={}}},groups={}}
+local own_orders=reaction.status().foreign_order
+hit(soldier,310);update(320)
+assert(#packets==1 and reaction.status().foreign_order==own_orders+1,"the fire reaction took over a commanded wave")
+storage.fed_waves=nil
+hit(soldier,321);update(329)
+assert(#packets==2,"an engine-led group was not asked")
+storage.fed_turret_fire.active,storage.fed_turret_fire.claims={},{}
+packets[2]=nil
 local c=fighter(12)
 c.commandable.command={type=defines.command.attack,target=gun}
 hit(c,330);update(345);assert(#packets==1,"explicit individual order was taken over")

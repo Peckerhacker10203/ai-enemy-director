@@ -1,6 +1,7 @@
 local bridge=require('inference.map_session')
 local contacts=require('field.contact_map')
 local weapons=require('compat.weapons')
+local roster=require('campaign.wave_roster')
 local reaction={}
 
 local max_incidents,max_witnesses,max_guns=16,8,4
@@ -27,13 +28,14 @@ local function observed(unit,gun)
 end
 
 -- Preserve the main command. Only unaffiliated engine patrols and engine-led
--- groups can be temporarily distracted. A script-driven group owns its orders.
+-- groups can be temporarily distracted. A script-driven group owns its orders,
+-- and so does a commanded wave, which may be an adopted engine group.
 local function owner(unit)
   local ai=unit.commandable
   if not ai then return end
   local group=ai.parent_group
   if group then
-    if not group.is_script_driven and not group.parent_group then return 'g'..group.unique_id end
+    if not group.is_script_driven and not group.parent_group and not roster.wave(group.unique_id) then return 'g'..group.unique_id end
     return
   end
   local cmd=ai.command
