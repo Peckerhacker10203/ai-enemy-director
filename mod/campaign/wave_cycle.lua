@@ -20,9 +20,10 @@
 --   longest first (rulings N-11 and N-12), its nests have room for half the target
 --   size or all they can ever have, and its called clutch is gone (ruling T37-8).
 --   Fighters that stand at their nests and leave no room are its clutch, so a
---   base whose only nest they fill attacks again. A clutch that ends before it was
---   sent is owed again: it died, or came home because it found no way to its
---   staging point.
+--   base whose only nest they fill attacks with them: with a native group that
+--   takes them along, through an open hole, or alone at the limit of ALONE_AFTER
+--   (ruling WS-6). A clutch that ends before it was sent is owed again: it died,
+--   or came home because it found no way to its staging point.
 -- * The clutch: the chosen composition's units (composition.clutch: the
 --   preset's roles at their fielded tiers, by share; the nests' own spawn for
 --   the nests' mix), as many as the main bank pays at their fed-roles prices,
