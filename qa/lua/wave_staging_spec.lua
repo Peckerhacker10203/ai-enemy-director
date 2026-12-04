@@ -238,6 +238,20 @@ do
 end
 print('PASS every walk is cut into legs of at most 3,000 ticks')
 
+-- A unit of another mod that cannot move makes its group's walk one leg.
+do
+  reset()
+  book({card(32,900,0)})
+  local g=vanilla(5,0,3)
+  local u=g.members[2]
+  u.prototype=setmetatable({speed=0},{__index=u.prototype})
+  debug.sethook(function() error('the walk of a group that cannot move is cut without end') end,'',1e7)
+  local wave=gathered(g,0)
+  debug.sethook()
+  assert(wave.phase=='staging' and #wave.steps==1)
+end
+print('PASS a group that cannot move gets one leg')
+
 -- Two waves of one base for the same sector: the smaller merges into the
 -- larger at the staging point by unit number; the donor is unlinked, never
 -- killed; the merged wave keeps the earlier deadline. The merged wave at

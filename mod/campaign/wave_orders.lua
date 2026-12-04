@@ -55,11 +55,12 @@ function orders.issue(wave,step)
   wave.issued=c.type
 end
 
--- The go_to legs of a walk from the group's position to the point.
+-- The go_to legs of a walk from the group's position to the point; one leg for a
+-- group with a member that cannot move.
 function orders.walk(wave,to,distraction)
   local from=wave.group.position
-  local length=dist(from,to)
-  local legs=math.ceil(length/(deadlines.pace(wave.group.members)*LEG_TICKS))
+  local length,pace=dist(from,to),deadlines.pace(wave.group.members)
+  local legs=pace>0 and math.ceil(length/(pace*LEG_TICKS)) or 1
   local name=legs>1 and order.largest(wave)
   local surface=game.surfaces.nauvis
   local steps={}
