@@ -25,7 +25,7 @@ do
   local file=assert(io.open('host/Bridge.cs','rb'))
   local source=file:read('*a')
   file:close()
-  local tactic,operation=source:match('laneLimit = role switch { "tactic" => (%d+), "operation" => (%d+),')
+  local tactic,operation=source:match('laneLimit = role == "tactic" %? (%d+) : (%d+);')
   assert(tonumber(tactic)==contract.lanes.tactic and tonumber(operation)==contract.lanes.operation,
     'the host keeps '..tostring(operation)..' operation and '..tostring(tactic)..' tactic questions open')
 end

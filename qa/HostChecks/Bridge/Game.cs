@@ -27,11 +27,14 @@ sealed class Game : IDisposable
     public string Session => session;
     public string WorldId => World;
 
-    // The hello exchange the host requires: a challenge, then the same hello with its nonce.
-    public async Task OpenAsync()
+    // The hello exchange the host requires: a challenge, then the same hello with its nonce. A released 0.20 mod
+    // also says where Mother Brain stands.
+    public async Task OpenAsync(bool released = false)
     {
-        var hello = new Dictionary<string, object?> { ["v"] = 1, ["kind"] = "hello", ["world"] = World, ["boot"] = "b1", ["tick"] = 0,
-            ["checkpoint"] = "c1", ["brain"] = "off", ["experience"] = false, ["images"] = false, ["open"] = true };
+        var hello = new Dictionary<string, object?> { ["v"] = 1, ["kind"] = "hello", ["world"] = World, ["boot"] = "b1", ["tick"] = 0, ["open"] = true };
+        if (released)
+            foreach (var (key, value) in new (string, object)[] { ("checkpoint", "c1"), ("brain", "local"), ("experience", true), ("images", true), ("probe", true) })
+                hello[key] = value;
         Send(hello);
         using var challenge = JsonDocument.Parse(await ReceiveAsync());
         Expect.Equal(challenge.RootElement.GetProperty("kind").GetString(), "challenge", "first answer to hello");
@@ -39,6 +42,8 @@ sealed class Game : IDisposable
         Send(hello);
         using var ready = JsonDocument.Parse(await ReceiveAsync());
         Expect.Equal(ready.RootElement.GetProperty("kind").GetString(), "ready", "second answer to hello");
+        Expect.Equal(string.Join(",", ready.RootElement.GetProperty("roles").EnumerateObject().Select(r => r.Name + "=" + r.Value)),
+            "tactic=ready,operation=ready", "the roles the host serves");
         session = ready.RootElement.GetProperty("session").GetString()!;
     }
 

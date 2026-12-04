@@ -12,8 +12,6 @@
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
   <ItemGroup><Compile Include="../shared/HostControl.cs" Link="HostControl.cs" /></ItemGroup>
-  <!-- Setup migrates saved Mother Brain keys only while every kept host declares this prefix. -->
-  <ItemGroup><AssemblyMetadata Include="EnemyDirector.CredentialPrefix" Value="AI Enemy Director" /></ItemGroup>
   <ItemGroup>
     <Compile Include="../shared/ProjectNotice.cs" Link="ProjectNotice.cs" />
     <EmbeddedResource Include="../packaging/Host-notice.txt" LogicalName="EnemyDirector.HostNotice" />
