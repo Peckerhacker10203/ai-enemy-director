@@ -18,7 +18,8 @@ import random
 import re
 from statistics import fmean, median
 
-import compare_strategist as arms
+import compare_arms as arms
+from model_link import percentile
 
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / 'docs/publication/results.json'
@@ -125,13 +126,11 @@ def direction(row, better, same, worse):
     return better if row['lower'] > 0 else worse if row['upper'] < 0 else same
 
 
-def answers(runs):
-    """What became of the questions to the model, over all runs of its arm."""
-    asked = [run['director']['questions'] for run in runs.values()]
-    total = {field: sum(q[field]['wave'] for q in asked) for field in ('asked', 'answered', 'late', 'defaulted')}
-    times = [q['latency']['operation'] for q in asked if q['latency'].get('operation')]
-    return dict(total, p50=median(t['p50'] for t in times) if times else None,
-                p95=max(t['p95'] for t in times) if times else None)
+def answers(games):
+    """What became of the questions to the model, over all games of its arm, and how long it took to answer, in ms."""
+    total = {field: sum(game[field] for game in games) for field in ('asked', 'answered', 'late', 'defaulted')}
+    times = [question['ms'] for game in games for question in game['questions'] if 'ms' in question]
+    return dict(total, p50=percentile(times, .5), p95=percentile(times, .95))
 
 
 def share(part, whole):
@@ -187,7 +186,8 @@ def collect(runs):
         arms={arm: {name: dict(value=total([of(run) for run in rows.values()]), between=spread(rows, of, total))
                     for name, (_, of, total) in SHOWN.items()} for arm, rows in chosen.items()},
         course={arm: course(rows, ticks) for arm, rows in chosen.items()},
-        gains=gains, model=answers(chosen['model'])), breakthrough(chosen['alone'], chosen['base'])
+        gains=gains, model=answers([runs[engine, 'model'][seed]['decisions'] for engine, seed in chosen['model']])
+    ), breakthrough(chosen['alone'], chosen['base'])
 
 
 def fill(text, values):
