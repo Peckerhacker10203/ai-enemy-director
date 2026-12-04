@@ -178,8 +178,8 @@ do
   assert(legacy.recon_credits==2 and legacy.recon_booked[9]==1,'migration reset a current ledger')
 end
 
--- The game update splits live parties by kind, keeps running while only
--- reconnaissance is booked, and plans reference fronts only when they are open.
+-- The game update runs without a host, splits live parties by kind, decides once per
+-- cycle (phase 2), and plans reference fronts only when they are open.
 do
   local nth,initialize,configure={},nil,nil
   script={active_mods={base='2.1.25'},on_event=function() end,on_init=function(f) initialize=f end,
@@ -202,7 +202,7 @@ do
   game.forces.enemy.get_evolution_factor=function() return 0 end
   local nursery={valid=true,active=true,unit_number=9,name='biter-spawner',surface={name='nauvis'},force=game.forces.enemy}
   package.loaded['campaign.operation_planner']={try_operation=function() fronts_planned=fronts_planned+1 end,
-    model_operation=function(offer) offered=offer end,scout_nursery=function() return nursery end}
+    launch=function(offer) offered=offer end,scout_nursery=function() return nursery end}
   dofile('mod/control.lua')
   initialize()
   local state=storage.fed_director
@@ -212,10 +212,10 @@ do
   assert(state.recon_credits==0 and next(state.recon_booked)==nil,'an old save did not gain the recon ledger')
 
   nth[15]{tick=15}
-  assert(updates==0,'an idle director without a host kept updating')
+  assert(updates==1 and offered==nil,'a director without a host did not update, or decided outside its phase')
   state.recon_booked[5]=1
   nth[15]{tick=30}
-  assert(updates==1,'booked reconnaissance stopped updating without a host')
+  assert(updates==2,'booked reconnaissance stopped updating without a host')
   assert(next(state.recon_booked)==nil,'reconnaissance outlived its party')
 
   local function party(id,kind)
@@ -243,7 +243,7 @@ do
   assert(offered and offered.front_gate=='all_fronts_committed' and offered.free_recon==1,'the live recon count missed the offer')
   assert(offered.recon_reserve==2,'control did not pass the clutch reserve to the offer')
   trips.missions[7],returning[7]=party(7,'trail'),true
-  nth[15]{tick=1845}
+  nth[15]{tick=1890}
   assert(offered==nil,'an unbooked live scout left a recon slot open')
 
   returning={}

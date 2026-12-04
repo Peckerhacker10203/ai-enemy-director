@@ -67,7 +67,6 @@ function diagnostics.export(player)
       units_committed=status.units_committed or 0,active_units=status.active_units or 0,
       nest_alarm_hits=status.combat and status.combat.alarms or 0,
       paid_objective_hits=status.combat and status.combat.paid_objective_hits or 0}
-    report.turret_reaction=status.turret_reaction
     report.economy={credits=status.credits,capacity=status.credit_cap,recent_income=status.last_income,
       local_pollution=status.local_pollution,witnessed_losses=status.recent_nest_losses,
       recon_credits=status.recon_credits,recon_cap=status.recon_cap,recon_limit=status.recon_limit,

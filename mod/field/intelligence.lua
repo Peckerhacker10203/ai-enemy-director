@@ -573,14 +573,14 @@ function intel.record_loss(s,op,tick)
 end
 
 -- The pursuit names the goal apart from the nest that leaves for it.
-local function spec(n,kind,position,suffix,label,limit)
+local function spec(n,kind,position,suffix)
   return {source="intel",nest=n,kind=kind,position=point(position),id=kind..":"..n.unit_number..":"..suffix,
-    pursuit=kind..":"..suffix,label=label,limit=limit or 1}
+    pursuit=kind..":"..suffix,limit=1}
 end
 
 -- A trip to the position of a known card.
-local function card_mission(n,kind,card,suffix,label)
-  local v=spec(n,kind,card.position,suffix,label)
+local function card_mission(n,kind,card,suffix)
+  local v=spec(n,kind,card.position,suffix)
   v.contact_id,v.seen=card.id,card.seen
   v.front=card.front or "unknown"
   v.purpose_rank,v.purpose=card.purpose_rank,card.purpose
@@ -593,13 +593,6 @@ end
 -- their sighting counts as their delivery.
 local function searchable(card,tick)
   return tick>(card.delivered or card.seen)+search_ticks
-end
-
-local function search_mission(n,card)
-  local v=card_mission(n,"search",card,card.id..":"..card.seen,"Search old position of "..card.name)
-  if card.purpose then v.label=v.label.." ("..card.purpose..")" end
-  if card.front then v.label=v.label.." [last observed "..contacts.brief(card.front).."]" end
-  return v
 end
 
 local function visited(report,id)
@@ -650,8 +643,7 @@ local function relay(s,base,book,tick,learn,memo)
         local destination=bases.book(s,to)
         local copy=get(report.alarm and destination.alarms or destination.cards,report.id)
         if not copy or copy.seen<report.seen then
-          local v=spec(link.from,"relay",to.position,to.unit_number..":"..report.id..":"..report.seen,
-            report.alarm and "Deliver a dated alarm to the neighboring nest" or "Carry a dated field report to the neighboring nest")
+          local v=spec(link.from,"relay",to.position,to.unit_number..":"..report.id..":"..report.seen)
           v.receiver,v.payload,v.pursuit=to,report,pursuit
           return v
         end
@@ -706,7 +698,7 @@ local function loss_probe(s,base,ranked,tick,rules,spare)
   local card=among[sector]
   local origin=card and not sought(s,base,card) and origin_for(s,base,card.position,rules,spare)
   if not origin then return end
-  local v=card_mission(origin,"probe",card,sector..":"..lost,"Look from outside the known reach at what stands where the last wave was lost")
+  local v=card_mission(origin,"probe",card,sector..":"..lost)
   v.pursuit="probe"
   return v
 end
@@ -744,15 +736,14 @@ function intel.propose(s,n,tick,rules,memo)
   local own=readings(s,n)
   local result,spare={},memo and memo.spare or {}
   local learn=learning(rules)
-  local function shared(kind,position,suffix,label)
+  local function shared(kind,position,suffix)
     if pursued(s,base,kind..":"..suffix) then return end
     local origin=origin_for(s,base,position,rules,spare)
-    return origin and spec(origin,kind,position,suffix,label)
+    return origin and spec(origin,kind,position,suffix)
   end
   if learn and rules.alternate_route then
-    local site,phase=survey.shift_prediction(book,n.surface,tick)
-    local v=site and shared('scout',site.position,'power-window:'..site.id,
-      'Recheck '..site.name..' near '..phase..': two power outages on separate days with operation seen between.')
+    local site=survey.shift_prediction(book,n.surface,tick)
+    local v=site and shared('scout',site.position,'power-window:'..site.id)
     if v then
       v.shift_goal=site.id
       result[#result+1]=v
@@ -770,7 +761,7 @@ function intel.propose(s,n,tick,rules,memo)
         and not sought(s,base,card) then
         local origin=origin_for(s,base,card.position,rules,spare)
         if origin then
-          result[#result+1]=search_mission(origin,card)
+          result[#result+1]=card_mission(origin,"search",card,card.id..":"..card.seen)
           offered=offered+1
           if offered==searches_per_base then break end
         end
@@ -780,8 +771,7 @@ function intel.propose(s,n,tick,rules,memo)
   local runner=rules.reserve and relay(s,base,book,tick,learn,memo)
   if runner then result[#result+1]=runner end
   local prediction=learn and rules.alternate_route and survey.prediction(book,tick)
-  local ore=prediction and shared('scout',prediction.position,'ore:'..prediction.pole,
-    'Check for new drills at a previously seen ore-site pole; similar sites developed into outposts')
+  local ore=prediction and shared('scout',prediction.position,'ore:'..prediction.pole)
   if ore then
     ore.prediction=prediction.pole
     result[#result+1]=ore
@@ -789,8 +779,7 @@ function intel.propose(s,n,tick,rules,memo)
   local p=frontier(n,book,own,tick,learn and rules.alternate_route)
   if p then
     local cell=chunk(p)
-    local v=spec(n,"scout",p,cell.x..":"..cell.y,own.rising and "Scout neighboring ground for the source of rising pollution" or "Send one scout to explore and return")
-    result[#result+1]=v
+    result[#result+1]=spec(n,"scout",p,cell.x..":"..cell.y)
   end
   -- After two recent losses within 45 degrees of each other, the next scout
   -- along that route goes with an escort, while the nest has a unit to spare
@@ -799,10 +788,10 @@ function intel.propose(s,n,tick,rules,memo)
     local route=trail.lost_pair(book.lost_routes,tick)
     local v
     if route and (rules.recruit_limit or 0)>=1 and spare_in(spare,n,rules) then
-      v=spec(n,'escort',n.position,'lost:'..route.seen,trail.escort_label)
+      v=spec(n,'escort',n.position,'lost:'..route.seen)
       v.heading,v.pursuit=route.heading,'escort:'..n.unit_number
     else
-      v=spec(n,'trail',n.position,'scent',trail.label)
+      v=spec(n,'trail',n.position,'scent')
       v.pursuit='trail:'..n.unit_number
     end
     result[#result+1]=v

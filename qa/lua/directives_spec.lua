@@ -2,13 +2,14 @@ package.path='mod/?.lua;'..package.path
 local d=require('campaign.directives')
 local link={session='a'}
 local state={credits=8}
+storage={fed_director=state}
 local rules={recruit_max=60,front_limit=3,recruit_limit=8}
-local menu={{kind='colony',id='supply:1:4',front='G1L0F0W0',capacity=8},{id='wait'}}
+local menu={{kind='colony',id='supply:1:4',front='G1L0F0W0',capacity=8}}
 assert(d.due(link,state,menu,rules,'nauvis/0,0',600,1))
 d.sent(link,menu,'nauvis/0,0',600,1)
 d.accept(link,'reserve',1,620,'nauvis/0,0')
 assert(not d.due(link,state,menu,rules,'nauvis/0,0',9600,1),'unchanged opportunity prompted twice')
-local next_menu={{kind='colony',id='supply:1:8',front='G0L2F0W0',capacity=12},{id='wait'}}
+local next_menu={{kind='colony',id='supply:1:8',front='G0L2F0W0',capacity=12}}
 assert(d.due(link,state,next_menu,rules,'nauvis/0,0',9600,1),'material change suppressed')
 assert(not d.due(link,{credits=0},next_menu,rules,'nauvis/0,0',9600,1),'unfunded call')
 -- Every attack is a commanded wave: no plan saves for a raid or holds the
@@ -33,7 +34,7 @@ assert(not d.due(battle,state,fronts,rules,a,6000,1),'one setback repeatedly wok
 print('PASS relevant evidence wakes matching strategic fronts exactly once')
 
 local campaign={session='abc'}
-d.accept(campaign,'test-route',1,20,a,{goal=99},'mother-brain','p1')
+d.accept(campaign,'test-route',1,20,a,{goal=99},'p1')
 assert(campaign.plan.stage=='recon' and campaign.plan.goal==99)
 d.outcome(campaign,a,'probe','success',24,'other')
 assert(campaign.plan.stage=='recon','another expedition changed a campaign')
@@ -43,19 +44,12 @@ assert(not d.due(campaign,state,fronts,rules,a,29,1),'a plan is asked for while 
 d.outcome(campaign,a,'probe','success',30,'p1')
 assert(not campaign.plan,'the plan outlived its probe')
 assert(d.due(campaign,state,fronts,rules,a,31,1),'the returned probe did not open the next plan question')
-d.accept(campaign,'test-route',1,50,a,{goal=99},'liquid','p2')
+d.accept(campaign,'test-route',1,50,a,{goal=99},'p2')
 d.refresh(campaign,campaign.plan.expires+1,1,false)
 assert(not campaign.plan,'an expired plan stayed')
 print('PASS a probe plan ends with its own probe or at its deadline')
 
-storage={fed_director={spent=10}}
-for _,author in ipairs{'mother-brain','liquid','laya'} do
-  storage.fed_director.credits=80
-  d.accept(campaign,'test-route',1,100,a,{goal=99,origin=8},author,'conditional')
-  -- Only the Mother Brain's plan holds the bank for its probe's follow-up (brain_hold_spec).
-  assert(campaign.plan.stage=='recon' and (author=='mother-brain')==(campaign.plan.reserve_floor~=nil),
-    'reconnaissance paid from recon credits held the main bank')
-  assert(not d.due(campaign,state,fronts,rules,a,101,1),'routine planning displaced active conditional recon')
-  d.refresh(campaign,125,1,true)
-  assert(not campaign.plan,'nest emergency failed to interrupt a conditional plan')
-end
+d.accept(campaign,'test-route',1,100,a,{goal=99,origin=8},'conditional')
+assert(not d.due(campaign,state,fronts,rules,a,101,1),'routine planning displaced active conditional recon')
+d.refresh(campaign,125,1,true)
+assert(not campaign.plan,'nest emergency failed to interrupt a conditional plan')

@@ -9,9 +9,6 @@ data={extend=function(_,rows) for _,row in ipairs(rows) do settings.global[row.n
 dofile('mod/settings.lua')
 storage.enemy_director={enabled=true,recruitment='free-units',surface_scope='nauvis',admin_profiles=false,initialized_tick=0}
 storage.fed_host_options={['fed-brain-profile']='off',['fed-brain-images']=false}
--- With the tactic model off no plan question holds a wave at its staging
--- point (plan_questions_spec).
-storage.fed_link.roles.tactic='off'
 defines.behavior_result={fail=1,success=2,deleted=3}
 defines.group_state={gathering=0,moving=1,attacking_distraction=2,attacking_target=3,finished=4}
 defines.compound_command={return_last=2}

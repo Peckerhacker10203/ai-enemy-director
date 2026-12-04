@@ -154,15 +154,11 @@ class ReplicaTest(unittest.TestCase):
         peer.g.advance(620)
         bank.credits=12
         peer.lua.execute("""require('campaign.directives').accept(storage.fed_link,'reserve',storage.fed_generation,
-            620,'nauvis/0,0',nil,'mother-brain','defense-floor')""")
+            620,'nauvis/0,0',nil,'defense-floor')""")
         bank.credits=6
         peer.g.alarm_first_nest()
         peer.g.alarm_first_nest()
         peer.g.advance(630)
-        menu=next(p for _,p in peer.packets if p.get("role")=="operation")
-        defend=next(r["id"] for r in menu["options"] if r["id"].startswith("defend:"))
-        peer.deliver(dict(v=1,kind="choice",option=defend,**{k:menu[k] for k in ("world","session","role","group","request","generation")}))
-        peer.g.advance(645)
         self.assertGreater(bank.spent,0)
         self.assertLess(bank.credits,peer.g.storage.fed_link.plan.reserve_floor)
 
@@ -281,7 +277,7 @@ class ReplicaTest(unittest.TestCase):
             bridge.cancel('plan','front')
             storage.fed_link.brainStatus='credentials-unavailable'
             assert(not bridge.request('plan','front',1,40,1800,state,options,fronts[1]))
-            assert(bridge.request('operation','front',1,40,180,state,options,fronts[1]))
+            assert(bridge.request('operation','wave:7',1,40,300,state,options,fronts[1]))
         """)
         plan,local = [p for _,p in peer.packets if p["kind"]=="observe"]
         self.assertEqual(local["role"],"operation")
@@ -292,7 +288,7 @@ class ReplicaTest(unittest.TestCase):
             self.assertIn(f"T{i} observed",plan["state"])
 
     def test_question_capacity_matches_on_every_peer(self):
-        # The capacity per role comes from the median inference time the host
+        # The capacity comes from the median inference time the host
         # reports in its replies, a synchronized input: two peers fed the same
         # reply packets cap the same questions.
         host = Peer(True)
@@ -303,10 +299,10 @@ class ReplicaTest(unittest.TestCase):
         ask = """
             local decisions=require('campaign.wave_decisions')
             local options={{id='mix:3:flood',label='Flood'},{id='mix:3:nests',label="Nests' mix"}}
-            local first=decisions.ask('mix',3,options,'mix:3:flood',300,game.tick)
+            local first=decisions.ask('mix',3,options,'mix:3:flood',game.tick)
             local second=decisions.ask('mix',4,{{id='mix:4:flood',label='Flood'},{id='mix:4:nests',label="Nests' mix"}},
-              'mix:4:flood',300,game.tick)
-            return decisions.capacity('operation'),first~=nil,second~=nil
+              'mix:4:flood',game.tick)
+            return decisions.capacity(),first~=nil,second~=nil
         """
         for machine in (host, guest):
             machine.g.join()
@@ -321,14 +317,14 @@ class ReplicaTest(unittest.TestCase):
             machine.g.advance(20)
             self.assertEqual(machine.lua.execute("""
                 local decisions=require('campaign.wave_decisions')
-                return decisions.capacity('operation'),decisions.mix(3,game.tick)
+                return decisions.capacity(),decisions.mix(3,game.tick)
             """), (4, "nests"))
             self.assertEqual(machine.lua.execute(ask)[0], 4)
         self.assertEqual(plain(host.g.storage), plain(guest.g.storage))
         self.assertFalse(guest.packets or guest.reads)
         # A peer that joins after the report caps them alike.
         late = Peer(False, host)
-        self.assertEqual(late.lua.execute("return require('campaign.wave_decisions').capacity('operation')"), 4)
+        self.assertEqual(late.lua.execute("return require('campaign.wave_decisions').capacity()"), 4)
 
     def test_phase_profiler_changes_no_peer(self):
         # The remote call runs on every peer; the flag is saved, so a peer that
@@ -395,8 +391,7 @@ class ReplicaTest(unittest.TestCase):
                                                   (5000, "tick%225==0 and 2 or 0", ""))]
         reached = {key for key, value in machines[0].globals().reached.items() if value}
         self.assertLessEqual({"staging", "holding", "merged", "dispatched", "chain", "split", "called", "regrouping", "home",
-                              "breach answered", "breach late", "plan answered", "plan late", "wave answered",
-                              "mix answered", "clutch wave", "pause", "commit", "trip probe", "probe home"}, reached)
+                              "breach", "wave answered", "wave late", "mix answered", "clutch wave", "pause", "commit", "trip probe", "probe home"}, reached)
         runs = [list(m.globals().checkpoints.values()) for m in machines]
         self.assertEqual(len(runs[0]), 24)
         for name in ("fed_waves", "fed_breaches", "fed_director", "fed_brood", "fed_combat", "fed_cycle", "fed_questions"):

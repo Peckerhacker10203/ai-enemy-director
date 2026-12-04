@@ -33,12 +33,12 @@ local changed=rules.describe(active,{['bobmods-warfare-robotupdate']={value=fals
 assert(changed.signature~=a.signature)
 local op={trial={front='example'}}
 storage={fed_generation=5,fed_director={credits=91,booked={[42]=60}},
-  fed_combat={operations={[42]=op},nests={},missions={},proposed={1}},fed_brood_trials={fronts={}},
+  fed_combat={operations={[42]=op},nests={},missions={}},fed_brood_trials={fronts={}},
   fed_brood={research=9},fed_link={outbox={{sector='old'}},pending={}},fed_compatibility=a}
 assert(not rules.install(b))
 assert(rules.install(changed))
 assert(storage.fed_director.credits==91 and storage.fed_director.booked[42]==60 and storage.fed_brood.research==9)
-assert(op.legacy_profile==a.signature and not storage.fed_combat.proposed)
+assert(op.legacy_profile==a.signature)
 assert(storage.fed_generation==6 and not storage.fed_brood_trials and storage.fed_link.outbox[1].sector=='old')
 local one=rules.memory_sector('nauvis/2,4','first'); local two=rules.memory_sector('nauvis/2,4','second')
 assert(one~=two and one~=rules.memory_sector('nauvis/2,4','first',a.signature) and #one<=96)

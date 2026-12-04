@@ -4,9 +4,9 @@ local bases=require('field.bases')
 local brief={}
 
 -- The host reads history by observed origin and layout, matching bridge.record.
--- IDs F1..F3 describe the same offers in the operation and the planning menu.
+-- The names F1..F3 stand for the fronts in the plan question.
 function brief.fronts(candidates)
-  local keys,names,labels,descriptions,reps={},{},{},{},{}
+  local keys,descriptions,reps={},{},{}
   local candidates_by_key={}
   local function key_of(v)
     local area=v.area or (v.nest and v.nest.valid and contacts.sector(v.nest.position))
@@ -36,15 +36,12 @@ function brief.fronts(candidates)
   for i=1,math.min(3,#ranked) do
     local row=ranked[i]
     local v,target,name=row.v,row.target,'F'..i
-    keys[i],names[row.key],reps[i]=row.key,name,v
+    keys[i],reps[i]=row.key,v
     descriptions[i]=string.format('%s @%s %s, %d ready, %s',name,row.area:sub(8),
       target and ((v.purpose and v.purpose..' ' or '')..target.name:sub(1,24)) or v.kind or 'mission',v.capacity or v.limit or 0,
       v.front and contacts.brief(v.front) or 'defenses unknown')
   end
-  for _,v in ipairs(candidates) do
-    if v.nest then labels[v.id]=names[key_of(v)] end
-  end
-  return #keys>0 and keys or nil,labels,descriptions,reps
+  return #keys>0 and keys or nil,descriptions,reps
 end
 
 -- Read only the chosen nest's dated evidence from the current save. This text

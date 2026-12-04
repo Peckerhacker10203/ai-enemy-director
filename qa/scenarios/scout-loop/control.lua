@@ -1461,10 +1461,9 @@ function save_new.update(q,tick)
 end
 
 -- The whole run: a walled factory with boilers (without a polluter the engine's
--- attack groups never start) between two enemy bases, for 60,000 ticks. Nobody
--- answers the wave layer's questions, so every wave goes by its defaults.
--- Reconnaissance has no default: 'whole-run' takes the first one the menu
--- offers, and 'host-off' runs without a host, so without scouts.
+-- attack groups never start) between two enemy bases, for 60,000 ticks. In
+-- 'whole-run' a host is there and answers none of the questions, so every wave goes
+-- by its default once the window has passed; 'host-off' runs without a host.
 local whole={}
 local RUN,SAMPLE=60000,3000
 local WALL=24
@@ -1581,7 +1580,6 @@ function whole.update(q,tick)
     rebuild(q)
   end
   if tick%15==1 then watch_waves(q) end
-  if q.variant=='whole-run' then pick('^%a+:',function(id) return kinds.is_recon(id:match('^%a+')) end) end
   if (tick-q.start)%SAMPLE==0 then note('sample',summary(q)) end
   if tick-q.start<RUN then return end
   local result=summary(q)
@@ -1590,7 +1588,7 @@ function whole.update(q,tick)
   check(f.waves_adopted>0 and seen.staged>0 and f.waves_dispatched>0,'no wave was adopted, staged and dispatched',result)
   check(seen.reached>0 and seen.fought>0 and next(result.losses),'no wave reached and damaged the factory',result)
   check(f.clutches_bought>0 and seen.hatched>0,'no clutch was bought and hatched',result)
-  if q.variant=='whole-run' then check(f.recon_returned>0 and f.cards_delivered>0,'no scout came home with a report',result) end
+  check(f.recon_returned>0 and f.cards_delivered>0,'no scout came home with a report',result)
   return pass(result)
 end
 

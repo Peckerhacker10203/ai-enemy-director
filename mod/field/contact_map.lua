@@ -93,7 +93,6 @@ local cover_code={G=1,L=2,F=3,W=4}
 -- Estimate nominal coverage from a direct sighting. Magazine contents, power
 -- and targets beyond the observer's view are not queried. Coverage is the
 -- fire a walking unit meets, so vanilla artillery covers nothing.
-local in_fire_arc=weapons.covers
 local cardinal={'N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'}
 function observations.brief(front)
   if not front or front=='unknown' then return 'unknown defenses' end
@@ -262,56 +261,6 @@ function observations.scout_contacts(unit,sight)
   for _,e in ipairs(infrastructure) do seen[#seen+1]=e end
   seen.saturated=seen.saturated or infrastructure.saturated
   return seen
-end
-
-local sight=units.sight
-function observations.covered(scout,point,seen)
-  if distance2(scout.position,point)>sight(scout)^2 then return true end
-  seen=seen or scout.surface.find_entities_filtered{position=scout.position,radius=sight(scout),type=defenses,limit=48}
-  -- Saturated scans cannot prove that a path is clear.
-  if #seen>=48 then return true end
-  for _,e in ipairs(seen) do
-    if observations.hostile(scout,e) and distance2(scout.position,e.position)<=sight(scout)^2
-      and in_fire_arc(e,point) then return true end
-  end
-  return false
-end
-
-function observations.safe_leg(scout,point,seen,terrain_from)
-  local a=scout.position
-  local dx,dy=point.x-a.x,point.y-a.y
-  local length=math.sqrt(dx*dx+dy*dy)
-  if length>sight(scout) or length<1 then return false end
-  seen=seen or scout.surface.find_entities_filtered{position=a,radius=sight(scout),type=defenses,limit=48}
-  if observations.covered(scout,point,seen) then return false,"changed" end
-  -- Inside a gun's arc a withdrawal may exit that arc. Never enter a new
-  -- firing sector or re-enter one after clearing it on the same leg.
-  local entered={}
-  for _,e in ipairs(seen) do
-    if observations.hostile(scout,e) and weapons.of(e).offensive then
-      entered[#entered+1]={gun=e,inside=in_fire_arc(e,a)}
-    end
-  end
-  if terrain_from==nil then terrain_from=4 end
-  if not terrain_from and #entered==0 then return true end
-  local steps=math.ceil(length*2)
-  for i=1,steps do
-    local q={x=a.x+dx*i/steps,y=a.y+dy*i/steps}
-    if terrain_from and i>=terrain_from and scout.surface.entity_prototype_collides(scout.name,q,false) then return false end
-    for _,row in ipairs(entered) do
-      local inside=in_fire_arc(row.gun,q)
-      if inside and not row.inside then return false,"changed" end
-      row.inside=inside
-    end
-  end
-  return true
-end
-
-function observations.can_strike(unit,target)
-  local p=weapons.of(unit)
-  local d=distance2(unit.position,target.position)
-  local reach=math.min(p.range,p.flight_range or p.range)
-  return reach>0 and d<=reach^2 and d>=p.min_range^2
 end
 
 -- A building stands on a card's spot within a tile of its position.

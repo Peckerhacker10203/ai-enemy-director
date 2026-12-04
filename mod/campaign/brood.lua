@@ -108,12 +108,9 @@ end
 -- A scout clutch: two scouts at one recon credit each, hatching after 10 s.
 local scout_batch,scout_price,scout_delay=2,1,600
 
--- The scout breeding option of the planner's menu.
-local SCOUT_LABEL="Breed 2 scouts for 2 recon credits in 10 s"
-
--- The colony keeps a minimum scout stock and Liquid may top it up to six. Scout
--- clutches are paid from recon credits when they start and, as basic colony
--- function, run whether or not past experience is used.
+-- The colony keeps a minimum scout stock, which the planner tops up to six while no
+-- mission leaves. Scout clutches are paid from recon credits when they start and, as
+-- basic colony function, run whether or not past experience is used.
 local scout_ceiling=6
 
 -- Living scouts homed at a living nest, at home or out with a party, and queued scout eggs.
@@ -134,15 +131,14 @@ local function scout_place(s,nest,rules)
   return rules.model_missions and local_nest(nest) and clutch_room(s,s.scout_jobs,nest)>=scout_batch
 end
 
-local function scout_room(s,nest,rules)
-  return scout_place(s,nest,rules) and storage.fed_director.recon_credits>=scout_batch*scout_price
-end
-
--- The scouts' tier is chosen when they hatch.
-local function start_scouts(s,nest,tick,rules,funnel_key)
-  if not budget.spend_recon(storage.fed_director,scout_batch*scout_price,tick,rules) then return false end
+-- Starts a scout clutch at the nest while the stock is below the limit. The
+-- scouts' tier is chosen when they hatch.
+local function start_scouts(tick,rules,nest,limit)
+  local s=state(tick)
+  if not scout_place(s,nest,rules) or scout_stock(s)>=limit
+    or not budget.spend_recon(storage.fed_director,scout_batch*scout_price,tick,rules) then return false end
   s.scout_jobs[nest.unit_number]={nest=nest,branch="scout",remaining=scout_batch,due=tick+scout_delay,
-    expires=tick+scout_delay+1800,funnel=funnel_key}
+    expires=tick+scout_delay+1800}
   return true
 end
 
@@ -327,21 +323,11 @@ function brood.command_completed(event)
   end
 end
 
-function brood.ensure_scouts(tick,rules,nest)
-  local s=state(tick)
-  return scout_room(s,nest,rules) and scout_stock(s)<rules.scout_minimum
-    and start_scouts(s,nest,tick,rules,"scouts_hatched_auto") or false
-end
+function brood.ensure_scouts(tick,rules,nest) return start_scouts(tick,rules,nest,rules.scout_minimum) end
+function brood.top_up_scouts(tick,rules,nest) return start_scouts(tick,rules,nest,scout_ceiling) end
 
--- Read-only: a menu question never creates the brood state.
+-- Read-only: an offer never creates the brood state.
 local unborn={scout_jobs={},assault_jobs={},stock={},stock_size=0,local_count={}}
-
-function brood.scout_option(nest,tick,rules)
-  local s=storage.fed_brood or unborn
-  if scout_room(s,nest,rules) and scout_stock(s)<scout_ceiling then
-    return {id="incubate-scout",label=SCOUT_LABEL}
-  end
-end
 
 -- Recon credits that only a scout clutch may spend: its price until one
 -- clutch's worth of scouts, at most the minimum, is stocked or queued, while a
@@ -353,10 +339,6 @@ function brood.scout_reserve(rules,nursery)
   local s=storage.fed_brood or unborn
   return scout_stock(s)<math.min(rules.scout_minimum,scout_batch) and scout_place(s,nursery,rules)
     and scout_batch*scout_price or 0
-end
-
-function brood.choose_scouts(nest,tick,rules)
-  return brood.scout_option(nest,tick,rules)~=nil and start_scouts(state(tick),nest,tick,rules,"scouts_hatched_model")
 end
 
 -- Assault clutches (R77) hatch a mix of units split by weight (largest
@@ -760,7 +742,7 @@ local function hatch(s,jobs,id,tick,rules,fair)
     units.wait_at_nest(u)
     s.stock_size=s.stock_size+1;s.local_count[id]=(s.local_count[id] or 0)+1
     s.born=s.born+1;j.remaining=j.remaining-1
-    if j.funnel then funnel.count(j.funnel,1,"scout") end
+    if j.branch=="scout" then funnel.count("scouts_hatched_auto",1,"scout") end
   end
   if j.remaining==0 then jobs[id]=nil end
 end

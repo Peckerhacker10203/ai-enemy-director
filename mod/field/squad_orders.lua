@@ -25,12 +25,6 @@ function orders.model_menu(options,current,previous)
   return result
 end
 
-function orders.field_advice(options)
-  local present={}
-  for _,v in ipairs(options) do present[v.phase]=true end
-  if present.fire_wait then return 'Limit exposure to witnessed fire.' end
-end
-
 -- Every operation is a defense (spec 5.2.12): it engages the attacker while
 -- the attacker stands at the nest.
 function orders.candidates(op, scout, tick, rules)

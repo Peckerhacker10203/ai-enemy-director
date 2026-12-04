@@ -275,7 +275,7 @@ end
 -- The host answers every question with the first of its picks on offer, or the
 -- last option. delay is the time it takes: longer than the question's window it
 -- answers too late.
-local picks={mix={'siege','flood'},breach={'widen','push'},front={'^probe','^scout'},plan={'suppress'}}
+local picks={mix={'siege','flood'}}
 local delay=30
 local asked,replies=0,{}
 local function pick(kind,options)

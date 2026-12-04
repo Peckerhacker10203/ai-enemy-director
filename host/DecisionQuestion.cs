@@ -1,35 +1,15 @@
 namespace EnemyDirector.Host;
 
+// The question of each kind the mod asks (spec 5.9.3), with its rule of thumb. The mod's
+// labels and reports name what these rules compare.
 internal static class DecisionQuestion
 {
-    internal const string Tactic = "Which move should this group take now? Use the latest observed danger, reachable targets, and its current mission.";
-    internal const string Operation = "Which funded colony operation should happen next? Compare observed approaches, likely damage, recruit costs, and reserves. Scout or hold when evidence is weak.";
-    internal const string Industry = "What is the safest way to damage the most important visible industry?";
-    internal const string Composition = "Which mix should this base's next wave take? Use what its units saw at this front: turret types, walls, water and recent losses.";
+    internal const string Wave = "Which target should this wave attack now, or should it wait? Prefer few turrets and few losses. Wait only when the wave is too small for the defense.";
+    internal const string Mix = "Which mix beats the seen defense? Lasers call for laser-resistant units, flamethrowers for fire-resistant units, a line of gun turrets for tanks and artillery, water for spitters and artillery, an undefended front for a flood.";
+    internal const string Battle = "Which order should this group take now? Return or escort the wounded home when most of the group is dead or badly hurt. Wait outside when fire burns and most of the group is fit to fight. Protect the nest when most of the group is fit to fight and no fire burns.";
 
-    // A menu with a coordinated operation, a wave or reconnaissance (spec 5.9.3) is an operation,
-    // never an industry comparison.
-    private static readonly string[] OperationPrefixes = ["joint:", "mass:", "wave:", "scout:", "trail:", "escort:", "relay:", "search:", "probe:"];
-
-    internal static string For(bool tactical, string state, IReadOnlyDictionary<string, string> options)
-    {
-        if (tactical) return Tactic;
-        if (options.Keys.Any(id => id.StartsWith("mix:", StringComparison.Ordinal))) return Composition;
-        // Older maps and special orders keep their general operation question.
-        // Only the local planner emits this comparison in the ordinary mission brief.
-        if (!state.StartsWith("Choose one feasible mission or hold reserves.", StringComparison.Ordinal)
-            || !state.Contains(" Prefer exposed targets. At similar risk,", StringComparison.Ordinal))
-            return Operation;
-
-        int raids = 0;
-        bool exposed = false;
-        foreach (var (id, label) in options)
-        {
-            if (OperationPrefixes.Any(prefix => id.StartsWith(prefix, StringComparison.Ordinal))) return Operation;
-            if (!id.StartsWith("raid:", StringComparison.Ordinal)) continue;
-            raids++;
-            exposed |= label.Contains("Low-risk attack.", StringComparison.Ordinal);
-        }
-        return raids >= 2 && exposed ? Industry : Operation;
-    }
+    // A tactic question is always about a defending group; an operation question is about the
+    // next clutch of a base when it offers mixes, else about a wave.
+    internal static string For(bool tactical, IReadOnlyDictionary<string, string> options) =>
+        tactical ? Battle : options.Keys.Any(id => id.StartsWith("mix:", StringComparison.Ordinal)) ? Mix : Wave;
 }

@@ -24,10 +24,10 @@ do
   -- The middle nest offers a colony job: no target, so it comes after the
   -- options with a live target.
   b.kind,b.id,b.target='colony','colony:2',nil
-  local keys,labels,descriptions,reps=brief.fronts({c,b,a})
+  local keys,descriptions,reps=brief.fronts({c,b,a})
   local inv=brief.fronts({a,c,b})
   assert(table.concat(keys,'|')==table.concat(inv,'|') and #keys==3)
   local txt,grid,panels=brief.compare(reps,{nests={},index={}},900,false,true)
   assert(panels=='F1/F2' and #grid==5 and #grid[3]==10,'missing local sketch borrowed another view')
-  assert(labels['colony:2']=='F3' and descriptions[2]:find('lab') and descriptions[3]:find('colony') and #txt==0)
+  assert(reps[3]==b and descriptions[2]:find('lab') and descriptions[3]:find('colony') and #txt==0)
 end

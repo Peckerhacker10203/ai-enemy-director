@@ -183,3 +183,58 @@ local wave=assert(storage.fed_waves.records[group.unique_id],'the native group w
 for _,u in ipairs(fighters) do equal(wave_of(u),wave,'the wave of an old fighter') end
 equal(#group.members,12,'the natives, the fighters and their hatched eggs')
 print('PASS the old fighters join the next wave of their base')
+
+-- A save with the questions code decides since 0.30 still open (spec 5.9.3): the menu of
+-- an attacked nest, the losses of a convoy and a native group under turret fire. Each
+-- ends with the decision of code, and no model is asked again.
+do
+  save=dofile('qa/lua/save_020.lua')
+  f,TICK,west,at=save.f,save.tick,save.west,save.at
+  -- The reserve that defends nests belongs to Hard and above.
+  settings.global['fed-difficulty'].value='hard'
+  local attacker=f.entity('character','character',8,0,f.player)
+  for i=1,6 do save.unit('medium-biter',1,2+i,west) end
+  -- A lookout of the far nest, its two units below half health.
+  local carriers={save.unit('medium-biter',-250,0,save.far),save.unit('medium-biter',-251,0,save.far)}
+  for _,u in ipairs(carriers) do u.health=30 u.get_health_ratio=function() return .3 end end
+  local convoy=save.group_of(carriers,-250,0,true)
+  convoy.set_command{type=defines.command.go_to_location,destination=at(-200),radius=0,distraction=defines.distraction.none}
+  local colonies,sites=require('campaign.colonies'),require('campaign.colony_sites')
+  colonies.sample(save.far,TICK-60)
+  local site=sites.get(save.far)
+  local trip={id=convoy.unique_id,group=convoy,origin=site.id,spec={job='lookout',kind='colony',min_count=2,limit=4,destination=at(-200)},
+    p=at(-200),commanded=at(-200),phase='out',started=TICK-900,deadline=TICK+6300,cost=2,sector='nauvis/-8,0',
+    members={[carriers[1].unit_number]=true,[carriers[2].unit_number]=true},
+    casualties='1:2',casualty_answered=false,casualty_retry=TICK+60,generation=3}
+  site.mission=trip.id
+  sites.state().missions[trip.id]=trip
+  storage.fed_director.booked[trip.id]=2
+  -- The attack on the west nest, on the menu a second ago.
+  local combat=storage.fed_combat
+  combat.alarm={nest=west,attacker=attacker,tick=TICK-60,episode=4,burst={started=TICK-90,hits=3,damage=40,remaining=200}}
+  combat.alarms=4
+  combat.proposed={{id='defend:1',kind='defend',nest=west,target=attacker,label='defend',capacity=4},{id='wait',label='wait'}}
+  combat.proposed_order,combat.proposed_wait_key,combat.proposed_alarm={order='operation:4:88'},'alarm',combat.alarm.burst
+  combat.awaiting_plan=nil
+  combat.liquid_waits={{key='alarm',expires=TICK+300}}
+  storage.fed_turret_fire.active['1:33']={owner=1,units={save.native},ids={save.native.unit_number},seen=TICK-30,asked=true,rules=4}
+  for _,key in ipairs{'operation:front','tactic:convoy:'..trip.id,'tactic:turret:1:33'} do
+    storage.fed_link.pending[key]={request=key,generation=4,expires=TICK+60,options={}}
+  end
+  save.load()
+  local requests={}
+  require('inference.map_session').request=function(role,group) requests[#requests+1]=role..':'..group end
+  assert(not next(storage.fed_link.pending),'a question of the save stayed open')
+  equal(storage.fed_turret_fire,nil,'the fires a model was asked about')
+  assert(not (combat.proposed or combat.proposed_order or combat.proposed_wait_key or combat.proposed_alarm or combat.liquid_waits),
+    'a menu of the save stayed')
+  save.step(TICK+60)
+  local defense
+  for _,op in pairs(storage.fed_combat.operations) do if op.kind=='defend' and op.nest==west then defense=op end end
+  assert(defense and defense.objective==attacker,'the attacked nest of the save is not defended')
+  equal(trip.phase,'home','the way of the spent lookout')
+  for _,key in ipairs(requests) do
+    assert(key:find('^tactic:'..defense.id),'a model was asked about a question of the save again: '..key)
+  end
+end
+print('PASS the questions of a 0.20 save that code decides now end with its decision')

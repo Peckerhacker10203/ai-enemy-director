@@ -1,7 +1,6 @@
 -- The host contract the specs hold the mod to (qa/lua/host_contract.lua) is
 -- the host's: each question kind's menu is asked the question the host asks
--- for its prefix (spec 5.9.3; qa/HostChecks/Watchdog checks the host's
--- choice), the host keeps as many questions open per role as the contract
+-- for it (spec 5.9.3; qa/HostChecks/Watchdog checks the host's choice), the host keeps as many questions open per role as the contract
 -- says, and the outcome note keeps its sentences.
 local contract=dofile('qa/lua/host_contract.lua')
 
@@ -12,7 +11,7 @@ do
   file:close()
   local host={}
   for name,text in source:gmatch('internal const string (%w+) = "(.-)";') do host[name]=text end
-  local asked={wave='Operation',mix='Composition',plan='Tactic',breach='Tactic'}
+  local asked={wave='Wave',mix='Mix',battle='Battle'}
   for kind,text in pairs(contract.questions) do
     assert(asked[kind],'the contract lists a question for an unknown kind: '..kind)
     assert(host[asked[kind]]==text,kind..' menus: the host asks '..tostring(host[asked[kind]])..', not '..text)

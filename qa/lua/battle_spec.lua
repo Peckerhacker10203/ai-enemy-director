@@ -242,3 +242,31 @@ assert(battle.update_rescue(main,2045),"remote virtual formation counted as home
 party.group.position.x=main.origin.x+8
 assert(not battle.update_rescue(main,2060) and main.battle.rescue_result.returned==2)
 print('PASS observed combat actions, actual paid reserve, retreat, wound escort and costs')
+
+-- What the group is told (spec 5.9.3): how much of it is fit, in a word and in numbers, and
+-- the fire it stands before come first, then what else its units saw.
+do
+  local function told(hurt,dead,o)
+    o=o or {}
+    local op=operation(entity(60000+10*hurt+dead,'character',23))
+    for i=1,dead do table.remove(op.group.members) end
+    op.deaths=dead
+    for i=1,hurt do op.group.members[i].health=40 end
+    op.phase='defend'
+    op.battle={last_hurt=o.hurt and 2000-o.hurt}
+    op.known_danger=o.danger
+    return battle.report(op,o.options or {{phase='defend'}},2000)
+  end
+  local function says(text,expected) assert(text==expected,'expected "'..expected..'", got "'..text..'"') end
+  says(told(0,0),'Most of the group is fit to fight: 4 of 4 units are here, 0 of them badly hurt.')
+  says(told(1,0),'Most of the group is fit to fight: 4 of 4 units are here, 1 of them badly hurt.')
+  says(told(1,1),'Half of the group is fit to fight: 3 of 4 units are here, 1 of them badly hurt.')
+  says(told(1,2),'Most of the group is dead or badly hurt: 2 of 4 units are here, 1 of them badly hurt.')
+  says(told(0,0,{hurt=30,options={{phase='fire_wait'},{phase='defend'}},danger={position={x=2,y=0},seen=1900,source_class='gun'}}),
+    'Most of the group is fit to fight: 4 of 4 units are here, 0 of them badly hurt. Fire burns where the group was hurt. '..
+    'Recent incoming damage 0.5 seconds ago. A survivor reported gun fire here.')
+  says(told(0,0,{hurt=120}),'Most of the group is fit to fight: 4 of 4 units are here, 0 of them badly hurt. No recent incoming damage.')
+  assert(not told(0,0,{danger={position={x=2,y=0},seen=100}}):find('survivor',1,true),'an old report was told')
+  assert(not told(0,0,{danger={position={x=40,y=0},seen=1900}}):find('survivor',1,true),'a far report was told')
+end
+print('PASS the report of a fighting group leads with how much of it is fit and the fire before it')
