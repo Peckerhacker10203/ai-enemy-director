@@ -60,6 +60,8 @@
 --   (ties to the left); with no seen turret on either side it pushes. A witness in focus fire takes no move:
 --   the fall of a turret of its set, or of a wall on the way to it, is part of
 --   its plan (ruling T37-1).
+-- * A wave that is inside as its order ends widens no more: it pushes, and goes on
+--   (ruling T37-11).
 -- * Open. A queue entry is open for 3,600 ticks while fewer than 4 waves
 --   went to it. A breach the base book holds (delivered by survivors) counts
 --   as a weak point for 36,000 ticks (ruling T37-13), from the last time a wave came
@@ -486,12 +488,13 @@ function breach.struck(wave)
 end
 
 -- The wave's next order after its breach order ended, as its members see it
--- now: the first standing turret of its widen order it has not attacked, a
+-- now: the push for a wave that is inside (ruling T37-11), else the first standing turret of its widen order it has not attacked, a
 -- hold while turrets it attacked still stand and the breach is young, the push
 -- once none stands; nil after that or once the breach is old.
 function breach.next(s,wave,tick)
   local b=wave.breach
   if b.pushed then return end
+  if wave.inside then return push(wave) end
   if notes.of(wave).scanned~=tick then notes.observe(s,wave,tick) end
   local t=widen_order(wave,b)[1]
   if t then

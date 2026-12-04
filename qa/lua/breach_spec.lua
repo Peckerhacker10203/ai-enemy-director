@@ -518,6 +518,16 @@ do
   gone[n.unit_number]=true
   complete(g,400)
   assert(attack(g,16,'by_enemy',5,2),'a witness that widened does not push at its own goal')
+  -- Outside it holds at the turret it attacked and that still stands. One that is inside
+  -- widens no more (ruling T37-11).
+  for _,inside in ipairs{false,true} do
+    w,g=witness{target=goal,staging={x=-20,y=0},dispatch_slots=12}
+    waves.field(120,rules())
+    w.inside=inside and {position={x=10,y=0},tick=300,slots=5} or nil
+    complete(g,400)
+    if inside then assert(attack(g,16,'by_enemy',5,2) and w.breach.pushed,'a wave that is inside holds at the hole')
+    else assert(g.command.type==defines.command.stop,'a wave outside gave up its breach') end
+  end
   w,g=witness{target={kind='trail'},staging={x=-20,y=0}}
   waves.field(120,rules())
   assert(attack(g,16,'by_enemy',40,6),'a witness without a target does not push at the card behind the breach')
