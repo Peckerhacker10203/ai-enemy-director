@@ -920,6 +920,13 @@ do
   book.weak_points={gap(23,0)}
   local op=leave('trail')
   assert(near(op.destination,point(23)) and near(op.field_notes.trail.revisit.far,point(1)),"The leg overshoots the gap")
+  -- One under the scout's feet leads nowhere: no leg ends nearer to it.
+  local here=op.scout.position
+  book.weak_points={gap(here.x,here.y)}
+  op=leave('trail')
+  assert(op.scout.position.x==here.x and op.scout.position.y==here.y and not op.field_notes.trail.revisit
+    and op.destination.x==op.destination.x,"A gap under the scout's feet has a far side")
+  book.weak_points={gap(23,0)}
   book.weak_points[1].far=point(0,1)
   op=leave('trail')
   assert(near(op.field_notes.trail.filed['23,0'].far,point(0,1)),"The filed far side was not taken over")
