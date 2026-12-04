@@ -102,11 +102,8 @@ local function move(g,p)
   g.position={x=p.x,y=p.y}
   for _,u in ipairs(g.members) do u.position={x=p.x,y=p.y} end
 end
-local function gathered(g,tick)
-  game.tick=tick
-  waves.on_gathered{group=g,tick=tick}
-  return waves.state().records[g.unique_id]
-end
+-- The group is adopted and sets out at once (mass: wave_cycle_spec).
+local function gathered(g,tick) return f.sets_out(waves,g,tick) end
 local function complete(g,tick,result,homeless)
   local before=#g.log
   g.command=nil
@@ -140,6 +137,7 @@ local function book(cards,defenses)
 end
 local function reset()
   waves.dissolve_all('disabled')
+  f.awaited(12)
   live={}
 end
 local function finite(value,path,seen)
@@ -188,6 +186,7 @@ do
   local wave=gathered(g,0)
   arrive(g,300)
   assert(wave.phase=='holding' and wave.plan=='suppress','the default plan is not the suppression: '..tostring(wave.plan))
+  f.awaited()
   local options,default,n=plans(wave,300)
   local suppress,direct=options.suppress,options.direct
   assert(n==2 and suppress and direct and default==suppress,'the options are not suppress and direct with suppress as the default')
@@ -691,6 +690,7 @@ do
   -- fire the suppression keeps a tenth of the wave, the unfocused strike
   -- none.
   reset()
+  f.awaited()
   book({card(50,200,0,3)},
     {turret(30,'light-turret',190,-12,240),turret(20,'gun-turret',215,8),turret(10,'gun-turret',188,10)})
   base.book.fire={[weapons.profile(prototypes.entity['gun-turret'],'gun-turret','ammo-turret').class]={rate=500,tick=0}}
@@ -711,7 +711,11 @@ for _,ground in ipairs{true,false} do
   base.book.deaths[contacts.sector(far.position)]={count=20,tick=0,by_type={}}
   local g=vanilla(5,0,8)
   local wave=gathered(g,0)
+  f.awaited()
+  -- It waits for the answer to its question.
+  storage.fed_link.roles.operation='ready'
   arrive(g,300)
+  storage.fed_link.roles.operation='off'
   local from=wave.staging
   assert(wave.phase=='holding' and wave.plan=='peripheral' and wave.target.card.id==70,'the wave does not hold on the strike')
   base.book.defenses[2]=turret(62,'gun-turret',from.x,from.y+10)
@@ -998,7 +1002,7 @@ do
     local targets=require('campaign.wave_targets')
     local function first(at) return targets.candidates(s,base.id,at,10)[1] end
     assert(first(learned+17999).card==reachable and first(learned+18000).card==far,'the island does not rank last for 18,000 ticks')
-    -- With nothing else known it stays a target, and the base may still commit.
+    -- With nothing else known it stays a target.
     base.book.cards={far}
     assert(first(learned+60).card==far and first(learned+60).last=='unreachable')
     local near=card(61,0,100,1)
@@ -1009,7 +1013,6 @@ do
     assert(list[1].card==reachable and list[2].card==near and list[3].card==far,'a lured card came after the island')
     base.book.cards,base.book.lures={far,reachable},nil
     base.book.deaths[contacts.sector(reachable.position)]={count=20,tick=learned,by_type={}}
-    assert(targets.commit(s,base.id,learned+60),'an island held back the commit')
     -- A wave that cannot win at the other target does not strike the island.
     base.book.defenses={turret(61,'heavy-turret',0,290)}
     local other=gathered(vanilla(5,0,12),learned+120)
@@ -1418,6 +1421,17 @@ do
   f.bury(g.command.target)
   complete(g,960)
   assert(wave.target.card.id==76 and ahead(wave):find('attack_area 225,20',1,true),'a turret in its sight is no target: '..ahead(wave))
+
+  -- So a wave that is too weak for the building next to it does not leave it for a lone
+  -- turret of the line that it could take. That one comes next.
+  local guarded=built(222,0,8)
+  goal=built(200,0,9)
+  local guns={turret(91,'gun-turret',185,-45)}
+  for i=1,6 do guns[i+1]=turret(91+i,'gun-turret',224,5*i-18) end
+  g,wave=sent({goal,guarded},nil,6)
+  notes.of(wave).defenses=guns
+  given=play(g,wave,900)
+  assert(given:find('^strike 200,0; kill 200,0; kill 224,.*; strike 222,0; kill 222,0; kill 185,%-45'),'a weak wave left a building for a turret: '..given)
 
   -- A place out of reach is set aside with what stands around it, a building out of
   -- reach alone, and no building is a goal twice, also when the wave cannot see it.
@@ -1999,6 +2013,16 @@ do
     local option=orders.further(s,wave,900)
     assert((option~=nil)==row[1],'given up twice: '..tostring(row[2]~=nil))
     sights={}
+  end
+  -- A turret it gave up without headway comes after the others.
+  do
+    g,wave=sent{goal}
+    local given_up,other=turret(96,'gun-turret',200,20),turret(97,'gun-turret',200,-45)
+    given_up.seen,other.seen=900,900
+    notes.of(wave).defenses,notes.of(wave).scanned={given_up,other},900
+    wave.aside={{id=goal.id},{id=given_up.id,held=true}}
+    move(g,{x=200,y=0})
+    assert(orders.further(s,wave,900).target.card.id==97,'a wave goes back to a turret it gave up before another one')
   end
   -- One that neither fights nor gets an order done goes home at the second time.
   g,wave=sent{goal,near,last}

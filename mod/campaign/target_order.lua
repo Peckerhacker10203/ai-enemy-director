@@ -877,12 +877,17 @@ function order.peripheral(s,wave,tick)
   return beaten
 end
 
+-- The turn of a row in order.further.
+local function rank(row) return row.held and 3 or row.turret and 2 or 1 end
+
 -- The next target of a wave that is done with its plan (point 5, rulings T37-10 and
--- T37-11), among the rows {target=, held=} in razing order: the first whose straight way
--- and surroundings no seen turret covers and whose way enters no trap, else the one with
--- the best win chance for the slots the wave has left, also a low one (ruling WS-1). Ties
--- go to the first row. The rows marked held come only when there are no others. At most 6 places are estimated: a target within 16 tiles of one shares its
--- chance, and beyond them the chance counts as low. So it does where more than 48 seen
+-- T37-11), among the rows {target=, turret=, held=} in razing order: the first whose
+-- straight way and surroundings no seen turret covers and whose way enters no trap, else
+-- the one with the best win chance for the slots the wave has left, also a low one (ruling
+-- WS-1). Ties go to the first row. A turret comes only when no building is left, since
+-- those that shoot at the wave are answered on the way, and a row marked held only when
+-- nothing else is. At most 6 places are estimated: a target within 16 tiles of one shares
+-- its chance, and beyond them the chance counts as low. So it does where more than 48 seen
 -- turrets stand on one way: they are not weighed one by one, and the plan is the strike.
 -- Returns {target, corridor, held} or nil.
 function order.further(s,wave,rows,tick)
@@ -918,13 +923,13 @@ function order.further(s,wave,rows,tick)
     places[#places+1]=plan(row)
     return places[#places].corridor.estimate.band
   end
-  for _,held in ipairs{false,true} do
+  for turn=1,3 do
     local best,band
     for _,row in ipairs(rows) do
-      if (row.held or false)==held and open_way(row) then return plan(row) end
+      if rank(row)==turn and open_way(row) then return plan(row) end
     end
     for _,row in ipairs(rows) do
-      if (row.held or false)==held then
+      if rank(row)==turn then
         local b=BANDS[chance(row)]
         if not best or b<band then best,band=row,b end
       end

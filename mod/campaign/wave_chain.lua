@@ -44,11 +44,12 @@
 --   (waves). A wave dissolved in place unlinks both.
 --   set_autonomous() is never used.
 --
--- Shapes: wave.support={id=unique_id, group=, from=where the front last left for an attack, step=the last order
--- given (a wave_orders step with aim=the point it was worked out for; nil
--- once it failed), issued=its command's type, followed=the last
--- follow step's tick, failed=the tick an order last failed, or nil}. A step
--- of the wave with head=true is a stop of the head start.
+-- Shapes: wave.support={id=unique_id, group=, from=where the front last
+-- left for an attack, step=the last order given (a wave_orders step with
+-- aim=the point it was worked out for; nil once it failed), issued=its
+-- command's type, followed=the last follow step's tick, failed=the tick an
+-- order last failed, or nil}. A step of the wave with head=true is a stop
+-- of the head start.
 local roster=require('campaign.wave_roster')
 local orders=require('campaign.wave_orders')
 local order=require('campaign.target_order')

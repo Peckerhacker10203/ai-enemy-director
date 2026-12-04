@@ -150,8 +150,17 @@ function planner.scout_nursery(tick)
   return scout_nursery(engagements.state(),tick)
 end
 
+-- The turn of a place of the window's drafts, from 1.
+local function turn(window,place)
+  if not window then return 1 end
+  window[place]=(window[place] or 0)+1
+  return window[place]
+end
+
 -- The missions the bases could start now, in the order they are tried: one for
--- reconnaissance, then up to three places with building.
+-- reconnaissance, then up to three places with building. Reconnaissance takes its turns
+-- over the drafts in which it is open and has a candidate: its slot opens once in 30
+-- drafts, so a turn in every draft would come to the same candidate again and again.
 local function draft(s,offer,tick)
   local recon,trails,probes,building={},{},{},{}
   local memo=intelligence.draft_memo()
@@ -212,14 +221,11 @@ local function draft(s,offer,tick)
       end
     end
   end
-  local round=1
-  if window then
-    round=(window.draft_round or 0)+1
-    window.draft_round=round
-  end
+  local round=turn(window,'draft_round')
   local scouting=#trails>0 and trails or recon
   for _,spec in ipairs(probes) do scouting[#scouting+1]=spec end
-  local list={scouting[(round-1)%math.max(1,#scouting)+1]}
+  local list={}
+  if #scouting>0 then list[1]=scouting[(turn(window,'recon_turn')-1)%#scouting+1] end
   for pass=0,math.min(#building,3-#list)-1 do list[#list+1]=building[(round+pass-1)%#building+1] end
   return list
 end

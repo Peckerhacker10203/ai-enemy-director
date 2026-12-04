@@ -88,11 +88,8 @@ local function move(g,p)
   g.position={x=p.x,y=p.y}
   for _,u in ipairs(g.members) do u.position={x=p.x,y=p.y} end
 end
-local function gathered(g,tick)
-  game.tick=tick
-  waves.on_gathered{group=g,tick=tick}
-  return waves.state().records[g.unique_id]
-end
+-- The group is adopted and sets out at once (mass: wave_cycle_spec).
+local function gathered(g,tick) return f.sets_out(waves,g,tick) end
 local function complete(g,tick,result)
   local before=#g.log
   local was_valid=g.valid
@@ -119,6 +116,7 @@ end
 local function difficulty(name) settings.global['fed-difficulty'].value=name end
 local function reset()
   waves.dissolve_all('disabled')
+  f.awaited(12)
   water=function() return false end
   difficulty('medium')
   game.map_settings.unit_group.max_unit_group_size=200
@@ -174,7 +172,7 @@ do
 end
 print('PASS staging outside reach + 12; flanks only on standable ground and less exposed')
 
--- A wave walks to its staging point, holds there below target size with a
+-- A wave walks to its staging point, holds there while another is on its way to it with a
 -- stop of 600 ticks renewed in every completion until its deadline, then
 -- goes with its default plan (5.2.14): the seen turret covers the goal, so
 -- the wave walks to the staging point (by_damage, 8), kills the turret
@@ -254,8 +252,8 @@ print('PASS a group that cannot move gets one leg')
 
 -- Two waves of one base for the same sector: the smaller merges into the
 -- larger at the staging point by unit number; the donor is unlinked, never
--- killed; the merged wave keeps the earlier deadline. The merged wave at
--- target size goes at once.
+-- killed; the merged wave keeps the earlier deadline. The merged wave that no
+-- other is on its way to goes at once.
 do
   reset()
   book({card(33,200,0)})
@@ -284,7 +282,7 @@ do
   local larger=gathered(third,1300)
   arrive(third,1400)
   assert(not big.valid and larger.slots==17 and larger.phase=='dispatched' and third.command.type==defines.command.compound,
-    'the larger arrival did not take the holder in and go at target size')
+    'the larger arrival did not take the holder in and go')
 end
 print('PASS the smaller wave merges into the larger at staging and keeps the earlier deadline')
 
@@ -797,7 +795,7 @@ print('PASS a wave whose base fell attacks its target')
 
 -- Difficulty lowered while holding (Review Focus 1): Hard to Easy at tick
 -- 2,000 for a wave adopted at 0: the new deadline 1,800 has passed, so the
--- wave goes at once, and its target size is Easy's.
+-- wave goes at once.
 do
   reset()
   difficulty('hard')
@@ -805,14 +803,14 @@ do
   local g=vanilla(5,0,3)
   local wave=gathered(g,0)
   arrive(g,100)
-  assert(wave.target_slots==16 and wave.hold_deadline==5400)
+  assert(wave.hold_deadline==5400 and wave.phase=='holding')
   difficulty('easy')
   waves.decide(2000,rules())
-  assert(wave.target_slots==8 and wave.hold_deadline==1800 and wave.phase=='dispatched',
+  assert(wave.hold_deadline==1800 and wave.phase=='dispatched',
     'a lowered difficulty did not send the wave past its new deadline')
   assert(g.command.type==defines.command.compound)
 end
-print('PASS a lowered difficulty recomputes size and deadline and sends a wave past its new deadline')
+print('PASS a lowered difficulty recomputes the deadline and sends a wave past its new deadline')
 
 -- A trail wave whose card a poll visit delivered mid-leg goes at the base's
 -- now witnessed target (T8 M1); a stale verdict on a marching wave scans

@@ -45,13 +45,12 @@ local function together(list)
   end
   return wave
 end
--- A vanilla group of the west nest gathers and is adopted.
+-- A vanilla group of the west nest gathers, is adopted and sets out at once.
 local function adopt()
   local natives={}
   for i=1,6 do natives[i]=save.unit('medium-biter',1,-i,save.west) end
   local group=save.group_of(natives,1,-3)
-  save.handlers.on_unit_group_finished_gathering{group=group,tick=game.tick}
-  return assert(storage.fed_waves.records[group.unique_id],'the native group was not adopted')
+  return assert(f.sets_out(require('campaign.waves'),group,game.tick),'the native group was not adopted')
 end
 -- The next adopted wave takes them all along.
 local function go_with(list)
