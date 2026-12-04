@@ -565,6 +565,22 @@ do
   target=targets.candidates(s,base.id,0)[1]
   assert(target.score==5 and target.deaths==10,'losses and trap together score '..target.score)
 
+  -- An outpost behind a trap keeps first place only for a wave more than twice as large
+  -- as what was lost there, however long ago, and leaves the commit only to such a one.
+  local post,other=card(300,0,3),card(0,300,3)
+  reset{post,other}
+  book.defenses={gun(70,0,340)}
+  traps.file(book,{x=280,y=0},4,0)
+  for _,tick in ipairs{0,30000} do
+    for slots=8,9 do
+      assert((targets.candidates(s,base.id,tick,slots)[1].card==post)==(slots==9),slots..' slots at '..tick..': the first target')
+    end
+  end
+  deaths.record(s,base.id,contacts.sector(post.position),'physical',2,30000)
+  deaths.record(s,base.id,contacts.sector(other.position),'physical',4,30000)
+  local ground=targets.commit(s,base.id,30000)
+  assert(ground and ground.outpost==4 and targets.bound(ground,8) and not targets.bound(ground,9),'the commit counts '..tostring(ground and ground.outpost))
+
   -- A wave outside goes on to nothing behind a trap that it cannot win; its peripheral
   -- strike avoids one too, and so does a plan made before the base knew of it.
   reset()

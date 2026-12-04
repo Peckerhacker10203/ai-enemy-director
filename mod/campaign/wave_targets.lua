@@ -177,16 +177,17 @@ local function score(s,base,row,turrets,tick)
   local dead=deaths.count(s,base.id,row.sector,tick)
   local gap=card.weak_point and trail.find_weak_point(book.weak_points or {},card.weak_point)
   local weak=gap and not traps.at(book,gap.position) or breach.weak_points(book,base.anchor,card.position,tick)[1]
-  row.seen,row.dead=seen,dead
-  row.score=seen+DEATH_WEIGHT*math.max(dead,(traps.exposure(book,walk)))-(weak and WEAK_POINT or 0)
+  row.seen,row.dead,row.loss=seen,dead,math.max(dead,(traps.exposure(book,walk)))
+  row.score=seen+DEATH_WEIGHT*row.loss-(weak and WEAK_POINT or 0)
 end
 
--- The losses at an outpost leave it open to a wave of the given slots.
-local function open(dead,slots) return 2*dead<slots end
+-- The losses at an outpost and in the traps on the way there leave it open to a wave of
+-- the given slots.
+local function open(loss,slots) return 2*loss<slots end
 
 -- The base's targets in the default order for a wave of the given slots:
--- an outpost keeps first place while the decayed deaths in its sector are
--- fewer than half the slots. Without slots no wave chooses, and the order
+-- an outpost keeps first place while the decayed deaths in its sector, or the slots lost
+-- in the traps on the way, are fewer than half the slots. Without slots no wave chooses, and the order
 -- is that of the sectors alone.
 function targets.candidates(s,base_id,tick,slots)
   local base=bases.get(s,base_id)
@@ -195,14 +196,14 @@ function targets.candidates(s,base_id,tick,slots)
   local rows={}
   for _,row in pairs(representatives(base,tick)) do
     score(s,base,row,turrets,tick)
-    row.first=slots~=nil and not (row.lured or row.unreachable) and open(row.dead,slots) and outpost(base.book,row.card,tick,turrets)
+    row.first=slots~=nil and not (row.lured or row.unreachable) and open(row.loss,slots) and outpost(base.book,row.card,tick,turrets)
     rows[#rows+1]=row
   end
   table.sort(rows,ahead)
   local list={}
   for i,row in ipairs(rows) do
     list[i]={kind='sector',card=row.card,sector=row.sector,goal=point(row.card.position),score=row.score,
-      seen_turrets=row.seen,deaths=row.dead,last=row.unreachable and 'unreachable' or row.lured and 'lured' or nil}
+      seen_turrets=row.seen,deaths=row.dead,loss=row.loss,last=row.unreachable and 'unreachable' or row.lured and 'lured' or nil}
   end
   return list
 end
@@ -212,7 +213,7 @@ end
 -- waves hold to their full size or deadline (wave_decisions), then go at the
 -- least-bad one. Lured cards and sectors out of reach do not count while there is
 -- another candidate.
--- Returns false, or {outpost=the fewest deaths at an outpost, nil without one}.
+-- Returns false, or {outpost=the fewest losses at an outpost, nil without one}.
 function targets.commit(s,base_id,tick)
   local list=targets.candidates(s,base_id,tick)
   if not list[1] then return false end
@@ -223,7 +224,7 @@ function targets.commit(s,base_id,tick)
   local book=bases.get(s,base_id).book
   for _,target in ipairs(list) do
     if not target.last and targets.outpost(book,target.card,tick) then
-      ground.outpost=math.min(ground.outpost or target.deaths,target.deaths)
+      ground.outpost=math.min(ground.outpost or target.loss,target.loss)
     end
   end
   return ground
