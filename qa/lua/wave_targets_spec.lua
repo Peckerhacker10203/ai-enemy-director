@@ -327,19 +327,22 @@ print('PASS the trail march probes inside the prober\'s sight, one leg out, with
 -- no place for the largest member, or not generated, the order goes to the
 -- nearest spot before it that is, at the least to the end of the leg.
 do
-  for _,case in ipairs{{past=90,to=32+8+1.4*math.sqrt(200)},{past=50,to=50},{past=10,to=32}} do
+  for _,case in ipairs{{past=90,to=32+8+1.4*math.sqrt(200)},{past=50,to=50},{past=10,to=32},{past=42,to=42,chunks=true}} do
     reset_book({})
     pollution=rising
     local find=f.map.find_non_colliding_position
     f.map.find_non_colliding_position=function(name,p,radius,precision)
-      if p.x>310+case.past+1e-6 then return end
+      if p.x>310+case.past+1e-6 and not case.chunks then return end
       return find(name,p,radius,precision)
     end
+    -- The chunk from x=352 on is not generated; the search finds a place there.
+    if case.chunks then f.map.is_chunk_generated=function(c) return c.x<11 end end
     local g=vanilla(310,0,200,36)
     gathered(g,10)
     local to=g.command.destination.x-310
     assert(to<=case.to+1e-6 and to>case.to-8 and to>=32-1e-6,'ground up to '..case.past..' gave a walk of '..to)
     f.map.find_non_colliding_position=find
+    f.map.is_chunk_generated=function() return true end
     waves.dissolve_all('disabled')
   end
 end
@@ -535,6 +538,38 @@ do
   assert(wave.target.card and wave.target.card.id==factory.unit_number,'a turret went before a building')
   factory.valid,turret.valid=false,false
   waves.dissolve_all('disabled')
+  -- A leg that fails for good ends the march as well: at the weakest turret the
+  -- wave saw, at a building first, and without either at home.
+  for _,seen in ipairs{'turrets','building','nothing'} do
+    wave,g=marching(6,0)
+    local first,weak=place_gun(50,22),place_gun(52,-22)
+    weak.health=40
+    factory=f.entity('assembling-machine','assembling-machine-1',60,0,f.player)
+    factory.prototype={is_building=true}
+    if seen~='building' then factory.valid=false end
+    if seen=='nothing' then first.valid,weak.valid=false,false end
+    move(g,{x=30,y=0})
+    waves.poll(60,{})
+    for i=1,3 do
+      local at=100+i*120
+      game.tick,g.command=at,nil
+      waves.on_command_completed{unit_number=g.unique_id,result=defines.behavior_result.fail,tick=at}
+      if i<3 then
+        assert(wave.march and wave.phase=='dispatched','the march ended before its leg was given twice again')
+        g.command=nil
+        waves.on_command_completed{unit_number=g.unique_id,result=defines.behavior_result.success,tick=at+60}
+      end
+    end
+    assert(not wave.march,seen..': the march goes on')
+    if seen=='nothing' then assert(wave.phase=='home','the wave did not turn home')
+    else
+      assert(wave.phase=='staging' and g.command.type==defines.command.go_to_location,seen..': the wave did not stage: '..wave.phase)
+      if seen=='building' then assert(wave.target.card and wave.target.card.id==factory.unit_number,'a turret went before a building')
+      else assert(wave.target.goal.x==52 and wave.target.goal.y==-22,'the weakest turret is not the target') end
+    end
+    first.valid,weak.valid,factory.valid=false,false,false
+    waves.dissolve_all('disabled')
+  end
   -- Without a base there is no line to stage on: the wave attacks at once.
   wave,g=marching(400,0)
   turret=place_gun(440,20)

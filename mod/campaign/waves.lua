@@ -724,8 +724,18 @@ local function proceed(wave,tick)
   next_step(wave,tick)
 end
 
--- A failed order waits as a stop until command_retry allows its re-issue;
--- after the second re-issue failed the wave takes its next step.
+-- The wave's order failed for good. A trail march ends with it (ruling N-1), as
+-- at its deadline. Any other wave takes its next step.
+local function give_up(wave,tick)
+  if wave.march then
+    wave.march.deadline=tick
+    return march(wave,wave_trail.step(storage.fed_combat,wave,tick),tick)
+  end
+  next_step(wave,tick)
+end
+
+-- A failed order waits as a stop until command_retry allows its re-issue; after
+-- the second re-issue failed the wave gives it up.
 local function recover(wave,tick)
   local outcome=retry.update(wave,tick,function()
     local step=wave.steps[wave.step]
@@ -733,7 +743,7 @@ local function recover(wave,tick)
     give(wave,step,tick)
     return true
   end)
-  if outcome=='exhausted' then return next_step(wave,tick) end
+  if outcome=='exhausted' then return give_up(wave,tick) end
   if outcome=='reissued' then return end
   wave.waiting=true
   orders.issue(wave,{type='stop',ticks=SPACING-(tick-wave.retry.failed_at)})
