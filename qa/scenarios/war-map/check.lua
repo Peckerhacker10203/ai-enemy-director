@@ -69,6 +69,10 @@ local function hit(q,s,state)
   state.at=walls[1].position
   walls[1].die('enemy')
   expect(r.destroyed.total==count+1 and r.value.total==value+10,'a wall the enemy destroyed is not counted as ten stones')
+  expect(r.inside.buildings==0 and not r.inside.first,'a wall counts as a building behind the line')
+  local middle={x=q.origin.x,y=q.origin.y}
+  s.create_entity{name='small-biter',position=s.find_non_colliding_position('small-biter',middle,16,1),force='enemy'}.die('player')
+  expect(r.inside.units==1 and r.inside.first.place=='main','a unit that died in the factory did not break the line')
   walls[2].die('player')
   expect(r.destroyed.total==count+1 and r.other_deaths['stone-wall']==1,'a wall the enemy did not destroy is counted')
 end

@@ -62,6 +62,16 @@ local function nest_of(q,position)
   return best,near
 end
 
+-- The place whose line an enemy unit has behind it: it stands deeper than the
+-- last row of turrets. Within the wall is every building of a place.
+local LINE=9
+local function within(q,position,depth)
+  for _,place in ipairs(q.places) do
+    local dx,dy=position.x-q.origin.x-place.x,position.y-q.origin.y-place.y
+    if math.max(math.abs(dx),math.abs(dy))<place.half-depth then return place end
+  end
+end
+
 local function where(q,position)
   local place,side=zone(q,position)
   if place then return place.name..'-'..side end
@@ -77,8 +87,9 @@ function measure.new(s,q,tick,ticks)
   return {seed=s.map_gen_settings.seed,start=tick,ticks=ticks,mods=script.active_mods,sides=kinds,
     places=q.places,nests=q.nests,
     destroyed={total=0,class={},name={},place={}},value={total=0,class={}},other_deaths={},
+    inside={units=0,buildings=0,value=0,class={}},
     hits={damage=0},aliens={lost=0,health=0,name={},by={},where={},nests=0,worms=0},
-    groups={},member={},losses={},samples={}}
+    groups={},member={},behind={},losses={},samples={}}
 end
 
 local function working(s)
@@ -101,12 +112,12 @@ end
 
 function measure.finish(r,s)
   r.finished=true
-  r.member=nil
+  r.member,r.behind=nil,nil
   r.values={}
   for name in pairs(r.destroyed.name) do r.values[name]=raw(prototypes.entity[name].items_to_place_this[1].name) end
   local groups={}
   for id,g in pairs(r.groups) do
-    if g.sent or g.destroyed or g.damage then
+    if g.sent or g.destroyed or g.damage or g.inside then
       g.id=id
       groups[#groups+1]=g
     end
@@ -126,12 +137,28 @@ local function group_of(r,unit)
   return id and r.groups[id],id
 end
 
+-- An enemy unit that bites or dies behind the line has broken through. A wave
+-- that a script divided counts as the one group it was.
+local function broken(q,r,unit,tick)
+  if not unit or not unit.valid or unit.type~='unit' or unit.force.name~='enemy' or r.behind[unit.unit_number] then return end
+  local place=within(q,unit.position,LINE)
+  if not place then return end
+  r.behind[unit.unit_number]=true
+  local inside=r.inside
+  inside.units=inside.units+1
+  inside.first=inside.first or {tick=tick-r.start,place=place.name}
+  local g=group_of(r,unit)
+  g=g and (r.groups[g.part_of] or g)
+  if g then g.inside=g.inside or {tick=tick-r.start,at=where(q,unit.position)} end
+end
+
 local function damaged(q,r,event,attacked)
   local target=event.entity
   if target.force.name~='player' or not target.prototype.is_building then return end
   if not event.force or event.force.name~='enemy' or event.final_damage_amount<=0 then return end
   r.hits.damage=r.hits.damage+event.final_damage_amount
   r.hits.first=r.hits.first or event.tick-r.start
+  broken(q,r,event.cause,event.tick)
   local g=group_of(r,event.cause)
   local place,side=zone(q,target.position)
   if g then
@@ -151,6 +178,11 @@ local function building_died(q,r,event,target)
   count(r.destroyed.place,at)
   r.value.total=r.value.total+worth
   count(r.value.class,class,worth)
+  if class~='turrets' and class~='walls' and within(q,target.position,0) then
+    r.inside.buildings=r.inside.buildings+1
+    r.inside.value=r.inside.value+worth
+    count(r.inside.class,class,worth)
+  end
   local g,id=group_of(r,event.cause)
   if g then
     g.destroyed=(g.destroyed or 0)+1
@@ -170,6 +202,7 @@ local function alien_died(q,r,event,target)
   count(r.aliens.by,event.cause and event.cause.name or event.force and event.force.name or 'none')
   local at=where(q,target.position)
   count(r.aliens.where,at)
+  broken(q,r,target,event.tick)
   local g=group_of(r,target)
   if g then
     g.dead=g.dead or {}
@@ -194,9 +227,14 @@ function measure.listen(run,attacked)
       nest=(nest_of(q,event.group.position))}
   end)
   on('on_unit_added_to_group',function(_,r,event)
-    local id=event.group.unique_id
-    r.member[event.unit.unit_number]=id
+    local id,unit=event.group.unique_id,event.unit.unit_number
+    local before=r.member[unit]
+    r.member[unit]=id
     local g=r.groups[id]
+    if g and g.script and not g.filled and before and before~=id and r.groups[before] then
+      g.part_of=r.groups[before].part_of or before
+    end
+    if g then g.filled=true end
     if g and g.sent then g.joined=(g.joined or 0)+1 end
   end)
   on('on_unit_group_finished_gathering',function(_,r,event)

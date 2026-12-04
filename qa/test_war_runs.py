@@ -12,9 +12,13 @@ import compare_strategist as compare
 import war_runs
 
 
-def row(seed, value, arm='base', **changes):
-    run = dict(value=dict(total=value), destroyed=dict(total=3, first=900, **{'class': {'walls': 2, 'turrets': 1}}),
+def row(seed, value, arm='base', inside=(), **changes):
+    """inside: the ticks at which a group got behind the line."""
+    run = dict(inside=dict(units=5*len(inside), value=100*len(inside), **{'class': {'power': 100*len(inside)} if inside else {}}),
+               groups=[dict(id=9)] + [dict(id=i, inside=dict(tick=tick)) for i, tick in enumerate(inside)], value=dict(total=value), destroyed=dict(total=3, first=900, **{'class': {'walls': 2, 'turrets': 1}}),
                aliens=dict(lost=50))
+    if inside:
+        run['inside']['first'] = dict(tick=min(inside), place='main')
     return dict(dict(engine='2.1.25', engine_sha256='e', scene_sha256='s', ticks=60000, start_world_sha256=f'w{seed}',
                      arm=arm, seed=seed, run=run), **changes)
 
@@ -42,6 +46,28 @@ class CompareTests(unittest.TestCase):
         self.assertAlmostEqual(mixed['gain'], 0)
         self.assertLess(mixed['lower'], 0)
         self.assertGreater(mixed['upper'], 0)
+
+    def test_the_breakthrough_of_an_arm_and_of_a_pair(self):
+        one = {1: row(1, 100), 2: row(2, 100, inside=[500]), 3: row(3, 100)}
+        other = {1: row(1, 100, inside=[900, 700, 800]), 2: row(2, 100), 3: row(3, 100, inside=[300])}
+        arm = compare.describe(other.values())
+        self.assertAlmostEqual(arm['broken'], 2/3)
+        self.assertEqual((arm['broken_at_median'], arm['power'], arm['production']), (500, 400/3, 0))
+        self.assertAlmostEqual(arm['groups'], 4/3)
+        self.assertAlmostEqual(arm['later_groups'], 2/3)
+        more = compare.compare(one, other)['more']
+        self.assertAlmostEqual(more['groups']['mean'], 1)
+        self.assertEqual((more['broken']['better_in'], more['broken']['worse_in']), (2, 1))
+        self.assertLess(more['inside']['lower'], 0)
+        self.assertGreater(more['inside']['upper'], 100)
+
+    def test_the_engines_are_also_compared_together(self):
+        runs = {(engine, arm): {s: row(s, value*s, arm, engine=engine) for s in (1, 2, 3)}
+                for engine in ('2.0.77', '2.1.25') for arm, value in (('base', 100), ('alone', 200))}
+        pairs = compare.report(runs, [('base', 'alone')])['pairs']
+        self.assertEqual({name: p['pairs'] for name, p in pairs.items()},
+                         {'2.0.77 base -> alone': 3, '2.1.25 base -> alone': 3, 'all base -> alone': 6})
+        self.assertAlmostEqual(pairs['all base -> alone']['gain'], 1)
 
     def test_a_run_without_a_loss_counts_as_one_wall(self):
         self.assertEqual(compare.logs([row(1, 0), row(2, 10)]), [math.log(10)]*2)
@@ -135,7 +161,7 @@ class RunnerTests(unittest.TestCase):
 
         def play(engine, work, save, arm, wanted, package, timeout):
             played.append(wanted['arm'])
-            return dict(**wanted, wall_seconds=1, run=dict(destroyed=dict(total=1), value=dict(total=10), aliens=dict(lost=2)))
+            return dict(**wanted, wall_seconds=1, run=dict(destroyed=dict(total=1), inside=dict(value=0), value=dict(total=10), aliens=dict(lost=2)))
         package = self.root/'mod.zip'
         package.write_bytes(b'mod')
         with mock.patch.object(war_runs, 'play', play), mock.patch.object(war_runs, 'start_save', return_value='save'):

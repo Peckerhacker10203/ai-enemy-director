@@ -97,6 +97,34 @@ handlers[5]{entity=biter,force=player,cause=entity('gun-turret','ammo-turret',pl
 local g=r.groups[3]
 assert(g.destroyed==1 and g.value==10 and g.damage==12 and g.hit.at=='main-north' and g.dead['main-north']==1,'the group of the attacker')
 assert(r.aliens.lost==1 and r.aliens.by['gun-turret']==1 and r.member[11]==nil,'the unit lost')
+assert(r.inside.units==0 and r.inside.value==0,'a wall, a turret and a unit outside count as a breakthrough')
+
+-- Behind the line: the wave that a script divided counts once, and a building
+-- within the wall, not a turret there.
+local function march(id,script_made,unit)
+  if not r.groups[id] then handlers[1]{group={unique_id=id,position={x=1200,y=1000},is_script_driven=script_made},tick=200} end
+  handlers[2]{group={unique_id=id},unit=unit,tick=201}
+end
+local one,two,three=entity('medium-biter','unit',enemy,0,-44,21),entity('medium-biter','unit',enemy,0,-38,22),entity('medium-spitter','unit',enemy,0,42,23)
+march(4,false,one) march(4,false,two) march(5,true,two) march(6,false,three)
+local pipe=entity('stone-wall','boiler',player,0,-40)
+handlers[4]{entity=pipe,force=enemy,cause=one,final_damage_amount=1,tick=210}
+assert(r.inside.units==0,'a unit among the turrets is behind them')
+handlers[5]{entity=pipe,force=enemy,cause=two,tick=220}
+handlers[5]{entity=entity('stone-wall','furnace',player,0,49),force=enemy,tick=221}
+handlers[5]{entity=entity('laser-turret','electric-turret',player,0,40),force=enemy,tick=222}
+assert(r.inside.value==10 and r.inside.buildings==1 and r.inside.class.power==10,'the value within the wall')
+handlers[4]{entity=pipe,force=enemy,cause=two,final_damage_amount=1,tick=230}
+handlers[5]{entity=three,force=player,tick=240}
+assert(r.inside.units==1 and r.inside.first.tick==170 and r.inside.first.place=='main','the first unit behind the line breaks it')
+handlers[4]{entity=pipe,force=enemy,cause=one,final_damage_amount=1,tick=241}
+one.position={x=1000,y=1000}
+handlers[4]{entity=pipe,force=enemy,cause=one,final_damage_amount=1,tick=242}
+three.position={x=1000,y=1038}
+march(6,false,three)
+handlers[5]{entity=three,force=player,tick=250}
+assert(r.inside.units==3 and r.groups[4].inside.tick==170 and not r.groups[5].inside and r.groups[6].inside.tick==190,
+  'the groups behind the line')
 r.finished=true
 handlers[5]{entity=wall,force=enemy,cause=biter,tick=700}
-assert(r.destroyed.total==2,'an event after the run counts')
+assert(r.destroyed.total==5,'an event after the run counts')
