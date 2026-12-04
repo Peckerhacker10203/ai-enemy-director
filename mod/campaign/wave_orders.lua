@@ -321,8 +321,8 @@ end
 
 -- Where a wave goes on once its steps are done (5.2.14 point 5, rulings T37-10 and
 -- T37-11, WS-1): it looks around, and the cards and turrets it knows within 64 tiles,
--- seen within 36,000 ticks, are its next targets in the razing order (target_order.further
--- chooses). It takes the way there like a peripheral strike; with a low chance it does not
+-- seen within 36,000 ticks, are its next targets in the razing order, the turrets after the
+-- buildings (target_order.further chooses). It takes the way there like a peripheral strike; with a low chance it does not
 -- stop for the turrets. Each is its goal once, but with nothing else left it goes again
 -- for what it sees and gave up without headway. Returns a plan option (orders.take), or
 -- nil when nothing is left.
@@ -336,7 +336,7 @@ function orders.further(s,wave,tick)
   for _,card in ipairs(cards) do
     local d=dist(card.position,from)
     if d<=RAZE_NEAR and card.seen<=tick and tick-card.seen<=targets.card_ticks then
-      rows[#rows+1]={card=card,d=d,held=again[card.id],target={kind='further',card=card,
+      rows[#rows+1]={card=card,d=d,held=again[card.id],turret=card.reach~=nil,target={kind='further',card=card,
         sector=contacts.sector(card.position),goal={x=card.position.x,y=card.position.y}}}
     end
   end

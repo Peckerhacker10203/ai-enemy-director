@@ -1422,6 +1422,17 @@ do
   complete(g,960)
   assert(wave.target.card.id==76 and ahead(wave):find('attack_area 225,20',1,true),'a turret in its sight is no target: '..ahead(wave))
 
+  -- So a wave that is too weak for the building next to it does not leave it for a lone
+  -- turret of the line that it could take. That one comes next.
+  local guarded=built(222,0,8)
+  goal=built(200,0,9)
+  local guns={turret(91,'gun-turret',185,-45)}
+  for i=1,6 do guns[i+1]=turret(91+i,'gun-turret',224,5*i-18) end
+  g,wave=sent({goal,guarded},nil,6)
+  notes.of(wave).defenses=guns
+  given=play(g,wave,900)
+  assert(given:find('^strike 200,0; kill 200,0; kill 224,.*; strike 222,0; kill 222,0; kill 185,%-45'),'a weak wave left a building for a turret: '..given)
+
   -- A place out of reach is set aside with what stands around it, a building out of
   -- reach alone, and no building is a goal twice, also when the wave cannot see it.
   goal=built(200,0,9)
@@ -2002,6 +2013,16 @@ do
     local option=orders.further(s,wave,900)
     assert((option~=nil)==row[1],'given up twice: '..tostring(row[2]~=nil))
     sights={}
+  end
+  -- A turret it gave up without headway comes after the others.
+  do
+    g,wave=sent{goal}
+    local given_up,other=turret(96,'gun-turret',200,20),turret(97,'gun-turret',200,-45)
+    given_up.seen,other.seen=900,900
+    notes.of(wave).defenses,notes.of(wave).scanned={given_up,other},900
+    wave.aside={{id=goal.id},{id=given_up.id,held=true}}
+    move(g,{x=200,y=0})
+    assert(orders.further(s,wave,900).target.card.id==97,'a wave goes back to a turret it gave up before another one')
   end
   -- One that neither fights nor gets an order done goes home at the second time.
   g,wave=sent{goal,near,last}
