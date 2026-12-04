@@ -276,7 +276,8 @@ end
 
 -- What the battle question tells the model (spec 5.9.3). Its rule of thumb asks how much of
 -- the group is fit to fight and whether fire burns before it, so both come first; what else
--- the units saw follows, then what survivors reported of this place.
+-- the units saw follows, then what survivors reported of this place. The order it has now is
+-- not told: the model kept to it whatever the state of the group.
 function battle.report(op,offered,tick)
   local alive,injured=0,0
   local function count(group)
@@ -307,7 +308,6 @@ function battle.report(op,offered,tick)
         ('witness saw '..b.source_name..' ('..b.source_class..')') or 'source unknown')..'.'
     end
   end
-  text=text..string.format(' Current order %s. %d observed goal hits.',op.phase,op.hits or 0)
   local danger=op.known_danger
   if danger and tick-danger.seen<=1800 and op.scout.valid and distance(op.scout.position,danger.position)<=24^2 then
     text=text..(danger.source_class and (' A survivor reported '..danger.source_class..' fire here.')

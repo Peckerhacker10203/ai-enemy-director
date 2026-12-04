@@ -258,15 +258,14 @@ do
     return battle.report(op,o.options or {{phase='defend'}},2000)
   end
   local function says(text,expected) assert(text==expected,'expected "'..expected..'", got "'..text..'"') end
-  says(told(0,0),'Most of the group is fit to fight: 4 of 4 units are here, 0 of them badly hurt. Current order defend. 0 observed goal hits.')
-  says(told(1,0),'Most of the group is fit to fight: 4 of 4 units are here, 1 of them badly hurt. Current order defend. 0 observed goal hits.')
-  says(told(1,1),'Half of the group is fit to fight: 3 of 4 units are here, 1 of them badly hurt. Current order defend. 0 observed goal hits.')
-  says(told(1,2),'Most of the group is dead or badly hurt: 2 of 4 units are here, 1 of them badly hurt. Current order defend. 0 observed goal hits.')
+  says(told(0,0),'Most of the group is fit to fight: 4 of 4 units are here, 0 of them badly hurt.')
+  says(told(1,0),'Most of the group is fit to fight: 4 of 4 units are here, 1 of them badly hurt.')
+  says(told(1,1),'Half of the group is fit to fight: 3 of 4 units are here, 1 of them badly hurt.')
+  says(told(1,2),'Most of the group is dead or badly hurt: 2 of 4 units are here, 1 of them badly hurt.')
   says(told(0,0,{hurt=30,options={{phase='fire_wait'},{phase='defend'}},danger={position={x=2,y=0},seen=1900,source_class='gun'}}),
     'Most of the group is fit to fight: 4 of 4 units are here, 0 of them badly hurt. Fire burns where the group was hurt. '..
-    'Recent incoming damage 0.5 seconds ago. Current order defend. 0 observed goal hits. A survivor reported gun fire here.')
-  says(told(0,0,{hurt=120}),'Most of the group is fit to fight: 4 of 4 units are here, 0 of them badly hurt. No recent incoming damage. '..
-    'Current order defend. 0 observed goal hits.')
+    'Recent incoming damage 0.5 seconds ago. A survivor reported gun fire here.')
+  says(told(0,0,{hurt=120}),'Most of the group is fit to fight: 4 of 4 units are here, 0 of them badly hurt. No recent incoming damage.')
   assert(not told(0,0,{danger={position={x=2,y=0},seen=100}}):find('survivor',1,true),'an old report was told')
   assert(not told(0,0,{danger={position={x=40,y=0},seen=1900}}):find('survivor',1,true),'a far report was told')
 end
