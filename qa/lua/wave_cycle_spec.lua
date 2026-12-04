@@ -389,10 +389,11 @@ print('PASS a base with a host buys its clutch at once and asks nothing')
 -- answer holds the wave only while another wave of the base walks to its
 -- staging point, never past its hold deadline.
 do
-  -- A timing of 1,000 ms leaves room for several waves.
-  local function ask_model(o)
-    o=o or {}
-    reset{model=true,credits=o.credits or 0,cards={card(60,200,0),card(61,0,-200)}}
+  -- A timing of 1,000 ms leaves room for several waves. No turret covers the way to either
+  -- sector, so each is a choice for a wave that came for the other; the gun beside the one
+  -- in the east leaves only the one in the north an outpost.
+  local function ask_model(defenses)
+    reset{model=true,credits=0,cards={card(60,200,0),card(61,0,-200)},defenses=defenses or {gun(1,200,40)}}
     storage.fed_link.median_ms={operation=1000}
   end
   local g,wave
@@ -445,11 +446,11 @@ do
   -- An answer for the other sector, as a sector and as the outpost the base
   -- knows there (the flag of wave_targets): the wave walks to that staging
   -- point and goes as it arrives, below its target size. The default target
-  -- is the outpost in the north, which no turret covers; with heavy losses
-  -- there it is the sector in the east.
+  -- is the outpost in the north, which no turret covers; with losses of more than half
+  -- the wave there it is the sector in the east, whose guns weigh as much as those losses.
   for _,kind in ipairs{'go','outpost'} do
-    ask_model()
-    if kind=='outpost' then base.book.deaths[contacts.sector({x=0,y=-200})]={count=20,tick=0,by_type={}} end
+    ask_model(kind=='outpost' and {gun(1,180,0),gun(2,180,8)} or nil)
+    if kind=='outpost' then base.book.deaths[contacts.sector({x=0,y=-200})]={count=4,tick=3000,by_type={}} end
     staged(5,3000)
     local from=wave.target.card.id
     assert(from==(kind=='go' and 61 or 60),'the default target is card '..from)

@@ -20,7 +20,8 @@
 --   places free up, by slots x witnessed value (the purpose rank of the
 --   target card; 1 for a trail wave), ties by unique_id. The menu: go at
 --   the default target (the default; an outpost is named so), go at one
---   alternative sector, the base's outpost, and hold, offered only while
+--   alternative sector and the base's outpost, each only where the base knows of no more
+--   turrets and losses than at the default target (ruling MV-8), and hold, offered only while
 --   another wave of the base that would merge with it is on its way there before
 --   the hold deadline. A wave whose menu offers no choice, or that reaches its
 --   staging point at or after its hold deadline, takes the default at
@@ -188,6 +189,13 @@ local function attack(s,wave,base,noun,target,seen,tick)
     way(base,wave,target,seen,tick),wave.slots)
 end
 
+-- What the base knows against the way to the target: the seen turrets that cover it and the
+-- losses there, weighed as in the order of the candidates.
+local function danger(s,base,target,seen,tick)
+  local picture=composition.approach(s,base,target,seen,tick)
+  return picture.exposure+targets.death_weight*math.max(picture.deaths,(traps.exposure(base.book,{base.anchor,target.goal})))
+end
+
 -- The wave's menu and its default option's id. A menu without a choice
 -- (the default alone) is asked nothing, so its label is not drawn.
 local function wave_options(s,wave,tick)
@@ -204,8 +212,10 @@ local function wave_options(s,wave,tick)
         else other=other or c end
       end
     end
-    if other then options[#options+1]={id=key..'go:'..other.sector,label=attack(s,wave,base,'sector',other,seen,tick)} end
-    if outpost then
+    -- No answer sends the wave into a stronger defence than the rule does (ruling MV-8).
+    local limit=danger(s,base,own,seen,tick)
+    if other and danger(s,base,other,seen,tick)<=limit then options[#options+1]={id=key..'go:'..other.sector,label=attack(s,wave,base,'sector',other,seen,tick)} end
+    if outpost and danger(s,base,outpost,seen,tick)<=limit then
       options[#options+1]={id=key..'outpost:'..outpost.card.id,label=attack(s,wave,base,'outpost',outpost,seen,tick)}
     end
     if order.coming(wave) then
