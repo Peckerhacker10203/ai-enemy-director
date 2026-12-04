@@ -1688,6 +1688,8 @@ do
   -- Through another hole of that line it is inside, and is evidence for none.
   local beside=passes(200,20,from(100,20))
   assert(beside.beside and beside.position.x==170 and beside.position.y==20 and beside.slots==12,'a wave behind the line is outside')
+  beside=passes(200,25,from(100,25))
+  assert(beside and beside.beside,'a wave that came through a hole of the same breach is outside')
   assert(not passes(200,0,from(100,0)).beside)
   for _,e in ipairs(line) do f.bury(e) end
   -- Around the line and in from its far side.
@@ -1706,23 +1708,38 @@ do
     local g,wave=behind({goal},nil,12)
     move(g,{x=165,y=0})
     local find,looks=f.map.find_entities_filtered,0
-    f.map.find_entities_filtered=function(q) if q.radius==24 then looks=looks+1 end return find(q) end
+    f.map.find_entities_filtered=function(q) if q.radius==38 then looks=looks+1 end return find(q) end
     for tick=1000,1150,15 do waves.poll(tick,{}) end
     assert(looks==1 and #wave.track==2,'a wave that stands before the line looked at it '..looks..' times')
     move(g,{x=172,y=0})
     waves.poll(1165,{})
     assert(looks==2 and not wave.inside)
-    -- Far from every hole only its last place is kept.
-    base.book.breaches=nil
-    move(g,{x=160,y=0})
-    waves.poll(1180,{})
-    assert(looks==2 and #wave.track==1 and wave.track[1].x==160)
+    -- Farther than 30 tiles from its way it looks at no hole.
+    for i,y in ipairs{30.1,30,-30.1,-30} do
+      base.book.breaches={{position={x=130,y=y},tick=900,type='wall',near={}}}
+      move(g,{x=160-2*i,y=0})
+      waves.poll(1165+15*i,{})
+    end
+    assert(looks==4,'it looked at holes '..looks..' times')
+    for i,x in ipairs{69.9,70,202.1,202} do
+      base.book.breaches={{position={x=x,y=0},tick=900,type='wall',near={}}}
+      move(g,{x=172-i%2*4,y=0})
+      waves.poll(1240+15*i,{})
+    end
+    assert(looks==6,'it looked at holes before and behind it '..looks..' times')
     f.map.find_entities_filtered=find
-    -- In the slots in between it keeps its track, and behind the line none.
+    -- It learns of the hole 130 tiles after it went through (review 7), and behind the line
+    -- it keeps no track.
+    base.book.breaches=nil
+    for x=176,300,4 do
+      move(g,{x=x,y=0})
+      waves.poll(1000+2*x,{})
+    end
+    assert(not wave.inside)
     base.book.breaches={{position={x=170,y=0},tick=900,type='wall',near={}}}
-    move(g,{x=190,y=0})
-    waves.poll(1195,{})
-    assert(wave.inside and not wave.track,'a wave inside keeps a track')
+    move(g,{x=302,y=0})
+    waves.poll(1620,{})
+    assert(wave.inside and wave.inside.position.x==170 and not wave.track,'a wave learns too late of the hole it went through')
     -- Every wave that is out is followed in every slot, however many there are, and one
     -- that is not has no track.
     local all={}

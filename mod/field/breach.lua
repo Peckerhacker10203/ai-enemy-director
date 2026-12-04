@@ -110,8 +110,9 @@ local PER_ENTRY,NEAR,INWARD,OPEN,SPOT=breach.waves_per_entry,breach.near,breach.
 -- The longest sight of a wave member: units.sight caps every unit but a
 -- scout at 36 tiles, and scouts never join a wave.
 local SIGHT=36
--- The holes a wave is looked at for having come in through (breach.passed).
-local LOOKS=3
+-- The holes a wave is looked at for having come in through (breach.passed), and how far
+-- from its track they lie at most.
+local LOOKS,OFF=3,crossing.off
 local TURRETS={'turret','ammo-turret','electric-turret','fluid-turret'}
 local WALLS={wall=true,gate=true}
 local MOVES={['breach:widen-left']='left',['breach:widen-right']='right',['breach:push']='push',['breach:hold']='hold'}
@@ -616,6 +617,15 @@ function breach.track(wave)
   if crossing.note(track,wave.group.position) then track.judged=nil end
 end
 
+-- The places within 30 tiles of the box the wave's track lies in, as a test of a place.
+local function around(track)
+  local left,right,top,bottom=math.huge,-math.huge,math.huge,-math.huge
+  for _,q in ipairs(track) do
+    left,right,top,bottom=math.min(left,q.x),math.max(right,q.x),math.min(top,q.y),math.max(bottom,q.y)
+  end
+  return function(p) return p.x>=left-OFF and p.x<=right+OFF and p.y>=top-OFF and p.y<=bottom+OFF end
+end
+
 -- The squared distance from p to the wave's track.
 local function off_track(track,p)
   local best=dist2(p,track[1])
@@ -624,27 +634,27 @@ local function off_track(track,p)
 end
 
 -- The way the wave came in (ruling T37-11, wave.inside), or nil while it is not inside.
--- Its track crossed a line within 24 tiles of a hole it knows: the one it was called to,
+-- Its track crossed a line within 30 tiles of a hole it knows: the one it was called to,
 -- those of its own notes and those its base knows, the gaps its scouts filed and its
--- traps included. The nearest 3 to the track are looked at. Of them it came in through
--- the first whose width it crossed the line in; else it is inside through some other hole
--- of that line, which is evidence for none (beside=true). A wave in focus fire is still
--- at the line. A breach goes into the wave's notes as it was open now (ruling T37-13).
+-- traps included. It may learn of the hole long after. The nearest 3 to the track are
+-- looked at. Of them it came in through the first whose width it crossed the line in;
+-- else it is inside through some other hole of that line, which is evidence for none
+-- (beside=true). A wave in focus fire is still at the line. A breach goes into the wave's
+-- notes as it was open now (ruling T37-13).
 function breach.passed(s,wave,tick)
   breach.track(wave)
   local track=wave.track
   if track.judged or suppresses(wave) then return end
   track.judged=true
   local base,own=bases.get(s,wave.base),notes.of(wave)
-  local places={}
-  local function near(p) return off_track(track,p)<=NEAR^2 end
+  local places,close={},around(track)
+  local function near(p) return close(p) and off_track(track,p)<=OFF^2 end
   local function add(row,p)
     if near(p) then places[#places+1]={position=p,width=0,breach=row} end
   end
   if wave.breach then add(wave.breach,wave.breach.point) end
   for _,row in ipairs(own.breaches) do add(row,row.position) end
   for _,place in ipairs(base and known(base.book,near,tick) or {}) do places[#places+1]=place end
-  if not places[1] then return crossing.cut(track) end
   for i,place in ipairs(places) do place.off,place.index=off_track(track,place.position),i end
   table.sort(places,function(a,b) return a.off<b.off or a.off==b.off and a.index<b.index end)
   local beside

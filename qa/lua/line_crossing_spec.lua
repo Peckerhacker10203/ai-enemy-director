@@ -82,13 +82,57 @@ walls(line(-2,2))
 for _,e in ipairs(placed) do e.force=f.enemy end
 assert(not of(0,{-60,20},{10,20}),'a line of the enemy')
 
--- The track: places 2 tiles apart, the first and the last 63.
+-- Another hole up to 24 tiles beside it counts as the same breach. A party that crossed
+-- there, as wide as that one is, is behind the line (review 7).
+for _,along in ipairs{9,22,24,30} do
+  walls(line(-2,2,-45,45))
+  for _,e in ipairs(placed) do
+    if math.abs(e.position.y-along)<3 then e.position.x=1e6 end
+  end
+  local how=of(0,{-40,along},{10,along})
+  assert(how=='beside','through a hole '..along..' tiles beside it: '..tostring(how))
+end
+walls(line(-2,2,-45,45))
+assert(not of(0,{-40,30.1},{10,30.1}),'a hole more than 30 tiles beside it')
+
+-- The side a party came from is the one it first crossed the line from: not where it set
+-- out, on the inner side of a line it went round (review 7).
+walls(line(-2,2,-30,30))
+assert(of(0,{20,-200},{-40,-200},{-40,0},{10,0})=='through','round the end of the line and in through the hole')
+assert(of(0,{20,-31},{-40,-31},{-40,0},{10,0})=='through' and of(0,{20,-31},{-40,-31},{-40,20},{10,20})=='beside',
+  'round the near end of the line')
+assert(not of(0,{-40,0},{10,0},{-10,0}) and not of(0,{20,-200},{-40,0},{10,0},{-10,0}),'in and out again')
+assert(of(0,{-40,0},{10,0},{-10,0},{10,1})=='through' and of(0,{-40,0},{10,0},{-10,0},{10,20})=='beside','in, out and in again')
+assert(not of(0,{-40,0},{10,0},{10,-200},{-40,-200}),'in by the hole and out round the end')
+assert(not of(0,{-40,0},{10,0},{10,-200},{-40,-200},{10,-200}),'in by the hole, and last round the end')
+assert(of(0,{0,0},{-10,0},{10,0})=='through' and of(0,{-10,0},{0,0},{0,1},{10,0})=='through' and not of(0,{-10,0},{0,0},{-10,1}),
+  'places on the line')
+
+-- With nothing left of the line it lies across the last way to the hole, however the
+-- party came before: its last place more than 24 tiles from the hole.
+walls{}
+assert(of(0,{-200,-200},{-30,0},{10,0})=='through' and of(0,{0,-300},{-30,0},{4,0})=='through' and not of(0,{0,-300},{-30,0},{2,0}),
+  'a way that bends before the hole')
+assert(not of(0,{0,-300},{-24,0},{4,0}) and of(0,{-30,0},{4,0},{4,-100},{200,0})=='through','the approach is not the last place before it')
+
+-- The track: places 2 tiles apart, 64 of them. It gives up those it bends least at, so a
+-- long straight way keeps its first and last places, and a bend long ago stays in it.
 local track={}
 assert(crossing.note(track,{x=0,y=0}) and not crossing.note(track,{x=1.9,y=0}) and crossing.note(track,{x=2,y=0}) and #track==2)
 for x=4,400,2 do crossing.note(track,{x=x,y=0}) end
 assert(#track==64 and track[1].x==0 and track[2].x==276 and track[64].x==400,'the track keeps '..#track..' from '..track[2].x)
-crossing.cut(track)
-assert(#track==1 and track[1].x==400)
-crossing.cut(track)
-assert(#track==1 and track[1].x==400)
+track={}
+for x=0,60,2 do crossing.note(track,{x=x,y=0}) end
+for y=2,40,2 do crossing.note(track,{x=60,y=y}) end
+for x=62,100,2 do crossing.note(track,{x=x,y=40}) end
+for y=38,-600,-2 do crossing.note(track,{x=100,y=y}) end
+local corners={}
+for i,q in ipairs(track) do corners[q.x..','..q.y]=i end
+assert(#track==64 and corners['0,0']==1 and corners['60,0']==2 and corners['60,40']==3 and corners['100,40']==4 and corners['100,-600']==64,
+  'the track lost its shape')
+-- There and back again is a bend as well.
+track={}
+for x=0,30,2 do crossing.note(track,{x=x,y=0}) end
+for x=28,-400,-2 do crossing.note(track,{x=x,y=0}) end
+assert(#track==64 and track[2].x==30,'the track forgot where the party turned back: '..track[2].x)
 print('PASS a party is behind a line when it crossed it, and came through a hole when it crossed there')
