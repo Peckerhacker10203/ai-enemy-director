@@ -39,7 +39,8 @@
 --   fighters inherited from a save from before the wave Director
 --   (brood.inherit) are their base's first clutch, at whichever of its nests
 --   they stand. One that missed it goes with the base's next clutch or
---   adopted wave that can take it.
+--   adopted wave that can take it, and so does every stocked fighter that came
+--   home from a group that ended.
 -- * Trials (5.5.5): the clutch keeps the front its composition was chosen
 --   for (the menu's front), and so does the wave that takes it (mix_front),
 --   unless that wave carries a front of its own.
@@ -225,10 +226,10 @@ local function order(s,wave,tick,rules,last)
 end
 
 -- The clutch's units: at each of its nests, the free units hatched there for
--- it under the names that nest hatched, none that stood stocked at purchase.
--- Newest first: a stocked unit that came home after the purchase (a survivor
--- of an earlier clutch) is older than the clutch's own hatchlings. The base's
--- inherited fighters go with them.
+-- it under the names that nest hatched, none that stood stocked at purchase,
+-- newest first: a survivor of an earlier clutch that came home after the
+-- purchase is older than the clutch's own. The base's inherited fighters go with
+-- them, and such a survivor is one.
 local function hatched(clutch,base_id)
   local list={}
   for _,number in ipairs(ordered.keys(clutch.nests)) do
@@ -251,10 +252,11 @@ local function hatched(clutch,base_id)
   return list
 end
 
--- The clutch has hatched: past its due tick with no egg left, and no inherited
--- fighter that will go with it still on its way home.
+-- The clutch has hatched: past its due tick with no egg left. The first clutch
+-- of a migrated base, which no wave bought, also waits for the inherited
+-- fighters still on their way home.
 local function ready(clutch,base_id,tick)
-  return tick>=clutch.due and brood.assault_eggs(base_id)==0 and not brood.heirs_away(base_id)
+  return tick>=clutch.due and brood.assault_eggs(base_id)==0 and (clutch.buyer~=nil or not brood.heirs_away(base_id))
 end
 
 -- A base's first adopted wave goes with its nests' mix and starts the

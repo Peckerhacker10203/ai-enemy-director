@@ -847,10 +847,11 @@ do
 end
 print('PASS a clutch takes only its own hatchlings')
 
--- T10 re-review (M6 rest): a stocked unit of the same name that comes home
--- to the nest after the purchase (a survivor of an earlier clutch) is older
--- than the clutch's hatchlings; the clutch takes its own hatchlings first.
-do
+-- T10 re-review (M6 rest): the survivor of an earlier clutch, of the same name,
+-- walks home after the purchase. Home before the clutch forms it goes with all its
+-- hatchlings, once. The clutch does not wait for it: still on its way, or home
+-- later, it goes with the next adopted wave.
+for _,late in ipairs{false,true} do
   reset()
   brood.update(0,rules(),home)
   local stock=storage.fed_brood
@@ -861,16 +862,25 @@ do
   stock.stock_size=stock.stock_size+1
   stock.local_count[home.unit_number]=(stock.local_count[home.unit_number] or 0)+1
   gathered(vanilla(5,0,5),0)
-  -- Away at the purchase, home again before the clutch forms.
-  survivor.position={x=1,y=1}
-  born.wait_at_nest(survivor)
-  local due=stock.assault_jobs[home.unit_number].due
-  for tick=60,due+60,60 do minute(tick) end
-  local clutch=assert(clutch_waves()[1])
-  for _,u in ipairs(clutch.group.members) do assert(u~=survivor,'the clutch took a survivor ahead of its hatchlings') end
-  assert(clutch.slots==7 and not survivor.commandable.parent_group)
+  minute(60)
+  local homing=assert(stock.stock[survivor.unit_number].homing,'the survivor does not walk home')
+  if not late then survivor.position=homing.tile end
+  local due=storage.fed_brood.assault_jobs[home.unit_number].due
+  for tick=120,due+60,60 do minute(tick) end
+  local clutch=assert(clutch_waves()[1],'the clutch waits for a survivor')
+  local taken=0
+  for _,u in ipairs(clutch.group.members) do taken=taken+(u==survivor and 1 or 0) end
+  assert(taken==(late and 0 or 1) and #clutch.group.members==(late and 7 or 8),
+    'the clutch has '..#clutch.group.members..' members and the survivor '..taken..' times')
+  if late then
+    survivor.position=homing.tile
+    minute(due+120)
+    local g=vanilla(5,0,5)
+    local wave=gathered(g,due+130)
+    assert(survivor.commandable.parent_group==g and wave.slots==6,'the next wave did not take the survivor')
+  end
 end
-print('PASS a clutch takes its own hatchlings ahead of a survivor that came home')
+print('PASS a survivor that comes home goes with a clutch or wave and keeps none waiting')
 
 -- T10 re-review (pause bypass): a clutch that reaches its staging point in
 -- the budget's pause or before its hold deadline holds there, even when its card

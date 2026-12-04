@@ -195,9 +195,11 @@ local function base_of(record)
   return bases.get(combat,record.base)
 end
 
--- The fighters of a save from before the wave Director are inherited: each
--- waits at its nest, or walks there from where its ended raid left it, until a
--- wave of its base takes it. The queued assault eggs hatch inherited fighters.
+-- An inherited fighter belongs to no clutch: it waits at its nest, or walks there
+-- from where its group left it, until a wave of its base takes it. The fighters
+-- of a save from before the wave Director are inherited, and the queued assault
+-- eggs hatch inherited fighters. So is every stocked fighter whose group ended
+-- (rejoin): a wave, a trip, a defense or a colony party.
 -- A fighter in a group or pledged to a trip stays with it, and a record from
 -- before 0.7.3 names no home. Returns the ids of the bases with a living nest
 -- that have inherited fighters or eggs, in order.
@@ -476,6 +478,18 @@ local function bring_home(s,tick)
   end
 end
 
+-- A stocked fighter whose group ended stands or wanders where it was left, and
+-- nothing takes it there: it is inherited again and goes home. One in a fight
+-- goes once the fight is over.
+local function rejoin(id,record,tick)
+  local u,home=record.unit,record.home
+  local ai=u.commandable
+  if units.is_scout(u.name) or record.homing or not (home and home.valid) or ai.parent_group or ai.distraction_command
+      or units.standby(u,ai.command) or recruitment.pledged(id) then return end
+  record.inherited=true
+  brood.release(u,tick)
+end
+
 -- A stocked animal belongs to its home's base. When the home dies it moves
 -- to the living member of that base nearest to it and, outside a party,
 -- walks there; with no member left it leaves the stock as a plain unit once
@@ -514,7 +528,10 @@ local function prune(s,kept,tick)
       s.retired=(s.retired or 0)+1
     end
     if not record.unit.valid then forget(s,id,record)
-    elseif record.unit.force==game.forces.enemy then rehome(s,id,record,tick) end
+    elseif record.unit.force==game.forces.enemy then
+      rehome(s,id,record,tick)
+      rejoin(id,record,tick)
+    end
   end
 end
 

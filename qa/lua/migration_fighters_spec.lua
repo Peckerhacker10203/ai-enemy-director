@@ -217,3 +217,108 @@ equal(joined.commandable.parent_group,natives,'the group of the runner')
 play(70)
 assert(save.stock[escort.unit_number],'the escort left the stock')
 print('PASS the escort of a trip stays with its trip')
+
+-- A stocked fighter whose group ended walks home from where it wanders and goes
+-- with the next wave of its base, whatever the group was: a wave, a trip or a
+-- defense party. A fighter in a fight walks once it is over. A hatchling that
+-- waits for its clutch and a scout are none.
+for _,party in ipairs{'wave','trip','defense'} do
+  start()
+  local fighter=stocked('fed-runner-biter-3',12,6,save.east)
+  if party=='trip' then
+    fighter.position=save.at(6,60)
+    save.broken_trip.recruits[fighter.unit_number]=true
+  end
+  save.load()
+  local record=save.stock[fighter.unit_number]
+  local waves,engagements=require('campaign.waves'),require('field.engagements')
+  if party=='trip' then
+    play(1)
+    equal(fighter.commandable.parent_group,save.broken_trip.group,'the group of the fighter')
+    kill(save.broken_trip.scout)
+  else
+    play(15)
+    local wave=together{save.tanks[1],fighter}
+    fighter.position=save.at(90,40)
+    waves.dissolve(wave,'disabled')
+    if party=='defense' then
+      -- It is home again and its nest calls it.
+      fighter.position=save.at(12,6)
+      save.standing(fighter)
+      local attacker=f.entity('character','character',20,10,f.player)
+      local rules=require('campaign.wave_budget').rules(require('campaign.map_rules').get())
+      rules.recruit_limit,rules.reserve=1,1
+      local id=engagements.defend(storage.fed_combat,rules,game.tick,save.east,attacker,false,0)
+      local op=assert(id and storage.fed_combat.operations[id],'the nest does not defend itself')
+      assert(op.recruits[fighter.unit_number],'the fighter does not defend its nest')
+      f.bury(attacker)
+    end
+  end
+  equal(record.inherited,nil,'the mark of a fighter in a '..party)
+  fighter.position=save.at(90,40)
+  local enemy={type=defines.command.attack}
+  fighter.commandable.distraction_command=enemy
+  save.step(game.tick+120)
+  equal(fighter.commandable.parent_group,nil,'the group of the fighter after its '..party)
+  equal(record.homing,nil,'the walk home of a '..party..' fighter in a fight')
+  fighter.commandable.distraction_command=nil
+  save.step(game.tick+60)
+  assert(record.homing and fighter.commandable.command.type==defines.command.go_to_location,
+    'the fighter wanders on after its '..party)
+  equal(wave_of(fighter),nil,'the wave of a fighter on its way home')
+  play(2)
+  assert(not record.homing and record.inherited,'the fighter is not home after its '..party)
+  if party=='trip' then
+    -- The base's first clutch still hatches.
+    play(15)
+    together{save.tanks[1],fighter}
+  else
+    local next_wave=adopt()
+    equal(wave_of(fighter),next_wave,'the wave of a fighter that came home from its '..party)
+  end
+  equal(record.inherited,nil,'the mark of a fighter in a wave')
+end
+print('PASS a fighter whose wave, trip or defense ended walks home and joins the next wave')
+
+-- Left as they are: a fighter that its trip still counts on though its group is
+-- gone, a hatchling that waits for its clutch, a scout, one of a record without a
+-- home, and one whose last nest fell, which leaves the stock. A walk home goes on
+-- as it began.
+start()
+local pledged=stocked('fed-runner-biter-3',12,6,save.east)
+local waiting=stocked('fed-runner-biter-3',12,7,save.east)
+local homeless=stocked('fed-runner-biter-3',12,8,save.east)
+local lone=save.keep(save.standing(save.unit('fed-runner-biter-3',-300,5)),save.far,2)
+save.load()
+play(15)
+local function wander(u)
+  u.position=save.at(90,40)
+  if u.commandable.parent_group then
+    local members=u.commandable.parent_group.members
+    for i,other in ipairs(members) do if other==u then table.remove(members,i) break end end
+  end
+  u.commandable.parent_group=nil
+  u.commandable.command={type=defines.command.wander,radius=10}
+end
+local wave=together{pledged,waiting,homeless}
+for _,u in ipairs{pledged,homeless,lone,save.resting} do wander(u) end
+wander(waiting)
+save.standing(waiting)
+storage.fed_combat.missions[77]={id=77,recruits={[pledged.unit_number]=true}}
+save.stock[homeless.unit_number].home=nil
+f.bury(save.far)
+require('campaign.brood').update(game.tick,{model_missions=true,difficulty='medium',scout_minimum=0},nil)
+for what,u in pairs{pledged=pledged,waiting=waiting,scout=save.resting,homeless=homeless,lone=lone} do
+  local record=save.stock[u.unit_number]
+  assert(not (record and (record.homing or record.inherited)),'the '..what..' fighter was sent home')
+  equal(u.commandable.command.type,u==waiting and defines.command.stop or defines.command.wander,'the command of the '..what..' fighter')
+end
+equal(save.stock[lone.unit_number],nil,'the stock record of a fighter without a base')
+storage.fed_combat.missions[77]=nil
+local function sweep(tick)
+  require('campaign.brood').update(tick,{model_missions=true,difficulty='medium',scout_minimum=0},nil)
+  return save.stock[pledged.unit_number].homing
+end
+local walk=assert(sweep(game.tick+60),'the fighter of an ended trip wanders on')
+equal(sweep(game.tick+120),walk,'the walk home')
+print('PASS a fighter that is spoken for, waits, or has no home is not sent home')
