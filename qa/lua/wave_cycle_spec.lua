@@ -3,7 +3,8 @@
 -- dispatch the base chooses the next cycle's composition and buys its clutch at
 -- once; the clutch hatches ahead, waits at its nests and joins the wave that waits
 -- there, the next adopted one, or one at its staging point. Without a wave it leaves
--- only for an open hole (ruling WS-1). The 0.20 assault start rule is gone.
+-- only for an open hole (ruling WS-1), or alone when no native group took it along within
+-- 36,000 ticks (ruling WS-6). The 0.20 assault start rule is gone.
 package.path='mod/?.lua;'..package.path
 local f=dofile('qa/lua/front_fixture.lua')()
 settings={global={}}
@@ -556,8 +557,8 @@ do
 end
 print('PASS the clutch waits at its nests, joins the next wave, and each dispatch buys once')
 
--- Mass (ruling WS-1): a clutch never leaves alone. Without a wave it waits at its nests,
--- however long, and the next wave of its base takes it along: whole, or what is left of it.
+-- Mass (ruling WS-1): a clutch never leaves alone, but for ruling WS-6 below. Without a wave
+-- it waits at its nests and the next wave of its base takes it along: whole, or what is left of it.
 for _,case in ipairs{'whole','thinned'} do
   reset()
   waves.dissolve(gathered(vanilla(5,0,5),0),'disabled')
@@ -571,6 +572,64 @@ for _,case in ipairs{'whole','thinned'} do
   assert(wave.slots==(case=='whole' and 10 or 7) and wave.mix=='flood' and not row().clutch,case..': the next wave did not take the clutch')
 end
 print('PASS a clutch never leaves alone')
+
+-- The one exception (ruling WS-6): a ready clutch that no native group of its base took along
+-- within 36,000 ticks goes alone, as a wave of its own with one order, and frees its places in
+-- the brood's stock, which all bases share. Until then it waits. It goes only when its base
+-- knows a target and the budget does not pause (the grace period, the rest after a heavy
+-- attack), and a save made while it waits goes on: the wait counts from the tick it was ready.
+local ALONE=36000
+for _,case in ipairs{'plain','saved','grace','rest','unknown'} do
+  reset()
+  -- In front of the defence nobody is on its way to wait for.
+  f.awaited()
+  waves.dissolve(gathered(vanilla(5,0,5),0),'disabled')
+  local ready=hatch()
+  assert(#hatchlings()==7 and brood.status().stock==7)
+  local director,paced=storage.fed_director,rules()
+  local goes=ready+ALONE
+  if case=='grace' then director.grace_until=goes+6000 end
+  if case=='rest' then director.peak_tick=goes-30 end
+  if case=='unknown' then goes=goes+600 end
+  while budget.defense_only(director,paced,goes) do goes=goes+60 end
+  assert((goes>ready+ALONE)==(case~='plain' and case~='saved'),case..': the pause or the wait did not reach the limit')
+  for tick=ready+60,goes-60,60 do
+    -- The book sees its card at every minute, except in the case of no target.
+    base.book.cards=case=='unknown' and {} or {card(60,200,0,tick)}
+    minute(tick)
+    if case=='saved' and tick==ready+19980 then
+      local function reloaded(v)
+        if type(v)~='table' then return v end
+        local copy={}
+        for key,value in pairs(v) do copy[key]=reloaded(value) end
+        return copy
+      end
+      storage.fed_cycle=reloaded(storage.fed_cycle)
+    end
+  end
+  assert(row().clutch and #units_out()==0 and waves.status().cycle.alone==0 and chosen==1,case..': a clutch left its nests before its time')
+  base.book.cards={card(60,200,0,goes)}
+  local clutch=hatchlings()
+  minute(goes)
+  local out=units_out()
+  assert(#out==1 and out[1].slots==7 and out[1].mix=='flood' and not out[1].clutch and waves.status().cycle.alone==1,
+    case..': the clutch did not go alone at its limit')
+  assert(#out[1].group.log==1,case..': the lone wave was given '..#out[1].group.log..' orders')
+  -- It walks to its staging point and goes on there, and its base buys the next clutch.
+  arrive(out[1].group,goes+600)
+  assert(out[1].phase=='dispatched' and chosen==2 and eggs()>0,case..': the lone wave did not go on')
+  for tick=goes+660,goes+3000,60 do
+    base.book.cards={card(60,200,0,tick)}
+    minute(tick)
+  end
+  assert(#units_out()==1 and waves.status().cycle.alone==1,case..': the clutch went more than once')
+  -- Its units are its wave's: they hold no place in the stock once they are spent.
+  local held=brood.status().stock
+  for _,u in ipairs(clutch) do u.valid=false end
+  minute(goes+3060)
+  assert(#clutch==7 and brood.status().stock==held-7,case..': the places of the clutch stay held')
+end
+print('PASS a clutch that no native group took along goes alone after 36,000 ticks')
 
 -- Only an open hole in reach lets a clutch go without a wave: as soon as it is open, or
 -- as soon as the clutch has hatched, and in the budget's pause too. It goes to the hole

@@ -63,6 +63,10 @@
 --   its base, also the one that bought it, is called to one on its way, or waits on.
 --   Only an open hole in reach lets it go without a wave, at once and in a pause too:
 --   the base bought it before, and the hole closes sooner than a pause ends.
+--   One exception (ruling WS-6): a clutch that no native group of its base took along
+--   within ALONE_AFTER ticks of its being ready goes alone, a wave like any other, once
+--   its base knows a target and the budget does not pause. Its places in the stock
+--   are free again once its units are spent.
 -- * Kept from the 0.20 assaults: the sector retarget (R90) and the pause.
 --   Their start rule, card filter, card-window arithmetic, march estimate,
 --   gathering timers and cooldown are gone.
@@ -84,6 +88,13 @@ local cycle={}
 
 -- The nests' mix: the base's own spawn by evolution.
 local NESTS='nests'
+-- The ticks a ready clutch waits at its nests for a native group of its base before it
+-- goes alone (ruling WS-6). Its hatchlings keep their places in the brood's stock of 96
+-- units, which every base shares, for as long as they wait: bases that get no native group
+-- any more would hold the whole stock and the other bases could buy no clutch. A base that
+-- still gets groups never meets the limit: a wave waits for size at most three hold
+-- windows, 21,600 ticks, and takes the clutch along.
+local ALONE_AFTER=36000
 
 local services
 -- The wave services: register(group, base, tick), start(wave, tick, rules),
@@ -334,8 +345,9 @@ function cycle.on_returned(wave,list,tick)
 end
 
 -- The ready clutch leaves its nests with the wave that waits at its base, for an open
--- hole in reach, or when a wave on its way can take it. Without a waiting wave its free
--- units form a group where the first of them stands.
+-- hole in reach, when a wave on its way can take it, or alone after ALONE_AFTER ticks
+-- when its base knows a target and the budget does not pause. Without a waiting wave its
+-- free units form a group where the first of them stands.
 local function send(s,base_id,row,tick,rules)
   local services,clutch=wave_services(),row.clutch
   local list=brood.free(base_id,true)
@@ -344,7 +356,9 @@ local function send(s,base_id,row,tick,rules)
   if waiting then return join(waiting,row,brood.take(base_id,true)) end
   local hole=breach.open_near(s,base_id,list[1].position,tick,rules)
   local host=not hole and services.host(base_id,clutch,list,tick)
-  if not (hole or host) then return end
+  local lone=not (hole or host or rules.defense_only) and tick-clutch.ready>=ALONE_AFTER
+    and targets.candidates(s,base_id,tick)[1]
+  if not (hole or host or lone) then return end
   row.clutch=nil
   brood.take(base_id,true)
   local first=list[1]
