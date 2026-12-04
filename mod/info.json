@@ -57,5 +57,5 @@
     "! Nightmare_Creatures",
     "! Big-Monsters"
   ],
-  "description": "On Nauvis, long-range scouts follow your pollution to the factory and probe your defenses for gaps. A sighting they carry home can become a full raid or a mass assault, so your best counter is to deny them information. Adds specialist biters and spitters. Built for clean vanilla Factorio. There is no support for other mods for now; other enemy-AI mods are incompatible. Mods that only add enemy types are not blocked. Joining players need only the mod. Solo players and Windows hosts also need the matching companion from GitHub Releases. Back up your save before updating."
+  "description": "The aliens on Nauvis attack together. Scouts follow your pollution and look for gaps in your walls. Waves gather at home, strike one point with mass, and when a wall falls, others come through the same hole to your production and power. They remember traps and weak spots. The mod works on its own. A small local AI model on a Windows host is optional. Built for clean vanilla Factorio. There is no support for other mods for now; other enemy-AI mods are incompatible. Mods that only add enemy types are not blocked. Joining players need only the mod. Back up your save before updating."
 }

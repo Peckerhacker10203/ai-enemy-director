@@ -1,13 +1,99 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.30.21
-Date: 2026-12-03
+Date: 2026-12-04
+  Major Features:
+    - A major update. One of the two local models, the planner Mother Brain and part of the old
+      logic are gone, and most of the attack logic is new.
+    - Why: in our own tests the models made the enemy no more dangerous. Today's models cannot
+      yet replace very well written scripts.
+    - One decision model, Liquid d1-2B, stays so that it can be tested further. The mod works
+      without it and is complete without it.
+    - The mod is still in development.
+    - The Director now commands the attack groups that your pollution raises on Nauvis.
+    - Small groups gather at their base until they are a real wave. Then they strike one point
+      and do not turn back.
+    - When a wall or turret falls, nearby waves come to the hole, widen it or go through.
+    - Inside, waves go for buildings without turret cover first, and for power and running
+      production before the rest.
+  Features:
+    - Bases remember a hole for ten minutes and can use it again. A hole that only killed their
+      waves is a trap, and they avoid it for good.
+    - Waves go where their base saw the fewest turrets. They attack only the turrets that cover
+      their way.
+    - Seven role units in five tiers: scout, tank, runner, swarm, artillery spitter,
+      laser-resistant and fire-resistant.
+    - Each role has a weakness. None is immune to a turret or outranges a laser turret.
+    - Bases pick a mix of units for each place and change it after two failures there.
+    - On Medium and above, a scout can look again at a place where a wave was lost.
+  Minor Features:
+    - New startup setting: Role units in native nests. Off by default: nests stay vanilla.
+    - To turn it on, choose On or Reduced under Settings > Mod settings > Startup.
+    - Scouts follow shores at water. A lone cheap building no longer sends them home early.
+  Graphics:
+    - Each role has its own color, and a darker shade for each tier.
   Changes:
-    - The Director commands the attack groups that your pollution raises.
+    - Removed: the second local model (Laya) with its Dual and Compact modes.
+    - Removed: Mother Brain with its profiles and settings. No game data goes to the Internet.
+    - Removed: the support for combat mods. The mod is built for clean vanilla Factorio.
+    - Removed: the raids and mass assaults of 0.20. The new waves take their place.
+    - The old special units became role units. The siege brood setting is gone.
+  Gui:
+    - The Director window shows the scouting trips and the waves.
+    - The support report of an admin also counts the questions to the model.
+  Info:
+    - Windows hosts need the new host ZIP from GitHub: factorio-enemy-director-host_0.30.21.zip.
+      The old host does not work with this version.
+    - The model is optional. Players without the host need only the game mod.
+    - Back up your save. A save from 0.20 goes on in this version, but cannot go back.
+    - Attacks that were under way in a 0.20 save end. Their units join the next wave.
 ---------------------------------------------------------------------------------------------------
 Version: 0.30.20
-Date: 2026-12-03
+Date: 2026-12-04
+  Major Features:
+    - A major update. One of the two local models, the planner Mother Brain and part of the old
+      logic are gone, and most of the attack logic is new.
+    - Why: in our own tests the models made the enemy no more dangerous. Today's models cannot
+      yet replace very well written scripts.
+    - One decision model, Liquid d1-2B, stays so that it can be tested further. The mod works
+      without it and is complete without it.
+    - The mod is still in development.
+    - The Director now commands the attack groups that your pollution raises on Nauvis.
+    - Small groups gather at their base until they are a real wave. Then they strike one point
+      and do not turn back.
+    - When a wall or turret falls, nearby waves come to the hole, widen it or go through.
+    - Inside, waves go for buildings without turret cover first, and for power and running
+      production before the rest.
+  Features:
+    - Bases remember a hole for ten minutes and can use it again. A hole that only killed their
+      waves is a trap, and they avoid it for good.
+    - Waves go where their base saw the fewest turrets. They attack only the turrets that cover
+      their way.
+    - Seven role units in five tiers: scout, tank, runner, swarm, artillery spitter,
+      laser-resistant and fire-resistant.
+    - Each role has a weakness. None is immune to a turret or outranges a laser turret.
+    - Bases pick a mix of units for each place and change it after two failures there.
+    - On Medium and above, a scout can look again at a place where a wave was lost.
+  Minor Features:
+    - New startup setting: Role units in native nests. Off by default: nests stay vanilla.
+    - To turn it on, choose On or Reduced under Settings > Mod settings > Startup.
+    - Scouts follow shores at water. A lone cheap building no longer sends them home early.
+  Graphics:
+    - Each role has its own color, and a darker shade for each tier.
   Changes:
-    - The Director commands the attack groups that your pollution raises.
+    - Removed: the second local model (Laya) with its Dual and Compact modes.
+    - Removed: Mother Brain with its profiles and settings. No game data goes to the Internet.
+    - Removed: the support for combat mods. The mod is built for clean vanilla Factorio.
+    - Removed: the raids and mass assaults of 0.20. The new waves take their place.
+    - The old special units became role units. The siege brood setting is gone.
+  Gui:
+    - The Director window shows the scouting trips and the waves.
+    - The support report of an admin also counts the questions to the model.
+  Info:
+    - Windows hosts need the new host ZIP from GitHub: factorio-enemy-director-host_0.30.20.zip.
+      The old host does not work with this version.
+    - The model is optional. Players without the host need only the game mod.
+    - Back up your save. A save from 0.20 goes on in this version, but cannot go back.
+    - Attacks that were under way in a 0.20 save end. Their units join the next wave.
 ---------------------------------------------------------------------------------------------------
 Version: 0.20.21
 Date: 2026-11-30
