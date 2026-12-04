@@ -123,10 +123,11 @@ internal sealed class Leftovers(string root, InstallationState state, Func<strin
         return digests.All(Digest.IsMatch) ? digests : [];
     }
 
-    // The downloads of the kept bundles. One that does not name its own keeps all.
+    // The downloads of the kept bundles and those that the next start can ask for, which is every runtime of this release:
+    // setup tries the one that fits the hardware best each time. A kept bundle that does not name its own keeps all.
     private HashSet<string>? UsedDownloads()
     {
-        HashSet<string> digests = [];
+        HashSet<string> digests = [.. Catalog.Digests];
         foreach (var dir in kept)
         {
             string? key = null;

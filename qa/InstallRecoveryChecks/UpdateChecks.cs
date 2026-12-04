@@ -59,6 +59,24 @@ static class UpdateChecks
             }
             Catalog.Assets=assets.ToArray();
         }
+        // A release with a runtime for each backend. Setup prefers the first one.
+        public async Task ReleaseBackends(string runtime,params string[] backends)
+        {
+            Catalog.Backends=[];
+            foreach (string backend in backends)
+            {
+                await Release(runtime+" "+backend,[D1]);
+                string name=backend+".zip";
+                File.Move(Path.Combine(source,"runtime.zip"),Path.Combine(source,name),true);
+                var files=Catalog.Assets;
+                files[^1]=files[^1] with { Name=name, Url="https://fixture.invalid/"+name };
+                Catalog.Backends[backend]=files;
+            }
+            Catalog.Assets=[];
+        }
+        // What Start.cmd does. Without a source every file must already be here.
+        public Task<Slot> Start(string? backend=null,bool source=false) =>
+            Kit.InstallBestAsync(backend ?? "auto",[],null,host,source ? this.source : null,true,new Reports(Notices),default);
         // Removes what the release would be imported from, so that it can only come from the disk or the network.
         public void Forget(string name) => File.Delete(Path.Combine(source,name));
         public byte[] Served(string name) => File.ReadAllBytes(Path.Combine(source,name));
@@ -129,6 +147,8 @@ static class UpdateChecks
         try { await Leftovers(temp); await ForeignDownloads(temp); }
         // Deleting a folder with everything in it fails at a junction.
         finally { foreach (string link in links) Directory.Delete(link); }
+        try { await BrokenFirstChoice(temp); }
+        finally { Hardware.BrokenBackend=null; Catalog.Backends=[]; }
         await BrokenDownload(temp);
         await MissingCppRuntime(temp);
         await FullDisk(temp);
@@ -341,6 +361,27 @@ static class UpdateChecks
         await Update(9);
         await pc.Install();
         Check(File.Exists(Path.Combine(bundles,Path.GetFileName(seventh.Slot.Directory),"receipt.json")),"linked bundles stay");
+    }
+
+    // Every start tries the runtime that fits the hardware best, also when it failed before and another one is active.
+    static async Task BrokenFirstChoice(string temp)
+    {
+        var pc=new Machine(temp,"broken first choice");
+        Hardware.BrokenBackend="cuda";
+        await pc.ReleaseBackends("runtime 1","cuda","vulkan","cpu");
+        string cuda=Catalog.Files("cuda")[^1].Sha256;
+        var slot=await pc.Start(source:true);
+        Check(slot.Backend=="vulkan","setup goes on to the next runtime");
+        pc.Works(slot);
+        for (int start=2;start<5;start++)
+            Check(await pc.Start()==slot && File.Exists(pc.At("cache",cuda)),$"start {start} without a network needs no file again");
+        // The next release has no use for that runtime, which never became a bundle.
+        await pc.ReleaseBackends("runtime 2","cuda","vulkan","cpu");
+        var second=await pc.Start(source:true);
+        pc.Works(second);
+        await pc.Start();
+        Check(second!=slot && !File.Exists(pc.At("cache",cuda)) && !Directory.Exists(pc.At("expanded",cuda)) && File.Exists(pc.At("cache",Catalog.Files("cuda")[^1].Sha256)),
+            "the runtime that never started goes with its release");
     }
 
     static async Task BrokenDownload(string temp)

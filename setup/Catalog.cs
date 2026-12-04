@@ -22,6 +22,7 @@ public static class Catalog
     };
     public static string[] Engines => ["auto", .. Backends.Keys];
     public static Asset[] Files(string engine) => [Weights, .. Backends[engine]];
+    public static IEnumerable<string> Digests => Backends.Keys.SelectMany(Files).Select(file => file.Sha256);
     public static string Select(string requested, IReadOnlyList<Adapter> devices, Version? cuda)
     {
         if (requested != "auto")

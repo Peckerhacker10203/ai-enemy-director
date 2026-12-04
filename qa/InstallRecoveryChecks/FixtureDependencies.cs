@@ -10,9 +10,14 @@ public static class Catalog
     public static Asset[] Assets = [];
     // Like the real catalog, the fixture knows only the runtimes of the present release.
     public static string? OnlyBackend;
-    public static Asset[] Files(string backend) =>
+    // A release with several runtimes names them here. Otherwise every backend has the same files.
+    public static Dictionary<string,Asset[]> Backends = [];
+    public static string[] Engines => ["auto", .. Backends.Keys];
+    public static Asset[] Files(string backend) => Backends.TryGetValue(backend,out var files) ? files :
         OnlyBackend!=null && backend!=OnlyBackend ? throw new KeyNotFoundException(backend) : Assets;
-    public static string Select(string requested,IReadOnlyList<Adapter> devices,Version? cuda) => requested;
+    public static IEnumerable<string> Digests => Backends.Values.Append(Assets).SelectMany(files=>files).Select(file=>file.Sha256);
+    public static string Select(string requested,IReadOnlyList<Adapter> devices,Version? cuda) =>
+        requested=="auto" ? Backends.Keys.First() : requested;
 }
 public static class Hardware
 {
