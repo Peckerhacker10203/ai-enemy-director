@@ -40,7 +40,7 @@ Back up the save first. It goes on in 0.30, but it cannot go back to 0.20.
 - **Game mod:** update it in the Mods menu. Scouts, sightings and credits stay. Attacks that were under way in 0.20 end, and their units join the next wave. The old special units that still live in the save become units that fit them. If the panel still shows 0.20 afterwards, the old `Start.cmd` had fixed that version: pick the newest one under **Active version** in the Mods menu.
 - **Windows host:** you need the new host ZIP, because the old host does not work with 0.30. Close Factorio, extract the ZIP into a fresh folder and run `Start.cmd`. It keeps the Liquid file you already have. If you chose custom folders, run `Install-and-Play.ps1` with the same `-HostDirectory` and `-ModDirectory`.
 
-The second model, Laya, is removed once the new installation has answered in a game. Files of Mother Brain are neither read nor deleted. The [host guide](https://github.com/Peckerhacker10203/ai-enemy-director-WIP-/blob/main/packaging/Windows-Host-Guide.txt) says how to delete them. When you change the Factorio series, open a copy of the save.
+Use only the new folder from then on. The old installation with the second model, Laya, stays on your disk as the way back, and setup removes it after a later update. Files of Mother Brain are neither read nor deleted. The [host guide](https://github.com/Peckerhacker10203/ai-enemy-director-WIP-/blob/main/packaging/Windows-Host-Guide.txt) says how to delete them. When you change the Factorio series, open a copy of the save.
 
 ## Can I remove the mod from a save?
 

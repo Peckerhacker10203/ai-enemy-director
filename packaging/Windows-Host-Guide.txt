@@ -73,10 +73,13 @@ An installation with Laya, in Dual or Compact mode, becomes one with d1 alone.
 Setup keeps the d1 file it already has. There is no model mode any more, and
 setup ignores an old -ModelMode option.
 
-Setup keeps the previous installation for "Restore previous package". Once the
-new one has answered in a game, the next start removes the installations
-before the previous one and the downloads that no kept installation uses. It
-removes only files that setup itself wrote.
+Setup keeps the previous installation, with its model files, for "Restore
+previous package". So after the update from 0.20, Laya and the old runtime stay
+until a later update. Once a new installation has answered in a game, the next
+start removes the installations before the previous one and the downloads that
+no kept installation uses. It removes only files that setup itself wrote. From
+then on use the new folder: the old Start.cmd does not work with this
+installation.
 
 Updating the installed game mod
 
