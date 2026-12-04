@@ -26,14 +26,15 @@ script.register_on_object_destroyed=function(object) return object.unique_id end
 -- 1 credit for a small biter and 3 for a big one. The swarm and runner of
 -- tier 1 are role units the swarm may field, so a front's Flood can be
 -- bought; each costs 1 credit and, in this fixture, takes 1 slot.
--- Fairness is stubbed; role_fairness_spec runs it on a built supply graph.
+-- Fairness is stubbed; role_fairness_spec runs it on a built supply graph. What it
+-- does not field now it keeps, as below the evolution of a tier.
 prototypes.mod_data={['fed-roles']={data={units={['small-biter']={role='biter',tier=1,slots=1,price=1,evolution=0},
   ['big-biter']={role='biter',tier=3,slots=2,price=3,evolution=.5},
   ['fed-swarm-biter-1']={role='swarm',tier=1,chassis='biter',slots=1,price=1,evolution=0},
   ['fed-runner-biter-1']={role='runner',tier=1,chassis='biter',slots=1,price=1,evolution=0},
   ['fed-scout-biter-1']={role='scout',tier=1,chassis='biter',slots=1,price=1,evolution=0}}}}}
 local fielded={['swarm-1']=true,['runner-1']=true}
-package.loaded['campaign.brood_technology']={allowed=function() return fielded end,kept=function() return fielded end}
+package.loaded['campaign.brood_technology']={allowed=function() return fielded end,kept=function() return {['swarm-1']=true,['runner-1']=true} end}
 prototypes.entity['small-biter'].speed=.2
 prototypes.entity['big-biter']={speed=.15}
 storage.fed_compatibility=require('compat.rules').describe(script.active_mods,{})
@@ -42,7 +43,7 @@ local SMALL={unit='small-biter',spawn_points={{evolution_factor=0,weight=.3},{ev
 local BIG={unit='big-biter',spawn_points={{evolution_factor=.5,weight=0},{evolution_factor=1,weight=.4}}}
 
 -- Groups as the engine keeps them: every command is logged, add_member moves
--- a unit, destroy() only unlinks. Script groups are made the same way.
+-- a unit, destroy() only unlinks and leaves the units without an order. Script groups are made the same way.
 local next_group=700
 local function group_of(members,x,y)
   next_group=next_group+1
@@ -50,7 +51,7 @@ local function group_of(members,x,y)
     position={x=x,y=y},command={type=defines.command.attack_area},state=defines.group_state.moving,members=members,log={}}
   g.set_command=function(c) assert(g.valid,'a command for an invalid group') g.command=c g.log[#g.log+1]=c end
   g.destroy=function()
-    for _,u in ipairs(g.members) do u.commandable.parent_group=nil end
+    for _,u in ipairs(g.members) do u.commandable.parent_group,u.commandable.command=nil,nil end
     g.valid,g.members=false,{}
   end
   g.add_member=function(u)
@@ -253,15 +254,22 @@ end
 -- A second nest at the position, of the same base when that is near. Returns it and
 -- what takes it off the map again.
 local function another_nest(x,y)
+  -- The registry lines its nests up anew (nest_registry).
+  local function relist()
+    s.queues=nil
+    for _,e in ipairs(s.nests) do e.older,e.newer=nil,nil end
+  end
   local nest=f.entity('unit-spawner','biter-spawner',x,y,f.enemy)
   local number=nest.unit_number
   nest.prototype=home.prototype
   s.nests[2]={id=number,nest=nest}
   s.index[number]=2
+  relist()
   bases.migrate(s)
   return nest,function()
     bases.remove(s,number)
     s.nests[2],s.index[number]=nil,nil
+    relist()
   end
 end
 
@@ -297,9 +305,9 @@ print('PASS the first adopted wave asks the composition and buys a clutch sized 
 -- The bank, the brood room (R85: the nursery keeps one scout batch of its
 -- own room, 16 - 2) and the target's slots each bound the clutch.
 do
-  reset{credits=3}
+  reset{credits=6}
   gathered(vanilla(5,0,5),0)
-  assert(eggs()==3,'the bank did not bound the clutch: '..eggs())
+  assert(eggs()==6,'the bank did not bound the clutch: '..eggs())
   reset{credits=40,difficulty='hard',evolution=.3}
   gathered(vanilla(5,0,5),0)
   assert(eggs()==14,'the brood room did not bound the clutch: '..eggs())
@@ -329,7 +337,7 @@ print('PASS the bank, the brood room and the slot gap bound a clutch')
 -- bank and the brood room bound it as before.
 do
   local group=game.map_settings.unit_group
-  for _,case in ipairs{{last=40,size=6},{last=10,size=6},{last=5,size=7},{last=40,max=7,size=4},{last=40,credits=2,size=2}} do
+  for _,case in ipairs{{last=40,size=6},{last=10,size=6},{last=5,size=7},{last=40,max=7,size=4},{last=3,credits=8,size=8}} do
     reset{credits=case.credits}
     group.max_unit_group_size=case.max or 200
     gathered(vanilla(5,0,case.last),0)
@@ -687,8 +695,10 @@ for _,case in ipairs{'small','full','thinned'} do
   assert(clutch.phase=='dispatched' and c.type==defines.command.go_to_location,case..': the clutch holds at its staging point')
   assert(c.destination.x==clutch.corridor.staging.x and last.type=='attack_area' and last.destination.x==200,
     'the clutch did not go through its staging point to the goal')
-  -- A nest with 14 living fighters has no room for more.
-  assert(asked==2 and (eggs()>0)==(case~='full'),case..': the dispatch of the clutch did not buy the next one')
+  -- A nest with 14 or 11 living fighters has no room for 6 more: it owes them.
+  local buys=case=='small'
+  assert(asked==(buys and 2 or 1) and eggs()==(buys and 6 or 0) and (row().owed==nil)==buys,
+    case..': the dispatch of the clutch did not order the next one')
   waves.dissolve(a,'disabled')
 end
 print('PASS a clutch without a vanilla group goes alone after one hold window, after three below the target size')
@@ -1095,15 +1105,18 @@ do
   assert(asked==0 and row().owed,'an owed clutch was bought in the pause')
   minute(600)
   assert(eggs()==7 and not row().waits,'the owed clutch was not bought after the pause')
-  -- The next dispatch buys what the bank pays.
+  -- The next dispatch buys nothing below it either (ruling N-12).
   reset{credits=0}
   local ag=vanilla(5,0,5)
   local a=gathered(ag,0)
   arrive(ag,100)
-  credits(3)
+  credits(5)
   a.hold_from=120-3600
   minute(120)
-  assert(a.phase=='dispatched' and asked==1 and eggs()==3 and not row().owed and not row().waits,'the next dispatch did not buy what the bank pays')
+  assert(a.phase=='dispatched' and asked==0 and eggs()==0 and row().owed.tick==120 and row().waits==0,'the next dispatch bought with too little in the bank')
+  credits(6)
+  minute(180)
+  assert(asked==1 and eggs()==6 and not row().owed and not row().waits,'the order of the next dispatch was not bought')
   -- A bank that can never hold half the target size pays what it holds: 12 credits of
   -- a young colony, for 15 of 30 slots.
   reset{credits=0,difficulty='hard',evolution=.3}
@@ -1121,25 +1134,9 @@ do
   credits(11)
   minute(60)
   assert(asked==0)
-  -- The income that is due counts, also for a new order.
-  local function due_income(tick)
-    game.tick=tick
-    storage.fed_director.income_tick=tick-1800
-  end
-  due_income(120)
-  cycle.update(s,120,rules())
-  assert(eggs()==12,'the base does not see the income of the bank')
-  reset{credits=0}
-  due_income(0)
-  gathered(vanilla(5,0,5),0)
-  assert(eggs()>0 and not row().owed,'a new order does not see the income of the bank')
-  -- A base without room for a clutch is not held back by the bank: it owes nothing.
-  reset()
-  brood.update(0,rules(),home)
-  storage.fed_brood.local_count[home.unit_number]=16
-  gathered(vanilla(5,0,5),0)
-  assert(asked==1 and eggs()==0 and not row().owed,'a base without room owes a clutch')
-  storage.fed_brood.local_count[home.unit_number]=nil
+  credits(12)
+  minute(120)
+  assert(asked==1 and eggs()==12)
 
   -- One question per order: the bank is empty again when the answer comes, and later
   -- the base buys that answer without another question.
@@ -1176,15 +1173,286 @@ do
   assert(row_of(other).owed and row().owed and asked==0)
   -- It orders again, and keeps its place.
   cycle.on_dispatch(s,{id=1,base=other.id,slots=5},130,rules())
+  -- A dispatch does not pass it.
   storage.fed_director.credits=7
+  cycle.on_dispatch(s,{id=2,base=base.id,slots=5},140,rules())
+  assert(row().owed.tick==140 and asked==0,'a dispatch bought before the base that has waited longer')
   minute(180)
   assert(row_of(other).clutch and row().owed and asked==1,'the base that has waited longest was passed over')
   storage.fed_director.credits=7
   minute(240)
   assert(row().clutch and asked==2,'the second base did not buy next')
+  -- Of two that wait since the same tick the one with the lower id buys first.
+  reset{credits=0}
+  gathered(vanilla(0,605,5),0)
+  gathered(vanilla(5,0,5),0)
+  storage.fed_director.credits=7
+  minute(60)
+  assert(row().clutch and row_of(other).owed,'two bases that wait since the same tick hold each other up')
+  -- One that finds no room any more is out of the line.
+  reset{credits=0}
+  gathered(vanilla(0,605,5),0)
+  gathered(vanilla(5,0,5),10)
+  brood.update(10,rules(),home)
+  storage.fed_brood.local_count[far.unit_number]=16
+  minute(60)
+  storage.fed_director.credits=7
+  minute(120)
+  assert(row().clutch and row_of(other).owed and not row_of(other).waits,'a base that lost its room holds up the line')
+  -- One that waits for its answer holds up nobody.
+  reset{credits=0,model=true}
+  storage.fed_link.median_ms={operation=1000}
+  other.book.cards,other.book.defenses={card(70,200,600)},{gun(3,180,600)}
+  gathered(vanilla(0,605,5),0)
+  storage.fed_director.credits=20
+  minute(60)
+  assert(row_of(other).order and not row_of(other).owed)
+  gathered(vanilla(5,0,5),70)
+  assert(asked==2 and row().order,'a base that waits for its answer holds up another')
   remove()
 end
 print('PASS the base that has waited longest for the bank buys first')
+
+-- An order that finds no room at the nests is owed too (ruling T37-8), until they
+-- have room for half the target size, here 6 of 12, or for all they can ever hold.
+do
+  -- Fighters of the base that hatched at the nest and went with a wave.
+  local function out(nest,count)
+    storage.fed_director.credits=100
+    assert(brood.start_assault(nest,count,0,rules(),base.id,home,100000)==count)
+    for _,job in pairs(storage.fed_brood.assault_jobs) do job.due=0 end
+    brood.update(0,rules(),home)
+    local g=group_of({},200,0)
+    for _,u in ipairs(brood.take(base.id,true)) do g.add_member(u) end
+    assert(#g.members==count)
+    storage.fed_director.credits=20
+    return g
+  end
+  local function die(g,count)
+    for _=1,count do
+      local u=table.remove(g.members)
+      u.valid,u.commandable.parent_group=false,nil
+    end
+  end
+  local function homeward(g)
+    for _,u in ipairs(g.members) do u.position={x=5,y=0} end
+    g.destroy()
+  end
+  reset()
+  local g=out(home,14)
+  gathered(vanilla(5,0,5),0)
+  minute(60)
+  assert(row().owed and not row().waits and asked==0 and eggs()==0,'a base without room did not owe its clutch, or asked for it')
+  -- It does not hold up the line for the bank.
+  local far,remove=another_nest(0,600)
+  local other=bases.of(s,far)
+  gathered(vanilla(0,605,5),70)
+  assert(storage.fed_cycle.bases[other.id].clutch and asked==1,'a base without room held another up')
+  remove()
+  die(g,5)
+  minute(120)
+  assert(row().owed and asked==1 and eggs()==0,'a clutch below half the target size was bought')
+  -- The sixth place. The order is the one of then: 12 - 5 slots, 6 of them with room.
+  storage.fed_director.credits=20
+  die(g,1)
+  minute(180)
+  assert(not row().owed and asked==2 and eggs()==6 and row().clutch.bought==0,'the owed clutch was not bought with room for it: '..eggs())
+  -- Fighters that stand at the nests count: 3 of them and 5 places.
+  reset()
+  g=out(home,14)
+  gathered(vanilla(5,0,5),0)
+  die(g,5)
+  local rest=group_of({},200,0)
+  for _=1,6 do rest.add_member(g.members[1]) end
+  homeward(g)
+  minute(60)
+  minute(120)
+  assert(asked==1 and eggs()==5 and #brood.free(base.id)==3,'the fighters at the nests do not count with the room: '..eggs())
+  -- Nests that can never hold half the target size (30 on Hard) buy all they can
+  -- hold, less a scout and a fighter of a tier that is not fielded now.
+  reset{difficulty='hard',evolution=.3}
+  g=out(home,14)
+  gathered(vanilla(5,0,5),0)
+  die(g,12)
+  minute(60)
+  assert(row().owed and asked==0,'a base bought with fighters out')
+  storage.fed_brood.stock[g.members[1].unit_number].unit.name='fed-swarm-biter-1'
+  storage.fed_brood.stock[g.members[2].unit_number].unit.name='fed-scout-biter-1'
+  fielded['swarm-1']=nil
+  minute(120)
+  assert(row().clutch and eggs()==12,'the places that stay taken hold a clutch back: '..eggs())
+  fielded['swarm-1']=true
+  -- No nest of the base can hatch now.
+  reset()
+  home.active=false
+  gathered(vanilla(5,0,5),0)
+  minute(60)
+  assert(row().owed and asked==0,'a base without a nest that hatches dropped its order')
+  home.active=true
+  minute(120)
+  assert(eggs()==7,'the owed clutch was not bought once a nest could hatch')
+  -- With two nests the base waits for half the target size, not for both to be empty.
+  reset{difficulty='hard',evolution=.3}
+  local near
+  near,remove=another_nest(0,12)
+  local a,b=out(home,14),out(near,16)
+  gathered(vanilla(5,0,5),0)
+  die(a,14)
+  minute(60)
+  assert(row().owed and asked==0,'a clutch of 14 slots was bought for a target of 30')
+  die(b,1)
+  minute(120)
+  assert(row().clutch and eggs()==15,'two nests did not buy half the target size: '..eggs())
+  remove()
+end
+print('PASS an order without brood room is owed and bought once the nests have room')
+
+-- The limits of the map hold an order back in the same way: 8 clutches and 96 animals,
+-- a clutch and 2 animals of them for scouts. Fighters of another base that are out
+-- come back or die; those at their nests hold their places for longer, so the 10
+-- fighters here are all this base can have.
+do
+  local far,remove=another_nest(0,600)
+  reset{difficulty='hard',evolution=.3}
+  brood.update(0,rules(),home)
+  local stock=storage.fed_brood
+  local function stocked(nest,count)
+    local list={}
+    for i=1,count do
+      local u=f.map.create_entity{name='small-biter',position={x=nest.position.x+1,y=nest.position.y},force=f.enemy}
+      stock.stock[u.unit_number]={unit=u,origin=nest.unit_number,home=nest,base=bases.of(s,nest).id,inherited=true}
+      born.wait_at_nest(u)
+      list[i]=u
+    end
+    stock.stock_size=stock.stock_size+count
+    stock.local_count[nest.unit_number]=count
+    return list
+  end
+  local others=stocked(far,84)
+  stocked(home,10)
+  local g=group_of({},0,600)
+  g.add_member(others[1])
+  gathered(vanilla(5,0,5),0)
+  minute(60)
+  assert(row().owed and not row().clutch,'a base did not wait for a fighter of another base that is out')
+  g.destroy()
+  minute(120)
+  assert(row().clutch and row().clutch.preset=='nests' and asked==0,'a full map holds the fighters of a base at home for ever')
+  assert(#brood.free(base.id,true)==10 and #brood.free(base.id)==0,'the fighters of the clutch still go with any wave')
+  remove()
+  -- Seven clutches hatch elsewhere.
+  reset()
+  brood.update(0,rules(),home)
+  local jobs=storage.fed_brood.assault_jobs
+  for i=1,7 do jobs[-i]={nest=home,units={'small-biter'},prices={1},remaining=1,due=1e6,expires=1e6,assault=-1} end
+  gathered(vanilla(5,0,5),0)
+  minute(60)
+  assert(row().owed and asked==0,'a base asked while no nest of the map may hatch another clutch')
+  jobs[-1]=nil
+  minute(120)
+  assert(eggs()==7 and asked==1,'the owed clutch was not bought with a clutch free')
+end
+print('PASS an order that the limits of the map hold back is owed')
+
+-- What each nest can start now, and the most they can ever have: 16 places, less 2 at
+-- the nursery and the queued scouts, no more than hatch in the time (360 ticks an egg),
+-- in 7 clutches and the 94 places of the map.
+do
+  local nests={home}
+  for i=2,9 do
+    nests[i]=f.entity('unit-spawner','biter-spawner',0,600+20*i,f.enemy)
+    nests[i].prototype=home.prototype
+  end
+  local function expect(label,count,ticks,room,most)
+    local list={}
+    for i=1,count do list[i]=nests[i] end
+    local got,all=brood.places(list,home,ticks)
+    got=table.concat(got,' ')
+    assert(got==room and all==most,string.format('%s: %s, %d',label,got,all))
+  end
+  reset()
+  brood.update(0,rules(),home)
+  local stock=storage.fed_brood
+  stock.scout_jobs={}
+  expect('empty',2,100000,'14 16',30)
+  expect('the time',2,1800,'5 5',10)
+  expect('the clutches',9,1800,'5 5 5 5 5 5 5 0 0',35)
+  expect('the animals',9,100000,'14 16 16 16 16 16 0 0 0',94)
+  stock.assault_jobs[-1]={nest=nests[9],remaining=3}
+  expect('a clutch elsewhere',9,1800,'5 5 5 5 5 5 0 0 0',35)
+  stock.assault_jobs[-1]=nil
+  stock.scout_jobs[home.unit_number]={nest=home,remaining=2}
+  expect('scout eggs',1,100000,'12',12)
+  -- 80 fighters of other bases at their nests and 3 eggs there.
+  for i=1,80 do stock.stock[-i]={unit={valid=true,name='small-biter',commandable={}},origin=-1} end
+  stock.stock_size=80
+  stock.assault_jobs[-1]={nest=nests[9],remaining=3}
+  expect('other bases',1,100000,'9',9)
+  expect('other bases, two nests',2,100000,'9 0',9)
+  storage.fed_brood=nil
+end
+print('PASS the brood tells the room of the nests now and the most they can have')
+
+-- Fighters that stand at their nests and leave no room are the base's clutch, which
+-- nobody asks or pays for. So a base with one nest and no further native group keeps
+-- attacking, whether its waves die or come home.
+for _,dies in ipairs{true,false} do
+  for _,o in ipairs{{difficulty='hard',evolution=.3},{}} do
+    reset(o)
+    storage.fed_director.credits=180
+    gathered(vanilla(5,0,5),0)
+    for tick=60,90000,60 do
+      storage.fed_director.credits,base.book.cards[1].seen=180,tick
+      minute(tick)
+      for _,id in ipairs(require('field.ordered').keys(waves.state().records)) do
+        local w=waves.state().records[id]
+        local g=w.group
+        if tick%600==0 and g.valid and g.command then
+          if w.phase=='dispatched' and dies then
+            for _,u in ipairs{table.unpack(g.members)} do
+              waves.entity_died{entity=u,tick=tick}
+              u.valid=false
+            end
+            g.members={}
+          else arrive(g,tick) end
+        end
+      end
+      waves.poll(tick,budget.wave_rules(storage.fed_director,rules(),tick))
+    end
+    local status=cycle.status()
+    assert(status.alone>=4,string.format('%s: a base with one nest went %d times',dies and 'dies' or 'comes home',status.alone))
+    if o.evolution and not dies then assert(status.bought==1 and asked==1,'the base paid for fighters that stood at its nest') end
+  end
+end
+print('PASS a base with one nest and no native group keeps attacking')
+
+-- An order that is due while the clutch is called is owed until the clutch is gone,
+-- and is its clutch again when it comes back.
+for _,case in ipairs{'back','died'} do
+  reset()
+  gathered(vanilla(5,0,5),0)
+  local clutch,wave=called()
+  local tick=game.tick
+  wave.hold_from,wave.hold_deadline=tick+60-3600,tick+60
+  minute(tick+60)
+  minute(tick+120)
+  assert(wave.phase=='dispatched' and clutch.phase=='home' and row().owed.buyer==wave.id and asked==1 and eggs()==0,
+    case..': the order of the dispatch is not owed')
+  if case=='back' then
+    while clutch.phase=='home' do arrive(clutch.group,game.tick+100) end
+    assert(row().clutch and not row().owed,'the base owes a clutch beside its own')
+  else
+    for _,u in ipairs{table.unpack(clutch.group.members)} do
+      u.valid=false
+      waves.entity_died{entity=u,damage_type={name='bullet'},tick=tick+130}
+    end
+    clutch.group.members={}
+    waves.poll(tick+135,{})
+    minute(tick+180)
+    assert(asked==2 and eggs()==9 and row().clutch.buyer==wave.id,'the owed clutch was not bought once the called one was gone: '..eggs())
+  end
+end
+print('PASS an order is owed while the clutch is called')
 
 -- Fix round 1 (M1): a ready clutch whose base knows no target joins the next
 -- adopted wave of its base whatever its order, here a pollution-trail
@@ -1440,7 +1708,7 @@ print('PASS a larger wave takes a clutch in with its own deadline, and the units
 -- T10 re-review (split-half edge): the half a buyer above 150 slots splits
 -- off in its purchase tick is the buyer; the clutch never meets it.
 do
-  reset{difficulty='nightmare',evolution=1}
+  reset{difficulty='nightmare',evolution=1,credits=100}
   local wg=vanilla(5,0,76,'big-biter')
   local w=gathered(wg,0)
   arrive(wg,100)

@@ -31,6 +31,7 @@ local funnel=require('field.funnel')
 local s=engagements.state()
 
 local home=f.entity('unit-spawner','biter-spawner',-200,0,f.enemy)
+home.prototype.spawn_cooldown={min=360,max=150}
 s.nests[1]={id=home.unit_number,nest=home}
 s.index[home.unit_number]=1
 bases.migrate(s)
