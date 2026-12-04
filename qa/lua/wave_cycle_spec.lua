@@ -724,8 +724,9 @@ end
 print('PASS a clutch walks to the next wave of its base in any sector')
 
 -- Fix round 1 (I1, the 0.20 pause): while the budget holds to defense (the
--- grace period, or the rest after player pressure) no clutch is bought and
--- no ready clutch goes alone; the clutch waits and goes once the pause ends.
+-- grace period, or the pause after a heavy attack of its own) no clutch is
+-- bought and no ready clutch goes alone; the clutch waits and goes once the
+-- pause ends.
 do
   reset()
   storage.fed_director.grace_until=1000

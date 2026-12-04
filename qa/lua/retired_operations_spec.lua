@@ -325,8 +325,7 @@ print('PASS a 0.20 menu or draft holding a brood purchase for a lead is dropped 
 
 -- A 0.20 plan request still open after migration: its answer names an
 -- intent the planner no longer offers. The planner installs no plan from
--- it, so a chosen probe can still start a route test, and the request's
--- sector and purchases go with the answer.
+-- it, and the request's sector and purchases go with the answer.
 do
   for _,answer in ipairs{'research-stagger','save:4','pressure'} do
     reset()
