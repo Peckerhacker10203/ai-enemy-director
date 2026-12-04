@@ -8,7 +8,8 @@
 --   come back; what dies in it later adds to it. seen is the tick of its last proof.
 -- * book.lost_ways={{position, wave, seen, lost}}, as many: the ways of the waves that
 --   did not come back, by the id a wave was sent under: both halves of a split wave
---   are one.
+--   are one. A wave that its base knows to have destroyed something behind the place
+--   ends them (traps.won).
 -- * It ends with a wave that comes back alive from behind it after destroying
 --   something there (traps.clear), or once a unit saw its turrets gone
 --   (trail.open_traps).
@@ -72,13 +73,19 @@ function traps.lose(book,p,wave,lost,tick)
   traps.file(book,p,row.lost,tick)
 end
 
--- The place is no trap.
-function traps.clear(book,p)
-  for _,list in ipairs{book.traps or {},book.lost_ways or {}} do
-    for i=#list,1,-1 do
-      if near(list[i].position,p) then table.remove(list,i) end
-    end
+local function drop(list,p)
+  for i=#(list or {}),1,-1 do
+    if near(list[i].position,p) then table.remove(list,i) end
   end
+end
+
+-- A wave destroyed something behind the place: those lost there before it do not count.
+function traps.won(book,p) drop(book.lost_ways,p) end
+
+-- It came back as well: the place is no trap.
+function traps.clear(book,p)
+  drop(book.traps,p)
+  traps.won(book,p)
 end
 
 return traps

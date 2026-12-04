@@ -44,8 +44,8 @@
 --   (wave_orders.further).
 -- * Inside (ruling T37-11, breach.passed). A wave that stands behind a hole of the
 --   line is inside: wave.inside={position=the hole, tick, slots=what it had then,
---   razed=true once it destroyed a building there, told=true once its base knows what
---   became of it (wave_notes)}. It takes no more calls and no move at a breach.
+--   razed=true once it destroyed a building there, known=true once its base knows that,
+--   told=true once it knows what became of the wave (wave_notes)}. It takes no more calls and no move at a breach.
 -- * The way (ruling T37-12). wave.way={position, slots} is the hole its base last sent
 --   the wave through and with what: the one its walk to the staging point or its plan
 --   leads through (breach.led), or the breach it was called to. A wave that does not

@@ -313,16 +313,17 @@ local function join_unreachable(into,from)
   for _,sector in ipairs(ordered.keys(from)) do bases.note_unreachable(into,sector,from[sector].seen) end
 end
 
--- What the survivors of a wave that came in through a hole make of it (ruling T37-12),
--- once they are on their way back or at their end: no trap when they destroyed a
--- building behind it, a trap when they did not and the wave lost half its dispatch
--- slots. Returns whether they have a verdict and the slots lost in the trap.
+-- What a wave that came in through a hole makes of it (ruling T37-12): 'won' as soon as
+-- it destroyed a building behind it, also while it fights on, and once it is on its way
+-- back or at its end 'open' when it did, or 'trap' when it did not and lost half its
+-- dispatch slots, with the slots lost. nil while it has nothing new to say.
 local function verdict(wave,ending)
   local way=wave.inside
-  if not way or way.told or not ending and (wave.phase=='dispatched' or wave.phase=='breach') then return false end
-  if way.razed then return true end
+  if not way or way.told then return end
+  local out=not ending and (wave.phase=='dispatched' or wave.phase=='breach')
+  if way.razed then return not out and 'open' or not way.known and 'won' or nil end
   local sent=wave.dispatch_slots or way.slots
-  return 2*wave.slots<=sent,sent-wave.slots
+  if not out and 2*wave.slots<=sent then return 'trap',sent-wave.slots end
 end
 
 -- Delivers the notes at the receiving nest and keeps the wave's own defense
@@ -350,8 +351,10 @@ function notes.deliver(s,wave,tick,ending)
   intel.close_breaches(book,own)
   if judged then
     local way=wave.inside
-    if lost then traps.file(book,way.position,lost,way.tick) else traps.clear(book,way.position) end
-    way.told=true
+    if judged=='trap' then traps.file(book,way.position,lost,way.tick)
+    elseif judged=='open' then traps.clear(book,way.position)
+    else traps.won(book,way.position) end
+    way.known,way.told=way.razed,judged~='won' or nil
   end
   trail.open_traps(book)
   intel.file_water(book,own.water)
@@ -463,7 +466,7 @@ end
 -- the base, not even how they died.
 function notes.file_loss(s,wave,tick)
   local base,way=bases.get(s,wave.base),wave.way
-  if base and way and not (wave.inside and wave.inside.told) then
+  if base and way and not (wave.inside and (wave.inside.known or wave.inside.told)) then
     traps.lose(base.book,way.position,wave.half_of or wave.id,way.slots,tick)
   end
   local sector,slots=sent_to(wave),0

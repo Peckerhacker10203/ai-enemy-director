@@ -312,6 +312,47 @@ do
 end
 print('PASS survivors make a hole a trap')
 
+-- A wave that destroyed a building behind the hole and told its base of it from the field
+-- is no evidence for a trap, however it ends; and its hole begins anew: no wave lost there
+-- before it counts. One whose base heard nothing is lost as any other.
+do
+  local function fights(tick,razed,tells)
+    local g=group(80,0,8)
+    local wave=waves.register(g,base.id,tick)
+    wave.phase,wave.dispatch_slots,wave.sent,wave.staging='dispatched',8,true,{x=30,y=0}
+    wave.steps={{type='stop',ticks=600,distraction='none'}}
+    wave.inside,wave.way={position={x=60,y=0},tick=tick,slots=8,razed=razed},{position={x=60,y=0},slots=8}
+    if not tells then move(g,5000,0) end
+    notes.deliver(s,wave,tick+50)
+    die(g,8,tick+90)
+  end
+  reset()
+  book.breaches={hole(60,0)}
+  for i=1,2 do fights(1000*i,true,true) end
+  assert(not book.traps and #(book.lost_ways or {})==0 and #breach.weak_points(book,base.anchor,{x=120,y=0},3000)==1,
+    'a hole its waves destroyed much behind is '..at(book.traps)..' / '..at(book.lost_ways))
+  -- One lost before a success and one after it are no two in a row.
+  reset()
+  fights(1000)
+  fights(2000,true,true)
+  fights(3000)
+  assert(not book.traps and at(book.lost_ways)=='60,0:8','the losses before and after a success: '..at(book.traps))
+  fights(4000,true)
+  assert(at(book.traps)=='60,0:16','a wave nobody heard of is no loss: '..at(book.traps)..' / '..at(book.lost_ways))
+  -- A trap stays for a wave that still fights behind it, and ends once it comes back.
+  reset()
+  traps.file(book,{x=60,y=0},5,50)
+  local g=group(80,0,8)
+  local wave=waves.register(g,base.id,100)
+  wave.phase,wave.dispatch_slots,wave.sent,wave.steps='breach',8,true,{{type='stop',ticks=600,distraction='none'}}
+  wave.inside={position={x=60,y=0},tick=100,slots=8,razed=true}
+  assert(notes.deliver(s,wave,200) and #book.traps==1,'a wave behind a trap ended it')
+  assert(not notes.deliver(s,wave,215),'the wave tells of it twice')
+  wave.phase='home'
+  assert(notes.deliver(s,wave,300) and #book.traps==0,'the wave came back out of the trap and it stays')
+end
+print('PASS a wave known to have destroyed something behind a hole is no evidence for a trap')
+
 -- A trap ends when a wave comes back alive that destroyed something behind it, or when
 -- a unit saw the turrets gone that covered it; never with time.
 do
