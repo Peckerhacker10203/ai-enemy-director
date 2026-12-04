@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 from zipfile import ZipFile, ZipInfo
 
-import compare_strategist as compare
+import compare_arms as compare
 import war_runs
 
 

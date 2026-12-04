@@ -1,6 +1,6 @@
 """Compare arms of the war map: what one arm lets the enemy break and destroy more than another, with bounds.
 
-python qa/compare_strategist.py RESULTS [NAME=RESULTS ...] --pair base alone [--pair alone NAME/alone ...] [--json FILE]
+python qa/compare_arms.py RESULTS [NAME=RESULTS ...] --pair base alone [--pair alone NAME/alone ...] [--json FILE]
 
 RESULTS is an output folder of qa/war_runs.py. The arms of a folder with a name are called NAME/ARM, so the
 same arm of two versions of the mod can be compared. Two arms are paired by seed: both started from one save.
