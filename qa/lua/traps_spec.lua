@@ -1,0 +1,319 @@
+-- Traps (spec 5.2.7, ruling T37-12): a base remembers for good the gaps and breaches
+-- in which its waves died, from what survivors report and from waves that did not come
+-- back, leads no corridor through one and counts its losses as exposure.
+package.path='mod/?.lua;'..package.path
+local f=dofile('qa/lua/front_fixture.lua')()
+settings={global={}}
+data={extend=function(_,rows) for _,row in ipairs(rows) do settings.global[row.name]={value=row.default_value} end end}
+dofile('mod/settings.lua')
+storage.enemy_director={enabled=true,recruitment='free-units',surface_scope='nauvis',admin_profiles=false,initialized_tick=0}
+storage.fed_host_options={['fed-brain-profile']='off',['fed-brain-images']=false}
+storage.fed_link.roles.operation,storage.fed_link.roles.tactic='off','off'
+defines.behavior_result={fail=1,success=2,deleted=3}
+defines.group_state={gathering=0,moving=1,attacking_distraction=2,attacking_target=3,finished=4}
+defines.compound_command={return_last=2}
+f.enemy.name,f.player.name='enemy','player'
+f.enemy.get_evolution_factor=function() return 0 end
+f.map.peaceful_mode=false
+f.map.get_pollution=function() return 0 end
+table_size=function(t) local n=0 for _ in pairs(t) do n=n+1 end return n end
+script.register_on_object_destroyed=function(object) return object.unique_id end
+prototypes.mod_data,prototypes.item={},{}
+prototypes.get_item_filtered=function() return {} end
+prototypes.entity['gun-turret']={name='gun-turret',type='ammo-turret',get_max_health=function() return 480 end,
+  attack_parameters={cooldown=6,damage_modifier=1,ammo_categories={'bullet'},range=18,min_range=0,turn_range=1}}
+
+local waves=require('campaign.waves')
+local order=require('campaign.target_order')
+local orders=require('campaign.wave_orders')
+local targets=require('campaign.wave_targets')
+local notes=require('campaign.wave_notes')
+local traps=require('field.traps')
+local trail=require('field.trail')
+local breach=require('field.breach')
+local bases=require('field.bases')
+local contacts=require('field.contact_map')
+local deaths=require('campaign.death_memory')
+local s=require('field.engagements').state()
+
+local home=f.entity('unit-spawner','biter-spawner',0,0,f.enemy)
+s.nests[1]={id=home.unit_number,nest=home}
+s.index[home.unit_number]=1
+bases.migrate(s)
+local base=bases.of(s,home)
+local book=base.book
+
+local next_group=900
+local function group(x,y,count)
+  next_group=next_group+1
+  local members={}
+  for i=1,count do
+    local u=f.entity('unit','small-biter',x,y,f.enemy)
+    u.health,u.commandable=300,{}
+    u.prototype.speed=.25
+    u.prototype.attack_parameters={cooldown=30,damage_modifier=1,ammo_type={action={{type='direct',
+      action_delivery={{type='instant',target_effects={{type='damage',damage={amount=60,type='physical'}}}}}}}}}
+    members[i]=u
+  end
+  local g=f.group{unique_id=next_group,valid=true,is_unit_group=true,force=f.enemy,surface=f.map,position={x=x,y=y},
+    command={type=defines.command.attack_area},state=defines.group_state.moving,members=members,log={}}
+  g.set_command=function(c) g.command=c g.log[#g.log+1]=c end
+  g.destroy=function() g.valid,g.members=false,{} end
+  g.add_member=function(u)
+    local old=u.commandable.parent_group
+    for i,e in ipairs(old.members) do if e==u then table.remove(old.members,i) break end end
+    u.commandable.parent_group=g
+    g.members[#g.members+1]=u
+  end
+  for _,u in ipairs(members) do u.commandable.parent_group=g end
+  return g
+end
+local function move(g,x,y)
+  g.position={x=x,y=y}
+  for _,u in ipairs(g.members) do u.position={x=x,y=y} end
+end
+local function gathered(g,tick)
+  game.tick=tick
+  waves.on_gathered{group=g,tick=tick}
+  return waves.state().records[g.unique_id]
+end
+local function complete(g,tick)
+  local before=#g.log
+  g.command,game.tick=nil,tick
+  waves.on_command_completed{unit_number=g.unique_id,result=defines.behavior_result.success,tick=tick}
+  assert(not g.valid or #g.log==before+1,'a completion did not give exactly one order')
+end
+-- Members die to a turret nobody saw, up to the whole wave.
+local function die(g,count,tick)
+  for _=1,count do
+    local u=g.members[#g.members]
+    waves.entity_died{entity=u,tick=tick,damage_type={name='physical'}}
+    u.valid=false
+    table.remove(g.members)
+  end
+  if #g.members==0 then g.valid=false end
+  waves.poll(tick,{})
+end
+local function card(x,y,rank)
+  local e=f.entity('assembling-machine','assembling-machine-1',x,y,f.player)
+  return {id=e.unit_number,name=e.name,kind=e.type,position={x=x,y=y},seen=0,purpose_rank=rank or 3}
+end
+local function gap(x,y,tick) return {id=x..','..y,position={x=x,y=y},span=30,seen=tick or 0} end
+local function hole(x,y,tick) return {position={x=x,y=y},tick=tick or 0,type='wall',near={}} end
+local function gun(id,x,y,extra)
+  local d={id=id,name='gun-turret',type='ammo-turret',position={x=x,y=y},reach=18,seen=0}
+  for k,v in pairs(extra or {}) do d[k]=v end
+  return d
+end
+local function reset(cards)
+  waves.dissolve_all('disabled')
+  for name in pairs(book) do book[name]=nil end
+  book.cards,book.defenses,book.deaths=cards or {},{},{}
+end
+local function at(list)
+  local out={}
+  for i,row in ipairs(list or {}) do out[i]=string.format('%d,%d:%g',row.position.x,row.position.y,row.lost) end
+  return table.concat(out,' ')
+end
+
+-- The list: one row within 24 tiles, 32 at most, the oldest dropped first, no decay.
+do
+  local held={}
+  traps.file(held,{x=10,y=0},5,100)
+  assert(traps.at(held,{x=34,y=0})==held.traps[1] and not traps.at(held,{x=35,y=0}),'a trap does not reach 24 tiles')
+  traps.file(held,{x=30,y=0},7,200)
+  assert(at(held.traps)=='10,0:12' and held.traps[1].seen==200,'the second loss is another trap: '..at(held.traps))
+  for i=1,31 do traps.file(held,{x=100*i,y=500},1,300+i) end
+  assert(#held.traps==32 and held.traps[32].position.x==10)
+  traps.file(held,{x=10,y=0},1,400)
+  traps.file(held,{x=9000,y=0},1,401)
+  assert(#held.traps==32 and traps.at(held,{x=10,y=0}) and not traps.at(held,{x=100,y=500}),'the oldest trap was not dropped first')
+  -- A wave that did not come back is no trap yet, nor is the other half of it; a second is.
+  held={}
+  traps.lose(held,{x=0,y=0},1,5,100)
+  traps.lose(held,{x=5,y=0},1,4,110)
+  assert(not held.traps and at(held.lost_ways)=='0,0:9','one wave in two halves is '..at(held.traps)..' / '..at(held.lost_ways))
+  traps.lose(held,{x=20,y=0},2,6,90000)
+  assert(at(held.traps)=='20,0:15' and #held.lost_ways==0,'two lost waves are no trap: '..at(held.traps))
+  traps.lose(held,{x=0,y=0},3,2,90100)
+  assert(at(held.traps)=='20,0:17' and #held.lost_ways==0,'a wave lost in a trap: '..at(held.traps))
+  for i=1,40 do traps.lose(held,{x=100*i,y=500},i,1,90200+i) end
+  assert(#held.lost_ways==32 and held.lost_ways[32].position.x==900,'the lost ways have no bound')
+  traps.clear(held,{x=3,y=0})
+  traps.clear(held,{x=4000,y=510})
+  assert(#held.traps==0 and #held.lost_ways==31,'what a wave came back through is still a trap')
+  traps.clear({},{x=0,y=0})
+end
+print('PASS a base holds its 32 newest traps')
+
+-- The wave keeps the gap or breach the base sent it through: on the straight way to its
+-- staging point, on the corridor of its plan, or the breach it was called to.
+do
+  local function way(wave) return wave.way and string.format('%d,%d:%g',wave.way.position.x,wave.way.position.y,wave.way.slots) end
+  reset{card(200,0)}
+  book.weak_points={gap(100,10),gap(100,-60),{id='t',position={x=90,y=0},span=0,seen=0}}
+  book.breaches={hole(195,0)}
+  local g=group(5,0,8)
+  local wave=gathered(g,0)
+  assert(wave.staging.x==200 and wave.phase=='staging','without a seen turret the wave walks to its target')
+  assert(way(wave)=='195,0:8','the wave was sent through '..tostring(way(wave)))
+  -- A hole before which it stages is none it is led through.
+  reset{card(200,0)}
+  book.defenses={gun(50,200,0)}
+  book.weak_points={gap(175,0)}
+  g=group(5,0,8)
+  wave=gathered(g,0)
+  assert(wave.staging.x<175 and not wave.way,'the wave is led through a hole behind its staging point')
+  -- Its plan leads it through that.
+  move(g,wave.staging.x,0)
+  complete(g,300)
+  complete(g,3600)
+  assert(wave.phase=='dispatched' and way(wave)=='175,0:8','the dispatch leads through '..tostring(way(wave)))
+  -- What it does not know of, a wave lost beside it made.
+  reset{card(200,0)}
+  g=group(5,0,8)
+  wave=gathered(g,0)
+  notes.of(wave).breaches={hole(150,0)}
+  assert(not breach.led(s,wave,{{x=0,y=0},{x=200,y=0}},10),'the base knows a hole only its wave knows')
+  -- The breach it was called to, its split half with its own slots.
+  local entry={id=1,position={x=150,y=40},tick=0,type='wall',near={},turrets={},waves=0,assigned={}}
+  breach.state().queue={entry}
+  breach.join(wave,entry,10)
+  assert(way(wave)=='150,40:8','the called wave keeps '..tostring(way(wave)))
+  breach.state().queue={}
+  -- A reserve came back from there.
+  wave.breach,wave.phase,wave.arrival,wave.staging=nil,'regrouping','reserve',{x=50,y=0}
+  wave.steps={{type='go_to',destination={x=50,y=0},radius=8,distraction='none'}}
+  wave.dispatch_slots=8
+  move(g,50,0)
+  complete(g,400)
+  assert(wave.reserve and not wave.way,'a reserve is still sent through '..tostring(way(wave)))
+end
+print('PASS a wave keeps the way its base sent it through')
+
+-- A wave lost for good leaves its way: the second makes the gap a trap.
+do
+  reset{card(200,0)}
+  book.weak_points={gap(100,10)}
+  local function sent(count,tick)
+    local g=group(5,0,count)
+    local wave=gathered(g,tick)
+    assert(wave.way.position.y==10)
+    return g,wave
+  end
+  local g=sent(8,0)
+  die(g,8,100)
+  assert(not book.traps and at(book.lost_ways)=='100,10:8','the first loss files '..at(book.traps)..' / '..at(book.lost_ways))
+  -- Split in two, both halves lost: one wave.
+  reset{card(200,0)}
+  book.weak_points={gap(100,10)}
+  game.map_settings.unit_group.max_unit_group_size=5
+  local wave
+  g,wave=sent(8,200)
+  move(g,wave.staging.x,0)
+  complete(g,300)
+  if wave.phase~='dispatched' then complete(g,3900) end
+  game.map_settings.unit_group.max_unit_group_size=200
+  local other
+  for _,w in pairs(waves.state().records) do if w.half_of==wave.id then other=w end end
+  assert(other and wave.way.slots==4 and other.way.slots==4 and other.way~=wave.way,'the split half has no way of its own')
+  die(g,4,4000)
+  die(other.group,4,4100)
+  assert(not book.traps and at(book.lost_ways)=='100,10:8','a split wave is two: '..at(book.traps)..' / '..at(book.lost_ways))
+  g=sent(6,5000)
+  die(g,6,5100)
+  assert(at(book.traps)=='100,10:14' and #book.lost_ways==0,'two lost waves: '..at(book.traps))
+  -- A third, which nobody saw die, adds its slots; one dissolved on its way home too.
+  traps.file(book,{x=100,y=10},3,5200)
+  assert(at(book.traps)=='100,10:17')
+end
+print('PASS the second wave lost on its way through a gap makes it a trap')
+
+-- Survivors: their wave came in through the hole, lost half its slots and destroyed
+-- nothing behind it. The base learns it with the notes, once.
+do
+  local function came_back(lost,razed,phase,dispatched)
+    reset()
+    local g=group(500,0,8)
+    local wave=waves.register(g,base.id,0)
+    wave.phase,wave.dispatch_slots,wave.sent,wave.staging=phase or 'home',dispatched,true,{x=100,y=0}
+    wave.steps={{type='stop',ticks=600,distraction='none'}}
+    wave.inside={position={x=300,y=0},tick=100,slots=8,razed=razed}
+    wave.way={position={x=300,y=0},slots=8}
+    die(g,lost,200)
+    assert(not book.traps,'the base knows of a trap before its wave is back')
+    move(g,20,0)
+    notes.deliver(s,wave,300)
+    return wave,g
+  end
+  local wave=came_back(4)
+  assert(at(book.traps)=='300,0:4' and book.traps[1].seen==100,'half its slots lost: '..at(book.traps))
+  notes.deliver(s,wave,400)
+  notes.death(wave,wave.group.members[1],nil,1)
+  notes.deliver(s,wave,500)
+  assert(at(book.traps)=='300,0:4','the trap was told twice: '..at(book.traps))
+  waves.dead(wave,600)
+  assert(at(book.traps)=='300,0:4' and not book.lost_ways,'a wave that told of its trap is lost in it as well')
+  came_back(3)
+  assert(not book.traps,'less than half its slots make a trap')
+  came_back(5,nil,nil,12)
+  assert(at(book.traps)=='300,0:9','the dispatch slots do not count: '..at(book.traps))
+  came_back(4,true)
+  assert(not book.traps,'a wave that destroyed a building came out of a trap')
+  for _,phase in ipairs{'dispatched','breach'} do
+    came_back(4,nil,phase)
+    assert(not book.traps,'a wave still fighting told of a trap')
+  end
+  -- Nothing else is news: the verdict alone is.
+  local g
+  wave,g=came_back(0)
+  wave.slots=3
+  assert(notes.deliver(s,wave,350) and at(book.traps)=='300,0:5','a trap alone is no news')
+  -- The last of it tells in the tick it is dissolved, and is not lost beside it.
+  wave,g=came_back(0,nil,'dispatched')
+  wave.slots,game.tick=0.5,400
+  local slots_of=waves.slots
+  waves.slots=function() return .5 end
+  die(g,7,400)
+  waves.slots=slots_of
+  assert(wave.phase=='released' and #book.traps==1 and not book.lost_ways,'the last survivor told nothing')
+end
+print('PASS survivors make a hole a trap')
+
+-- A trap ends when a wave comes back alive that destroyed something behind it, or when
+-- a unit saw the turrets gone that covered it; never with time.
+do
+  reset()
+  traps.file(book,{x=300,y=0},5,50)
+  traps.lose(book,{x=600,y=0},1,5,50)
+  local g=group(20,0,8)
+  local wave=waves.register(g,base.id,0)
+  wave.phase,wave.steps='home',{{type='stop',ticks=600,distraction='none'}}
+  for _,x in ipairs{300,600} do
+    wave.inside={position={x=x,y=10},tick=100,slots=8,razed=true}
+    assert(notes.deliver(s,wave,200),'a way that is none is no news')
+  end
+  assert(#book.traps==0 and #book.lost_ways==0,'the base still holds '..at(book.traps)..' / '..at(book.lost_ways))
+
+  local function left(defenses)
+    book.traps=nil
+    traps.file(book,{x=300,y=0},5,1000)
+    book.defenses=defenses
+    trail.open_traps(book)
+    return #book.traps==1
+  end
+  assert(left{} and left{gun(1,400,0,{destroyed=2000})},'a trap ended without its turrets')
+  assert(left{gun(1,310,0)} and not left{gun(1,310,0,{destroyed=2000})} and not left{gun(1,310,0,{unconfirmed=2000})},
+    'a trap outlives its turret')
+  assert(left{gun(1,310,0,{destroyed=2000}),gun(2,290,0)} and not left{gun(1,310,0,{destroyed=2000}),gun(2,400,0)},
+    'a trap with a turret left ended, or one covered from afar did not')
+  assert(left{gun(1,310,0,{destroyed=900})},'a turret that was gone before it ended the trap')
+  assert(left{gun(1,325.9,0)} and not left{gun(1,325.9,0,{destroyed=2000})} and left{gun(1,326.1,0,{destroyed=2000})},
+    'a turret within reach and 8 tiles covers the hole')
+  -- The marks come home with a wave.
+  left{gun(1,310,0)}
+  wave.inside,wave.notes=nil,nil
+  notes.of(wave).gone={[1]=2500}
+  assert(notes.deliver(s,wave,3000) and #book.traps==0,'the wave saw the turret gone and the trap stays')
+end
+print('PASS a trap ends with its turrets or with a wave that comes back from behind it')

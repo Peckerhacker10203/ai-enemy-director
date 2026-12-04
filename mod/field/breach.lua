@@ -43,8 +43,13 @@
 --   the push it goes on with the targets around it like any wave
 --   (wave_orders.further).
 -- * Inside (ruling T37-11, breach.passed). A wave that stands behind a hole of the
---   line is inside: wave.inside={position=the hole, tick, razed=true once it destroyed
---   a building there}. It takes no more calls and no move at a breach.
+--   line is inside: wave.inside={position=the hole, tick, slots=what it had then,
+--   razed=true once it destroyed a building there, told=true once its base knows what
+--   became of it (wave_notes)}. It takes no more calls and no move at a breach.
+-- * The way (ruling T37-12). wave.way={position, slots} is the hole its base last sent
+--   the wave through and with what: the one its walk to the staging point or its plan
+--   leads through (breach.led), or the breach it was called to. A wave that does not
+--   come back leaves its base that alone.
 -- * The witness takes its move, one of breach:widen-left,
 --   breach:widen-right, breach:push or breach:hold (a hold renews its finite
 --   stops while the breach is younger than 3,600 ticks). The field model is
@@ -488,9 +493,11 @@ function breach.order(wave,entry,move,tick)
   return aim(wave,entry,kind)
 end
 
--- A wave goes to the open entry, called or by its default order (5.2.3).
+-- A wave goes to the open entry, called or by its default order (5.2.3): the way its
+-- base sends it.
 function breach.join(wave,entry,tick)
   begin(wave,entry,wave.group.position,tick)
+  wave.way={position=point(entry.position),slots=wave.slots}
   wave.breach_sector=contacts.sector(entry.position)
   entry.waves=entry.waves+1
   return aim(wave,entry)
@@ -542,6 +549,50 @@ local function suppresses(wave,dead)
   return false
 end
 
+-- How far q lies behind p as seen from a point.
+local function depth(from,p,q)
+  local length=math.sqrt(dist2(from,p))
+  return length>0 and ((q.x-p.x)*(p.x-from.x)+(q.y-p.y)*(p.y-from.y))/length or 0
+end
+
+-- Of the places within 24 tiles of the straight way from one point to the other that
+-- lie before its end, the nearest to it (ties to the first), with the distance squared
+-- and the breach it is of. Places are {position=, breach=}.
+local function nearest(places,from,to)
+  local best,off
+  for _,place in ipairs(places) do
+    local d=breach.walk_dist2(place.position,from,to)
+    if d<=NEAR^2 and depth(from,place.position,to)>SPOT and (not best or d<off) then best,off=place,d end
+  end
+  return best,off
+end
+
+-- The holes the base knows on the way: its breaches, the gaps its scouts filed and its
+-- traps.
+local function known(book,from,to,tick)
+  local list={}
+  for _,row in ipairs(breach.weak_points(book,from,to,tick)) do list[#list+1]={position=row.position,breach=row} end
+  for _,row in ipairs(book.weak_points or {}) do
+    -- Without a span it is an open target, not a gap.
+    if row.span>0 then list[#list+1]={position=row.position} end
+  end
+  for _,row in ipairs(book.traps or {}) do list[#list+1]={position=row.position} end
+  return list
+end
+
+-- The hole the base of the wave knows and the walk along the points leads through, the
+-- nearest to it; nil when none.
+function breach.led(s,wave,points,tick)
+  local base=bases.get(s,wave.base)
+  local best,off
+  for i=1,base and #points-1 or 0 do
+    local from,to=points[i],points[i+1]
+    local place,d=nearest(known(base.book,from,to,tick),from,to)
+    if place and (not best or d<off) then best,off=place,d end
+  end
+  return best and point(best.position)
+end
+
 -- The hole the wave came in through (ruling T37-11), or nil while it is not inside:
 -- the nearest to its way of the holes it knows, the one it was called to, those of its
 -- own notes and those its base knows, the gaps its scouts filed included. The hole
@@ -554,27 +605,18 @@ function breach.passed(s,wave,tick)
   if suppresses(wave) then return end
   local b,at,base,own=wave.breach,wave.group.position,bases.get(s,wave.base),notes.of(wave)
   local start=b and b.from or wave.corridor and wave.corridor.kind=='peripheral' and wave.corridor.staging or wave.staging
-  local best,off,hole
-  -- How far q lies behind p as seen from a point.
-  local function depth(from,p,q)
-    local length=math.sqrt(dist2(from,p))
-    return length>0 and ((q.x-p.x)*(p.x-from.x)+(q.y-p.y)*(p.y-from.y))/length or 0
-  end
+  local best,off
   for _,from in ipairs{wave.origin,start} do
-    local function try(p,row)
-      local d=breach.walk_dist2(p,from,at)
-      if d<=NEAR^2 and depth(from,p,at)>SPOT and (not best or d<off) then best,off,hole=p,d,row end
-    end
-    if b then try(b.point,b) end
-    for _,row in ipairs(own.breaches) do try(row.position,row) end
-    for _,row in ipairs(base and breach.weak_points(base.book,from,at,tick) or {}) do try(row.position,row) end
-    for _,row in ipairs(base and base.book.weak_points or {}) do
-      -- Without a span it is an open target, not a gap.
-      if row.span>0 then try(row.position) end
-    end
+    local places={b and {position=b.point,breach=b}}
+    for _,row in ipairs(own.breaches) do places[#places+1]={position=row.position,breach=row} end
+    for _,place in ipairs(base and known(base.book,from,at,tick) or {}) do places[#places+1]=place end
+    local place,d=nearest(places,from,at)
+    if place and (not best or d<off) then best,off=place,d end
   end
-  if hole then own.breaches=intel.merge_breaches(own.breaches,{{position=point(best),tick=tick,type=hole.type,near=hole.near}}) end
-  return best and {position=point(best),tick=tick}
+  if not best then return end
+  local p,hole=point(best.position),best.breach
+  if hole then own.breaches=intel.merge_breaches(own.breaches,{{position=p,tick=tick,type=hole.type,near=hole.near}}) end
+  return {position=point(p),tick=tick,slots=wave.slots}
 end
 
 -- The wave can take an order of the breach entry now: on its way to or at its

@@ -59,6 +59,7 @@
 --                                         -- single building it was sent to
 --                                         -- (bases.note_lure), the 16 newest
 --   book.deaths                           -- death_memory.lua
+--   book.traps, book.lost_ways            -- traps.lua
 -- Books are reached through bases.book (bases.get for a base id).
 local intel=require('field.intelligence')
 local deaths=require('campaign.death_memory')
@@ -69,6 +70,8 @@ local bases=require('field.bases')
 local registry=require('field.nest_registry')
 local ordered=require('field.ordered')
 local weapons=require('compat.weapons')
+local trail=require('field.trail')
+local traps=require('field.traps')
 local notes={call_radius={easy=96,medium=128,hard=160,nightmare=192}}
 local CARDS,DEFENSES=intel.trip_cards,intel.trip_defenses
 -- A turret fires on while it hits again within its cooldown and a second. Its
@@ -309,13 +312,27 @@ local function join_unreachable(into,from)
   for _,sector in ipairs(ordered.keys(from)) do bases.note_unreachable(into,sector,from[sector].seen) end
 end
 
+-- What the survivors of a wave that came in through a hole make of it (ruling T37-12),
+-- once they are on their way back or at their end: no trap when they destroyed a
+-- building behind it, a trap when they did not and the wave lost half its dispatch
+-- slots. Returns whether they have a verdict and the slots lost in the trap.
+local function verdict(wave,ending)
+  local way=wave.inside
+  if not way or way.told or not ending and (wave.phase=='dispatched' or wave.phase=='breach') then return false end
+  if way.razed then return true end
+  local sent=wave.dispatch_slots or way.slots
+  return 2*wave.slots<=sent,sent-wave.slots
+end
+
 -- Delivers the notes at the receiving nest and keeps the wave's own defense
 -- sightings for its next scans. Returns true when the wave delivered; notes
--- with nothing new deliver nothing, and the nest witnesses nothing.
-function notes.deliver(s,wave,tick)
+-- with nothing new deliver nothing, and the nest witnesses nothing. ending is true for
+-- a wave that is dissolved now.
+function notes.deliver(s,wave,tick,ending)
   local own=notes.of(wave)
   local base=bases.get(s,wave.base)
-  if not (base and pending(own,base.book)) then return false end
+  local judged,lost=verdict(wave,ending)
+  if not (base and (judged or pending(own,base.book))) then return false end
   local nest=receiver(s,wave)
   if not nest then return false end
   local book=base.book
@@ -330,6 +347,12 @@ function notes.deliver(s,wave,tick)
   intel.forget_cards(book,own.missing)
   intel.file_breaches(book,own.breaches)
   intel.close_breaches(book,own)
+  if judged then
+    local way=wave.inside
+    if lost then traps.file(book,way.position,lost,way.tick) else traps.clear(book,way.position) end
+    way.told=true
+  end
+  trail.open_traps(book)
   intel.file_water(book,own.water)
   join_unreachable(book,own.unreachable)
   for _,sector in ipairs(ordered.keys(own.deaths)) do
@@ -435,8 +458,13 @@ end
 
 -- A wave that never came back, sent out or not, or that was dissolved on its way:
 -- the slots the base has not been told are dead count as deaths in the sector it was
--- sent to. Nothing else reaches the base, not even how they died.
+-- sent to, and the base knows which way it sent it (ruling T37-12). Nothing else reaches
+-- the base, not even how they died.
 function notes.file_loss(s,wave,tick)
+  local base,way=bases.get(s,wave.base),wave.way
+  if base and way and not (wave.inside and wave.inside.told) then
+    traps.lose(base.book,way.position,wave.half_of or wave.id,way.slots,tick)
+  end
   local sector,slots=sent_to(wave),0
   local rows=notes.of(wave).deaths
   for _,place in ipairs(ordered.keys(rows)) do

@@ -365,12 +365,24 @@ onward=function(wave,tick)
   leave(wave,tick)
 end
 
+-- The way its base sends the wave (wave.way): the hole it knows that the walk along the
+-- points leads through. Without one the last stays.
+local function send_through(wave,points,tick)
+  local p=breach.led(storage.fed_combat,wave,points,tick)
+  if p then wave.way={position=p} end
+end
+
 -- The wave leaves with what it has on its current steps and counts as
 -- dispatched: a wave too large for one group splits (wave_orders), the second
 -- group 60 ticks behind on the same steps and the same breach. The base's next cycle
 -- starts under the rules.
 local function launch(wave,tick,rules)
   wave.first_casualty=nil
+  if wave.corridor and not wave.breach then
+    local points={wave.group.position}
+    for i=2,#wave.corridor.path do points[i]=wave.corridor.path[i] end
+    send_through(wave,points,tick)
+  end
   local second=orders.split(wave,tick,waves.register,waves.slots)
   if second then
     recount(wave)
@@ -382,9 +394,11 @@ local function launch(wave,tick,rules)
       second.phase,second.redirected,second.breach=wave.phase,wave.redirected,breach.copy(wave.breach)
       second.breach_sector=wave.breach_sector
     end
+    if wave.way then second.way={position=wave.way.position,slots=second.slots} end
     leave(second,tick)
   end
   wave.dispatch_slots=wave.slots
+  if wave.way then wave.way.slots=wave.slots end
   cycle.on_dispatch(storage.fed_combat,wave,tick,rules)
   leave(wave,tick)
 end
@@ -572,11 +586,13 @@ end
 -- gives way to the next candidate. With no standable staging point for any of
 -- three targets the wave is released.
 local function stage(wave,target,tick,rules)
-  wave.target,wave.aim,wave.march,wave.first_casualty,wave.restaged=target,nil,nil,nil,nil
+  wave.target,wave.aim,wave.march,wave.first_casualty,wave.restaged,wave.way=target,nil,nil,nil,nil,nil
   local other=fellow(wave,STAGED)
   if other then wave.target,wave.staging=stages_for(other),other.staging
   else wave.staging=own_staging(wave,target,tick) end
   if not wave.staging then return waves.release(wave,'no_staging') end
+  send_through(wave,{wave.group.position,wave.staging},tick)
+  if wave.way then wave.way.slots=wave.slots end
   wave.hold_from=wave.adopted
   refresh(wave,rules,evolution())
   wave.phase,wave.arrival='staging','staging'
@@ -728,7 +744,9 @@ end
 -- wave that stays takes the staging decision, which replaces any hold it had.
 local function arrive(wave,tick)
   local rules=rules_now(tick)
-  if wave.arrival=='reserve' then wave.reserve,wave.hold_from,wave.target_slots,wave.breach_sector=true,tick,nil,nil end
+  if wave.arrival=='reserve' then
+    wave.reserve,wave.hold_from,wave.target_slots,wave.breach_sector,wave.way=true,tick,nil,nil,nil
+  end
   wave.arrival=nil
   local other=fellow(wave,HOLDING,MERGE_NEAR)
   local stays=wave
@@ -1048,7 +1066,7 @@ local function settle(wave,tick)
   end
   if wave.slots<1 then
     -- Inside the call radius the wave tells its base what it saw first.
-    notes.deliver(storage.fed_combat,wave,tick)
+    notes.deliver(storage.fed_combat,wave,tick,true)
     waves.dissolve(wave,'small')
     return false
   end

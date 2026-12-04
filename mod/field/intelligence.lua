@@ -938,6 +938,7 @@ local function deliver_field(s,op,book,cards,from,tick,learn)
   trail.close_gaps(book)
   if notes.breaches then intel.file_breaches(book,notes.breaches) end
   intel.close_breaches(book,notes)
+  trail.open_traps(book)
   intel.file_water(book,notes.water)
 end
 

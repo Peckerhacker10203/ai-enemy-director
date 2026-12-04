@@ -811,6 +811,22 @@ function trail.close_gaps(book)
   end
 end
 
+-- A trap ends once a unit saw gone what covered it since the trap was proven, and no
+-- turret the base knows covers it (spec 5.2.7).
+function trail.open_traps(book)
+  local list=book.traps or {}
+  for i=#list,1,-1 do
+    local gone,guarded=false,false
+    for _,d in ipairs(book.defenses) do
+      if trail.covered({d},list[i].position) then
+        guarded=guarded or bases.standing(d)
+        gone=gone or math.max(d.destroyed or 0,d.unconfirmed or 0)>list[i].seen
+      end
+    end
+    if gone and not guarded then table.remove(list,i) end
+  end
+end
+
 -- Stretches less than 24 tiles apart are one weak point; an uncovered
 -- objective is one weak point per position.
 local function same(a,b)
