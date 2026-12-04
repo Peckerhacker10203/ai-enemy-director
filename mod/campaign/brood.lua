@@ -245,11 +245,14 @@ local function waiting(base_id,clutch)
 end
 
 -- The number of living hatchlings of the base's clutch, and whether one of them
--- walks to its nest, or lost its nest and has not been sent to another yet.
+-- walks to its nest, or lost its nest and has not been sent to another yet. One of
+-- a tier that is not fielded now cannot go (brood.free) and does not count.
 function brood.clutch(base_id)
   local living,away=0,false
+  local fair=fairness(tech.allowed,game.forces.enemy)
   for _,record in ipairs(waiting(base_id,true)) do
-    if record.clutch then
+    local branch=units.branch(record.unit.name)
+    if record.clutch and (not branch or fair(branch)) then
       living=living+1
       away=away or record.homing~=nil or not record.home.valid
     end

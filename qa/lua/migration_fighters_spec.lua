@@ -194,6 +194,26 @@ equal(row.clutch,nil,'the hatched clutch')
 assert(not brought(wave) and wave.mix=='nests' and not wave.mix_front,'a wave took a survivor, or the mix of a clutch that died')
 print('PASS a fighter whose tier is unlocked later joins the next wave of its base')
 
+-- Fighters of a tier that is not unlocked yet are no clutch by themselves: the next
+-- dispatched wave buys one, and they go with it once they are unlocked.
+start()
+for _,u in ipairs{save.tanks[1],save.tanks[2],save.raider,save.held} do kill(u) end
+storage.fed_brood.assault_jobs={}
+local locked=stocked('fed-tank-biter-4',13,4,save.east)
+save.load()
+play(1)
+wave=adopt()
+equal(wave_of(locked),nil,'the wave of a fighter whose tier is locked')
+storage.fed_director.credits=20
+require('campaign.wave_cycle').on_dispatch(storage.fed_combat,wave,game.tick,
+  require('campaign.wave_budget').rules(require('campaign.map_rules').get()))
+row=storage.fed_cycle.bases[1]
+assert(row.order or row.clutch and row.clutch.buyer==wave.id,'a fighter that cannot go keeps its base from buying a clutch')
+save.fielded['tank-4']=true
+repeat play(1) until row.clutch and row.clutch.ready
+go_with{locked}
+print('PASS a base whose only fighters are locked buys a clutch')
+
 -- A walk home that just ended, 40 tiles short, is walked again: the fighter is
 -- not home, so no wave takes it from there, and its walk goes on.
 start()
