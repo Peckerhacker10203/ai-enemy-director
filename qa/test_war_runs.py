@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 from zipfile import ZipFile, ZipInfo
 
-import compare_strategist as compare
+import compare_arms as compare
 import war_runs
 
 
@@ -125,6 +125,19 @@ class CompareTests(unittest.TestCase):
             versions = compare.report(compare.load([folder, f'new={folder}']), [('base', 'new/alone'), ('alone', 'new/alone')])
             self.assertEqual([round(p['measures']['value']['gain']) for p in versions.values()], [2, 0])
 
+    def test_what_the_model_did_is_summed_over_the_games(self):
+        def game(**counts):
+            ticks = counts.pop('ticks')
+            return dict(dict(asked=3, answered=2, late=1, invalid=0, defaulted=1, changed=1, faults=[]), **counts,
+                        answer_ticks=dict(median=None, p95=None, last=ticks))
+        runs = {('2.1.25', 'base'): {1: row(1, 10)},
+                ('2.1.25', 'model'): {1: row(1, 10, 'model', decisions=game(ticks=[4, 9])),
+                                      2: row(2, 10, 'model', decisions=game(ticks=[3], faults=['x'], invalid=2))}}
+        result = compare.asked(runs)
+        self.assertEqual(result, {'2.1.25 model': dict(games=2, asked=6, answered=4, late=2, invalid=2, defaulted=2, changed=2,
+                                                       faults=1, median=4, p95=9)})
+        self.assertIn('| 2.1.25 model | 2 | 6 | 4 | 2 | 2 | 4 of 6 | 2 | 4 (9) | 1 |', compare.asked_text(result))
+
     def test_results_without_the_split_by_place_are_refused(self):
         with tempfile.TemporaryDirectory() as folder:
             old = row(1, 100)
@@ -191,17 +204,21 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(one, same)
         self.assertNotEqual(one, other)
 
-    def play(self, **changes):
+    def play(self, arms=('base', 'alone'), host=None, **changes):
         inputs = dict(engine='2.1.25', engine_sha256='e', scene_sha256='s', ticks=600) | changes
         played = []
 
-        def play(engine, work, save, arm, wanted, package, timeout):
+        def play(engine, work, save, arm, wanted, package, timeout, host):
             played.append(wanted['arm'])
-            return dict(**wanted, wall_seconds=1, run=dict(destroyed=dict(total=1), inside=dict(value=0, main=dict(value=0), outposts=dict(value=0)), value=dict(total=10), aliens=dict(lost=2)))
+            decisions = dict(asked=2, answered=2, late=0, invalid=0, answer_ticks=dict(median=3, p95=4), faults=[])
+            if arm.model:
+                work.mkdir(parents=True)
+                (work/'host.log').write_text('ready')
+            return dict(**wanted, wall_seconds=1, decisions=decisions, run=dict(destroyed=dict(total=1), inside=dict(value=0, main=dict(value=0), outposts=dict(value=0)), value=dict(total=10), aliens=dict(lost=2)))
         package = self.root/'mod.zip'
         package.write_bytes(b'mod')
         with mock.patch.object(war_runs, 'play', play), mock.patch.object(war_runs, 'start_save', return_value='save'):
-            war_runs.play_seed(None, self.root/'scratch', self.root, 4, ['base', 'alone'], war_runs.Places(1), inputs, package, 5)
+            war_runs.play_seed(None, self.root/'scratch', self.root, 4, arms, war_runs.Places(1), inputs, package, 5, host)
         return played
 
     def test_a_stopped_campaign_goes_on_and_other_inputs_stop_it(self):
@@ -211,6 +228,16 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(self.play(), ['alone'])
         with self.assertRaisesRegex(ValueError, 'run of other inputs'):
             self.play(scene_sha256='changed')
+
+    def test_the_arm_with_the_model_is_told_apart_by_host_model_and_speed(self):
+        host = war_runs.Host(['dotnet'], dict(host_sha256='h', weights_sha256='w'))
+        self.assertEqual(self.play(['model'], host), ['model'])
+        record = json.loads((self.root/'2.1.25-model-0004.json').read_bytes())
+        self.assertEqual(record['model'], dict(host_sha256='h', weights_sha256='w', speed=war_runs.ARMS['model'].speed))
+        self.assertEqual((self.root/'2.1.25-model-0004.host.log').read_text(), 'ready')
+        self.assertEqual(self.play(['model'], host), [])
+        with self.assertRaisesRegex(ValueError, 'run of other inputs'):
+            self.play(['model'], host._replace(digests=dict(host_sha256='other', weights_sha256='w')))
 
 
 if __name__ == '__main__':

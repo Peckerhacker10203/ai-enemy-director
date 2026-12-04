@@ -1,6 +1,6 @@
 """Compare arms of the war map: what one arm lets the enemy break and destroy more than another, with bounds.
 
-python qa/compare_strategist.py RESULTS [NAME=RESULTS ...] --pair base alone [--pair alone NAME/alone ...] [--json FILE]
+python qa/compare_arms.py RESULTS [NAME=RESULTS ...] --pair base alone [--pair alone NAME/alone ...] [--json FILE]
 
 RESULTS is an output folder of qa/war_runs.py. The arms of a folder with a name are called NAME/ARM, so the
 same arm of two versions of the mod can be compared. Two arms are paired by seed: both started from one save.
@@ -18,6 +18,8 @@ the same). A gain from nothing is unbounded:
 Values are in solid raw resources. The draw is of seeds: for all engines together a seed brings its runs on
 every engine, since the same seed on two engines is not two independent pairs.
 
+For an arm with a model a last table tells what the model was asked in all its runs, and how it answered.
+
 Results written before the value inside was told by place lack this and are refused.
 """
 import argparse
@@ -27,6 +29,8 @@ import math
 from pathlib import Path
 import random
 from statistics import median
+
+from model_link import percentile
 
 DRAWS, BOUNDS, SEED = 10000, (.025, .975), 20261204
 
@@ -119,6 +123,20 @@ def report(runs, pairs):
     return result
 
 
+def asked(runs):
+    """What the model did in each arm that has one, by engine."""
+    result = {}
+    for (engine, arm), rows in sorted(runs.items()):
+        games = [row['decisions'] for row in rows.values() if 'decisions' in row]
+        if not games:
+            continue
+        sums = {key: sum(game[key] for game in games) for key in ('asked', 'answered', 'late', 'invalid', 'defaulted', 'changed')}
+        ticks = sorted(tick for game in games for tick in game['answer_ticks']['last'])
+        result[f'{engine} {arm}'] = dict(games=len(games), **sums, faults=sum(len(game['faults']) for game in games),
+                                         median=percentile(ticks, .5), p95=percentile(ticks, .95))
+    return result
+
+
 def percent(value):
     return 'unbounded' if math.isinf(value) else f'{100*value:+.0f} %'
 
@@ -145,6 +163,14 @@ def text(result):
     return '\n\n'.join(tables)
 
 
+def asked_text(result):
+    titles = ['Model', 'Games', 'Questions', 'Answered in time', 'Late', 'Invalid', 'Waves decided by it', 'Other than the rule',
+              'Answer in ticks, median (p95)', 'Faults of the host']
+    return table(titles, [[name, m['games'], m['asked'], m['answered'], m['late'], m['invalid'],
+                           f"{m['answered']} of {m['answered']+m['defaulted']}", m['changed'], f"{m['median']} ({m['p95']})", m['faults']]
+                          for name, m in result.items()])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('results', nargs='+', metavar='[NAME=]RESULTS')
@@ -152,12 +178,16 @@ def main():
     parser.add_argument('--json', type=Path)
     args = parser.parse_args()
     try:
-        result = report(load(args.results), args.pair or [('base', 'alone')])
+        runs = load(args.results)
+        result = report(runs, args.pair or [('base', 'alone')])
     except ValueError as error:
         parser.exit(1, f'{parser.prog}: {error}\n')
     print(text(result))
+    if models := asked(runs):
+        print()
+        print(asked_text(models))
     if args.json:
-        args.json.write_text(json.dumps(result, indent=1), encoding='utf-8')
+        args.json.write_text(json.dumps(result | (dict(models=models) if models else {}), indent=1), encoding='utf-8')
 
 
 if __name__ == '__main__':
