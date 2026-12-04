@@ -613,6 +613,61 @@ do
 end
 print('PASS a wave before an open hole is not called to another')
 
+-- A wave whose march ended at a turret of the line has no goal there once that fell, and a
+-- wave that went on to a turret has none either: its push leads 32 tiles inward. A
+-- building is one.
+do
+  for _,o in ipairs{{target={kind='trail',goal={x=10,y=0},sector='x'},x=42,y=0},
+      {target={kind='further',card={id=3,name='gun-turret',position={x=10,y=0},reach=18,seen=0},goal={x=10,y=0},sector='x'},x=42,y=0},
+      {target={kind='trail',card={id=3,position={x=20,y=5},seen=0},goal={x=20,y=5},sector='x'},x=20,y=5}} do
+    reset()
+    local w,g=wave_at(0,0,8,base.id,{target=o.target,staging={x=-30,y=0}})
+    assert(kill(turret(10,0),100,g.members[1]))
+    waves.field(120,rules())
+    assert(w.breach.pushed and attack(g,16,'by_enemy',o.x,o.y),'the push leads to '..g.command.destination.x..','..g.command.destination.y)
+  end
+end
+print('PASS the turret a wave came for is no goal behind the line')
+
+-- A wave that was sent and finds nothing more to attack does not go home from an open hole
+-- within 24 tiles: it goes in through it once, 32 tiles. So does one that got no move
+-- because its base had just called. Not a wave that is inside, that has just pushed, that
+-- stands farther off, or before a trap.
+do
+  local function done(o)
+    reset()
+    waves.state().looked=nil
+    local w,g=wave_at(0,0,8,not o.baseless and base.id or nil,{target={kind='trail',goal={x=10,y=0},sector='x'},staging={x=-30,y=0}})
+    if not o.called then breach.state().called[base.id],w.called=90,90 end
+    if o.called or not o.known then kill(turret(10,0),100,g.members[1]) end
+    if o.known then base.book.breaches={{position={x=10,y=0},tick=100,type='ammo-turret',near={}}} end
+    -- One farther off, which the wave knows as well.
+    if o.second then table.insert(notes.of(w).breaches,{position={x=10,y=20},tick=100,type='ammo-turret',near={}}) end
+    base.book.traps=o.trap and {{position={x=10,y=0},tick=90,lost=4}}
+    w.inside=o.inside and {position={x=10,y=0},tick=100,slots=8} or nil
+    waves.field(120,rules())
+    assert((w.phase=='breach')==(o.called or false))
+    move(g,o.x or 8,0)
+    complete(g,300)
+    return w,g
+  end
+  for _,o in ipairs{{},{known=true},{baseless=true},{x=-13},{second=true}} do
+    local w,g=done(o)
+    assert(w.phase=='breach' and w.breach.pushed and attack(g,16,'by_enemy',42,0),'a wave went home from its own hole')
+    move(g,30,0)
+    w.inside=nil
+    complete(g,400)
+    if o.baseless then assert(not waves.state().records[w.id] or w.phase=='home')
+    else assert(w.phase=='home','a wave goes in again and again') end
+  end
+  for why,o in pairs{inside={inside=true},called={called=true},far={x=-15},trap={trap=true}} do
+    local w=done(o)
+    assert(w.phase=='home','a wave goes in: '..why)
+  end
+  base.book.traps=nil
+end
+print('PASS a wave goes in through its own hole before it goes home')
+
 -- T17 M8: a widening wave takes first the neighbouring turret whose walk
 -- from where it stands lies least inside the reach of the other turrets it
 -- has seen standing; nearest the breach only breaks ties. The turret at

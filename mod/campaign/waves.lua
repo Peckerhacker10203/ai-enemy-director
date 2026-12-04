@@ -401,7 +401,7 @@ local function queued(wave,tick)
 end
 
 -- The wave's steps are done: it goes on to the next target around it, out of a breach
--- as well, or walks home. While other waves look it stops and fights back.
+-- as well, or in through the open hole it stands at, or walks home. While other waves look it stops and fights back.
 onward=function(wave,tick)
   local wait=queued(wave,tick)
   if wait then
@@ -412,9 +412,15 @@ onward=function(wave,tick)
   end
   inside(wave,tick)
   local option=orders.further(storage.fed_combat,wave,tick)
-  if not option then return walk_home(wave,tick) end
-  wave.phase,wave.breach,wave.breach_sector='dispatched',nil,nil
-  wave.steps,wave.step=orders.take(wave,option),1
+  if option then
+    wave.phase,wave.breach,wave.breach_sector='dispatched',nil,nil
+    wave.steps,wave.step=orders.take(wave,option),1
+  else
+    local order=breach.enter(storage.fed_combat,wave,tick)
+    if not order then return walk_home(wave,tick) end
+    wave.phase='breach'
+    wave.steps,wave.step=breach_steps(wave,order),1
+  end
   leave(wave,tick)
 end
 

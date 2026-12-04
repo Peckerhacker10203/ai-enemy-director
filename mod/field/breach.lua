@@ -33,13 +33,15 @@
 --   the next turret in that order it still sees standing within 24 tiles
 --   and has not attacked yet. After the last of them it pushes, whatever still
 --   stands: nobody waits at an open hole (ruling WS-1). The push is an attack_area
---   at its own goal (a called wave only if that lies behind the line), else at the nearest
---   card of its notes behind it, else 32 tiles inward along its approach. The
+--   at its own goal (a called wave only if that lies behind the line, and never a turret),
+--   else at the nearest card of its notes behind it, else 32 tiles inward along its
+--   approach. The
 --   approach runs from where the wave came from (a called wave: where the call
 --   found it; the witness: its staging point, else where it gathered) through
 --   the breach. After
 --   the push it goes on with the targets around it like any wave
---   (wave_orders.further).
+--   (wave_orders.further). Any wave that finds none and stands at an open hole goes 32
+--   tiles in through it before it goes home (breach.enter), whether it was called or not.
 --   A called wave whose straight way leads past the hole walks to the hole first.
 -- * Inside (ruling T37-11, breach.passed). A wave that crossed the line at a hole and
 --   stands behind it is inside: wave.inside={position=the hole, tick, slots=what it had
@@ -397,16 +399,30 @@ local function widen_order(wave,b)
   return list
 end
 
--- Where the wave pushes: its goal, which for a called wave must lie behind the
--- line, else the nearest card of its notes behind it (ties to the lower id), else
--- 32 tiles inward along its approach. Without an approach (it came from the breach
--- itself) it pushes at the breach. The second value is true for its own goal.
-local function push_point(wave,b)
-  local goal=wave.target and wave.target.kind~='breach' and wave.target.goal
-  if goal and b.own then return point(goal),true end
+-- The point 32 tiles behind the breach along the approach. Without an approach (the wave
+-- came from the breach itself) the breach.
+local function inward(b)
   local dx,dy=b.point.x-b.from.x,b.point.y-b.from.y
   local length=math.sqrt(dx*dx+dy*dy)
   if length<1 then return point(b.point) end
+  return {x=b.point.x+dx/length*INWARD,y=b.point.y+dy/length*INWARD}
+end
+
+-- The goal of the wave's target, nil for a turret, which a march without a card ends at as
+-- well: it stands on the line and not behind it.
+local function goal_of(wave)
+  local t=wave.target
+  if not t or t.kind=='breach' or t.card and t.card.reach or t.kind=='trail' and not t.card then return end
+  return t.goal
+end
+
+-- Where the wave pushes: its goal, which for a called wave must lie behind the
+-- line, else the nearest card of its notes behind it (ties to the lower id), else
+-- inward. The second value is true for its own goal.
+local function push_point(wave,b)
+  local goal=goal_of(wave)
+  if goal and b.own then return point(goal),true end
+  local dx,dy=b.point.x-b.from.x,b.point.y-b.from.y
   local function behind(g) return (g.x-b.point.x)*dx+(g.y-b.point.y)*dy>0 end
   if goal and behind(goal) then return point(goal),true end
   local cards={}
@@ -415,7 +431,7 @@ local function push_point(wave,b)
   end
   local best=by_distance(cards,b.point)[1]
   if best then return point(best.position) end
-  return {x=b.point.x+dx/length*INWARD,y=b.point.y+dy/length*INWARD}
+  return inward(b)
 end
 
 -- The push. A called wave that stands outside and more than 24 tiles from the hole walks
@@ -616,22 +632,34 @@ function breach.passed(s,wave,tick,leaves)
   return beside and {position=beside,tick=tick,slots=wave.slots,beside=true}
 end
 
--- The wave was sent and stands within 24 tiles of an open hole that is farther than that
--- from the entry: one in its notes or one its base knows, not closed as far as the two
--- know, and no trap.
-local function at_hole(s,wave,entry,tick)
-  if not SENT[wave.phase] then return false end
+-- The open hole nearest the wave within 24 tiles, among those in its notes and those its
+-- base knows: not closed as far as the two know, no trap, and farther than 24 tiles from
+-- the given place, if there is one; nil when none.
+local function hole_at(s,wave,tick,off)
   local p,base,own=wave.group.position,bases.get(s,wave.base),notes.of(wave)
   local function here(q)
-    return dist2(q,p)<=NEAR^2 and dist2(q,entry.position)>NEAR^2 and not (base and traps.at(base.book,q))
+    return dist2(q,p)<=NEAR^2 and not (off and dist2(q,off)<=NEAR^2) and not (base and traps.at(base.book,q))
+  end
+  local best
+  local function add(b)
+    if not best or dist2(b.position,p)<dist2(best.position,p) then best=b end
   end
   for _,b in ipairs(own.breaches) do
-    if here(b.position) then return true end
+    if here(b.position) then add(b) end
   end
   for _,b in ipairs(base and open_breaches(base.book,here,tick) or {}) do
-    if not intel.closed(own,b) then return true end
+    if not intel.closed(own,b) then add(b) end
   end
-  return false
+  return best
+end
+
+-- The wave has nothing left to attack: it goes in through the open hole it stands at, 32
+-- tiles, unless it is inside or a push was the last it did. Its order, or nil.
+function breach.enter(s,wave,tick)
+  local hole=not (wave.inside or wave.breach) and hole_at(s,wave,tick)
+  if not hole then return end
+  wave.breach={point=point(hole.position),from=point(wave.staging or wave.origin),type=hole.type,near=hole.near,done={},pushed=true}
+  return {kind='push',position=inward(wave.breach)}
 end
 
 -- The wave can take an order of the breach entry now: waiting at its base, on its way
@@ -669,7 +697,8 @@ function breach.update(s,tick,rules)
   for _,id in ipairs(ordered.keys(records)) do
     local wave=records[id]
     if wave~=witness_wave and breach.callable(wave,entry,tick) and not trapped(s,wave.base,entry)
-      and dist2(wave.group.position,entry.position)<=radius^2 and not at_hole(s,wave,entry,tick) then
+      and dist2(wave.group.position,entry.position)<=radius^2
+      and not (SENT[wave.phase] and hole_at(s,wave,tick,entry.position)) then
       near[#near+1]={wave=wave,id=id,position=wave.group.position}
     end
   end
