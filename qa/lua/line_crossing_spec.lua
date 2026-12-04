@@ -107,6 +107,12 @@ assert(not of(0,{-40,0},{10,0},{10,-200},{-40,-200}),'in by the hole and out rou
 assert(not of(0,{-40,0},{10,0},{10,-200},{-40,-200},{10,-200}),'in by the hole, and last round the end')
 assert(of(0,{0,0},{-10,0},{10,0})=='through' and of(0,{-10,0},{0,0},{0,1},{10,0})=='through' and not of(0,{-10,0},{0,0},{-10,1}),
   'places on the line')
+-- On a line along the axis, where a place lies on it exactly.
+local row={}
+for x=3,30 do row[#row+1]={x,0} row[#row+1]={-x,0} end
+walls(row)
+assert(of(0,{0,-40},{0,0},{0,10})=='through' and of(0,{0,-40},{0,0},{1,0},{0,10})=='through','over a place on the line')
+assert(not of(0,{0,-40},{0,0},{0,-10}) and not of(0,{0,0},{0,10}),'up to the line and back, and from the line itself')
 
 -- With nothing left of the line it lies across the last way to the hole, however the
 -- party came before: its last place more than 24 tiles from the hole.
@@ -135,7 +141,24 @@ track={}
 for x=0,30,2 do crossing.note(track,{x=x,y=0}) end
 for x=28,-400,-2 do crossing.note(track,{x=x,y=0}) end
 assert(#track==64 and track[2].x==30,'the track forgot where the party turned back: '..track[2].x)
-local own=crossing.copy(track)
-for x=-402,-600,-2 do crossing.note(own,{x=x,y=0}) end
-assert(own[2].x==30 and own[64].x==-600 and track[64].x==-400,'a copied track is not its own')
+-- So is a long curve of which no step bends: the places left lie all along it.
+track={}
+for i=0,470 do crossing.note(track,{x=150*math.cos(i/75),y=150*math.sin(i/75)}) end
+for i=2,#track do
+  local far=((track[i].x-track[i-1].x)^2+(track[i].y-track[i-1].y)^2)^.5
+  assert(far<40,'the track cuts a curve of 150 tiles by '..far)
+end
+-- The last place but one may be the one it needs least.
+track={}
+for i=0,62 do crossing.note(track,{x=i*4,y=i%2*10}) end
+crossing.note(track,{x=248,y=-10})
+crossing.note(track,{x=248,y=-30})
+assert(#track==64 and track[63].x==248 and track[63].y==0 and track[64].y==-30,'the track keeps a place on its straight end')
+crossing.note(track,{x=268,y=-30})
+assert(#track==64 and track[64].x==268 and track[63].y==-30,'the track forgot its last corner')
+local own,bends=crossing.copy(track),{}
+for i,q in ipairs(track) do bends[i]=q.bend end
+for x=270,600,2 do crossing.note(own,{x=x,y=-30}) end
+assert(own[64].x==600 and track[64].x==268,'a copied track is not its own')
+for i,q in ipairs(track) do assert(q.bend==bends[i],'a copy changes the track it came from') end
 print('PASS a party is behind a line when it crossed it, and came through a hole when it crossed there')

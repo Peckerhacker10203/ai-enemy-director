@@ -1744,6 +1744,15 @@ do
       waves.poll(1240+15*i,{})
     end
     assert(looks==6,'it looked at holes before and behind it '..looks..' times')
+    -- Nor at one that lies within the bend of its way.
+    local walked=wave.track
+    for i,y in ipairs{60,29} do
+      base.book.breaches={{position={x=120,y=y},tick=900,type='wall',near={}}}
+      wave.track={{x=60,y=100},{x=60,y=0}}
+      waves.poll(1310+15*i,{})
+      assert(looks==5+i,'it looked at holes within the bend '..looks..' times')
+    end
+    wave.track=walked
     f.map.find_entities_filtered=find
     -- It learns of the hole 130 tiles after it went through (review 7), and behind the line
     -- it keeps no track.
