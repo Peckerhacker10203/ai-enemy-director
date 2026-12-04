@@ -32,8 +32,8 @@ internal static class Program
                     With no arguments, open the model host setup window.
                     --probe      Show detected hardware, selected backend and download sizes.
                     --install    Verify or install the host. Options: --import PATH, --offline,
-                                 --backend auto|vulkan|cuda-13.4|cuda-12.4|cpu|rocm-10.0
-                                 --model-mode dual|compact (default on first install: dual)
+                                 --backend auto|cpu|vulkan|cuda-13.5|cuda-12.4
+                                 Setup keeps the backend until another one or auto is named.
                     --start-host Start only the local host. Options: --factorio-series 2.0|2.1,
                                  --port PORT, --legacy-rcon, --mod-directory PATH
                     --play       Start the host and Factorio through Steam. Options:
@@ -54,8 +54,8 @@ internal static class Program
             var verb = args[0];
             bool accept=false, decline=false;
             string? series=null; bool legacyOverride=false; int? hostPort=null;
-            string root=DefaultRoot, backend="auto"; string? import=null, output=null, modDirectory=null; bool offline=false;
-            string? modelMode=null, cancelEvent=null;
+            string root=DefaultRoot; string? backend=null, import=null, output=null, modDirectory=null; bool offline=false;
+            string? cancelEvent=null;
             for (int i=1;i<args.Length;i++)
             {
                 switch(args[i])
@@ -65,7 +65,10 @@ internal static class Program
                     case "--decline-project-notice" when verb=="--check-project-notice": decline=true; break;
                     case "--mod-directory" when (verb is "--play" or "--start-host" or "--remember-launch") && i+1<args.Length: modDirectory=Path.GetFullPath(args[++i]); break;
                     case "--backend" when i+1<args.Length: backend=args[++i]; break;
-                    case "--model-mode" when (verb is "--install" or "--probe") && i+1<args.Length: modelMode=args[++i]; break;
+                    case "--model-mode":
+                        Console.Error.WriteLine("Setup ignores --model-mode. The host runs d1-2B for every decision, so there is only one mode.");
+                        if (i+1<args.Length && !args[i+1].StartsWith("--")) i++;
+                        break;
                     case "--cancel-event" when verb=="--install" && i+1<args.Length:
                         cancelEvent=args[++i]; break;
                     case "--import" when i+1<args.Length: import=Path.GetFullPath(args[++i]); break;
@@ -123,16 +126,16 @@ internal static class Program
                 case "--install":
                     var adapters=Hardware.Adapters();
                     var cuda=Hardware.CudaAsync(default).GetAwaiter().GetResult();
-                    var engine=Catalog.Select(backend,adapters,cuda);
+                    var engine=Catalog.Select(install.Choice(backend),adapters,cuda);
                     if (verb=="--probe")
                     {
-                        modelMode ??= install.Read()?.Current.ModelMode ?? "dual";
-                        var files=Catalog.Files(engine,modelMode);
-                        Console.WriteLine(JsonSerializer.Serialize(new {adapters,cuda=cuda?.ToString(),backend=engine,modelMode,
+                        var files=Catalog.Files(engine);
+                        Console.WriteLine(JsonSerializer.Serialize(new {adapters,cuda=cuda?.ToString(),backend=engine,advice=Catalog.Advice(engine,adapters),
                             files=files.Select(a=>new {a.Name,a.Size}),bytes=files.Sum(a=>a.Size)}));
                     }
                     else
                     {
+                        if (Catalog.Advice(engine,adapters) is { } advice) Console.Error.WriteLine(advice);
                         using var cancel = new CancellationTokenSource();
                         using var signal = cancelEvent==null ? null : EventWaitHandle.OpenExisting(cancelEvent);
                         var poll = signal==null ? null : new System.Threading.Timer(_ =>
@@ -142,7 +145,7 @@ internal static class Program
                         try
                         {
                             Console.WriteLine(JsonSerializer.Serialize(install.InstallBestAsync(backend,adapters,cuda,Payload,import,offline,
-                                new Progress<string>(s=>Console.Error.WriteLine(s)),cancel.Token,modelMode).GetAwaiter().GetResult()));
+                                new Progress<string>(s=>Console.Error.WriteLine(s)),cancel.Token).GetAwaiter().GetResult()));
                         }
                         finally { poll?.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
                     }

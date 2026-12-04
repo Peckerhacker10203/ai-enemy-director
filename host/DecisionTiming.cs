@@ -4,8 +4,8 @@ namespace EnemyDirector.Host;
 
 // The stages of one model question in the host (spec 5.8 latency): received from the game, queued for its
 // model, inference started and ended, reply sent. host.log keeps one line per question to show where its
-// time goes.
-internal sealed class DecisionStages(TimeProvider clock, long received)
+// time goes. The window is how long the game waits for the answer, counted from the arrival.
+internal sealed class DecisionStages(TimeProvider clock, long received, TimeSpan window)
 {
     private readonly DateTimeOffset receivedUtc = clock.GetUtcNow() - clock.GetElapsedTime(received);
     private long? queued, started, ended, sent;
@@ -14,6 +14,10 @@ internal sealed class DecisionStages(TimeProvider clock, long received)
     public void Started() => started = clock.GetTimestamp();
     public void Ended() => ended = clock.GetTimestamp();
     public void Sent() => sent = clock.GetTimestamp();
+
+    public TimeSpan Left => window - clock.GetElapsedTime(received);
+    // The queue did not ask it, because no answer could have come within the window.
+    public bool Late { get; set; }
 
     // How long the model took, once an inference it started has ended.
     public TimeSpan? Inference => started is long start && ended is long end ? clock.GetElapsedTime(start, end) : null;

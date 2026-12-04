@@ -36,8 +36,7 @@ function diagnostics.export(player)
     mod_version = script.active_mods[script.mod_name],
     factorio_version = script.active_mods.base,
     map_mode = status.status,
-    difficulty = status.difficulty,
-    local_model_mode = storage.fed_link and storage.fed_link.model_mode
+    difficulty = status.difficulty
   }
   if status.host then
     local host=status.host

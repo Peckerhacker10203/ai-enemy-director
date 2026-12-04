@@ -3,16 +3,6 @@ using EnemyDirector.Host;
 
 internal static class DecisionTimingChecks
 {
-    // A clock the check moves by hand, so stage times are exact.
-    sealed class ManualClock(DateTimeOffset start) : TimeProvider
-    {
-        long ticks;
-        public void Advance(double milliseconds) => ticks += (long)Math.Round(milliseconds * TimeSpan.TicksPerMillisecond);
-        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-        public override long GetTimestamp() => ticks;
-        public override DateTimeOffset GetUtcNow() => start.AddTicks(ticks);
-    }
-
     static void Expect<T>(T actual, T expected, string what)
     {
         if (!EqualityComparer<T>.Default.Equals(actual, expected))
@@ -46,7 +36,7 @@ internal static class DecisionTimingChecks
         // One host.log line per question: when it was received, then each later stage in
         // milliseconds after that, "-" for a stage it did not reach. Only fixed fields.
         var clock = new ManualClock(new DateTimeOffset(2026, 12, 1, 10, 0, 0, TimeSpan.Zero));
-        var stages = new DecisionStages(clock, clock.GetTimestamp());
+        var stages = new DecisionStages(clock, clock.GetTimestamp(), TimeSpan.FromSeconds(5));
         clock.Advance(0.04);
         stages.Queued();
         clock.Advance(0.025);
@@ -63,7 +53,7 @@ internal static class DecisionTimingChecks
         // The host takes a question on after it arrived: its stages count from the arrival.
         long arrival = clock.GetTimestamp();
         clock.Advance(0.5);
-        var expired = new DecisionStages(clock, arrival);
+        var expired = new DecisionStages(clock, arrival, TimeSpan.FromSeconds(5));
         expired.Queued();
         Expect(expired.Inference, null, "a question that never reached its model");
         Expect(expired.Line("0123456789ab", "tactic", "expired"),

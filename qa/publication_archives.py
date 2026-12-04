@@ -11,7 +11,7 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 APPS = ("EnemyDirector.Host", "EnemyDirector.Setup")
 PAYLOAD = {f"{app}.{suffix}" for app in APPS for suffix in ("dll","deps.json","runtimeconfig.json")}
-NOTICES = {"Laya-Apache-2.0.txt","Liquid-d1-LFM-Open-License-1.0.txt","llama.cpp-MIT.txt","Third-party-components.txt"}
+NOTICES = {"Liquid-d1-LFM-Open-License-1.0.txt","llama.cpp-MIT.txt","Third-party-components.txt"}
 # The enemy-AI mods both editions declare incompatible, in manifest order.
 # Mods that only add enemy types are not on the list.
 INCOMPATIBLE = (
