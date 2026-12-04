@@ -13,6 +13,7 @@
 --   lake    a trail march with a lake between the wave and the end of its leg
 --   island  the same with water all around, and a turret on the other shore
 --   joined  a Director clutch that joins its base's next wave, over the unit limit
+--   returned  a called clutch that loses its wave and waits at its nest again
 --   ends    waves whose group something else destroys, and one that dies
 --
 -- Every variant logs its measured values as ENGINE-CALLS <variant> <json> and
@@ -33,6 +34,7 @@ local adoption=require('campaign.wave_adoption')
 local roster=require('campaign.wave_roster')
 local chain=require('campaign.wave_chain')
 local waves=require('campaign.waves')
+local brood=require('campaign.brood')
 local work=require('campaign.work_phases')
 
 local function names_of(values)
@@ -1052,49 +1054,55 @@ end
 shore('lake')
 shore('island')
 
--- joined --------------------------------------------------------------------
+-- joined, returned ----------------------------------------------------------
 
 -- A base's wave is on its way to its staging point when the base's clutch is
--- ready. The clutch is called there, waits for the wave, and the two become one of
--- more units than max_unit_group_size, which goes as two. All orders are the
--- product's own.
-local joined={limit=6000}
-variants.joined=joined
-local CLUTCH,NATIVE=20,190
+-- ready, and calls the clutch there. All orders are the product's own.
+local CLUTCH=20
 
-function joined.setup(q)
+local function calling(q,native)
   q.o={x=4000,y=4000}
   q.s=prepare(q.o,-64,-64,224,64)
-  local base=base_with_card(q,192)
-  storage.fed_cycle={bases={[base.id]={}},bought=0,alone=0,ended={},outcomes={}}
-  q.native=adopted(q,'fed-swarm-biter-1',NATIVE,game.tick)
+  q.base=base_with_card(q,192)
+  local row={}
+  storage.fed_cycle={bases={[q.base.id]=row},bought=0,alone=0,ended={},outcomes={}}
+  q.native=adopted(q,'fed-swarm-biter-1',native,game.tick)
   -- Its hatchlings stand beside the wave, on the way to the staging point.
   local nest=q.s.find_entity('biter-spawner',q.o)
-  local brood=storage.fed_brood
+  local s=storage.fed_brood
   for _=1,CLUTCH do
     local spot=assert(q.s.find_non_colliding_position('small-biter',at(q.o,48,0),16,0.5),'no room for a hatchling')
     local unit=build(q.s,'small-biter',spot,'enemy')
-    brood.stock[unit.unit_number]={unit=unit,origin=nest.unit_number,home=nest,base=base.id,clutch=true}
+    s.stock[unit.unit_number]={unit=unit,origin=nest.unit_number,home=nest,base=q.base.id,clutch=true}
     units.wait_at_nest(unit)
   end
-  brood.stock_size,brood.local_count[nest.unit_number]=CLUTCH,CLUTCH
-  storage.fed_cycle.bases[base.id].clutch={preset='nests',bought=game.tick,due=game.tick}
+  s.stock_size,s.local_count[nest.unit_number]=CLUTCH,CLUTCH
+  row.clutch={preset='nests',bought=game.tick,due=game.tick}
 end
 
-function joined.update(q,tick)
-  local clutch,native=q.clutch,q.native
-  if not clutch then
-    for _,wave in pairs(waves.state().records) do
-      if wave.clutch then q.clutch=wave end
-    end
-    if not q.clutch then
-      if tick-q.start>600 then error('the wave called no clutch') end
-      return
-    end
-    q.m.called=tick-q.start
-    expect(q,q.clutch.phase=='staging' and q.clutch.staging.x==native.staging.x,'the clutch does not go to its wave')
-    return
+-- The called clutch, from the update after its call on.
+local function called(q,tick)
+  if q.clutch then return q.clutch end
+  for _,wave in pairs(waves.state().records) do
+    if wave.clutch then q.clutch=wave end
   end
+  if q.clutch then
+    q.m.called=tick-q.start
+    expect(q,q.clutch.phase=='staging' and q.clutch.staging.x==q.native.staging.x,'the clutch does not go to its wave')
+  elseif tick-q.start>600 then error('the wave called no clutch') end
+end
+
+-- The clutch waits for the wave, and the two become one of more units than
+-- max_unit_group_size, which goes as two.
+local joined={limit=6000}
+variants.joined=joined
+local NATIVE=190
+
+function joined.setup(q) calling(q,NATIVE) end
+
+function joined.update(q,tick)
+  local clutch,native=called(q,tick),q.native
+  if not clutch then return end
   if clutch.phase=='holding' then q.m.clutch_holds=q.m.clutch_holds or tick-q.start end
   if clutch.phase~='merged' and native.phase~='merged' and tick-q.start<5900 then return end
   local rows,units={},0
@@ -1109,6 +1117,35 @@ function joined.update(q,tick)
   expect(q,clutch.phase=='merged','the clutch did not join the wave')
   expect(q,not clutch.group.valid,'the clutch left its empty group')
   expect(q,#rows==2 and units==CLUTCH+NATIVE,units..' units go in '..#rows..' waves')
+  finish(q)
+end
+
+-- The wave is gone when the clutch gets to the staging point. The clutch walks
+-- back, its units wait at their nest, and the base's next wave takes them along.
+local returned={limit=6000}
+variants.returned=returned
+
+function returned.setup(q) calling(q,5) end
+
+function returned.update(q,tick)
+  local clutch=called(q,tick)
+  if not clutch then return end
+  if not q.ready then
+    q.ready=clutch.clutch.ready
+    for _,unit in ipairs(q.native.group.members) do unit.destroy() end
+  end
+  local row=storage.fed_cycle.bases[q.base.id]
+  if not row.clutch or #brood.free(q.base.id,true)<CLUTCH then return end
+  q.m.returned,q.m.farthest=tick-q.start,0
+  for _,unit in ipairs(brood.free(q.base.id,true)) do
+    local d=((unit.position.x-q.o.x)^2+(unit.position.y-q.o.y)^2)^.5
+    q.m.farthest=math.max(q.m.farthest,round(d))
+  end
+  expect(q,clutch.phase=='done' and not clutch.group.valid and next(waves.state().records)==nil,'the clutch is still a wave')
+  expect(q,row.clutch.ready==q.ready,'the wait of the clutch began anew')
+  expect(q,q.m.farthest<=32,'a unit of the clutch waits '..q.m.farthest..' tiles from its nest')
+  local wave=adopted(q,'fed-swarm-biter-1',5,tick)
+  expect(q,#wave.group.members==CLUTCH+5 and not row.clutch,'the next wave goes with '..#wave.group.members..' units')
   finish(q)
 end
 
