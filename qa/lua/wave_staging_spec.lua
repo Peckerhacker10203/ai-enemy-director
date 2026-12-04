@@ -606,6 +606,26 @@ do
 end
 print('PASS a wave that stands in reach of a turret before its staging point falls back to it')
 
+-- A turret learned of on the way: the wave moves as it arrives, and so does a
+-- reserve that falls back.
+for _,reserve in ipairs{false,true} do
+  reset()
+  book({card(38,200,0)},{gun(1,180,0)})
+  local g=vanilla(5,0,3)
+  local wave=gathered(g,0)
+  if reserve then
+    arrive(g,100)
+    complete(g,3600)
+    assert(wave.phase=='dispatched')
+    orders.regroup(wave)
+    waves.advance(wave,3700)
+  end
+  base.book.defenses[2]=gun(2,150,10)
+  arrive(g,reserve and 3800 or 200)
+  assert(wave.phase=='staging' and wave.staging.x==121 and (wave.reserve or false)==reserve,'the wave holds under the turret it learned of')
+end
+print('PASS a wave moves off as it arrives under a turret, a reserve too')
+
 -- Regroup: half the dispatch slots lost within 1,200 ticks of the first
 -- casualty sends the wave back to its staging point without fighting; it
 -- holds there as a reserve and, with nobody holding there by its deadline,
