@@ -1077,7 +1077,7 @@ local function calling(q,native)
     units.wait_at_nest(unit)
   end
   s.stock_size,s.local_count[nest.unit_number]=CLUTCH,CLUTCH
-  row.clutch={preset='nests',bought=game.tick,due=game.tick}
+  row.clutch={preset='nests',bought=game.tick}
 end
 
 -- The called clutch, from the update after its call on.

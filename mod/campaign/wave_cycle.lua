@@ -164,16 +164,15 @@ local function buy(s,base_id,row,purchase,chosen,tick,rules)
   end)
   local nursery=budget.scout_nursery(director,s,tick)
   local by=services.hold_deadline(rules,tick)
-  local clutch={preset=chosen,front=purchase.front,bought=purchase.tick,buyer=purchase.buyer,due=tick}
+  local clutch={preset=chosen,front=purchase.front,bought=purchase.tick,buyer=purchase.buyer}
   local hatching=false
   for _,n in ipairs(nests) do
     local each=heaviest(n,base_id,mix)
     local want=each>0 and math.floor(gap/each) or 0
     if want>=1 then
-      local started,due,list=brood.start_assault(n,want,tick,rules,base_id,nursery,by,mix)
+      local started,_,list=brood.start_assault(n,want,tick,rules,base_id,nursery,by,mix)
       if started>0 then
         hatching=true
-        clutch.due=math.max(clutch.due,due)
         for _,name in ipairs(list) do gap=gap-services.slots_of(name) end
       end
     end
@@ -211,12 +210,12 @@ local function order(s,wave,tick,rules,last)
   else ask(s,wave.base,row,purchase,tick,rules) end
 end
 
--- The base's clutch has hatched: past its due tick with no egg left, and none
--- of its hatchlings on the way to a nest. One of which nobody lives is none any
--- more.
+-- The base's clutch has hatched: no egg is left, and none of its hatchlings is on
+-- the way to a nest. One of which nobody lives is none any more, also when it never
+-- hatched because its nests fell.
 local function ready(row,base_id,tick)
   local clutch=row.clutch
-  if not clutch or tick<clutch.due or brood.assault_eggs(base_id)>0 then return false end
+  if not clutch or brood.assault_eggs(base_id)>0 then return false end
   local living,away=brood.clutch(base_id)
   if living==0 then row.clutch=nil end
   if living==0 or away then return false end
@@ -422,7 +421,7 @@ function cycle.migrate()
     for _,card in ipairs(book.cards or {}) do card.assault_until=nil end
   end
   for _,id in ipairs(brood.inherit(game.tick)) do
-    root.bases[id]={clutch={preset=NESTS,bought=game.tick,due=game.tick}}
+    root.bases[id]={clutch={preset=NESTS,bought=game.tick}}
   end
 end
 

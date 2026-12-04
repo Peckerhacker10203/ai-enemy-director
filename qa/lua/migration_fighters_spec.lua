@@ -181,14 +181,16 @@ assert(brought(wave) and wave.mix=='nests' and not wave.mix_front,'the wave is n
 equal(wave_of(siege[2]),nil,'the wave of a fighter in a fight')
 equal(wave_of(other),nil,'the wave of a fighter of another base')
 siege[2].commandable.distraction_command=nil
-row.clutch={preset='breaker',front='open',bought=game.tick,buyer=old.id,due=game.tick+600}
+row.clutch={preset='breaker',front='open',bought=game.tick,buyer=old.id}
+local jobs=storage.fed_brood.assault_jobs
+jobs[save.west.unit_number]={nest=save.west,units={'medium-biter'},prices={2},remaining=1,due=game.tick+600,expires=game.tick+2400,assault=1}
 wave=adopt()
 equal(wave_of(siege[2]),wave,'the wave of a fighter beside a hatching clutch')
 assert(row.clutch and wave.mix=='nests','the wave took a clutch that still hatches')
 -- A wave's survivor that stands at its nest again is stock as any other.
 wave.group.destroy()
 save.standing(siege[2])
-row.clutch.due=game.tick
+jobs[save.west.unit_number]=nil
 wave=adopt()
 equal(row.clutch,nil,'the hatched clutch')
 assert(not brought(wave) and wave.mix=='nests' and not wave.mix_front,'a wave took a survivor, or the mix of a clutch that died')

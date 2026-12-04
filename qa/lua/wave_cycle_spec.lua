@@ -212,6 +212,14 @@ local function hatchlings()
   end
   return list
 end
+-- The tick by which all eggs of the base are due, 0 without any.
+local function due()
+  local last=0
+  for _,job in pairs(storage.fed_brood.assault_jobs) do
+    if job.assault==base.id then last=math.max(last,job.due) end
+  end
+  return last
+end
 -- The minutes go by until the base's clutch is ready and waits, or was called at
 -- once. Returns that tick; with before, the minute before it is the last to go by.
 local function hatch(before)
@@ -219,7 +227,7 @@ local function hatch(before)
   while true do
     tick=tick+60
     local clutch=row().clutch
-    if before and clutch and tick>=clutch.due then return tick end
+    if before and clutch and tick>=due() then return tick end
     minute(tick)
     if not row().order and (not row().clutch or row().clutch.ready) then return tick end
   end
@@ -231,7 +239,7 @@ local function called(o)
   o=o or {}
   local wave=o.wave
   if not wave then
-    while game.tick+660<row().clutch.due do minute(60*math.floor(game.tick/60)+60) end
+    while game.tick+660<due() do minute(60*math.floor(game.tick/60)+60) end
     local g=vanilla(5,0,o.size or 3)
     wave=gathered(g,game.tick+10)
     if not o.walks then arrive(g,game.tick+10) end
@@ -1168,6 +1176,38 @@ do
 end
 print('PASS a hatchling beside a nest of its base has no way home left')
 
+-- A clutch whose nest falls before one of it hatched is none any more, and the next
+-- dispatch buys another, here its buyer's. One that hatched in part is ready with its
+-- last egg.
+for _,part in ipairs{false,true} do
+  reset()
+  local second,remove=another_nest(20,0)
+  local anchor=base.anchor
+  base.anchor={x=20,y=0}
+  local g=vanilla(5,0,5)
+  local wave=gathered(g,0)
+  base.anchor=anchor
+  arrive(g,100)
+  local jobs=storage.fed_brood.assault_jobs
+  local last=jobs[second.unit_number].due
+  if part then
+    brood.start_assault(home,2,0,rules(),base.id,nil,1e6)
+    jobs[home.unit_number].due=600
+  end
+  f.bury(second)
+  minute(120)
+  if part then
+    minute(600)
+    assert(last>600 and row().clutch.ready==600 and #hatchlings()==2,'the clutch waits for eggs that fell with their nest')
+  else
+    wave.hold_from=180-3600
+    minute(180)
+    assert(wave.phase=='dispatched' and storage.fed_cycle.bought==2 and eggs()>0,'a clutch that never hatched kept the next dispatch from buying')
+  end
+  remove()
+end
+print('PASS a clutch that never hatched does not block the next one')
+
 -- T10 re-review (M6 rest): the survivor of an earlier clutch, of the same name,
 -- walks home after the purchase. Home before the clutch forms it goes with all its
 -- hatchlings, once. The clutch does not wait for it: still on its way, or home
@@ -1186,8 +1226,9 @@ for _,late in ipairs{false,true} do
   minute(60)
   local homing=assert(stock.stock[survivor.unit_number].homing,'the survivor does not walk home')
   if not late then survivor.position=homing.tile end
+  local last=due()
   local ready=hatch()
-  assert(ready==60*math.ceil(row().clutch.due/60),'the clutch waits for a survivor')
+  assert(ready==60*math.ceil(last/60),'the clutch waits for a survivor')
   local g=vanilla(5,0,5)
   local wave=gathered(g,ready+10)
   local taken=0
