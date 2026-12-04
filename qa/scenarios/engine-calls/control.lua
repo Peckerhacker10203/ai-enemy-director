@@ -20,6 +20,7 @@
 --   razed   a small wave at an outpost without a defense, and what lies beyond it
 --   inside  a wave that breaks a wall line, and the buildings behind it
 --   trap    a gap with hidden guns that kills two waves, and the waves after them
+--   far     a trap near the nest and the target far behind it
 --   hole    a wall a wave opens, the next wave, and the one after it is closed
 --   held    a wave at a building that takes no harm, and the next wave
 --   joined  a Director clutch that joins its base's next wave, over the unit limit
@@ -1399,7 +1400,8 @@ end
 -- The base knows an assembler with one turret, and a gap in the wall on its way there.
 -- In the gap stand guns that nobody has seen. Two waves go in and die. The next one
 -- takes another way, and so does one 200,000 ticks later, when the gap looks open again
--- and all that the base held of the losses is gone but the trap.
+-- and all that the base held of the losses is gone but the trap. Both come home round the guns
+-- and tell their base that the target is gone.
 local trap={limit=40000}
 variants.trap=trap
 local GAP,GUNS=152,8
@@ -1438,7 +1440,6 @@ end
 
 function trap.update(q,tick)
   local wave,row,book=q.wave,q.row,q.base.book
-  -- What it came for counts; on its straight way home it meets the guns from behind.
   for _,u in ipairs(q.goal.valid and q.units or {}) do
     if u.valid then row.near=math.min(row.near,math.sqrt((u.position.x-q.o.x-GAP)^2+(u.position.y-q.o.y)^2)) end
   end
@@ -1448,7 +1449,10 @@ function trap.update(q,tick)
   expect(q,#(book.traps or {})==(n<2 and 0 or 1),'after wave '..n..' the base knows '..#(book.traps or {})..' traps')
   if n<=2 then expect(q,row.near<4 and row.way==GAP and row.phase=='dead','wave '..n..' did not die in the gap')
   -- The wave holds 24 tiles before the trap, and its units stand some tiles apart.
-  else expect(q,row.near>traps.radius-8 and not row.way and row.razed,'wave '..n..' came as near as '..row.near..' to the trap') end
+  else
+    expect(q,row.near>traps.radius-8 and not row.way and row.razed,'wave '..n..' came as near as '..row.near..' to the trap')
+    expect(q,row.phase=='done' and #book.cards==0,'wave '..n..' did not come home with its notes')
+  end
   if n==TRAPPED then
     q.m.trap={lost=round(book.traps[1].lost),old=tick-book.traps[1].seen}
     return finish(q)
@@ -1461,6 +1465,44 @@ function trap.update(q,tick)
     book.deaths,book.lost_ways={},nil
   end
   trap_seen(q)
+end
+
+-- far -----------------------------------------------------------------------
+
+-- A trap 60 tiles from the nest, and the target 300: the way round the trap is one order
+-- that takes longer than the 3,600 ticks of a short one. The wave arrives, razes the
+-- target and comes home round the trap.
+local far={limit=20000}
+variants.far=far
+
+function far.setup(q)
+  q.o={x=4000,y=4000}
+  q.s=prepare(q.o,-64,-256,352,256)
+  q.base=base_with_card(q,300)
+  q.goal=seen_turret.find(q.base.book.cards[1].id,{name='assembling-machine-1',position=at(q.o,300,0),surface='nauvis'})
+  traps.file(q.base.book,at(q.o,60,0),8,game.tick)
+  q.wave=adopted(q,'fed-artillery-spitter-1',10,game.tick)
+  q.units,q.m.near,q.m.slots=q.wave.group.members,1000,q.wave.slots
+end
+
+function far.update(q,tick)
+  local wave=q.wave
+  -- Before it holds, the wave gathers near the nest.
+  for _,u in ipairs(wave.phase~='staging' and q.units or {}) do
+    if u.valid then q.m.near=math.min(q.m.near,math.sqrt((u.position.x-q.o.x-60)^2+(u.position.y-q.o.y)^2)) end
+  end
+  if wave.phase=='dispatched' and not q.m.patience then
+    q.m.patience,q.m.left,q.m.plan=wave.patience,tick-q.start,wave.plan
+    q.m.staging={x=round(wave.corridor.staging.x-q.o.x),y=round(wave.corridor.staging.y-q.o.y)}
+  end
+  if not q.goal.valid and not q.m.razed then q.m.razed=tick-q.start end
+  if waves.state().records[wave.id] then return end
+  q.m.near,q.m.ended,q.m.phase,q.m.stale=round(q.m.near),tick-q.start,wave.phase,waves.state().released.stale
+  expect(q,q.m.razed and not q.m.stale,'the wave did not get to the target')
+  expect(q,q.m.patience and q.m.patience>waves.stale_ticks,'its order had no longer time: '..tostring(q.m.patience))
+  expect(q,q.m.near>traps.radius-8,'it came as near as '..q.m.near..' to the trap')
+  expect(q,q.m.phase=='done' and #q.base.book.cards==0,'it did not come home with its notes: '..q.m.phase)
+  finish(q)
 end
 
 -- hole ----------------------------------------------------------------------
