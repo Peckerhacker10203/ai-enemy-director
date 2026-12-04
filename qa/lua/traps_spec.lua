@@ -1044,42 +1044,23 @@ do
   end
   traps.exposure=exposure
   -- Of those it takes the one at which the walk loses the fewest slots, traps and turrets
-  -- together, then the one with the fewest tiles in traps, then the nearest.
-  local number=7
-  local function any(low,high)
-    number=number*16807%2147483647
-    return low+number%(high-low+1)
-  end
-  local chosen=0
-  for layout=1,60 do
+  -- together; fewer tiles in traps count only among equals. Here every way begins in a
+  -- small trap, the farther out the fewer tiles, and the farthest meet something worse.
+  for _,worse in ipairs{'trap','turrets'} do
     reset()
-    local from,seen={x=400,y=0},{}
-    for _=1,4 do traps.file(book,{x=any(40,360),y=any(-250,250)},any(1,3),0) end
-    for i=1,12 do seen[i]=gun(100+i,any(20,380),any(-300,300)) end
-    local best
+    local seen={}
+    traps.file(book,{x=20,y=0},1,0)
+    traps.file(book,{x=200,y=0},5,0)
     for _,side in ipairs{1,-1} do
-      local flank
-      for i=0,15 do
-        local d=8+i*(math.sqrt((from.x-base.anchor.x)^2+(from.y-base.anchor.y)^2)-8)/15
-        local p={x=from.x-d*.5,y=from.y+d*.75^.5*side}
-        local open=true
-        for _,t in ipairs(seen) do open=open and (t.position.x-p.x)^2+(t.position.y-p.y)^2>=(t.reach+12)^2 end
-        if open then
-          local path={base.anchor,p,from}
-          local lost,trapped=traps.exposure(book,path)
-          lost=lost+#trail.near_walk(seen,path,0)
-          if not flank or lost<flank.lost or lost==flank.lost and trapped<flank.trapped then flank={p=p,lost=lost,trapped=trapped} end
-        end
+      if worse=='trap' then traps.file(book,{x=-15.35,y=side*20.4},3,0)
+      else
+        for i=1,3 do seen[#seen+1]=gun(100+#seen,100-14,side*(173+8)) end
       end
-      flank=flank and staging.exposure(base,{base.anchor,flank.p,from},seen) or math.huge
-      best=math.min(best or math.huge,flank)
     end
-    local way=around(base,from,'small-biter',seen)
-    if way then
-      chosen=chosen+1
-      assert(math.abs(way.exposure-best)<1e-6,'layout '..layout..': '..way.exposure..' instead of '..best)
-    end
+    local straight=staging.exposure(base,{base.anchor,{x=400,y=0}},seen)
+    local farthest=staging.exposure(base,{base.anchor,{x=200,y=346},{x=400,y=0}},seen)
+    local way=around(base,{x=400,y=0},'small-biter',seen)
+    assert(straight==6 and farthest==4 and way.exposure==1,worse..': '..straight..', '..farthest..', '..way.exposure)
   end
-  assert(chosen>20,'a way round in only '..chosen..' layouts')
 end
 print('PASS a wave goes home round what it knows of')

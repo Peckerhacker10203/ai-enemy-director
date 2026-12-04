@@ -3,6 +3,7 @@
 package.path='mod/?.lua;'..package.path
 local f=dofile('qa/lua/front_fixture.lua')()
 local crossing=require('field.line_crossing')
+local exposure=require('field.walk_exposure')
 
 local HOLE={x=170,y=0}
 local placed={}
@@ -146,7 +147,18 @@ track={}
 for i=0,470 do crossing.note(track,{x=150*math.cos(i/75),y=150*math.sin(i/75)}) end
 for i=2,#track do
   local far=((track[i].x-track[i-1].x)^2+(track[i].y-track[i-1].y)^2)^.5
-  assert(far<40,'the track cuts a curve of 150 tiles by '..far)
+  assert(far<30,'the track cuts a curve of 150 tiles by '..far)
+end
+local spiral={}
+track={}
+for i=0,699 do
+  spiral[i]={x=(40+i/3)*math.cos(i/60),y=(40+i/3)*math.sin(i/60)}
+  crossing.note(track,spiral[i])
+end
+for i=0,699 do
+  local off=math.huge
+  for k=2,#track do off=math.min(off,exposure.dist2(spiral[i],track[k-1],track[k])) end
+  assert(off<5^2,'the track leaves a spiral by '..off^.5)
 end
 -- The last place but one may be the one it needs least.
 track={}
