@@ -63,6 +63,12 @@ for _,base in ipairs(s.bases) do
   local b=base.book
   assert(not next(b.defenses) and not b.weak_points,'a book kept old weapon knowledge')
   assert(not (b.routes or b.approved or b.opening or b.returning_hits or b.industry),'a book kept the notes of the raids')
+  assert(not (b.alarms or b.connections),'a book kept the alarms or the connections between places')
+end
+for _,e in ipairs(s.nests) do
+  local own=e.readings
+  assert(own.last_alarm==TICK-700 and not (own.cars or own.departures or own.last_departure or own.last_match),
+    'a nest kept the cars it saw')
 end
 equal(#home.book.cards,2,'the cards')
 assert(home.book.cards[1]==witnessed and witnessed.seen==TICK-3000 and witnessed.delivered==TICK-2400,'a card lost its dates')

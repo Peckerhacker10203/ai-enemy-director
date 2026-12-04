@@ -39,7 +39,7 @@ local function front(o)
   o=o or {}
   storage={}
   local base={id=3,anchor={x=0,y=0},surface=1,members={},book={cards=o.cards or {card(60,200,0,o.walls and 'G0L0F0W1' or 'G0L0F0W0')},
-    defenses=o.defenses or {},visits={},radars={},alarms={},connections={},water=o.water}}
+    defenses=o.defenses or {},visits={},radars={},water=o.water}}
   s.bases={[3]=base}
   return base
 end

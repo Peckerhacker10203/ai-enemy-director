@@ -138,7 +138,7 @@ function bases.links(s,base,radius)
   return links
 end
 
-local function new_book() return {cards={},defenses={},visits={},radars={},alarms={},connections={}} end
+local function new_book() return {cards={},defenses={},visits={},radars={}} end
 
 function bases.assign(s,entry)
   local known=bases.get(s,entry.base)

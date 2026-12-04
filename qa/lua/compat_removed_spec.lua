@@ -91,13 +91,4 @@ local function report(source_class)
 end
 assert(not report('gun'):find('Impact:',1,true),'a combat mod added the impact line to a gun report')
 assert(report('railgun'):find('Impact: physical; witness saw turret (railgun).',1,true),'the railgun impact line is gone')
-local surface={}
-local tank={valid=true,destructible=true,health=100,unit_number=31,type='car',name='tank',force=player,surface=surface,
-  position={x=20,y=0},get_driver=function() end}
-local queried={}
-surface.find_entities_filtered=function(f) queried[#queried+1]=f.type return {tank} end
-local nest={position={x=0,y=0},surface=surface,force=own}
-local readings={}
-require('field.local_experience').observe({alarms={},connections={}},readings,nest,30)
-assert(next(readings.cars)==nil and queried[#queried]=='car','a nest watched an empty vehicle')
-print('PASS combat mods no longer change a gate, report or vehicle watch')
+print('PASS combat mods no longer change a gate or report')

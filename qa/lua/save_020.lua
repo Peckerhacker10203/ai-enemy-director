@@ -226,7 +226,8 @@ local march_id=march_group.unique_id
 
 local function book(cards,more)
   local b={cards=cards,defenses={gun(5101,300,0,224,TICK-3000),gun(5103,120,-20,18,TICK-3000)},
-    visits={{id='1,0',position=at(40),seen=TICK-4000}},radars={},alarms={},
+    visits={{id='1,0',position=at(40),seen=TICK-4000}},radars={},alarms={{id='alarm-'..east.unit_number..'-'..TICK-700,origin=east.unit_number,seen=TICK-700,alarm=true,hops=0,
+      trail={east.unit_number}}},
     connections={{origin=far.unit_number,count=2,last=TICK-5000}},
     lost_routes={{heading=90,sector='nauvis/0,2',seen=TICK-2000}},overdue_scouts={},
     routes={{target=5001,side='west',seen=TICK-900,failures=2}},approved={target=5001,seen=TICK-400},opening={target=5001},
@@ -237,7 +238,8 @@ local function book(cards,more)
 end
 local witnessed=card(5001,130,5,TICK-3000,{assault_until=TICK+30000,weak_point={id='110,0',position=at(110),seen=TICK-3000}})
 local function entry(n,base)
-  return {id=n.unit_number,nest=n,base=base,used=false,targets={},readings={observed=TICK-600,inner=false}}
+  return {id=n.unit_number,nest=n,base=base,used=false,targets={},readings={observed=TICK-600,cars={[77]={d=100,tick=TICK-600}},departures={TICK-900},
+    last_departure=TICK-900,last_match=TICK-900,last_alarm=TICK-700}}
 end
 local function assault(base,phase,home,more)
   local a={base=base,started=TICK-2000,state=phase,ranged=.5,melee=.5,card=5001,target_name='assembling-machine-1',

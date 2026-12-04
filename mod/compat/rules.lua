@@ -54,7 +54,7 @@ end
 -- Preserve the witnessed objective and its date while its surroundings are
 -- unknown under the new rules. The same dated card can also be in transit.
 local function retained_card(card)
-  if not card or card.alarm then return card end
+  if not card then return end
   if card.name and card.kind~='unknown' and prototypes and prototypes.entity and not prototypes.entity[card.name] then return end
   card.front,card.risk,card.guns,card.weak_point=nil,nil,nil,nil
   return card

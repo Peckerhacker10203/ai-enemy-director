@@ -50,7 +50,7 @@ local function world(o)
     seq=0,pending={},host_port=10},fed_waves={records={}}}
   link=storage.fed_link
   base={id=3,anchor={x=0,y=0},surface=1,members={},book={cards=o.cards or {card(60,200,0,3),card(61,0,-200,1)},
-    defenses=o.defenses or {gun(1,60,5),gun(2,100,5),gun(3,140,5)},visits={},radars={},alarms={},connections={}}}
+    defenses=o.defenses or {gun(1,60,5),gun(2,100,5),gun(3,140,5)},visits={},radars={}}}
   s.bases={[3]=base}
   outposts={}
   tick=1000

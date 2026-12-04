@@ -59,7 +59,7 @@ if kind=='wave' then
       turrets(defenses,p.laser,'laser-turret','electric-turret',24,p)
       if p.outpost then outposts[60+i]=true end
     end
-    s.bases={[3]={id=3,anchor={x=0,y=0},surface=1,members={},book={cards=cards,defenses=defenses,visits={},radars={},alarms={},connections={}}}}
+    s.bases={[3]={id=3,anchor={x=0,y=0},surface=1,members={},book={cards=cards,defenses=defenses,visits={},radars={}}}}
     for _,p in ipairs(places) do
       if p.losses then deaths.record(s,3,contacts.sector{x=p.x,y=p.y},'physical',p.losses,1000) end
     end

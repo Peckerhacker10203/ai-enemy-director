@@ -349,19 +349,18 @@ local function update(event)
       local function see(nest)
         if nest and nest.valid and nest.active and not nest.surface.peaceful_mode and not nest.surface.no_enemies_mode then
           looks=looks+1
-          intelligence.observe(s,nest,event.tick,rules)
+          intelligence.observe(s,nest,event.tick)
           colonies.sample(nest,event.tick)
           local slot=s.index[nest.unit_number]
           local own=slot and s.nests[slot].readings
-          if own and (next(own.cars or {}) or (own.last_alarm and event.tick-own.last_alarm<=900)) then
+          if own and own.last_alarm and event.tick-own.last_alarm<=900 then
             s.watch_nests[nest.unit_number]=event.tick
           end
         end
       end
       -- Prioritize the few currently observed fronts. Even with the registry's
       -- 512 nests the background cursor revisits a nest within 960 ticks.
-      -- Base members share alarms, so the order of the looks decides which
-      -- member claims one: nests are looked at by unit number.
+      -- Nests are looked at by unit number, in the same order on every peer.
       if phase==1 then
         for _,id in ipairs(ordered.keys(s.operations)) do see(s.operations[id].nest) end
         local fronts={}

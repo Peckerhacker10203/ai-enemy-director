@@ -416,10 +416,10 @@ print("PASS fresh cards, observed risk first, no defense cards from hits, two mi
 -- Field notes from 0.11 carried one card. The migration converts them once.
 do
   local card={id=7,seen=5,name="radar",kind="radar",position=point(60)}
-  local scout={field_notes={stage="home",card=card}}
-  local empty={field_notes={stage="out"}}
-  local current={field_notes={stage="out",cards={card},defenses={}}}
-  local plain={}
+  local scout={spec={kind="scout"},field_notes={stage="home",card=card}}
+  local empty={spec={kind="scout"},field_notes={stage="out"}}
+  local current={spec={kind="scout"},field_notes={stage="out",cards={card},defenses={}}}
+  local plain={spec={kind="scout"}}
   local wall={id=8,seen=5,name="stone-wall",kind="wall",position=point(61)}
   local old_book={cards={wall,card}}
   local s={missions={[1]=scout,[2]=empty,[3]=current,[4]=plain},operations={[5]={field_notes={card=card}}},
