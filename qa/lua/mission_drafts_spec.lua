@@ -105,6 +105,31 @@ do
 end
 print('PASS one place for reconnaissance, then building; the first that may leave leaves')
 
+-- The building places rotate: of more jobs than places each is tried in its turn.
+do
+  local w=scene()
+  held.scout,held.colony=true,true
+  local propose=colonies.propose
+  colonies.propose=function(_,n)
+    local list={}
+    for _,job in ipairs{'guard','brood','lookout','rally'} do
+      list[#list+1]={id=job,nest=n,kind='colony',job=job,min_count=1,capacity=4}
+    end
+    return list
+  end
+  local seen={}
+  for round=0,3 do
+    w.launch(w.offer(630+60*round,0,2),630+60*round)
+    assert(#tried==4,'a draft has other places: '..table.concat(tried,','))
+    for i=2,3 do seen[tried[i]]=(seen[tried[i]] or 0)+1 end
+  end
+  for _,job in ipairs{'guard','brood','lookout','rally'} do
+    assert(seen[job]==2,job..' was tried '..tostring(seen[job])..' times in four drafts')
+  end
+  colonies.propose=propose
+end
+print('PASS the building places rotate')
+
 -- Full fronts leave only reconnaissance; closed reconnaissance leaves the colony job.
 do
   local w=scene()
@@ -156,6 +181,12 @@ do
   reserve(credits-5)
   id,count=w.launch(w.offer(750,0,2),750)
   assert(id=='party:'..JOB and count==5,'a colony job took more than the reserve leaves: '..tostring(count))
+  -- Credits that came in since the plan are held too: six at most are spare.
+  reserve(credits-20)
+  local rich=w.offer(760,0,2)
+  rich.recruit_limit=8
+  _,count=w.launch(rich,760)
+  assert(count==6,'a reserve left more than six credits: '..tostring(count))
   local order=storage.fed_campaign_orders[#storage.fed_campaign_orders]
   assert(order.plan=='test-reserve' and order.source=='mother-brain','the order does not name the reserve it went under')
   assert(w.launch(w.offer(810,2,2),810)==nil and tried[#tried]=='breed','a reserved front ignored the gate')

@@ -281,10 +281,37 @@ for _,link in ipairs{false,{roles={tactic="ready"}}} do
   wounds[2]=.49
   colonies.update(145,rules)
   assert(g.command.destination.x==n.position.x+3,'a spent convoy does not walk to the free tile next to its spawner')
-  move(g,n.position);colonies.update(160,rules)
-  assert(not colonies.raid_allowed(child,160))
+  local home=g.command
+  colonies.update(160,rules)
+  assert(g.command==home,'a convoy on its way home was sent home again')
+  move(g,n.position);colonies.update(175,rules)
+  assert(not colonies.raid_allowed(child,175))
   assert(#requests==0,'a convoy asked a model')
   assert(#reports>0 and reports[#reports][2]=="failure","returned but failed delivery supplies Mother Brain evidence")
+end
+-- Carriers that reached their daughter deliver, however badly they are wounded, and a
+-- party that withdraws to its parent does not turn back.
+do
+  local w=world();local n=w.nest(0,0);w.units(n,12);local child=w.native(n,55,0,10)
+  local function launch(nest,name,tick)
+    assert(colonies.launch(assert(job(nest,tick,name)),rules,tick))
+    local g=colonies.active_groups()[1]
+    for _,u in ipairs(g.members) do u.get_health_ratio=function() return .2 end end
+    return g
+  end
+  local g=launch(n,"supply",100)
+  move(g,child.position);colonies.update(115,rules)
+  assert(colonies.raid_allowed(child,115),"wounded carriers at their daughter did not deliver")
+  w=world();n=w.nest(0,0);w.units(n,12);child=w.native(n,55,0,10)
+  for _,tick in ipairs{300,900} do
+    for _,u in ipairs(launch(n,"supply",tick).members) do u.destroy() end
+    colonies.update(tick+15,rules)
+  end
+  w.units(child,6)
+  g=launch(child,"evacuate",1200)
+  local way=g.command
+  move(g,{x=30,y=0});colonies.update(1215,rules)
+  assert(g.command==way,"a wounded party that withdraws turned back")
 end
 do
   local w=world();local a=w.nest(0,0);w.units(a,12);local u=w.entity("car","car",12,0,player)

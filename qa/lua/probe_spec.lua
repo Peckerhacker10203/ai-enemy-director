@@ -9,6 +9,7 @@ local fixture=dofile('qa/lua/front_fixture.lua')
 local combat=require('field.engagements')
 local budget=require('campaign.wave_budget')
 local planner=require('campaign.operation_planner')
+local directives=require('campaign.directives')
 local missions=require('field.missions')
 local bridge=require('inference.map_session')
 local intel=require('field.intelligence')
@@ -361,13 +362,33 @@ for _,case in ipairs{'reserve','none'} do
 end
 print('PASS the probe leaves without a plan when the Mother Brain chooses otherwise or stays silent')
 
+-- An answer that chose the probe makes no plan once that probe may not leave: its card is
+-- gone, or its deadline passed.
+for _,case in ipairs{'gone','late'} do
+  local w=scene()
+  w.book.cards={w.card(60,point(200),9000)}
+  w.lost(EAST,9300)
+  w.s.nests[1].draft_round=1
+  ask(w,9330)
+  assert(not find('probe:') and storage.fed_link.plan_purchases['test-route'],'no plan was asked for with the probe')
+  queued='test-route'
+  local tick=case=='late' and 9330+1800 or 9390
+  if case=='gone' then w.book.cards={} end
+  local accept,accepted=directives.accept,false
+  directives.accept=function(...) accepted=true return accept(...) end
+  ask(w,tick)
+  directives.accept=accept
+  assert(not accepted and not storage.fed_link.plan,case..': a plan holds credits for a probe that may not leave')
+end
+print('PASS an answer that comes too late for its probe makes no plan')
+
 -- A search of the same card is not the probe the plan linked: no probe is out, so the
 -- hold ends at once (5.9.2).
 do
   local w=scene()
   w.book.cards={w.card(60,point(200),5000)}
   local link=storage.fed_link
-  require('campaign.directives').accept(link,'test-route',storage.fed_generation,9330,'nauvis/0,0',
+  directives.accept(link,'test-route',storage.fed_generation,9330,'nauvis/0,0',
     {goal=60,origin=w.nest.unit_number,deadline=11130},'plan:hold')
   assert(ask(w,9390) and find('search:'),'no search left')
   assert(link.plan==nil,'a search kept the hold of the linked probe')

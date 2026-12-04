@@ -16,13 +16,14 @@ colonies.garrison=function(n) return guards[n] or 0 end
 bridge.request=function(role) assert(role=='tactic','the '..role..' model was asked about an attack on a nest') return true end
 
 -- Nests at the given x, each with its free units; the attacker stands at 8.
-local function scene(nests)
+local function scene(nests,difficulty)
   local f=fixture()
   f.enemy.get_evolution_factor=function() return 0 end
   prototypes=dofile('qa/lua/roles_fixture.lua').install{item={},get_entity_filtered=function() return {} end,
     entity={['small-biter']={collision_mask={layers={player=true}}}}}
   storage.fed_compatibility=require('compat.rules').describe(script.active_mods,{})
-  local options={brain='off',difficulty='hard',experience=false,economy={start_credits=40,credit_cap=40,recruit_max=30}}
+  local options={brain='off',difficulty=difficulty or 'hard',experience=false,
+    economy={start_credits=40,credit_cap=40,recruit_max=30}}
   local rules=budget.rules(options)
   storage.fed_director=budget.new(0,rules)
   storage.fed_director.maturity=100
@@ -64,6 +65,7 @@ do
   assert(w.hit(615))
   local count,nest=w.decide(630)
   sent(count,nest,5,1,'the defense is not every unit the nest can spare')
+  assert(not combat.has_alarm(630),'an answered attack still counts as one')
   assert(w.decide(690)==nil,'one attack was answered twice')
   local order=storage.fed_campaign_orders[1]
   assert(order.selected=='defend:'..w.nests[1].unit_number..':'..w.attacker.unit_number and order.source=='local',
@@ -79,16 +81,25 @@ do
   w.hit(615)
   sent((w.decide(630)),1,3,1,'a defense cost more than the bank holds')
   w=scene{{0,12}}
+  storage.fed_director.recon_credits=2
   w.hit(615)
   assert(w.decide(630,9)==nil,'a defense left although the fronts are full')
   sent((w.decide(690)),1,11,1,'an attack that met a full front was forgotten')
 end
 print('PASS the limits of the fronts bound a defense')
 
+-- Below Hard the units of the nest fight on their own (the reserve of the difficulty).
+do
+  local w=scene({{0,12}},'medium')
+  w.hit(615)
+  assert(w.decide(630)==nil and w.f.count()==0,'units were called on Medium')
+end
+print('PASS a defense is sent on Hard and above')
+
 -- Relief: after the second hit, from the nearest nest that sees the attacker, above
 -- its garrison of three and the guards of its colonies.
 do
-  local w=scene{{0,1},{30,9},{-20,9},{25,9}}
+  local w=scene{{0,1},{30,14},{-20,14},{25,14}}
   w.hit(615)
   assert(w.decide(630)==nil,'a single hit called a neighbor')
   w.hit(645)
@@ -103,9 +114,16 @@ do
   w.hit(615) w.hit(630)
   assert(w.decide(690)==nil,'the relief left three units or fewer at home')
   assert(combat.has_alarm(690),'an attack nobody could answer was forgotten')
+  -- Its units stand between the two and do see it.
   w=scene{{0,1},{46,9}}
+  for _,u in ipairs(w.units[2]) do u.position={x=30,y=0} end
   w.hit(615) w.hit(630)
   assert(w.decide(690)==nil,'a neighbor met an attacker it does not see')
+  w=scene{{0,1},{-10,9},{20,9}}
+  w.attacker.position={x=30,y=0}
+  w.hit(615) w.hit(630)
+  count,nest=w.decide(690)
+  sent(count,nest,6,3,'a nearer neighbor that does not see the attacker kept the relief at home')
   w=scene{{0,1},{20,9}}
   w.nests[2].active=false
   w.hit(615) w.hit(630)
