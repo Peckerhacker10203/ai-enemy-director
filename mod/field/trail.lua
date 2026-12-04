@@ -10,6 +10,7 @@
 -- the trail follows the shore for a few legs.
 local bases=require('field.bases')
 local deadlines=require('field.deadlines')
+local traps=require('field.traps')
 local funnel=require('field.funnel')
 local units=require('campaign.brood_units')
 local work=require('campaign.work_phases')
@@ -234,6 +235,37 @@ end
 function trail.covered(defenses,p) return covers(defenses,p,weak_margin) end
 -- A point lies within a seen turret's reach.
 function trail.in_reach(turrets,p) return covers(turrets,p,0) end
+-- The squared distance below which a point lies within the one turret's reach.
+function trail.reach2(turret) return cover_radius(turret,0)^2-slack end
+-- The seen turrets whose reach comes within the margin of a straight walk along the path,
+-- in their order; with a limit nil once there are more than so many. A wave that looks
+-- around asks this for every turret and target, so the distance is worked out in place.
+function trail.near_walk(turrets,path,margin,limit)
+  local legs,list={},{}
+  for i=1,#path-1 do
+    local a,b=path[i],path[i+1]
+    local dx,dy=b.x-a.x,b.y-a.y
+    local square=dx*dx+dy*dy
+    -- A leg without a length is the start of the next.
+    if square>0 or i==#path-1 then legs[#legs+1]={x=a.x,y=a.y,dx=dx,dy=dy,square=square} end
+  end
+  for _,turret in ipairs(turrets) do
+    local p=turret.position
+    local x,y,reach=p.x,p.y,(turret.reach+margin)^2
+    for _,leg in ipairs(legs) do
+      local ox,oy,dx,dy,square=x-leg.x,y-leg.y,leg.dx,leg.dy,leg.square
+      local f=ox*dx+oy*dy
+      if f>=square then ox,oy=ox-dx,oy-dy
+      elseif f>0 then ox,oy=ox-dx*f/square,oy-dy*f/square end
+      if ox*ox+oy*oy<reach then
+        list[#list+1]=turret
+        if limit and #list>limit then return end
+        break
+      end
+    end
+  end
+  return list
+end
 -- The seen turrets whose reach a straight walk along the path enters.
 function trail.exposure(turrets,path)
   local count=0
@@ -302,14 +334,14 @@ end
 
 -- The filed gap a new trail looks through first (spec 5.7.3): within 45
 -- degrees of its heading, 36,000 ticks old at most, within the trip's legs,
--- under no known turret and not toward an avoided heading. Of several the
+-- under no known turret, no trap and not toward an avoided heading. Of several the
 -- nearest (ties: the lower id).
-local function filed_gap(t,list,here,heading,tick,allowed)
+local function filed_gap(t,book,here,heading,tick,allowed)
   local best,nearest
-  for _,w in ipairs(list or {}) do
+  for _,w in ipairs(book and book.weak_points or {}) do
     local d2,way=dist2(here,w.position),bearing(here,w.position)
     if w.seen<=tick and tick-w.seen<=bases.memory_ticks and d2<=(max_legs*leg)^2
-        and gap(way,heading)<=gap_angle and allowed(way) and not trail.covered(t.turrets,w.position)
+        and gap(way,heading)<=gap_angle and allowed(way) and not trail.covered(t.turrets,w.position) and not traps.at(book,w.position)
         and (not best or d2<nearest or d2==nearest and w.id<best.id) then best,nearest=w,d2 end
   end
   return best
@@ -406,7 +438,7 @@ function trail.begin(op,routes,tick,length,book,seen)
   end
   local function allowed(heading) return escort or not (open and lost(recent,heading)) end
   local retreat=inside(t,here)
-  local w=not escort and filed_gap(t,book and book.weak_points,here,best.heading,tick,allowed)
+  local w=not escort and filed_gap(t,book,here,best.heading,tick,allowed)
   local p,heading
   if w then p,heading=toward_gap(t,unit,w,length,allowed,retreat) end
   if p then
@@ -808,6 +840,22 @@ function trail.close_gaps(book)
         break
       end
     end
+  end
+end
+
+-- A trap ends once a unit saw gone what covered it since the trap was proven, and no
+-- turret the base knows covers it (spec 5.2.7).
+function trail.open_traps(book)
+  local list=book.traps or {}
+  for i=#list,1,-1 do
+    local gone,guarded=false,false
+    for _,d in ipairs(book.defenses) do
+      if trail.covered({d},list[i].position) then
+        guarded=guarded or bases.standing(d)
+        gone=gone or math.max(d.destroyed or 0,d.unconfirmed or 0)>list[i].seen
+      end
+    end
+    if gone and not guarded then table.remove(list,i) end
   end
 end
 

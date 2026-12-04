@@ -1,10 +1,19 @@
 -- How much of a walk lies inside seen turret reach (spec 5.2.14 point 4,
 -- 5.2.6 widening): the exact length of a polyline inside the union of the
 -- turrets' reach circles, each tile counted once however many reaches
--- overlap there. Pure arithmetic over ordered lists.
+-- overlap there; and how far a place lies from a walk. Pure arithmetic over ordered
+-- lists.
 local exposure={}
 
 local function dist(a,b) return math.sqrt((a.x-b.x)^2+(a.y-b.y)^2) end
+
+-- The squared distance from p to the straight walk a-b.
+function exposure.dist2(p,a,b)
+  local dx,dy=b.x-a.x,b.y-a.y
+  local length=dx*dx+dy*dy
+  local t=length>0 and math.max(0,math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/length)) or 0
+  return (p.x-(a.x+t*dx))^2+(p.y-(a.y+t*dy))^2
+end
 
 -- The part of the stretch a-b inside the turret's reach, as fractions of the
 -- stretch; nil when none is, or the stretch has no length.
@@ -41,6 +50,16 @@ function exposure.length(turrets,path)
       end
     end
     total=total+length*dist(a,b)
+  end
+  return total
+end
+
+-- The same for one turret.
+function exposure.within(t,path)
+  local total=0
+  for i=1,#path-1 do
+    local from,to=inside(t,path[i],path[i+1])
+    if from then total=total+(to-from)*dist(path[i],path[i+1]) end
   end
   return total
 end

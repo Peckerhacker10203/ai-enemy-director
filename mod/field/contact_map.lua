@@ -318,14 +318,30 @@ end
 local spot=1
 function observations.on_spot(a,b) return distance2(a,b)<=spot^2 end
 
--- The unit sees the card's spot, and the card's building is not there. The spot
--- itself is looked at: a crowded scan does not show every building.
-function observations.vanished(unit,card)
+-- Whether the unit sees the card's spot, and then the card's building if it stands
+-- there. The spot itself is looked at: a crowded scan does not show every building.
+function observations.look(unit,card)
   if distance2(card.position,unit.position)>(units.sight(unit)-spot)^2 then return false end
   for _,e in ipairs(unit.surface.find_entities_filtered{position=card.position,radius=spot}) do
-    if e.unit_number==card.id then return false end
+    if e.unit_number==card.id then return true,e end
   end
   return true
+end
+
+-- The unit sees the card's spot, and the card's building is not there.
+function observations.vanished(unit,card)
+  local seen,building=observations.look(unit,card)
+  return seen and not building
+end
+
+-- The unit sees a wall or gate of a player stand in the hole again.
+local in_hole=.75
+function observations.closed(unit,p)
+  if distance2(p,unit.position)>units.sight(unit)^2 then return false end
+  for _,e in ipairs(unit.surface.find_entities_filtered{position=p,radius=in_hole,type={'wall','gate'}}) do
+    if observations.player_defense(e) then return true end
+  end
+  return false
 end
 
 -- Objectives within 24 tiles of each other stand together. A lone building may

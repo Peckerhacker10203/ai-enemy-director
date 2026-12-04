@@ -7,7 +7,7 @@ local enemy={name='enemy',index=2,get_friend=function() return false end,get_cea
 local player={name='player',index=1}
 game={tick=0,forces={enemy=enemy,player=player,neutral={}}}
 prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}},
-  mod_data={['fed-roles']={data={units={['fed-tank-biter-3']={slots=3}}}}}}
+  mod_data={['fed-roles']={data={units={['fed-tank-biter-3']={slots=3},['fed-swarm-biter-1']={slots=.5}}}}}}
 defines={entity_status={working=1,no_power=2},
   command={attack=1,go_to_location=2,compound=3,group=4,attack_area=5,wander=6,build_base=7,flee=8,stop=9},
   distraction={none=0,by_enemy=1,by_anything=3,by_damage=4},compound_command={return_last=2},
@@ -225,6 +225,38 @@ do
   assert(wave.notes.deaths[contacts.sector{x=600,y=0}].physical==2,'a march does not keep the place of its losses')
   fall(wave,list,2,530)
   assert(wave.phase=='dead' and filed(550)=='','a lost march told where it was lost')
+  -- A wave ground down to less than a slot, or one that finds no way home, never
+  -- comes back either: its dead count as of any lost wave, the living do not. What
+  -- it told its base just before counts once, and a map that takes its waves back
+  -- tells nothing.
+  local function ground_down(x)
+    wave,g,list=sent('dispatched',a,4)
+    list[1].name='fed-swarm-biter-1'
+    move(g,x)
+    fall(wave,list,3,600)
+    assert(wave.phase=='released' and list[1].valid and not g.valid,'a wave of half a slot goes on')
+  end
+  game.tick=620
+  ground_down(600)
+  assert(filed(620)==A..'=3','a wave ground down to half a slot left no loss')
+  ground_down(50)
+  assert(deaths.by_type(s,base.id,A,620).physical==3,'a small wave beside its base did not tell how it fell')
+  assert(filed(615)==A..'=3','the losses a small wave told its base count twice')
+  for _,ends in ipairs{'no way home','switched off'} do
+    wave,g,list=sent('dispatched',a,12)
+    fall(wave,list,5,700)
+    if ends=='switched off' then waves.dissolve(wave,'disabled') else
+      waves.release(wave,'stale')
+      for tick=800,860,60 do
+        g.command,game.tick=nil,tick
+        waves.on_command_completed{unit_number=20,result=defines.behavior_result.fail,tick=tick}
+        g.command,game.tick=nil,tick+59
+        if g.valid then waves.on_command_completed{unit_number=20,result=defines.behavior_result.success,tick=tick+60} end
+      end
+    end
+    assert(wave.phase=='released' and not g.valid)
+    assert(filed(game.tick)==(ends=='no way home' and A..'=5' or ''),ends..': the loss record is wrong')
+  end
 end
 print('PASS losses count once, for the sector the wave was sent to')
 
@@ -292,6 +324,45 @@ do
   assert(#own.breaches==0 and next(own.repair)==nil,'delivered notes were kept for a second filing')
 end
 print('PASS delivery files breaches and repair evidence')
+
+-- A breach stays known until a unit sees a wall or a gate stand in it again (ruling
+-- T37-13): the wave at once, its base with the notes.
+do
+  local wave,_,list=wave_at(8,60,3)
+  local own=notes.of(wave)
+  observer=list[1]
+  local function row(x,tick) return {position={x=x,y=0},tick=tick,type='wall',near={}} end
+  base.book.breaches={row(75,100),row(70,100),row(80,100),row(65,100),row(95,100)}
+  own.breaches={row(77,150),row(78,200)}
+  local walls={entity('wall',70,player),entity('wall',76,player),entity('gate',80,player),entity('wall',77,player),
+    entity('wall',78,player),entity('wall',65,enemy),entity('wall',95,player)}
+  notes.observe(s,wave,200)
+  assert(#own.breaches==1 and own.breaches[1].position.x==78,'a breach of its own with a wall in it stays, or one of this tick goes')
+  assert(table_size(own.closed)==2,'the wave saw '..table_size(own.closed or {})..' breaches of its base closed')
+  assert(#base.book.breaches==5,'the base learned of a closed breach before the delivery')
+  own.breaches={}
+  walls[1].valid=false
+  notes.observe(s,wave,300)
+  -- A wave that takes over another's units knows what that one saw.
+  local host=wave_at(11,60,1)
+  notes.of(host).breaches={row(70,250),row(80,150)}
+  notes.of(host).closed={['70,0']=90,['75,0']=400}
+  own.closed['75,0']=90
+  notes.absorb(s,host,wave)
+  assert(notes.of(host).closed['75,0']==400 and notes.of(host).closed['70,0']==200,'the merge kept the older look')
+  notes.of(host).closed,own.closed['75,0']=nil,nil
+  observer=nil
+  assert(#notes.of(host).breaches==1 and notes.of(host).breaches[1].tick==250,'the merge kept a closed breach, or lost a newer one')
+  move(wave.group,10)
+  assert(notes.deliver(s,wave,400),'a closed breach is no news')
+  local left={}
+  for i,b in ipairs(base.book.breaches) do left[i]=b.position.x end
+  assert(table.concat(left,' ')=='75 65 95','the base holds the breaches at '..table.concat(left,' '))
+  assert(not own.closed and not notes.deliver(s,wave,500),'the closed breaches were told twice')
+  base.book.breaches=nil
+  for _,e in ipairs(walls) do e.valid=false end
+end
+print('PASS a breach with a wall or gate in it again is closed')
 
 -- Observed deaths count slots, the unit of the death memory and of the loss
 -- record: a tank of 3 slots counts 3.

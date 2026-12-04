@@ -599,6 +599,28 @@ do
 end
 print('PASS a wave whose march ended at a turret is asked too')
 
+-- A label says in a few words what its base knows of the way there (rulings T37-12 and
+-- T37-13): a trap, else an open hole that a corridor may lead through.
+do
+  local traps=require('field.traps')
+  world{cards={card(60,200,0,3),card(61,0,-200,1)}}
+  base.book.breaches={{position={x=100,y=5},tick=tick,type='wall',near={}},{position={x=5,y=-100},tick=tick,type='wall',near={}}}
+  traps.file(base.book,{x=5,y=-150},4,tick)
+  local w=wave(956,30)
+  w.notes={defenses={}}
+  decisions.at_staging(s,w,tick)
+  local packet=sent('wave:956')
+  equal(packet.options[1].label,'Attack the sector with 3 seen gun turrets, no recent losses, an open hole on the way, 30 slots now','the label with a hole')
+  equal(packet.options[2].label,'Attack the sector with no seen turrets, no recent losses, a known trap on the way, 30 slots now','the label with a trap')
+  base.book.traps=nil
+  local other=wave(957,30)
+  other.notes={defenses={},closed={['100,5']=tick+1,['5,-100']=tick+1}}
+  storage.fed_link.pending,storage.fed_questions.open={},{}
+  decisions.at_staging(s,other,tick)
+  equal(sent('wave:957').options[1].label,'Attack the sector with 3 seen gun turrets, no recent losses, 30 slots now','the label with a closed hole')
+end
+print('PASS a wave question names a known trap or an open hole on the way')
+
 -- The hold deadline bounds the wait for a reply: a wave reaching its
 -- staging point at or after its deadline is not asked and takes the default
 -- at once; a wave whose deadline comes while its reply is pending takes the

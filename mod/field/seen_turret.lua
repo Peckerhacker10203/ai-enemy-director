@@ -1,10 +1,10 @@
--- The entity of a turret the Director's units saw (spec 5.2.14). Turrets
--- carry no get-by-unit-number flag, so game.get_entity_by_unit_number never
--- finds one; a turret does not move, so it is looked up by name where it was
--- seen. The search names no quality (surface.find_entity with a name finds
--- the normal quality only) and reads nothing but that one place. Another
--- unit number there is another turret, built in place of the seen one: a
--- scan files it as new.
+-- The entity of a turret the Director's units saw (spec 5.2.14), or of another
+-- building a wave attacks itself (spec 5.2.6). Turrets carry no get-by-unit-number
+-- flag, so game.get_entity_by_unit_number never finds one; neither moves, so it is
+-- looked up by name where it was seen. The search names no quality
+-- (surface.find_entity with a name finds the normal quality only) and reads nothing
+-- but that one place. Another unit number there is another building, built in place
+-- of the seen one: a scan files it as new.
 local seen_turret={}
 
 -- The turret with the unit number at the place ({name, position, surface},

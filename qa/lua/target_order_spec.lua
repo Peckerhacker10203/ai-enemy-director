@@ -19,7 +19,8 @@ script.register_on_object_destroyed=function(object) return object.unique_id end
 -- The data stage's prior of the laser turret (turret_priors): 10 laser
 -- per beam shot times its damage modifier 2, every 40 ticks.
 prototypes.mod_data={['fed-turret-priors']={data={turrets={['laser-turret']={hits={{amount=20,type='laser'}},cooldown=40,
-  category='laser'},['partial-turret']={hits={{amount=20,type='laser'}},cooldown=40,uncertain=true}}}}}
+  category='laser'},['partial-turret']={hits={{amount=20,type='laser'}},cooldown=40,uncertain=true}}}},
+  ['fed-roles']={data={units={['medium-biter']={role='melee',slots=3}}}}}
 -- The player force's research bonuses for turrets and ammunition.
 local bonuses={turret={},ammo={}}
 f.player.get_turret_attack_modifier=function(name) return bonuses.turret[name] or 0 end
@@ -315,6 +316,14 @@ do
   e=order.estimate(s,wave,corridor,{t},0)
   assert(near(e.win,.6),'the strongest members absorbed the damage first: '..e.win)
   for _,u in ipairs(wave.group.members) do u.health=100 end
+  -- Of those that last as long the lower unit number falls first: here 1 and 3 of 5 slots.
+  local list=units(1)
+  list[2],list[3]=units(1,'medium-biter')[1],units(1)[1]
+  wave=wave_of(list)
+  book.fire={gun={rate=0,tick=0}}
+  book.fire.gun.rate=250/(order.estimate(s,wave,corridor,{t},0).time_under_fire/60)
+  local win=order.estimate(s,wave,corridor,{t},0).win
+  assert(near(win,1/5),'the higher unit number falls first: '..win)
 end
 print('PASS win bands at 0.6 and 0.3, the prior replaced by the observed rate')
 
@@ -402,8 +411,18 @@ do
   assert(third~=again,'a second new turret did not re-plan after 120 ticks')
   wave.target={kind='sector',card=objective,goal={x=200,y=0}}
   assert(order.corridors(s,wave,631)~=third,'a new target kept the old corridors')
+  -- A breach the wave saw closed is no way in, before its base knows.
+  local function weak(tick)
+    for _,c in ipairs(order.corridors(s,wave,tick)) do if c.kind=='weak' then return true end end
+  end
+  assert(weak(640),'no corridor through the breach')
+  wave.notes={closed={['130,20']=635}}
+  order.renew(s,wave)
+  assert(not weak(641),'a corridor leads through a breach that the wave saw closed')
+  book.breaches[1].tick,wave.planned=640,nil
+  assert(weak(642),'a breach made anew is closed as before')
   wave.target={kind='trail'}
-  assert(#order.corridors(s,wave,632)==0,'a target without a goal has corridors')
+  assert(#order.corridors(s,wave,643)==0,'a target without a goal has corridors')
 end
 print('PASS the corridors are the approaches and weak points sorted by suppression cost, re-planned on a new turret at most once per 120 ticks')
 
@@ -512,6 +531,13 @@ print('PASS a turret whose damage lies deeper than the walk reads has an unknown
 do
   local edge=panel(1,math.sqrt(18*18-5e-7),0)
   assert(order.protection({gun(1,0,0,18)},{edge},{},nil)[1]==0,'a target on the reach edge counted as covered')
+  -- A walk without a length is the place itself, a leg without one none of its own.
+  local trail=require('field.trail')
+  local p,q={x=0,y=0},{x=100,y=0}
+  for x,reached in pairs{[17]=true,[19]=false} do
+    assert((#trail.near_walk({gun(1,-x,0,18)},{p,p},0)==1)==reached and (#trail.near_walk({gun(1,-x,0,18)},{p,p,q},0)==1)==reached,
+      'a gun '..x..' tiles from where the walk stands')
+  end
 end
 print('PASS coverage keeps the boundary of trail.in_reach')
 

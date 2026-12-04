@@ -496,6 +496,47 @@ do
 end
 print('PASS the losses of a called wave count for the breach it went to')
 
+-- The witness attacks the target it was sent at, so it pushes there wherever that
+-- lies from the breach, and what it loses on its breach orders counts for that
+-- target: it was called nowhere. One that marches without a target pushes as a called
+-- wave does, and its losses count where they fall.
+do
+  local goal={kind='sector',sector='goal',goal={x=5,y=2}}
+  local function witness(o)
+    reset()
+    local w,g=wave_at(0,0,5,base.id,o)
+    local t,n=turret(10,0),turret(10,8)
+    saw(w,{t,n})
+    notes.of(w).cards={{id=5,position={x=40,y=6},seen=0}}
+    kill(t,100,g.members[1])
+    return w,g,n
+  end
+  local function lose(w,g)
+    waves.entity_died{entity=table.remove(g.members),damage_type={name='physical'},tick=130}
+    return next(notes.of(w).deaths)
+  end
+  -- One that stands at the breach has no approach, and its goal all the same. That
+  -- one was called to a breach before.
+  for _,x in ipairs{-20,10} do
+    local w,g=witness{target=goal,staging={x=x,y=0}}
+    w.breach_sector=x==10 and 'called' or nil
+    waves.field(120,rules())
+    assert(attack(g,16,'by_enemy',5,2),'a witness from '..x..' does not push at its own goal')
+    assert(lose(w,g)=='goal','a loss on the push does not count for the target')
+  end
+  local w,g,n=witness{target=goal,staging={x=-20,y=0},dispatch_slots=12}
+  waves.field(120,rules())
+  assert(attack(g,12,'by_damage',10,8) and lose(w,g)=='goal','a loss of the witness as it widens does not count for its target')
+  gone[n.unit_number]=true
+  complete(g,400)
+  assert(attack(g,16,'by_enemy',5,2),'a witness that widened does not push at its own goal')
+  w,g=witness{target={kind='trail'},staging={x=-20,y=0}}
+  waves.field(120,rules())
+  assert(attack(g,16,'by_enemy',40,6),'a witness without a target does not push at the card behind the breach')
+  assert(lose(w,g)==require('field.contact_map').sector{x=0,y=0},'a loss of a wave without a target does not count where it fell')
+end
+print('PASS a witness pushes at its own target, and its losses count for that')
+
 -- T17 M8: a widening wave takes first the neighbouring turret whose walk
 -- from where it stands lies least inside the reach of the other turrets it
 -- has seen standing; nearest the breach only breaks ties. The turret at
@@ -665,7 +706,7 @@ do
 end
 print('PASS only a turret new at the breach spot closes it')
 
--- Memory: a breach the survivors deliver counts as a weak point for 3,600
+-- Memory: a breach the survivors deliver counts as a weak point for 36,000
 -- ticks (the sector behind it scores 2 less), or until a unit sees a turret
 -- standing at the breach spot again.
 do
@@ -679,8 +720,10 @@ do
   base.book.cards={{id=31,name='assembling-machine-1',position={x=0,y=0},seen=1000,purpose_rank=1}}
   local sector=require('field.contact_map').sector({x=0,y=0})
   assert(sector_score(sector,1000)==-2,'a delivered breach did not count as a weak point')
-  assert(sector_score(sector,4599)==-2)
-  assert(sector_score(sector,4600)==0,'a breach counted as a weak point past 3,600 ticks')
+  base.book.cards[1].seen=30000
+  assert(sector_score(sector,36999)==-2,'a breach was forgotten before 36,000 ticks')
+  assert(sector_score(sector,37000)==0,'a breach counted as a weak point past 36,000 ticks')
+  base.book.cards[1].seen=1000
   base.book.defenses={{id=77,name='gun-turret',type='ammo-turret',position={x=-99,y=12},reach=1,seen=999}}
   assert(sector_score(sector,2000)==-2,'a turret seen before the breach closed it')
   base.book.defenses[1].seen=1500
@@ -688,7 +731,7 @@ do
   base.book.defenses[1].destroyed=1600
   assert(sector_score(sector,2000)==-2)
 end
-print('PASS a delivered breach is a weak point for 3,600 ticks or until a turret stands there again')
+print('PASS a delivered breach is a weak point for 36,000 ticks or until a turret stands there again')
 
 -- Step 1 of the default order: a wave adopted within the call radius of an
 -- open queue entry joins the breach at once, as a dispatch. An entry with 4
@@ -751,7 +794,7 @@ do
   for key,value in pairs(h.breach) do
     assert(type(value)=='table' or second.breach[key]==value,'the split half lost the breach field '..key)
   end
-  local held={entry=3,point={x=1,y=2},from={x=3,y=4},tick=50,done={[7]=true},pushed=true,holding=true}
+  local held={entry=3,point={x=1,y=2},from={x=3,y=4},tick=50,done={[7]=true},pushed=true,holding=true,own=true}
   local copied=breach.copy(held)
   for key,value in pairs(held) do
     if type(value)=='table' then

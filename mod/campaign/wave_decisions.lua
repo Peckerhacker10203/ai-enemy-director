@@ -31,15 +31,16 @@
 --   to merge; at another sector it turns there first (cycle.retarget takes
 --   the turn) and goes once it stands at that sector's staging point; a turn
 --   that ends at another target (no staging point there, its card gone)
---   leaves the wave to the default. A hold answer holds only while the other
---   wave still walks here and never past the hold deadline. An answer no
---   longer valid (the wave it held for arrived, the sector or outpost left
---   the base's knowledge) gives way to the default. An answer decides only
---   the staging decision it was asked for: once the wave goes (except to
---   walk to its turn), is called away (to a breach) or its sector left the
---   book, the question closes and the answer and its turn are spent, so a
---   wave that regroups later holds by the default rules (a reserve to its
---   deadline).
+--   leaves the wave to the default. A wave whose card goes as it is sent
+--   keeps its answer when it turns to another card of that sector. A hold
+--   answer holds only while the other wave still walks here and never past
+--   the hold deadline. An answer no longer valid (the wave it held for
+--   arrived, the sector or outpost left the base's knowledge) gives way to
+--   the default. An answer decides only the staging decision it was asked
+--   for: once the wave goes (except to walk to its turn), is called away (to
+--   a breach) or its sector left the book, the question closes and the answer
+--   and its turn are spent, so a wave that regroups later holds by the
+--   default rules (a reserve to its deadline).
 -- * Commit (5.2.7): while every candidate of the base is a killing ground, a
 --   wave holds to its full size or its hold deadline, then goes at its
 --   target. Until then its menu would offer no go, so it is not asked and
@@ -76,12 +77,12 @@
 --
 -- Shapes: storage.fed_questions = {open={[group]={role, request, expires,
 -- default}}, passed=tick, waves={[wave id]=q}}. q holds queued, asked,
--- choice, turn, turned and go for the wave question; aim, the target whose
--- plan is still to choose (nil once chosen), menu ({[option id]={[turret
--- id]=true}} while the question is open, the turrets each option but the
--- default counted) and passed (the tick of the last pass the wave waited in)
--- for the plan question. grounds={tick=, of={[base id]=targets.commit}}, the
--- commits judged at the tick.
+-- choice, turn, turned, go and went (the tick an answer sent it) for the wave
+-- question; aim, the target whose plan is still to choose (nil once chosen),
+-- menu ({[option id]={[turret id]=true}} while the question is open, the
+-- turrets each option but the default counted) and passed (the tick of the
+-- last pass the wave waited in) for the plan question. grounds={tick=,
+-- of={[base id]=targets.commit}}, the commits judged at the tick.
 local orders=require('campaign.wave_orders')
 local order=require('campaign.target_order')
 local composition=require('campaign.composition')
@@ -89,6 +90,7 @@ local targets=require('campaign.wave_targets')
 local session=require('inference.map_session')
 local bases=require('field.bases')
 local breach=require('field.breach')
+local traps=require('field.traps')
 local ordered=require('field.ordered')
 local decisions={}
 
@@ -235,11 +237,20 @@ local function losses(n)
   return n..' recent loss'..(n==1 and '' or 'es')
 end
 
+-- What the base knows of the way to the target: a trap, else a hole that a corridor may
+-- lead through.
+local function way(base,wave,target,seen,tick)
+  if traps.exposure(base.book,{base.anchor,target.goal})>0 then return ', a known trap on the way' end
+  return order.weak_points(base,wave,target,seen,tick)[1] and ', an open hole on the way' or ''
+end
+
 -- "Attack the sector with 3 seen gun turrets, 12 recent losses, 34 slots now",
--- for a target of the base and the turrets the wave counts as standing.
+-- for a target of the base and the turrets the wave counts as standing. With turrets of
+-- every class it stays below the 240 characters the host reads.
 local function attack(s,wave,base,noun,target,seen,tick)
   local picture=composition.approach(s,base,target,seen,tick)
-  return string.format('Attack the %s with %s, %s, %d slots now',noun,composition.seen(picture),losses(picture.deaths),wave.slots)
+  return string.format('Attack the %s with %s, %s%s, %d slots now',noun,composition.seen(picture),losses(picture.deaths),
+    way(base,wave,target,seen,tick),wave.slots)
 end
 
 -- The wave's menu and its default option's id. A menu without a choice
@@ -555,8 +566,18 @@ function decisions.hold(s,wave,tick,least)
     end
   end
   -- A wave that goes spends its answer, unless it goes to take its turn.
-  if q and not hold and not q.turn then q.choice,q.go=nil,nil end
+  if q and not hold and not q.turn then
+    q.went=sent_at(q,wave.target) and tick or nil
+    q.choice,q.go=nil,nil
+  end
   return hold
+end
+
+-- The wave turned to another card of its target's sector as it went: an answer that
+-- sent it there at this tick holds for that card too.
+function decisions.again(wave,tick)
+  local q=state().waves[wave.id]
+  if q and q.went==tick then q.turned,q.choice=true,'wave:'..wave.id..':go:'..wave.target.sector end
 end
 
 -- The target a wave's answer turned it to, once: nil without one.

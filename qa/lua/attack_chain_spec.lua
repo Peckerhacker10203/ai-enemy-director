@@ -167,6 +167,11 @@ local function die(u,tick)
   u.valid=false
   return g
 end
+-- The engine deletes the group; its members live on in none.
+local function delete(g)
+  for _,u in ipairs(g.members) do u.commandable.parent_group=nil end
+  g.valid=false
+end
 local function field(tick) waves.field(tick,{difficulty='medium'}) end
 local function turret(id,x,y,standing)
   if standing then
@@ -753,6 +758,39 @@ do
 end
 print('PASS in a focus step the support group makes the same attack as the front')
 
+-- So it does when the front razes what its strike left standing (ruling T37-9), with
+-- the same distraction.
+do
+  local wave,g,support=marching()
+  prototypes.entity['assembling-machine-1']=prototypes.entity['assembling-machine-1'] or {}
+  local e=f.entity('assembling-machine','assembling-machine-1',200,0,f.player)
+  base.book.cards[1].id=e.unit_number
+  move(g,200)
+  g.state=G.attacking_target
+  complete(g,400)
+  assert(g.command.type==C.attack and g.command.target==e,'the front does not raze its target')
+  waves.poll(405,{})
+  local c=support.command
+  assert(c.type==C.attack and c.target==e and c.distraction==D.by_enemy,'the support group does not raze with the front')
+  f.bury(e)
+  -- The wave goes on to the next target as a chain, from where its front stands.
+  local next_one=f.entity('assembling-machine','assembling-machine-1',240,0,f.player)
+  base.book.cards[2]={id=next_one.unit_number,name=next_one.name,kind='assembling-machine',position={x=240,y=0},seen=0,purpose_rank=1}
+  base.book.defenses={}
+  g.state=G.moving
+  game.tick,g.command=500,nil
+  waves.on_command_completed{unit_number=g.unique_id,result=defines.behavior_result.success,tick=500}
+  assert(wave.target.card==base.book.cards[2] and wave.support and wave.support.from.x==200 and wave.support.followed==500
+    and support.command.type==C.go_to_location,'the support group does not go on with the front')
+  f.bury(next_one)
+  base.book.cards={}
+  while wave.steps[wave.step].type~='attack_area' do wave.step=wave.step+1 end
+  move(g,240)
+  complete(g,600)
+  assert(wave.phase=='home' and not wave.support)
+end
+print('PASS the support group razes a building with the front, and goes on with it')
+
 -- The next focused turret: the support group's attack goes over to it.
 do
   local wave,g,support=marching(true)
@@ -829,10 +867,11 @@ do
   for _,u in ipairs{table.unpack(support.members)} do die(u,320) end
   complete(support,321)
   assert(support.command.type==C.stop)
-  -- The event of a group that is gone gives no order.
-  local id=support.unique_id
+  -- The event of a group whose last member died ends the chain and gives no order.
+  local id,orders=support.unique_id,#g.log
   support.valid,support.command=false,nil
-  assert(not waves.on_command_completed{unit_number=id,result=defines.behavior_result.deleted,tick=322})
+  assert(waves.on_command_completed{unit_number=id,result=defines.behavior_result.deleted,tick=322})
+  assert(not wave.support and wave.slots==8 and #g.log==orders)
 end
 print('PASS every completion of the support group gives its next order in the same event')
 
@@ -904,7 +943,7 @@ do
   g.state=G.attacking_target
   waves.poll(330,{})
   assert(support.command.type==C.attack)
-  local function bite(u,amount,tick) waves.hit{cause=u,entity=live[10],final_damage_amount=amount,tick=tick} end
+  local function bite(u,amount,tick) waves.hit{cause=u,entity=live[10],final_damage_amount=amount,final_health=live[10].health,tick=tick} end
   bite(g.members[1],1000,340)
   waves.poll(345,{})
   for tick=495,645,150 do
@@ -1065,6 +1104,17 @@ do
 end
 print('PASS when the front dies the support group regroups as the wave')
 
+-- Behind the line it does not (ruling T37-11): it goes on with what is left.
+do
+  local wave,g,support=marching()
+  wave.inside={position={x=170,y=0},tick=390}
+  for _,u in ipairs{table.unpack(g.members)} do die(u,400) end
+  waves.poll(405,{})
+  assert(wave.group==support and wave.slots==4 and wave.phase=='dispatched' and support.command.type~=C.go_to_location
+    and wave.inside.position.x==170,'the support group inside turned back')
+end
+print('PASS when the front dies inside the support group goes on')
+
 -- The wave that fell back is a wave like any other: it dies once, with one
 -- loss record, and its last registration cleans up.
 do
@@ -1081,8 +1131,7 @@ do
   assert(total==12,'the loss record is not the 12 slots sent: '..total)
   waves.on_destroyed{registration_number=own}
   assert(waves.state().registrations[own]==nil)
-  -- Its group taken apart by the engine ends the record; another chain stays
-  -- indexed.
+  -- The end of its group ends the record; another chain stays indexed.
   wave,g,support=marching()
   for _,u in ipairs{table.unpack(g.members)} do die(u,400) end
   waves.poll(405,{})
@@ -1090,6 +1139,7 @@ do
   other.steps[1]={type='stop',ticks=60}
   chain.split(waves.state(),other,405)
   support.valid=false
+  for _,u in pairs(wave.members) do u.valid=false end
   waves.on_destroyed{registration_number=wave.registration}
   waves.poll(420,{})
   assert(not waves.state().records[wave.id] and count(waves.state().groups)==1
@@ -1105,23 +1155,25 @@ do
 end
 print('PASS a chain dies once, with one loss record')
 
--- The engine took the front apart with its members alive: the record stays
--- until the next check, and the support group falls back.
+-- The engine deleted the front with its members alive (ruling T37-14): they are the
+-- front again in a new group, on the order they had, and the support group stays. With
+-- both groups deleted the wave is one group.
 do
-  local wave,g,support=marching()
-  g.valid=false
-  waves.on_destroyed{registration_number=wave.registration}
-  assert(waves.state().records[wave.id]==wave,'the support group was orphaned')
-  waves.poll(405,{})
-  assert(wave.group==support and wave.phase=='regrouping' and wave.slots==4,'the support group did not fall back')
-  -- Without a support group that check ends the wave.
-  wave,g=marching(false,12,0,0)
-  g.valid=false
-  waves.on_destroyed{registration_number=wave.registration}
-  waves.poll(405,{})
-  assert(not waves.state().records[wave.id])
+  for _,both in ipairs{false,true} do
+    local wave,g,support=marching()
+    local front,x,groups=table.unpack(g.members),g.command.destination.x,#made
+    delete(g)
+    if both then delete(support) end
+    waves.poll(405,{})
+    local new=made[#made]
+    assert(#made==groups+1 and wave.group==new and new.valid and new.started==1,'the front has no new group')
+    assert(wave.phase=='dispatched' and wave.slots==12 and count(wave.members)==12 and new.command.destination.x==x,'the front does not go on')
+    if both then assert(not wave.support and #new.members==12 and count(waves.state().groups)==1)
+    else assert(wave.support.group==support and #support.members==4 and #new.members==8 and front.commandable.parent_group==new
+      and count(waves.state().groups)==2) end
+  end
 end
-print('PASS a front the engine took apart leaves no orphaned support group')
+print('PASS a front the engine deleted is formed anew, and its support group stays')
 
 -- A wave with a chosen composition records its trial once (5.5.5), however
 -- its chain ends: the support group that takes over, or falls back and dies
@@ -1152,18 +1204,23 @@ do
 end
 print('PASS a wave its support group took over records its composition once')
 
--- The support group dies or the engine takes it apart: the front goes on
--- with its order.
-for _,apart in ipairs{false,true} do
+-- The support group dies or the engine deletes it: the front goes on with its order,
+-- and what lives joins it, at the next check or as the engine reports the order failed.
+for _,how in ipairs{'dead','deleted','failed'} do
   local wave,g,support=marching()
-  local command=g.command
-  if apart then
-    support.valid=false
-    waves.state().marked[wave.id]=true
-  else for _,u in ipairs{table.unpack(support.members)} do die(u,400) end end
-  waves.poll(405,{})
+  local command,id=g.command,support.unique_id
+  -- The waves behind it are visited first.
+  for _=1,5 do waves.register(mixed(0,0,1,0),base.id,400) end
+  waves.state().cursor,waves.state().marked=wave.id,{}
+  if how=='dead' then for _,u in ipairs{table.unpack(support.members)} do die(u,400) end
+  else delete(support) end
+  if how=='failed' then
+    assert(waves.on_command_completed{unit_number=id,result=defines.behavior_result.fail,tick=405}==true)
+  else waves.poll(405,{}) end
+  local slots=how=='dead' and 8 or 12
   assert(not wave.support and next(waves.state().groups)==nil and not support.valid,'the lost support group is still the wave\'s')
-  assert(wave.phase=='dispatched' and wave.slots==8 and count(wave.members)==8 and g.command==command,'the front did not go on')
+  assert(wave.phase=='dispatched' and wave.slots==slots and count(wave.members)==slots and #g.members==slots and g.command==command,
+    how..': the front did not go on with what lives')
   field(420)
 end
 print('PASS a lost support group leaves the front on its order')
@@ -1185,11 +1242,11 @@ do
   waves.release(wave,'stale')
   assert(wave.slots==12,'the wave on its way home lost count')
   flush()
-  -- A support group the engine took apart has nobody to bring.
+  -- The units of a support group the engine deleted come with the front.
   wave,g,support=marching()
-  support.valid=false
+  delete(support)
   waves.release(wave,'stale')
-  assert(wave.phase=='home' and #g.members==8 and wave.slots==8)
+  assert(wave.phase=='home' and #g.members==12 and wave.slots==12)
   wave,g,support=marching()
   home.active=false
   waves.release(wave,'stale')
@@ -1231,6 +1288,7 @@ do
   -- Behind the hole the way goes on to the push point, also at an angle.
   assert(wave.breach.pushed)
   wave.steps[#wave.steps].destination={x=226,y=30}
+  wave.steps[#wave.steps+1]={type='attack',target_id=1,distraction='by_enemy',raze=true}
   move(g,226,30)
   field(780)
   assert(at(support.command,217.2,23.4),'the follow point leaves the way through the hole')

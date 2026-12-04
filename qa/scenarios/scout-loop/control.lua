@@ -1500,12 +1500,15 @@ local function rebuild(q)
       e=s.can_place_entity{name=row.name,position=p,force='player'} and build(s,row.name,p) or nil
       q.built[i]=e
       if e and row.name=='boiler' then
-        -- One infinity pipe gives the water, the other takes the steam.
+        -- One infinity pipe gives the water, the other takes the steam. Nothing can
+        -- damage them, so they are no targets.
         for _,pipe in ipairs{{2,.5,'water',1,'at-least'},{0,-1.5,'steam',0,'exactly'}} do
           local place=at(p,pipe[1],pipe[2])
           local old=s.find_entity('infinity-pipe',place)
           if old then old.destroy() end
-          build(s,'infinity-pipe',place).set_infinity_pipe_filter{name=pipe[3],percentage=pipe[4],mode=pipe[5]}
+          local supply=build(s,'infinity-pipe',place)
+          supply.destructible=false
+          supply.set_infinity_pipe_filter{name=pipe[3],percentage=pipe[4],mode=pipe[5]}
         end
       end
     end

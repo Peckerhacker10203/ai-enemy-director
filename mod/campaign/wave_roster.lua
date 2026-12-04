@@ -2,8 +2,9 @@
 -- unique_id of the group it was registered with. In an attack chain (spec
 -- 5.6, wave_chain) the wave has a second group, its support group, which
 -- becomes its only one once the first is gone: storage.fed_waves.groups maps
--- such a group's unique_id to the wave's record key. wave.members tracks the
--- units of both groups by unit number.
+-- such a group's unique_id to the wave's record key. wave.members keeps the
+-- units of both groups by unit number: the engine can delete a group and leave its
+-- units alive (ruling T37-14), and nothing else finds them then.
 local roster={}
 
 -- The wave that commands the group with the unique_id, or nil.
@@ -38,6 +39,27 @@ end
 -- The wave's tracked units in its groups, by unit number.
 function roster.units(wave)
   return roster.among(wave,{wave.group,wave.support and wave.support.group or nil})
+end
+
+-- True when a tracked unit of the wave lives, in whatever group.
+function roster.living(wave)
+  for _,unit in pairs(wave.members) do
+    if unit~=true and unit.valid then return true end
+  end
+  return false
+end
+
+-- The wave's tracked units that stand in no group any more, by unit number.
+function roster.free(wave)
+  local list={}
+  for _,unit in pairs(wave.members) do
+    if unit~=true and unit.valid then
+      local group=unit.commandable.parent_group
+      if not (group and group.valid) then list[#list+1]=unit end
+    end
+  end
+  table.sort(list,function(a,b) return a.unit_number<b.unit_number end)
+  return list
 end
 
 return roster

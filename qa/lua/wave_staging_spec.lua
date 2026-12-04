@@ -273,7 +273,10 @@ do
   assert(not small.valid and destroyed==before+1 and not waves.state().records[donor.id] and donor.phase=='merged',
     'the donor was not unlinked')
   assert(host.slots==8 and #big.members==8,'the host did not take the donor units')
-  for i=1,3 do assert(big.members[5+i].unit_number==moved_units[i],'the units did not move by unit number') end
+  for i=1,3 do
+    assert(big.members[5+i].unit_number==moved_units[i],'the units did not move by unit number')
+    assert(host.members[moved_units[i]]==big.members[5+i],'the host does not track a unit it took')
+  end
   assert(host.hold_from==0 and host.hold_deadline==3600,'the merged wave did not keep the earlier deadline')
   assert(host.phase=='holding' and big.command.type==defines.command.stop)
   -- A larger arrival takes the holding wave in.
@@ -773,8 +776,8 @@ do
 end
 print('PASS a merge partner vanishing leaves each wave what it holds; engine-replaced orders come back')
 
--- A holding wave whose group the engine took apart keeps its record until
--- the next check. Until then no other wave merges with it, before and after
+-- A holding wave whose group the engine deleted keeps its record until the next
+-- check, which forms the group anew. Until then no other wave merges with it, before and after
 -- on_object_destroyed, and the minute gives it no order past its deadline.
 do
   for _,told in ipairs{false,true} do
@@ -786,6 +789,7 @@ do
     local ng=vanilla(5,0,5)
     local wave=gathered(ng,110)
     assert(wave.staging.x==lost.staging.x and lost.phase=='holding')
+    for _,u in ipairs(lg.members) do u.commandable.parent_group=nil end
     lg.valid=false
     if told then waves.on_destroyed{registration_number=lost.registration} end
     arrive(ng,200)
@@ -793,9 +797,9 @@ do
       'a wave merged with one whose group is gone')
     waves.decide(lost.hold_deadline,rules())
     assert(waves.state().records[lost.id]==lost and lost.phase=='holding','the minute sent a wave whose group is gone')
-    waves.state().marked[lost.id]=true
     waves.poll(lost.hold_deadline+15,{})
-    assert(not waves.state().records[lost.id] and waves.state().records[wave.id],'the check did not end the wave that is gone')
+    assert(lost.group~=lg and lost.group.valid and lost.slots==3 and lost.phase=='holding','the check did not form the group anew')
+    assert(lost.group.command.type==defines.command.stop and waves.state().records[wave.id]==wave)
   end
 end
 print('PASS no wave merges with one whose group is gone, and the minute gives that one no order')
@@ -820,6 +824,7 @@ print('PASS an island goal releases the wave, never onto water')
 -- march, and at its deadline when its plan waits to merge.
 for _,case in ipairs{'staging','march','merging'} do
   reset()
+  waves.state().looked=nil
   book(case=='march' and {} or {card(37,200,0)})
   local trail=require('campaign.wave_trail')
   local begin,step=trail.begin,trail.step
@@ -997,7 +1002,7 @@ print('PASS the front of a clutch\'s mix goes to a merge\'s host and stays with 
 
 -- T23 c2: a wave that ends without coming home still reports its outcome to
 -- the cycle: dissolved under one slot it was destroyed, with its home out of
--- reach or its group gone it is done, and a switch of the map rules ends it
+-- reach or its units in other groups it is done, and a switch of the map rules ends it
 -- without a verdict.
 do
   local function outcomes() return waves.status().cycle.outcomes end
@@ -1015,22 +1020,26 @@ do
   waves.dissolve(lost,'home_unreachable')
   assert((outcomes().done or 0)==(before.done or 0)+1,'a wave dissolved short of home reported no end')
   before=outcomes()
+  local other=vanilla(5,0,1)
+  local function scattered(k)
+    for _,u in ipairs(k.members) do u.commandable.parent_group=other end
+    k.valid=false
+  end
   local k=vanilla(5,0,3)
   local gone_wave=gathered(k,0)
-  k.valid=false
-  waves.state().marked[gone_wave.id]=true
+  scattered(k)
   waves.poll(30,{})
   assert(not waves.state().records[gone_wave.id] and (outcomes().done or 0)==(before.done or 0)+1,
-    'a wave whose group turned invalid reported no end')
+    'a wave whose units went to another group reported no end')
   -- The same when on_object_destroyed comes before a check visits the wave.
   before=outcomes()
   k=vanilla(5,0,3)
   gone_wave=gathered(k,40)
-  k.valid=false
+  scattered(k)
   waves.on_destroyed{registration_number=gone_wave.registration}
   waves.poll(45,{})
   assert(not waves.state().records[gone_wave.id] and (outcomes().done or 0)==(before.done or 0)+1,
-    'a wave the engine took apart reported no end')
+    'a wave reported gone before its check reported no end')
   before=outcomes()
   gathered(vanilla(5,0,3),0)
   waves.dissolve_all('disabled')
@@ -1153,6 +1162,8 @@ do
   for tick=15,7200,15 do
     for _,wave in ipairs(list) do
       wave.group.state=tick%30==0 and defines.group_state.moving or defines.group_state.attacking_target
+      waves.hit{cause=wave.group.members[1],entity={valid=true,unit_number=1,type='wall',prototype={}},final_damage_amount=1,
+        final_health=8000-tick,tick=tick}
     end
     game.tick=tick
     waves.poll(tick,{})

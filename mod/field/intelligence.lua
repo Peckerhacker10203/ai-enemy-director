@@ -38,6 +38,7 @@ local weapons=require('compat.weapons')
 local industry=weapons.facility_roles
 local purpose=require('field.target_purpose')
 local arrival=require('field.arrival')
+local traps=require('field.traps')
 local work=require('campaign.work_phases')
 
 local function point(p) return {x=p.x,y=p.y} end
@@ -223,12 +224,37 @@ local function bound_breaches(list)
   return result
 end
 
--- Two lists of breaches as one: the newest first, each loss once, however
--- many units saw it.
-function intel.merge_breaches(into,from)
-  return bound_breaches(bases.merge(into,from,math.huge,'tick',function(b)
-    return string.format('%.17g,%.17g:%d',b.position.x,b.position.y,b.tick)
-  end))
+local function place(b) return string.format('%.17g,%.17g',b.position.x,b.position.y) end
+
+-- Two lists of breaches as one: the newest first, each place once, with the last
+-- time it was open, however many units saw it.
+function intel.merge_breaches(into,from) return bound_breaches(bases.merge(into,from,math.huge,'tick',place)) end
+
+-- The holes a unit of the party sees closed (ruling T37-13) leave its notes, and
+-- those its base knows are notes.closed={[place]=tick}, until the base is told.
+function intel.note_closed(notes,book,unit,tick)
+  local own,closed=notes.breaches or {},{}
+  for i=#own,1,-1 do
+    if own[i].tick<tick and contacts.closed(unit,own[i].position) then table.remove(own,i) end
+  end
+  for _,b in ipairs(book and book.breaches or {}) do
+    local known=intel.closed(notes,b)
+    closed[place(b)]=known or contacts.closed(unit,b.position) and tick or nil
+  end
+  notes.closed=next(closed) and closed
+end
+
+-- The tick the party saw the breach closed, or nil.
+function intel.closed(notes,b)
+  local tick=notes.closed and notes.closed[place(b)]
+  return tick and b.tick<tick and tick or nil
+end
+
+-- The holes a party saw closed leave the holder's breaches.
+function intel.close_breaches(holder,notes)
+  for i=#(holder.breaches or {}),1,-1 do
+    if intel.closed(notes,holder.breaches[i]) then table.remove(holder.breaches,i) end
+  end
 end
 
 -- Breaches reported at the base, by a wave or a scout.
@@ -912,6 +938,8 @@ local function deliver_field(s,op,book,cards,from,tick,learn)
   for _,row in ipairs(notes.gone or {}) do intel.mark_gone(book,row.id,row.mark,row.tick) end
   trail.close_gaps(book)
   if notes.breaches then intel.file_breaches(book,notes.breaches) end
+  intel.close_breaches(book,notes)
+  trail.open_traps(book)
   intel.file_water(book,notes.water)
 end
 
@@ -946,13 +974,14 @@ local function deliver_home(s,book,anchor,notes,op,tick,learn)
   if notes.missing then intel.forget_cards(book,{[notes.missing]=notes.missing_seen or op.spec.seen}) end
   -- A trail ties the cards it saw beyond the line to the gaps it filed.
   trail.tie(notes)
-  -- The base keeps the gaps a scout found; uncovered objectives travel as
-  -- cards. They go in first: a turret the trip saw later closes them.
+  -- The base keeps the gaps a scout found, none at a trap: it looked open before.
+  -- Uncovered objectives travel as cards. They go in first: a turret the trip saw later
+  -- closes them.
   if notes.weak_points then
     book.weak_points=book.weak_points or {}
     for i=#notes.weak_points,1,-1 do
       local row=notes.weak_points[i]
-      if row.span>0 then trail.file_weak_point(book.weak_points,row,kept.weak_points) end
+      if row.span>0 and not traps.at(book,row.position) then trail.file_weak_point(book.weak_points,row,kept.weak_points) end
     end
   end
   deliver_field(s,op,book,notes.cards,anchor,tick,learn)
@@ -1031,23 +1060,25 @@ function intel.migrate(s)
 end
 
 -- A trail takes over what a turret scan shows: the turrets in view, those its
--- base told it of that are gone, and the filed gap it is on its way to.
-local function watch(notes,unit,defenses,tick,home)
+-- base told it of that are gone, the holes closed again, and the filed gap it is on
+-- its way to.
+local function watch(notes,book,unit,defenses,tick,home)
   local t=notes.trail
   trail.sight(notes,defenses,home)
   drop_missing(notes,t,unit,defenses,tick)
+  intel.note_closed(notes,book,unit,tick)
   if not defenses.blind then trail.recheck(notes,unit,tick) end
   trail.viewed(notes,unit)
 end
 
 -- The turrets in view, filed and taken over by the trail. True when the scan was full.
-local function read_turrets(notes,unit,tick,home)
+local function read_turrets(notes,book,unit,tick,home)
   local defenses=turret_scan(unit,tick)
   if #defenses>0 then
     file_defenses(notes,defenses)
     notes.bearer=unit.unit_number
   end
-  watch(notes,unit,defenses,tick,home)
+  watch(notes,book,unit,defenses,tick,home)
   return defenses.blind
 end
 
@@ -1062,9 +1093,9 @@ end
 -- Each turret read joins the trip's defense sightings. A full read on the way
 -- out turns it home like a full scan.
 local function follow_trail(s,op,unit,tick,arrived,rules)
-  local notes=op.field_notes
+  local notes,book=op.field_notes,bases.book(s,op.nest)
   if notes.stage=='out' and (arrived or work.phase(tick)==2) then
-    local book,t=bases.book(s,op.nest),notes.trail
+    local t=notes.trail
     local cards,defenses=inspect(unit,tick,op.nest.unit_number,nil,false,op.nest.position)
     local seen
     if #cards>0 or #defenses>0 then
@@ -1072,7 +1103,7 @@ local function follow_trail(s,op,unit,tick,arrived,rules)
       note_water(notes,unit,tick,cards)
       notes.bearer=unit.unit_number
     end
-    watch(notes,unit,defenses,tick,op.nest.position)
+    watch(notes,book,unit,defenses,tick,op.nest.position)
     -- A full turret scan leaves the caution list incomplete: no leg, step or
     -- weak point can be judged from it.
     if defenses.blind then return trail.return_home(s,op,unit,'blind') end
@@ -1087,7 +1118,7 @@ local function follow_trail(s,op,unit,tick,arrived,rules)
   elseif tick%15==0 then
     -- On the way out a full read judges nothing either; on the way home the
     -- scout only chooses among its own trail points.
-    if read_turrets(notes,unit,tick,op.nest.position) and notes.stage=='out' then return trail.return_home(s,op,unit,'blind') end
+    if read_turrets(notes,book,unit,tick,op.nest.position) and notes.stage=='out' then return trail.return_home(s,op,unit,'blind') end
   end
   return trail.step(s,op,unit,tick,arrived,rules)
 end
@@ -1104,7 +1135,7 @@ function intel.step(s,op,unit,tick,arrived,rules)
     if notes.stage~='home' then return follow_trail(s,op,unit,tick,arrived,rules) end
     -- The last walk may cross ground the scout has not seen.
     if not arrived then
-      if tick%15==0 then read_turrets(notes,unit,tick,op.nest.position) end
+      if tick%15==0 then read_turrets(notes,book,unit,tick,op.nest.position) end
       local back=trail.guard_home(s,op,unit)
       if back then return back end
     end
@@ -1143,6 +1174,7 @@ function intel.step(s,op,unit,tick,arrived,rules)
     local blocked=trail.caution_sight(caution,defenses) and not arrived
       and not trail.clear(caution,unit.position,notes.standoff or goal)
     drop_missing(notes,caution,unit,defenses,tick)
+    intel.note_closed(notes,book,unit,tick)
     local reopened=caution.reopened and notes.standoff and not (arrived and dist(unit.position,goal)<=units.sight(unit)^2)
     caution.reopened=nil
     if blocked or reopened then

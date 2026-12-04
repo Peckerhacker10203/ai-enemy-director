@@ -545,6 +545,65 @@ do
     assert(wave.phase=='dispatched' and wave.plan=='suppress' and wave.target.card.id==60,
       how..': the sent wave attacks card '..wave.target.card.id..' by '..wave.plan)
   end
+  -- Its card goes while the reply comes, and the book holds another one of that
+  -- sector: the wave turns to that card and is still the one the model sent. So is one
+  -- that had turned to the sector, as its plan question ends.
+  local find=f.map.find_non_colliding_position
+  local function replaced(slots,turned,to)
+    reset{operation='ready',tactic=turned and 'ready' or 'off'}
+    local far=card(70,0,300,1,'radar')
+    book({card(60,200,0,3),far},{turret(61,'heavy-turret',190,0)})
+    base.book.deaths[contacts.sector(turned and {x=200,y=0} or far.position)]={count=20,tick=0,by_type={}}
+    local g=vanilla(5,0,slots)
+    local wave=gathered(g,0)
+    arrive(g,300)
+    go(wave,200,0)
+    if turned then
+      decide(360)
+      assert(wave.phase=='staging' and wave.target.card.id==60,'the wave did not turn')
+      arrive(g,400)
+      assert(wave.phase=='holding' and open('plan',wave),'the turned wave was not asked its plan')
+    end
+    base.book.cards[1]=card(62,202,4,3)
+    if to~=62 then f.map.find_non_colliding_position=function(name,p,...) if p.x<20 then return find(name,p,...) end end end
+    decide(turned and 521 or 360)
+    f.map.find_non_colliding_position=find
+    assert(wave.phase=='staging' and wave.target.card.id==to,'the wave did not turn to card '..to)
+    return g,wave
+  end
+  for _,turned in ipairs{false,true} do
+    local slots=turned and 12 or 8
+    local g,wave=replaced(slots,turned,62)
+    arrive(g,900)
+    if open('plan',wave) then decide(1021) end
+    assert(wave.phase=='dispatched' and wave.plan=='suppress' and wave.target.card.id==62,
+      slots..' slots: the sent wave attacks card '..wave.target.card.id..' by '..wave.plan..', '..wave.phase)
+    -- The answer is spent: the wave turns as any other from now on.
+    base.book.cards[1]=card(63,200,2,3)
+    assert(require('campaign.wave_cycle').retarget(s,wave,1080)=='turned' and wave.target.card.id==63)
+    assert(not storage.fed_questions.waves[wave.id].turned,slots..' slots: a spent answer came back')
+  end
+  -- With no staging point for that card it goes elsewhere, and the default decides
+  -- there.
+  local g,wave=replaced(8,false,70)
+  arrive(g,900)
+  decide(960)
+  assert(wave.phase=='holding' and wave.target.card.id==70,'the answer for one sector sent the wave at another')
+  -- The card of a wave that is not asked yet, or goes by default, gives way to the
+  -- other one without an answer.
+  reset{operation='ready',tactic='off'}
+  book({card(60,200,0,3),card(70,0,300,1,'radar')},{})
+  local g=vanilla(5,0,12)
+  local wave=gathered(g,0)
+  base.book.cards[1]=card(62,202,4,3)
+  arrive(g,300)
+  assert(wave.phase=='staging' and wave.target.card.id==62)
+  arrive(g,400)
+  assert(wave.target.card.id==62 and open('wave',wave),'the wave was not asked')
+  base.book.cards[1]=card(63,200,2,3)
+  decide(701)
+  assert(wave.phase=='staging' and wave.target.card.id==63 and not storage.fed_questions.waves[wave.id].turned,
+    'a wave that went by default counts as sent by the model')
 end
 print('PASS the sector the operation model chose is binding')
 

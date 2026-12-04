@@ -65,7 +65,7 @@ local function initialize()
   waves.migrate()
   storage.fed_reference_active=nil
   local profile=compatibility.describe(script.active_mods,settings.startup)
-  profile.profiles=weapons.summary()
+  profile.profiles,profile.turrets=weapons.summary(),compatibility.turrets()
   if compatibility.install(profile,existing) then session.reset(false) end
   if not storage.fed_sensor_unlocked then
     for _,force in pairs(game.forces or {}) do

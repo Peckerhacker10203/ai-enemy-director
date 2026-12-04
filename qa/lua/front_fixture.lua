@@ -79,7 +79,7 @@ return function()
         inside=u.position.x>=q.area[1][1] and u.position.x<=q.area[2][1]
           and u.position.y>=q.area[1][2] and u.position.y<=q.area[2][2]
       else inside=(u.position.x-q.position.x)^2+(u.position.y-q.position.y)^2<=q.radius^2 end
-      if u.valid and kinds[u.type] and same_force and inside then
+      if u.valid and (not q.type or kinds[u.type]) and same_force and inside then
         found[#found+1]=u
         if #found==q.limit then break end
       end

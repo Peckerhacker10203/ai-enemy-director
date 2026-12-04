@@ -85,8 +85,7 @@ end
 -- animals with their eggs and 16 per nest.
 local most_clutches,most_stock,most_here=8,96,16
 
--- A nest holds one clutch of each
--- kind. The room is the size of the largest clutch the nest could start.
+-- The clutches and eggs of all nests, and the animals and eggs of this one.
 local function clutch_load(s,nest)
   local clutches,eggs,here=0,0,s.local_count[nest.unit_number] or 0
   for _,list in ipairs{s.scout_jobs,s.assault_jobs} do
@@ -98,6 +97,8 @@ local function clutch_load(s,nest)
   return clutches,eggs,here
 end
 
+-- A nest holds one clutch of each kind. The room is the size of the largest clutch the
+-- nest could start.
 local function clutch_room(s,jobs,nest)
   local clutches,eggs,here=clutch_load(s,nest)
   if jobs[nest.unit_number] or clutches>=most_clutches then return 0 end

@@ -78,7 +78,7 @@ local function units_in(wave,group) return roster.among(wave,{group}) end
 -- it gathered at.
 local function approach(wave)
   if wave.breach then
-    return {wave.breach.from,wave.breach.point,wave.breach.pushed and wave.steps[#wave.steps].destination or nil}
+    return {wave.breach.from,wave.breach.point,wave.breach.pushed and breach.struck(wave) or nil}
   end
   local points={wave.staging or wave.origin}
   if wave.corridor then
@@ -92,7 +92,7 @@ end
 local function behind(points,p,d)
   local stretch,nearest=1
   for i=1,#points-1 do
-    local off=breach.walk_dist2(p,points[i],points[i+1])
+    local off=exposure.dist2(p,points[i],points[i+1])
     if not nearest or off<nearest then stretch,nearest=i,off end
   end
   for i=stretch,1,-1 do
@@ -230,7 +230,8 @@ local function following(wave)
   local focus=wave.focus
   if focus then
     local running=support.step and support.step.target_id==focus.id
-    local attack={type='attack',target_id=focus.id,name=focus.name,position=focus.position,surface=focus.surface,distraction='none'}
+    local attack={type='attack',target_id=focus.id,name=focus.name,position=focus.position,surface=focus.surface,
+      distraction=focus.distraction or 'none'}
     if (running or (fights and not opens)) and not orders.gone(attack) then return attack end
   end
   local d=stand_off(ranged)
@@ -258,7 +259,7 @@ end
 local function transfer(wave,list,group)
   for _,unit in ipairs(list) do
     group.add_member(unit)
-    wave.members[unit.unit_number]=true
+    wave.members[unit.unit_number]=unit
   end
 end
 
@@ -366,17 +367,21 @@ function chain.completed(wave,event)
   return true
 end
 
--- The chain ends: the support group's units join the front again, or with
--- the reason dissolved go free, and the support group is unlinked.
+-- The chain ends: the support group's units join the front again, also when the
+-- engine deleted their group, or with the reason dissolved go free, and the
+-- support group is unlinked.
 function chain.finish(s,wave,reason)
   local support=wave.support
   if not support then return end
-  if reason~='dissolved' then transfer(wave,units_in(wave,support.group),wave.group) end
+  if reason~='dissolved' then
+    transfer(wave,support.group.valid and units_in(wave,support.group) or roster.free(wave),wave.group)
+  end
   wave.support,s.groups[support.id]=nil,nil
   if support.group.valid then support.group.destroy() end
 end
 
--- Each check of the wave: a support group without members ends the chain.
+-- Each check of the wave: a support group without members ends the chain, and what
+-- the engine left of it joins the front.
 -- When the front is gone, the support group becomes the wave's group under
 -- the same record, and the slots the wave was dispatched with are returned,
 -- or those it split with when it has none (called from its trail march): the
@@ -384,7 +389,7 @@ end
 function chain.settle(s,wave)
   local support,front=wave.support,wave.group
   if #units_in(wave,support.group)==0 then
-    return chain.finish(s,wave,'dissolved')
+    return chain.finish(s,wave,'rejoin')
   end
   if #units_in(wave,front)>0 then return end
   wave.group,wave.support=support.group,nil

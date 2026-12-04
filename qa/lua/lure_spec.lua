@@ -306,6 +306,18 @@ do
   equal(book.lures and #book.lures,1,"lures after the building was razed")
   equal(#book.cards,0,"cards after the building was razed")
 end
+-- What a wave finds alone where it goes on after its target says nothing: it may have
+-- razed the rest itself.
+do
+  local book=scene()
+  local e=plant(300,0)
+  book.cards={card_of(e)}
+  local wave,u=wave_at(272,0,book.cards[1])
+  wave.target.kind='further'
+  look(wave,u,286,0,110)
+  report(wave,120)
+  assert(not book.lures,"The last building of a place the wave razed was taken for a decoy")
+end
 -- A new building on the spot is the building the card names.
 do
   local book=scene()
