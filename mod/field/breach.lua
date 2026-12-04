@@ -35,12 +35,12 @@
 --   holds in renewed stops of 600 ticks while the breach is younger than
 --   3,600 ticks, then walks home. Only once no turret the wave sees stands
 --   within 24 tiles of the breach does it push: attack_area at its own goal
---   if that lies behind the line, else at the nearest card of its notes
---   behind it, else 32 tiles inward along its approach. The approach runs
---   from where the wave came from (a called wave: where the call found it;
---   the witness: its staging point, else where it gathered) through the
---   breach. A wave attacks each turret once, so its widening ends. After the
---   push it razes the targets around it (ruling T37-1b, wave_orders).
+--   (a called wave only if that lies behind the line), else at the nearest
+--   card of its notes behind it, else 32 tiles inward along its approach. The
+--   approach runs from where the wave came from (a called wave: where the call
+--   found it; the witness: its staging point, else where it gathered) through
+--   the breach. A wave attacks each turret once, so its widening ends. After
+--   the push it razes the targets around it (ruling T37-1b, wave_orders).
 -- * The witness takes its move, one of breach:widen-left,
 --   breach:widen-right, breach:push or breach:hold (a hold renews its finite
 --   stops while the breach is younger than 3,600 ticks). The field model is
@@ -71,9 +71,9 @@
 -- assigned={[turret id]=true}, called=tick, question="open"|"decided" when
 -- the witness was asked}; a filed breach is {position,
 -- tick, type, near}; wave.breach = {entry=id, point, from, tick,
--- done={[turret id]=true}, pushed, razed, holding}; wave.breach_sector is the
--- sector of the breach its orders are for, none once it pushes at its own goal
--- (wave_notes); an order is
+-- done={[turret id]=true}, pushed, razed, holding, own=true for the witness};
+-- wave.breach_sector is the sector of the breach it was called to, none once it
+-- pushes at its own goal (wave_notes); an order is
 -- {kind="widen"|"wait"|"push"|"raze"|"hold", position}.
 local notes=require('campaign.wave_notes')
 local exposure=require('field.walk_exposure')
@@ -364,12 +364,12 @@ end
 function breach.copy(b)
   local done={}
   for id in pairs(b.done) do done[id]=true end
-  return {entry=b.entry,point=point(b.point),from=point(b.from),tick=b.tick,done=done,pushed=b.pushed,holding=b.holding}
+  return {entry=b.entry,point=point(b.point),from=point(b.from),tick=b.tick,done=done,pushed=b.pushed,holding=b.holding,own=b.own}
 end
 
 local function begin(wave,entry,from,tick)
   wave.breach={entry=entry.id,point=point(entry.position),from=point(from),tick=entry.tick,done={}}
-  wave.redirected,wave.breach_sector=tick,contacts.sector(entry.position)
+  wave.redirected=tick
   learn(wave,entry.turrets)
 end
 
@@ -410,16 +410,17 @@ local function widen_order(wave,b)
   return list
 end
 
--- Where the wave pushes: its goal behind the line, else the nearest card of
--- its notes behind it (ties to the lower id), else 32 tiles inward along
--- its approach. Without an approach (it came from the breach itself) it
--- pushes at the breach. The second value is true for its own goal.
+-- Where the wave pushes: its goal, which for a called wave must lie behind the
+-- line, else the nearest card of its notes behind it (ties to the lower id), else
+-- 32 tiles inward along its approach. Without an approach (it came from the breach
+-- itself) it pushes at the breach. The second value is true for its own goal.
 local function push_point(wave,b)
+  local goal=wave.target and wave.target.kind~='breach' and wave.target.goal
+  if goal and b.own then return point(goal),true end
   local dx,dy=b.point.x-b.from.x,b.point.y-b.from.y
   local length=math.sqrt(dx*dx+dy*dy)
   if length<1 then return point(b.point) end
   local function behind(g) return (g.x-b.point.x)*dx+(g.y-b.point.y)*dy>0 end
-  local goal=wave.target and wave.target.kind~='breach' and wave.target.goal
   if goal and behind(goal) then return point(goal),true end
   local cards={}
   for _,card in ipairs(notes.of(wave).cards) do
@@ -468,6 +469,7 @@ end
 function breach.order(wave,entry,move,tick)
   local kind=MOVES[move]
   begin(wave,entry,wave.staging or wave.origin,tick)
+  wave.breach.own=true
   if not kind or ((kind=='left' or kind=='right') and not free(wave,entry,kind)) then
     kind=MOVES['breach:'..breach.default(wave,entry)]
   end
@@ -482,6 +484,7 @@ end
 -- A wave goes to the open entry, called or by its default order (5.2.3).
 function breach.join(wave,entry,tick)
   begin(wave,entry,wave.group.position,tick)
+  wave.breach_sector=contacts.sector(entry.position)
   entry.waves=entry.waves+1
   return aim(wave,entry)
 end

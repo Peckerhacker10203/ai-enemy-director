@@ -953,6 +953,17 @@ do
     waves=0,assigned={}}
   waves.field(3800,rules)
   assert(wave.phase=='breach' and wave.breach.entry==3,'a wave past its turrets was not called')
+  -- The last turret stands behind the objective: the wave pushes at the objective,
+  -- not past it.
+  g,wave=suppressing()
+  live[30].valid,live[10].valid=false,false
+  complete(g,3750)
+  assert(wave.focus.id==20 and live[20].position.x>200)
+  fall(live[20],g,3800)
+  complete(g,3801)
+  waves.field(3930,rules)
+  assert(wave.phase=='breach' and wave.breach.pushed and g.command.destination.x==200 and g.command.destination.y==0,
+    'the wave ran past its objective to '..g.command.destination.x)
   -- The last turret of the set falls: the wave is no more in focus fire, also while
   -- its death is reported.
   g,wave=suppressing()
