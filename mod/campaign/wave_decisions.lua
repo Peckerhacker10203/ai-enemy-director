@@ -42,8 +42,7 @@
 --   the default. An answer decides only the staging decision it was asked
 --   for: once the wave goes (except to walk to its turn), is called away (to
 --   a breach) or its sector left the book, the question closes and the answer
---   and its turn are spent, so a wave that regroups later holds by the
---   default rules (a reserve to its deadline).
+--   and its turn are spent.
 -- * Commit (5.2.7): while every candidate of the base is a killing ground, a
 --   wave holds to its full size or its hold deadline, then goes at its
 --   target. Until then its menu would offer no go, so it is not asked and

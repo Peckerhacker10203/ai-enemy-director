@@ -38,14 +38,13 @@
 --   that follows the front now, or, when that is the order just done or
 --   failed, a stop of 60 ticks, before a reach only until the front enters
 --   it (at least 15). A failed order is given again after the stop.
--- * The end. When the wave regroups or goes home the support group's units
---   join the front again, and the wave walks as one group. When the front
---   dies the support group becomes the wave's group: it goes on with the
---   wave's step or regroups (waves). A wave dissolved in place unlinks both.
+-- * The end. When the wave goes home the support group's units join the
+--   front again, and the wave walks as one group. When the front dies the
+--   support group becomes the wave's group and goes on with the wave's step
+--   (waves). A wave dissolved in place unlinks both.
 --   set_autonomous() is never used.
 --
--- Shapes: wave.support={id=unique_id, group=, slots=the wave's slots when it
--- split, from=where the front last left for an attack, step=the last order
+-- Shapes: wave.support={id=unique_id, group=, from=where the front last left for an attack, step=the last order
 -- given (a wave_orders step with aim=the point it was worked out for; nil
 -- once it failed), issued=its command's type, followed=the last
 -- follow step's tick, failed=the tick an order last failed, or nil}. A step
@@ -284,7 +283,7 @@ function chain.split(s,wave,tick)
   end
   if chains>=chain.limit then return end
   local group=game.surfaces.nauvis.create_unit_group{position=wave.group.position,force=wave.group.force}
-  wave.support={id=group.unique_id,group=group,slots=wave.slots,from=place(wave.group)}
+  wave.support={id=group.unique_id,group=group,from=place(wave.group)}
   s.groups[wave.support.id]=wave.id
   transfer(wave,ranged,group)
   chain.follow(s,wave,tick)
@@ -383,9 +382,7 @@ end
 -- Each check of the wave: a support group without members ends the chain, and what
 -- the engine left of it joins the front.
 -- When the front is gone, the support group becomes the wave's group under
--- the same record, and the slots the wave was dispatched with are returned,
--- or those it split with when it has none (called from its trail march): the
--- caller gives the wave its order.
+-- the same record. True then: the caller gives the wave its order.
 function chain.settle(s,wave)
   local support,front=wave.support,wave.group
   if #units_in(wave,support.group)==0 then
@@ -396,7 +393,7 @@ function chain.settle(s,wave)
   wave.registration=script.register_on_object_destroyed(support.group)
   s.registrations[wave.registration]=wave.id
   if front.valid then front.destroy() end
-  return wave.dispatch_slots or support.slots
+  return true
 end
 
 return chain

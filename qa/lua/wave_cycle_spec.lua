@@ -409,8 +409,7 @@ print('PASS the base asks its composition once per cycle and buys the answer, or
 -- The wave question through the wave layer (5.2.9), at a base that knows two
 -- sectors: a wave at its staging point holds while its reply may come, even
 -- at its target size, and goes on a go answer below it; without a reply the
--- default sends a wave at its target size after the 300-tick window. The
--- answer is spent as the wave goes: regrouped, it holds as a reserve. A hold
+-- default sends a wave at its target size after the 300-tick window. A hold
 -- answer holds the wave only while another wave of the base walks to its
 -- staging point, never past its hold deadline.
 do
@@ -435,20 +434,6 @@ do
   answer('wave:'..wave.id,'wave:'..wave.id..':go:'..wave.target.sector,120)
   minute(180)
   assert(wave.phase=='dispatched','the go answer did not send the wave below its target size')
-  for _=1,3 do
-    local u=table.remove(g.members)
-    u.valid=false
-    waves.entity_died{entity=u,damage_type={name='bullet'},tick=200}
-    u.commandable.parent_group=nil
-  end
-  waves.poll(210,{})
-  assert(wave.phase=='regrouping','the wave did not regroup')
-  arrive(g,300)
-  assert(wave.phase=='holding' and wave.reserve,'the reserve did not hold')
-  for tick=360,wave.hold_deadline-60,60 do minute(tick) end
-  assert(wave.phase=='holding','the regrouped reserve was sent home by its old answer')
-  minute(wave.hold_deadline)
-  assert(wave.phase=='home','the reserve did not walk home at its deadline')
   -- The completion of a hold decides as the minute does.
   ask_model()
   staged(5,500)
@@ -521,8 +506,7 @@ do
   print('PASS an answer turns a wave to another sector or an outpost once, and without a staging point there the default decides')
 
   -- What the wave was asked about ends before it went, and no other wave
-  -- asks: its answer is spent. Called to a breach on the way to its turn, it
-  -- comes back as a reserve, which holds to its deadline.
+  -- asks: its answer is spent.
   local east=contacts.sector({x=200,y=0})
   ask_model()
   staged(5,5000)
@@ -532,14 +516,8 @@ do
   waves.entity_died{entity=f.entity('ammo-turret','gun-turret',10,0,f.player),cause=g.members[1],tick=5190}
   waves.field(5220,rules())
   assert(wave.phase=='breach','the wave was not called to the breach')
-  -- It falls back from there, as a chain does whose front died.
-  wave.breach=nil
-  require('campaign.wave_orders').regroup(wave)
-  waves.advance(wave,5240)
-  arrive(g,5400)
-  assert(wave.phase=='holding' and wave.reserve,'the reserve did not hold')
-  for tick=5460,wave.hold_deadline-60,60 do minute(tick) end
-  assert(wave.phase=='holding','the wave called to a breach came back with its old answer')
+  local q=storage.fed_questions.waves[wave.id]
+  assert(not (q and (q.choice or q.turn or q.turned)),'the wave called to a breach keeps its answer')
   storage.fed_breaches=nil
   -- Its card left the book, so it turned to another sector: the answer for the
   -- first one closes unread, and the wave holds by default where it arrives.
@@ -1662,8 +1640,8 @@ do
 end
 print('PASS a clutch that ends before it was sent leaves an order owed')
 
--- A wave that was not sent yet and a reserve that was make one that was not: it orders
--- the next clutch as it goes, also to a breach, or owes it when it ends before. Two
+-- A wave that was not sent yet and one that was, on its trail, make one that was not: it
+-- orders the next clutch as it goes, also to a breach, or owes it when it ends before. Two
 -- that were sent have ordered theirs.
 for _,ends in ipairs{'lost','lost in the larger one','called away','both sent'} do
   reset()
@@ -1671,10 +1649,6 @@ for _,ends in ipairs{'lost','lost in the larger one','called away','both sent'} 
   local wave=gathered(g,0)
   arrive(g,100)
   wave.sent,wave.dispatch_slots=true,5
-  require('campaign.wave_orders').regroup(wave)
-  waves.advance(wave,200)
-  arrive(g,300)
-  assert(wave.reserve)
   local other=vanilla(5,0,ends=='lost in the larger one' and 6 or 3)
   local second=gathered(other,310)
   second.sent=ends=='both sent' or nil
@@ -1682,7 +1656,7 @@ for _,ends in ipairs{'lost','lost in the larger one','called away','both sent'} 
   row().clutch=nil
   arrive(other,400)
   if wave.phase=='merged' then g,wave=other,second end
-  assert(wave.phase=='holding' and wave.slots==(g==other and 11 or 8) and not wave.reserve)
+  assert(wave.phase=='holding' and wave.slots==(g==other and 11 or 8))
   if ends=='called away' then
     storage.fed_director.credits=0
     waves.entity_died{entity=f.entity('ammo-turret','gun-turret',10,0,f.player),cause=g.members[1],tick=410}
@@ -1699,7 +1673,7 @@ for _,ends in ipairs{'lost','lost in the larger one','called away','both sent'} 
   storage.fed_breaches=nil
   assert((row().owed~=nil)==(ends~='both sent'),ends..': a merged wave ordered no clutch, or one too many')
 end
-print('PASS a reserve that merged with a wave not sent yet orders its clutch')
+print('PASS a sent wave that merged with one not sent yet orders its clutch')
 
 -- An order that is due while the clutch is called is owed until the clutch is gone,
 -- and is its clutch again when it comes back.
@@ -1994,7 +1968,7 @@ do
   end
   assert(w.phase=='dispatched' and half and half.adopted==100,'the wave did not split in its dispatch')
   assert(w.sent and half.sent,'a split half was not counted dispatched')
-  -- The half regrouped and holds at the staging point.
+  -- The half holds at the staging point again.
   half.phase='holding'
   half.hold_deadline=1e6
   local ready=hatch()
@@ -2124,7 +2098,7 @@ do
 end
 print('PASS a wave whose card goes turns within its sector, else to the weakest target')
 
--- Outcomes reach the cycle: a wave destroyed, regrouped or back home.
+-- Outcomes reach the cycle: a wave destroyed or back home.
 do
   reset()
   local g=vanilla(5,0,1)
@@ -2134,21 +2108,12 @@ do
   waves.entity_died{entity=u,damage_type={name='bullet'},tick=10}
   waves.poll(15,{})
   assert(not waves.state().records[wave.id] and waves.status().cycle.outcomes.destroyed==1,'a destroyed wave was not reported')
-  -- Half the dispatch slots die within 1,200 ticks: the wave regroups.
+  -- A released wave walks home and is back.
   local rg=vanilla(5,0,6)
   local reg=gathered(rg,100)
   arrive(rg,200)
   minute(3720)
   assert(reg.phase=='dispatched')
-  for _,tick in ipairs{3800,3810,3820} do
-    local v=table.remove(rg.members)
-    v.valid=false
-    waves.entity_died{entity=v,damage_type={name='bullet'},tick=tick}
-    v.commandable.parent_group=nil
-  end
-  waves.poll(3835,{})
-  assert(waves.status().cycle.outcomes.regrouped==1,'a regrouped wave was not reported')
-  -- A released wave walks home and is back.
   waves.release(reg,'stale')
   local tick=3900
   while waves.state().records[reg.id] do
@@ -2157,13 +2122,12 @@ do
   end
   assert(waves.status().cycle.outcomes.done==1,'a wave back home was not reported')
 end
-print('PASS a destroyed, regrouped or returned wave reports its outcome to the cycle')
+print('PASS a destroyed or returned wave reports its outcome to the cycle')
 
 -- Trials (5.5.5): a wave that carries a chosen composition records its
 -- outcome once, at the front the composition was chosen for (the menu's
 -- front at purchase), whatever the wave's later target: a failure when it is
--- destroyed or regroups without a destroyed target, a success when it comes
--- home after destroying one. A wave with the nests' mix by default records
+-- destroyed, a success when it comes home after destroying one. A wave with the nests' mix by default records
 -- nothing.
 do
   reset()
@@ -2182,12 +2146,9 @@ do
   local function evidence(sector,tick) return trials.evidence(base.id,sector,tick) end
   cycle.on_outcome(s,a,'destroyed',due+100)
   assert(evidence(front,due+100).samples==0,'a wave with the nests\' mix by default recorded a trial')
-  -- Regrouped after its survivors saw a turret gone: no trial yet.
+  -- Destroyed, whatever its members saw gone: a failure, at the menu front, once.
   wave_notes.of(cw).defenses[1]={id=1,name='gun-turret',type='ammo-turret',position={x=180,y=0},reach=18,seen=0,
     destroyed=due+90}
-  cycle.on_outcome(s,cw,'regrouped',due+100)
-  assert(evidence(front,due+100).samples==0,'a regroup after a destroyed target recorded a trial')
-  -- Destroyed later: a failure, at the menu front, once.
   for _,u in ipairs(cw.group.members) do
     u.valid=false
     waves.entity_died{entity=u,damage_type={name='bullet'},tick=due+110}
@@ -2211,10 +2172,6 @@ do
   cycle.on_outcome(s,carrier(true),'done',due+150)
   e=evidence(front,due+150)
   assert(e.samples==2 and e.successes.flood==1,'a wave home after destroying a target recorded no success')
-  -- Regrouped without a destroyed target: a failure.
-  cycle.on_outcome(s,carrier(false),'regrouped',due+160)
-  e=evidence(front,due+160)
-  assert(e.samples==3 and e.failures.flood==2 and e.streaks.flood==1,'a regroup without a destroyed target recorded no failure')
 end
 print('PASS a wave with a chosen composition records its trial once at the front it was chosen for')
 

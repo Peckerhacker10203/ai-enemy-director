@@ -292,17 +292,13 @@ do
 end
 print('PASS a wave is redirected once per 1,800 ticks and an entry redirects at most 4 waves, nearest first')
 
--- A Director clutch, a regrouped reserve, a regrouping wave, a wave walking
--- home, a wave due for release and one whose group is gone are not called. An entry whose spot the
+-- A Director clutch, a wave walking home, a wave due for release and one whose group is gone are not called. An entry whose spot the
 -- witness's base book shows rebuilt calls nobody.
 do
   reset()
   local w=wave_at(0,0,3,base.id)
   local clutch=wave_at(-10,0,2,base.id,{phase='holding'})
   clutch.clutch={bought=0}
-  local reserve=wave_at(-12,0,2,base.id,{phase='holding'})
-  reserve.reserve=true
-  local back=wave_at(-14,0,2,base.id,{phase='regrouping'})
   local homing=wave_at(-16,0,2,base.id,{phase='home'})
   local due=wave_at(-18,0,2,base.id)
   due.release_due='bound'
@@ -310,7 +306,7 @@ do
   lost.group.valid=false
   local entry=kill(turret(5,0),0,w.group.members[1])
   waves.field(60,rules())
-  for _,other in ipairs{clutch,reserve,back,homing,due,lost} do assert(not other.breach,other.phase..' wave was called') end
+  for _,other in ipairs{clutch,homing,due,lost} do assert(not other.breach,other.phase..' wave was called') end
   assert(entry.waves==0)
   reset()
   local v=wave_at(0,0,3,base.id)
@@ -485,13 +481,6 @@ do
   gone[n.unit_number]=true
   complete(g,200)
   assert(a.breach.pushed and g.command.destination.x==60 and lose(a,g,210)=='goal','a loss on the push at its own goal does not count for it')
-  a,g=called{x=-100,y=0,sector=far}
-  a.phase,a.breach,a.arrival='regrouping',nil,'reserve'
-  assert(lose(a,g,220)==hole)
-  a.steps={a.steps[a.step]}
-  a.step=1
-  complete(g,400)
-  assert(a.reserve and lose(a,g,410)==far,'a loss at its staging point does not count for the target of that')
 end
 print('PASS the losses of a called wave count for the breach it went to')
 

@@ -878,16 +878,14 @@ function order.peripheral(s,wave,tick)
 end
 
 -- The next target of a wave that is done with its plan (point 5, rulings T37-10 and
--- T37-11), among the rows {target=, seen=, held=} in razing order, seen when a member
--- sees it now: the first whose straight way and surroundings no seen turret covers and
--- whose way enters no trap, else the one with the best win chance for the slots the wave
--- has left, at least medium. A wave that is inside takes one it sees with a low chance
--- too. Ties go to the first row. The rows marked held come only when none of the others
--- is taken. At most 6 places are estimated: a target within 16 tiles of one shares its
+-- T37-11), among the rows {target=, held=} in razing order: the first whose straight way
+-- and surroundings no seen turret covers and whose way enters no trap, else the one with
+-- the best win chance for the slots the wave has left, also a low one (ruling WS-1). Ties
+-- go to the first row. The rows marked held come only when there are no others. At most 6 places are estimated: a target within 16 tiles of one shares its
 -- chance, and beyond them the chance counts as low. So it does where more than 48 seen
 -- turrets stand on one way: they are not weighed one by one, and the plan is the strike.
 -- Returns {target, corridor, held} or nil.
-function order.further(s,wave,rows,inside,tick)
+function order.further(s,wave,rows,tick)
   local view=view_of(s,wave,tick)
   local function plan(row)
     local way=straight(wave,row.target)
@@ -928,7 +926,7 @@ function order.further(s,wave,rows,inside,tick)
     for _,row in ipairs(rows) do
       if (row.held or false)==held then
         local b=BANDS[chance(row)]
-        if (b<BANDS.low or inside and row.seen) and (not best or b<band) then best,band=row,b end
+        if not best or b<band then best,band=row,b end
       end
     end
     if best then

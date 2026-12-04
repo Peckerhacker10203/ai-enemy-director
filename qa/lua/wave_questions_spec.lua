@@ -468,20 +468,18 @@ print('PASS a late reply counts late and moves no wave and buys nothing')
 
 -- An answer decides only the wave's staging decision. Once the wave goes,
 -- or leaves its staging point before it went, its answer and turn are
--- spent: a wave answered go that later regroups holds as a reserve until
--- its hold deadline (5.2.7), and a wave called away before it took its
--- turn takes the default when it holds again.
+-- spent: a wave called away before it took its turn takes the default when it
+-- holds again.
 do
   world()
   local w=wave(940,10)
   decisions.at_staging(s,w,tick)
   reply(asked('wave',940),'wave:940:go:'..EAST,tick+20)
   assert(decisions.hold(s,w,tick+60)==false,'the go answer did not send the wave')
-  -- Dispatched, then regrouped at its staging point as a reserve.
-  w.phase='dispatched'
-  w.phase,w.reserve,w.target_slots='holding',true,nil
-  assert(decisions.hold(s,w,tick+600)==true,'a regrouped reserve was sent home by its old answer')
-  assert(decisions.hold(s,w,w.hold_deadline)==false,'the reserve held past its deadline')
+  -- Holding again, as at another staging point.
+  w.target_slots=nil
+  assert(decisions.hold(s,w,tick+600)==true,'a wave was sent by its old answer')
+  assert(decisions.hold(s,w,w.hold_deadline)==false,'the wave held past its deadline')
   -- A wave answered with another sector, called away before its turn.
   world()
   w=wave(941,10)
@@ -537,8 +535,8 @@ do
   end
   assert(decisions.at_staging(s,w,tick+900).hold==false,'a wave at its chosen sector held for its peripheral plan')
   orders.plan_default=plan
-  w.phase,w.reserve,w.target_slots='holding',true,nil
-  assert(decisions.hold(s,w,tick+1200)==true,'a regrouped reserve was sent home by the answer that turned it')
+  w.phase,w.target_slots='holding',nil
+  assert(decisions.hold(s,w,tick+1200)==true,'a wave was sent by the answer that turned it')
   -- Called away on its way.
   w=turned(944)
   w.phase='breach'

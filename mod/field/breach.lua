@@ -17,8 +17,8 @@
 --   (96 / 128 / 160 / 192 tiles by difficulty) that are on their way to or at
 --   a staging point or out at a target, at most 4 per entry, nearest first,
 --   each wave at most once per 1,800 ticks. A Director clutch on its way
---   to its base's wave and regrouped reserves are not called; the clutch goes
---   with its wave when that one is (waves). A wave in focus fire (5.2.14) is
+--   to its base's wave is not called; it goes with its wave when that one
+--   is (waves). A wave in focus fire (5.2.14) is
 --   not called either: it has a step ahead that attacks a turret still
 --   standing. A called wave learns
 --   only the breach point and the seen turrets the witness held within 24
@@ -631,7 +631,7 @@ end
 -- staging point or out at a target, not inside, not in focus fire, and not
 -- redirected within 1,800 ticks.
 function breach.callable(wave,entry,tick)
-  return wave.group.valid and CALLED[wave.phase] and not wave.release_due and not wave.clutch and not wave.reserve
+  return wave.group.valid and CALLED[wave.phase] and not wave.release_due and not wave.clutch
     and not wave.inside and next(wave.members)~=nil and not (wave.redirected and tick-wave.redirected<WAVE_COOLDOWN)
     and not suppresses(wave,entry.dead)
 end

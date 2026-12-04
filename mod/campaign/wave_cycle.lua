@@ -53,7 +53,7 @@
 --   for (the menu's front), and so does the wave that takes it (mix_front),
 --   unless that wave carries a front of its own.
 --   Such a wave records its composition's outcome there once: a failure
---   when it is destroyed or regroups without a destroyed target, a success
+--   when it is destroyed, a success
 --   when it comes home after destroying one. A destroyed target is a turret
 --   its survivors saw gone (wave_notes). A wave without a chosen
 --   composition (the nests' mix by default) records nothing.
@@ -457,7 +457,7 @@ local function destroyed_target(wave)
   return false
 end
 
--- A wave's outcome ('destroyed', 'regrouped', 'done' or 'dissolved') is counted,
+-- A wave's outcome ('destroyed', 'done' or 'dissolved') is counted,
 -- and a wave with a chosen composition records its trial at that composition's
 -- front, once. One that was never sent has ordered no clutch for the next cycle.
 function cycle.on_outcome(s,wave,outcome,tick)
@@ -466,10 +466,9 @@ function cycle.on_outcome(s,wave,outcome,tick)
   if not wave.sent then owe(wave.base,wave.slots,tick) end
   local front=wave.mix_front
   if not front then return end
-  local hit=destroyed_target(wave)
   local trial
-  if outcome=='destroyed' or (outcome=='regrouped' and not hit) then trial='failure'
-  elseif outcome=='done' and hit then trial='success' end
+  if outcome=='destroyed' then trial='failure'
+  elseif outcome=='done' and destroyed_target(wave) then trial='success' end
   if trial then
     wave.mix_front=nil
     composition.record(s,wave.base,front,wave.mix,trial,tick)

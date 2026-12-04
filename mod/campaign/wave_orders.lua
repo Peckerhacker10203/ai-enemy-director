@@ -104,9 +104,9 @@ function orders.leg(wave,to,distraction)
   return {type='go_to',destination=destination,radius=WALK_RADIUS,distraction=distraction}
 end
 
--- The walk of a wave that falls back to the point without fighting. Its centre
+-- The walk of a wave that moves off to the point without fighting. Its centre
 -- comes all the way: a group that stops short of the point, as a walk ends,
--- stands on the side it fell back from.
+-- stands on the side it left.
 function orders.withdraw(wave,to)
   local steps=orders.walk(wave,to,'none')
   steps[#steps]=orders.leg(wave,to,'none')
@@ -199,7 +199,8 @@ end
 
 -- The targets a wave does not go for again (wave.aside, the 64 newest): {id=} of a
 -- building that was its goal or that it gave up, {position=} of a strike that could not
--- reach its place or had no end, with everything within 16 tiles of it.
+-- reach its place or had no end, with everything within 16 tiles of it. A turret seen is a
+-- target like a building once the wave goes on.
 local function set_aside(wave,row)
   wave.aside=wave.aside or {}
   table.insert(wave.aside,row)
@@ -243,15 +244,15 @@ local function take_back(wave,rows)
 end
 
 -- The cards a wave knows, once each: those in its own notes, then those in its
--- base's book, less those it saw missing and those it has set aside. With a tick those
--- it sees then and gave up only for lack of headway are in the list too; second their
--- ids.
+-- base's book, less those it saw missing and those it has set aside. With a tick the
+-- turrets its members saw standing are in the list too, and what it sees then and gave up
+-- only for lack of headway; second the ids of the latter.
 local function known_cards(s,wave,tick)
   local base,own=bases.get(s,wave.base),wave.notes or {}
   local list,known,again={},{},{}
-  for _,cards in ipairs{own.cards or {},base and base.book.cards or {}} do
+  for _,cards in ipairs{own.cards or {},base and base.book.cards or {},tick and own.defenses or {}} do
     for _,card in ipairs(cards) do
-      if not (known[card.id] or own.missing and own.missing[card.id]) then
+      if not (known[card.id] or card.destroyed or own.missing and own.missing[card.id]) then
         local out,held=aside(wave,card)
         if not out or held and card.seen==tick then
           known[card.id]=true
@@ -318,27 +319,27 @@ function orders.left_standing(s,wave,step)
 end
 
 -- Where a wave goes on once its steps are done (5.2.14 point 5, rulings T37-10 and
--- T37-11): it looks around, and the cards it knows within 64 tiles, seen within 36,000
--- ticks, are its next targets in the razing order (target_order.further chooses). It
--- takes the way there like a peripheral strike; with a low chance it does not stop for
--- the turrets. Each building is its goal once. inside is true for a wave behind the
--- line: with nothing else left it goes again for what it sees and gave up without
--- headway. Returns a plan option (orders.take), or nil when nothing is left.
-function orders.further(s,wave,inside,tick)
+-- T37-11, WS-1): it looks around, and the cards and turrets it knows within 64 tiles,
+-- seen within 36,000 ticks, are its next targets in the razing order (target_order.further
+-- chooses). It takes the way there like a peripheral strike; with a low chance it does not
+-- stop for the turrets. Each is its goal once, but with nothing else left it goes again
+-- for what it sees and gave up without headway. Returns a plan option (orders.take), or
+-- nil when nothing is left.
+function orders.further(s,wave,tick)
   local own=notes.of(wave)
   if own.scanned~=tick then notes.observe(s,wave,tick) end
   -- Without a member nobody looked.
   if own.scanned~=tick then return end
   local from,rows=wave.group.position,{}
-  local cards,again=known_cards(s,wave,inside and tick)
+  local cards,again=known_cards(s,wave,tick)
   for _,card in ipairs(cards) do
     local d=dist(card.position,from)
     if d<=RAZE_NEAR and card.seen<=tick and tick-card.seen<=targets.card_ticks then
-      rows[#rows+1]={card=card,d=d,held=again[card.id],seen=card.seen==tick,target={kind='further',card=card,
+      rows[#rows+1]={card=card,d=d,held=again[card.id],target={kind='further',card=card,
         sector=contacts.sector(card.position),goal={x=card.position.x,y=card.position.y}}}
     end
   end
-  local option=order.further(s,wave,in_raze_order(rows),inside,tick)
+  local option=order.further(s,wave,in_raze_order(rows),tick)
   if not option then return end
   if option.held then take_back(wave,rows) end
   option.kind='peripheral'
@@ -441,9 +442,8 @@ end
 -- kind: it takes its own corridor worked out again as it counts the turrets
 -- now. Returns the focus steps that replace its plan from the given step
 -- on, or nil when no standing turret joined the corridor's set: then the
--- plan stands. With a low chance it stands too for a wave that is inside, which goes
--- on for what it can destroy (ruling T37-11), and a wave outside drops a target it went
--- on to: no steps. In place of the compound dispatch (a direct strike, or a
+-- plan stands. With a low chance it stands too for a wave that is inside or went on to a
+-- further target: it goes on for what it can destroy (ruling T37-11). In place of the compound dispatch (a direct strike, or a
 -- breach without a set) the wave first walks to the corridor's staging
 -- point unless that lies behind it.
 function orders.replan(s,wave,step,tick)
@@ -459,12 +459,7 @@ function orders.replan(s,wave,step,tick)
       if focus.type=='attack' and not known[focus.target_id] then joined=true end
     end
   end
-  if not joined then return end
-  if corridor.estimate.band=='low' then
-    if wave.inside then return end
-    if wave.target.kind=='further' then return {} end
-  end
-  return steps
+  if joined and not (corridor.estimate.band=='low' and (wave.inside or wave.target.kind=='further')) then return steps end
 end
 
 -- The wave holds: a stop of 600 ticks, renewed in each completion until it
@@ -529,13 +524,6 @@ function orders.split(wave,tick,register,slots)
   second.steps,second.step={{type='stop',ticks=orders.split_delay,distraction='by_enemy'}},1
   for i=wave.step,#wave.steps do second.steps[#second.steps+1]=wave.steps[i] end
   return second
-end
-
--- Regroup (5.2.7): back to the staging point without fighting on the way,
--- then hold there as a reserve.
-function orders.regroup(wave)
-  wave.phase,wave.arrival='regrouping','reserve'
-  wave.steps,wave.step=orders.withdraw(wave,wave.staging),1
 end
 
 return orders
