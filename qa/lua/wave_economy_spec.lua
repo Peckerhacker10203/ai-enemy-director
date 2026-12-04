@@ -212,28 +212,42 @@ package.preload['mod-gui']=function() return {} end
 settings={global={}}
 data={extend=function(_,rows) for _,row in ipairs(rows) do settings.global[row.name]={value=row.default_value} end end}
 dofile('mod/settings.lua')
-settings.global['fed-wave-start'].value=5
+settings.global['fed-wave-start'].value=15
 storage={}
 game.tick=0;game.connected_players={};game.is_multiplayer=function() return false end
 dofile('mod/control.lua')
 initialize()
-assert(api.status().credits==5)
+assert(api.status().credits==15)
 local function change(name,value)
   settings.global[name].value=value
   callbacks.on_runtime_mod_setting_changed{setting=name,tick=game.tick}
 end
 change('fed-wave-start',99)
-assert(api.status().credits==5,'changing the template granted an unearned opening balance')
+assert(api.status().credits==15,'changing the template granted an unearned opening balance')
+change('fed-wave-bank',13)
+assert(api.status().credits==13 and api.status().credit_cap==13,'live bank cap took effect too late')
+-- The bank always holds the dearest unit a clutch may begin with, 12 credits at tier 5.
 change('fed-wave-bank',3)
-assert(api.status().credits==3 and api.status().credit_cap==3,'live bank cap took effect too late')
+assert(api.status().credits==12 and api.status().credit_cap==12,'the bank may be too small for a clutch of one unit')
+do
+  local roles,dearest=require('campaign.roles'),0
+  for _,preset in ipairs(require('campaign.composition').PRESETS) do
+    local most=0
+    for _,share in pairs(preset.shares or {}) do most=math.max(most,share) end
+    for role,share in pairs(preset.shares or {}) do
+      if share==most then for tier=1,5 do dearest=math.max(dearest,roles.price(role,tier)) end end
+    end
+  end
+  assert(dearest==12,'the dearest first unit of a clutch costs '..dearest)
+end
 change('fed-wave-size',10)
-assert(api.status().economy.recruit_max==10 and api.status().generation==4,'stale setting or in-flight order generation')
+assert(api.status().economy.recruit_max==10 and api.status().generation==5,'stale setting or in-flight order generation')
 local spawner1,spawner2=registry.nests[1].nest,registry.nests[2].nest
 for _,n in ipairs{spawner1,spawner2} do callbacks.on_entity_spawned{spawner=n,tick=0} end
 local function died(n) callbacks.on_entity_died{entity=n,tick=game.tick} end
 game.tick=10
 died(spawner1);died(spawner1)
-assert(api.status().recent_nest_losses==1 and api.status().credits==3)
+assert(api.status().recent_nest_losses==1 and api.status().credits==12)
 spawner2.surface={name='gleba',index=2}
 died(spawner2)
 assert(api.status().recent_nest_losses==1,'off-world event changed Nauvis funding')
