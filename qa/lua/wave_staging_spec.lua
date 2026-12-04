@@ -362,13 +362,16 @@ do
   assert(wave.phase=='dispatched' and wave.dispatch_slots==3,'the wave staged a third time for its target')
   -- What its own members see counts as well, as it arrives there.
   wave,g=staged()
+  local front=f.entity('ammo-turret','gun-turret',180,0,f.player)
+  front.prototype={is_building=true,attack_parameters={range=18}}
+  base.book.defenses[1]=gun(front.unit_number,180,0)
   local tower=f.entity('ammo-turret','gun-turret',150,10,f.player)
   tower.prototype={is_building=true,attack_parameters={range=18}}
   waves.poll(150,{})
   assert(#notes.of(wave).defenses>0,'the wave does not see the turret')
   complete(g,700)
   assert(wave.phase=='staging' and wave.staging.x<130,'a turret its members saw did not move the wave')
-  tower.valid=false
+  front.valid,tower.valid=false,false
   -- Another target counts anew.
   wave,g=staged()
   learn(2,150)

@@ -58,6 +58,14 @@ s.nests[1]={id=home.unit_number,nest=home}
 s.index[home.unit_number]=1
 bases.migrate(s)
 local base=bases.of(s,home)
+-- The stub map's area search shows no placed turret; a scan sees them stand.
+local intel=require('field.intelligence')
+local wave_scan=intel.wave_scan
+intel.wave_scan=function(...)
+  local defenses,cards=wave_scan(...)
+  for id in pairs(live) do defenses.standing[id]=true end
+  return defenses,cards
+end
 
 -- A biter bites 60 physical every 30 ticks (120 per second); a spitter spits
 -- 36 acid every 60 ticks (36 per second) at 13 tiles, an artillery spitter

@@ -3,7 +3,7 @@
 -- turrets it must kill and whether killing them first pays, and builds its
 -- plan options. Seen turrets are the base book's defense sightings that
 -- count as standing (targets.seen), less those the wave's own notes saw
--- destroyed, plus those its notes alone hold standing (order.seen); a sighting
+-- destroyed or gone, plus those its notes alone hold standing (order.seen); a sighting
 -- covers a point inside its reach, which holds the quality's range. Every
 -- estimate is plain arithmetic over ordered lists, so every peer computes
 -- the same numbers. The module gives no command: the plan steps come from
@@ -459,14 +459,14 @@ local function dps_of(list,proto)
 end
 
 -- The turrets the wave counts as standing: its base book's seen turrets,
--- less those its own notes (5.7.1, not delivered yet) saw destroyed, and
--- the turrets only its notes hold, standing. A turret the book knows is
--- added from the notes only when the wave saw it standing after a scout
--- found its spot empty; a destroyed one never is: a unit number does not
--- come back.
+-- less those its own notes (5.7.1, not delivered yet) saw destroyed or whose
+-- spot they saw empty since, and the turrets only its notes hold, standing. A
+-- turret the book knows is added from the notes only when the wave saw it
+-- standing after another unit found its spot empty; a destroyed one never is:
+-- a unit number does not come back.
 function order.seen(s,wave)
   local base=bases.get(s,wave.base)
-  local own=wave.notes and wave.notes.defenses or {}
+  local own,empty=wave.notes and wave.notes.defenses or {},wave.notes and wave.notes.gone or {}
   local gone,known={},{}
   for _,d in ipairs(own) do
     if d.destroyed then gone[d.id]=true end
@@ -474,7 +474,7 @@ function order.seen(s,wave)
   for _,d in ipairs(base and base.book.defenses or {}) do known[d.id]=d end
   local list={}
   for _,d in ipairs(targets.seen(s,wave.base)) do
-    if not gone[d.id] then list[#list+1]=d end
+    if not gone[d.id] and not (empty[d.id] and d.seen<=empty[d.id]) then list[#list+1]=d end
   end
   for _,d in ipairs(own) do
     local held=known[d.id]

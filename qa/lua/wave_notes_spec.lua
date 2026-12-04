@@ -401,6 +401,75 @@ do
 end
 print('PASS a wave drops the cards whose spot it sees without their building, the base on delivery')
 
+-- T37-4: a turret of the book whose spot a member sees empty was mined or
+-- replaced. The wave leaves it out at once, its base once it is told, as a scout's
+-- find; a later sighting restores it.
+do
+  local order=require('campaign.target_order')
+  local targets=require('campaign.wave_targets')
+  local wave,g,list=wave_at(30,700)
+  local mined,standing,unseen=gun(710),gun(712),gun(760)
+  local function sighting(e) return {id=e.unit_number,name=e.name,type=e.type,position={x=e.position.x,y=0},reach=9,seen=5} end
+  base.book.defenses={sighting(mined),sighting(standing),sighting(unseen)}
+  local function ids(rows)
+    local names={[mined.unit_number]='mined',[standing.unit_number]='standing',[unseen.unit_number]='unseen'}
+    local out={}
+    for i,d in ipairs(rows) do out[i]=names[d.id] end
+    table.sort(out)
+    return table.concat(out,' ')
+  end
+  mined.valid,unseen.valid=false,false
+  -- A full scan shows no spot empty.
+  local intel=require('field.intelligence')
+  local scan=intel.wave_scan
+  intel.wave_scan=function() return {blind=true} end
+  notes.observe(s,wave,790)
+  intel.wave_scan=scan
+  assert(not wave.notes.gone,'a blind scan saw a spot empty')
+  observer=list[1]
+  notes.observe(s,wave,800)
+  assert(ids(order.seen(s,wave))=='standing unseen' and ids(targets.seen(s,base.id))=='mined standing unseen',
+    'the wave counts '..ids(order.seen(s,wave))..', its base '..ids(targets.seen(s,base.id)))
+  notes.observe(s,wave,810)
+  assert(wave.notes.gone[mined.unit_number]==800,'the first look does not date the loss')
+  -- Another unit saw it stand since: that counts for the wave and for its base.
+  base.book.defenses[1].seen=805
+  assert(ids(order.seen(s,wave))=='mined standing unseen','a newer sighting of the base does not count')
+  base.book.defenses[1].seen=5
+  wave.notes.sightings_changed=nil
+  move(g,100)
+  assert(notes.deliver(s,wave,820),'a turret gone alone is no news')
+  assert(ids(targets.seen(s,base.id))=='standing unseen' and not wave.notes.gone,'the base kept a mined turret')
+  for _,d in ipairs(base.book.defenses) do
+    if d.id==mined.unit_number then assert(d.unconfirmed==800 and not d.destroyed,'a mined turret counts as destroyed') end
+  end
+  assert(not notes.deliver(s,wave,821),'the loss was delivered twice')
+  move(g,700)
+  mined.valid=true
+  notes.observe(s,wave,830)
+  move(g,100)
+  notes.deliver(s,wave,840)
+  assert(ids(targets.seen(s,base.id))=='mined standing unseen','a later sighting did not restore the turret')
+  -- Seen again before the base was told of the empty spot.
+  wave.notes.defenses,wave.notes.gone={},{[mined.unit_number]=845}
+  move(g,700)
+  notes.observe(s,wave,850)
+  assert(not wave.notes.gone,'a turret seen again is still gone')
+  -- A merge keeps the empty spots of both, but not where one saw the turret since.
+  local other=wave_at(31,700)
+  wave.notes.gone,other.notes={[1]=90,[2]=95},nil
+  wave.notes.defenses={{id=3,seen=85,position={x=0,y=0}}}
+  notes.of(other).gone={[1]=80,[3]=85,[4]=60}
+  notes.of(other).defenses={{id=2,seen=99,position={x=0,y=0}},{id=4,seen=50,position={x=0,y=0}}}
+  notes.absorb(s,wave,other)
+  local gone=wave.notes.gone
+  assert(gone[1]==90 and not gone[2] and gone[3]==85 and gone[4]==60,'the merged notes hold the wrong empty spots')
+  observer=nil
+  base.book.defenses={}
+  for _,e in ipairs{mined,standing} do e.valid=false end
+end
+print('PASS a turret whose spot a member sees empty leaves the book on delivery')
+
 -- The observed fire rate (T19 c1): the damage per second, before the victims'
 -- resistances, that a seen turret of a class deals the wave while it fires.
 -- target_order (lane D) reads it as book.fire[class].rate.
