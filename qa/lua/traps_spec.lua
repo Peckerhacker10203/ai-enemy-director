@@ -537,6 +537,25 @@ do
   waves.on_command_completed{unit_number=wave.group.unique_id,result=defines.behavior_result.success,tick=tick+3600}
   assert(came_in(wave,8),'a wave formed anew behind the hole is not inside')
 
+  -- Nobody knows of the hole yet when it leaves. Half of it falls back behind the hole, and
+  -- leaves again with a wave that came later, once the base knows.
+  known()
+  g,wave=holds(10)
+  book.breaches=nil
+  leaves(wave)
+  assert(wave.phase=='dispatched' and not wave.inside,'a wave is inside by a hole nobody knows')
+  die(g,5,tick)
+  for _=1,4 do poll() end
+  assert(wave.phase=='regrouping','with half its slots a wave outside is '..wave.phase)
+  complete(g,tick)
+  book.breaches={hole(100,0)}
+  poll()
+  assert(wave.phase=='holding' and not wave.inside)
+  complete((comes(4)),tick)
+  assert(wave.phase=='holding' and wave.slots==9,'the reserve did not merge')
+  leaves(wave)
+  assert(came_in(wave,9),'a reserve that leaves from behind the hole is not inside')
+
   -- It splits as it leaves: each half came in there.
   known()
   g,wave=holds()
@@ -1007,9 +1026,12 @@ do
     traps.file(book,{x=x,y=y},2,0)
     looks={}
     local way=around(base,{x=x,y=y},'small-biter',{})
-    local left={}
+    -- The chosen flank is looked at once more.
+    local left,seen={},{}
     for _,p in ipairs(looks) do
-      if p.y*x>p.x*y then left[#left+1]=math.sqrt((p.x-x)^2+(p.y-y)^2) end
+      local key=p.x..','..p.y
+      if p.y*x>p.x*y and not seen[key] then left[#left+1]=math.sqrt((p.x-x)^2+(p.y-y)^2) end
+      seen[key]=true
     end
     return way,left,#looks
   end
@@ -1017,10 +1039,47 @@ do
     local way,left,all=stand_offs(row[1],0)
     table.sort(left)
     assert(way and way.exposure==2,row[1]..' tiles: no way round')
-    -- The chosen flank is looked at once more.
-    assert(all<=2*row[2]+2 and (#left==row[2] or #left==row[2]+1),row[1]..' tiles: '..#left..' stand-offs on the left, '..all..' in all')
+    assert(all<=2*row[2]+2 and #left==row[2],row[1]..' tiles: '..#left..' stand-offs on the left, '..all..' in all')
     assert(math.abs(left[1]-row[3])<1e-6 and math.abs(left[#left]-row[4])<1e-6,row[1]..' tiles: stand-offs from '..left[1]..' to '..left[#left])
   end
   traps.exposure=exposure
+  -- Of those it takes the one at which the walk loses the fewest slots, traps and turrets
+  -- together, then the one with the fewest tiles in traps, then the nearest.
+  local number=7
+  local function any(low,high)
+    number=number*16807%2147483647
+    return low+number%(high-low+1)
+  end
+  local chosen=0
+  for layout=1,60 do
+    reset()
+    local from,seen={x=400,y=0},{}
+    for _=1,4 do traps.file(book,{x=any(40,360),y=any(-250,250)},any(1,3),0) end
+    for i=1,12 do seen[i]=gun(100+i,any(20,380),any(-300,300)) end
+    local best
+    for _,side in ipairs{1,-1} do
+      local flank
+      for i=0,15 do
+        local d=8+i*(math.sqrt((from.x-base.anchor.x)^2+(from.y-base.anchor.y)^2)-8)/15
+        local p={x=from.x-d*.5,y=from.y+d*.75^.5*side}
+        local open=true
+        for _,t in ipairs(seen) do open=open and (t.position.x-p.x)^2+(t.position.y-p.y)^2>=(t.reach+12)^2 end
+        if open then
+          local path={base.anchor,p,from}
+          local lost,trapped=traps.exposure(book,path)
+          lost=lost+#trail.near_walk(seen,path,0)
+          if not flank or lost<flank.lost or lost==flank.lost and trapped<flank.trapped then flank={p=p,lost=lost,trapped=trapped} end
+        end
+      end
+      flank=flank and staging.exposure(base,{base.anchor,flank.p,from},seen) or math.huge
+      best=math.min(best or math.huge,flank)
+    end
+    local way=around(base,from,'small-biter',seen)
+    if way then
+      chosen=chosen+1
+      assert(math.abs(way.exposure-best)<1e-6,'layout '..layout..': '..way.exposure..' instead of '..best)
+    end
+  end
+  assert(chosen>20,'a way round in only '..chosen..' layouts')
 end
 print('PASS a wave goes home round what it knows of')
