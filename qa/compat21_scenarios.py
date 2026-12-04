@@ -67,17 +67,19 @@ def run_variant(engine, scratch, evidence, package, directory, variant, previous
         qa_name = stage_scenario_prototypes(directory, mods, qa_name, '2.1')
         knob = fixture / 'enemy-director-qa-phase.lua'
         knob.write_text('return false\n')
-        mod_list(mods, qa=qa_name, active=not variant.get('createWithoutMod'))
+        space_age = bool(variant.get('spaceAge'))
+        mod_list(mods, qa=qa_name, active=not variant.get('createWithoutMod'), dlc=space_age)
         if variant.get('runtimeGlobalSettings'):
             (mods/'mod-settings.dat').write_bytes(runtime_settings(VERSION, variant['runtimeGlobalSettings']))
         save = world / 'saves' / 'initial.zip'
         logged([*command, '--create', save, '--map-gen-seed', '104729'], logs/'create.log')
         if variant.get('createWithoutMod'):
-            mod_list(mods, qa=qa_name)
+            mod_list(mods, qa=qa_name, dlc=space_age)
         results = []
         for index, phase in enumerate(phases):
             path = logs / ('test-'+phase+'.log')
-            content = logged([*command, '--test-save', save, '--test-arg', phase, '--test-ticks', '36000'], path)
+            content = logged([*command, '--test-save', save, '--test-arg', phase, '--test-ticks', str(variant.get('ticks', 36000))],
+                             path, variant.get('seconds', 180))
             marker = r'(?m)^.*Script @[^:\n]+:\d+: ENEMY-DIRECTOR-PASS '+re.escape(directory.name)+r'\s*$'
             ticks = re.findall(r'(?m)RunTest\.cpp:\d+: Test passed at tick (\d+)\s*$', content)
             if not re.search(marker, content) or len(ticks) != 1:

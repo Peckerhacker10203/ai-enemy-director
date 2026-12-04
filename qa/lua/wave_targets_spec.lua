@@ -75,10 +75,16 @@ local function gathered(g,tick)
   waves.on_gathered{group=g,tick=tick}
   return waves.state().records[g.unique_id]
 end
--- The group walked its leg: it stands at the destination and reports success.
+-- The group walked its leg and reports success. Both engines end the walk once
+-- the centre is the radius and 1.4 times the root of the number of members
+-- from the destination.
+local function short(g) return g.command.radius+1.4*math.sqrt(#g.members) end
 local function arrive(g,tick)
-  move(g,g.command.destination)
   local command=g.command
+  local from,to=g.position,command.destination
+  local d=dist(from,to)
+  local left=math.min(d,short(g))
+  move(g,{x=to.x+(from.x-to.x)*left/d,y=to.y+(from.y-to.y)*left/d})
   g.command=nil
   game.tick=tick
   waves.on_command_completed{unit_number=g.unique_id,result=defines.behavior_result.success,tick=tick}
@@ -294,14 +300,15 @@ do
     local start=g.members[1].position
     local c=g.command
     assert(c.type==defines.command.go_to_location and c.radius==8 and c.distraction==defines.distraction.by_damage)
-    assert(math.abs(dist(start,c.destination)-case.leg)<1e-6 and math.abs(c.destination.y)<1e-6,'the first leg is wrong')
+    assert(math.abs(dist(start,c.destination)-case.leg-short(g))<1e-6 and math.abs(c.destination.y)<1e-6,'the first leg is wrong')
     for _,p in ipairs(probes) do
       assert(dist(p,start)<1e-6 or dist(p,start)<=case.vision+1e-6,'a probe lay outside the prober\'s sight')
     end
     for leg=2,4 do
-      local from=g.command.destination
       probes={}
       arrive(g,10+leg*100)
+      local from=g.position
+      assert(math.abs(dist(start,from)-case.leg*(leg-1))<1e-6,'leg '..(leg-1)..' did not bring the wave to its end')
       local mean=heading(start,from)
       for _,p in ipairs(probes) do
         if dist(p,from)>1e-6 then
@@ -309,12 +316,34 @@ do
           assert(gap(heading(from,p),mean)<=90+1e-6,'a probe lay more than 90 degrees off the mean heading')
         end
       end
-      assert(math.abs(dist(from,g.command.destination)-case.leg)<1e-6,'leg '..leg..' has the wrong length')
+      assert(math.abs(dist(from,g.command.destination)-case.leg-short(g))<1e-6,'leg '..leg..' has the wrong length')
     end
     waves.dissolve_all('disabled')
   end
 end
 print('PASS the trail march probes inside the prober\'s sight, one leg out, within 90 degrees of the mean')
+
+-- A wave of 200 comes to the end of its leg too. Where the ground past it is
+-- no place for the largest member, or not generated, the order goes to the
+-- nearest spot before it that is, at the least to the end of the leg.
+do
+  for _,case in ipairs{{past=90,to=32+8+1.4*math.sqrt(200)},{past=50,to=50},{past=10,to=32}} do
+    reset_book({})
+    pollution=rising
+    local find=f.map.find_non_colliding_position
+    f.map.find_non_colliding_position=function(name,p,radius,precision)
+      if p.x>310+case.past+1e-6 then return end
+      return find(name,p,radius,precision)
+    end
+    local g=vanilla(310,0,200,36)
+    gathered(g,10)
+    local to=g.command.destination.x-310
+    assert(to<=case.to+1e-6 and to>case.to-8 and to>=32-1e-6,'ground up to '..case.past..' gave a walk of '..to)
+    f.map.find_non_colliding_position=find
+    waves.dissolve_all('disabled')
+  end
+end
+print('PASS a large wave walks its whole leg, as far as the ground carries it')
 
 -- A turret a member sees joins the march's caution: the next leg keeps reach
 -- + 8 from it.
@@ -363,6 +392,27 @@ do
 end
 print('PASS the first building a member sees becomes the wave\'s target')
 
+-- The turrets such a wave saw on its march are in its own notes alone: its
+-- base has no sighting yet. Its staging point still keeps reach + 12 from them.
+do
+  reset_book({})
+  pollution=rising
+  local g=vanilla(6,0,3,36)
+  local wave=gathered(g,10)
+  assert(wave.base==base.id and wave.march,'the wave did not march from its base')
+  local factory=f.entity('assembling-machine','assembling-machine-1',60,0,f.player)
+  factory.prototype={is_building=true}
+  local guard=place_gun(62,10)
+  arrive(g,100)
+  local c=g.command
+  assert(wave.phase=='staging' and wave.target.card.id==factory.unit_number,'the wave did not stage for the building it saw')
+  assert(#base.book.defenses==0 and #wave.notes.defenses==1,'the turret is not in the notes of the wave alone')
+  assert(dist(c.destination,guard.position)>=wave.notes.defenses[1].reach+12,'the wave staged under a turret it had seen')
+  factory.valid,guard.valid=false,false
+  waves.dissolve_all('disabled')
+end
+print('PASS a wave stages clear of the turrets it saw on its march')
+
 -- A building a member sees that may be a decoy (5.7.6) becomes the target
 -- only while the base has nothing better: its own sighting of another
 -- building, then a target of the base go first.
@@ -396,6 +446,106 @@ do
   end
 end
 print('PASS a march takes a building near a lure only when its base has nothing better')
+
+-- A march that ends with turrets in its notes attacks the weakest of them
+-- (ruling N-1): the shortest time to kill, its health as seen, ties to the
+-- lower unit number. It stages for it like for any target. Its notes alone
+-- hold them, and one that fell no longer counts.
+do
+  prototypes.entity['gun-turret']={name='gun-turret',type='ammo-turret',get_max_health=function() return 400 end,
+    attack_parameters={cooldown=6,range=18,ammo_type={action={{action_delivery={{type='instant',
+      target_effects={{type='damage',damage={amount=5,type='physical'}}}}}}}}}}
+  local function marching(x,y)
+    reset_book({})
+    pollution=rising
+    local g=vanilla(x,y,3,36)
+    for _,u in ipairs(g.members) do
+      u.name='medium-biter'
+      u.prototype.attack_parameters={cooldown=35,ammo_type={action={{action_delivery={{type='instant',
+        target_effects={{type='damage',damage={amount=15,type='physical'}}}}}}}}}
+    end
+    local wave=gathered(g,10)
+    assert(wave.march,'the wave does not march')
+    return wave,g
+  end
+  for _,how in ipairs{'deadline','no leg'} do
+    local wave,g=marching(6,0)
+    local first,weak=place_gun(50,22),place_gun(52,-22)
+    weak.health=40
+    -- The turrets leave no leg between them that keeps reach + 8.
+    arrive(g,how=='deadline' and wave.march.deadline or 100)
+    local c=g.command
+    assert(wave.phase=='staging' and not wave.march and c.type==defines.command.go_to_location,how..': the wave did not stage')
+    assert(wave.target.kind=='trail' and not wave.target.card and wave.target.goal.x==52 and wave.target.goal.y==-22
+      and wave.target.sector==contacts.sector(weak.position),how..': the weakest turret is not the target')
+    for _,d in ipairs(wave.notes.defenses) do
+      assert(dist(c.destination,d.position)>=d.reach+12,how..': the wave stages under a turret')
+    end
+    -- It suppresses what covers its way and strikes at the turret's place.
+    arrive(g,3000)
+    waves.decide(3700,rules())
+    local strike
+    for _,step in ipairs(wave.steps) do
+      for _,row in ipairs(step.commands or {step}) do
+        if row.type=='attack_area' then strike=strike or row end
+      end
+    end
+    assert(wave.phase=='dispatched' and strike.destination.x==52 and strike.destination.y==-22,how..': the wave did not attack the turret')
+    first.valid,weak.valid=false,false
+    waves.dissolve_all('disabled')
+  end
+  -- A turret the wave saw fall is none to attack.
+  local wave,g=marching(6,0)
+  local fallen=place_gun(38,32)
+  arrive(g,100)
+  assert(#wave.notes.defenses==1)
+  wave.notes.defenses[1].destroyed=120
+  fallen.valid=false
+  arrive(g,wave.march.deadline)
+  assert(wave.phase=='home','a wave attacked a turret it saw fall')
+  waves.dissolve_all('disabled')
+  -- Nor is one only its base knows: the march found nothing there.
+  wave,g=marching(6,0)
+  arrive(g,100)
+  base.book.defenses={gun(1,0,200)}
+  arrive(g,wave.march.deadline)
+  assert(wave.phase=='home','a wave attacked a turret its members never saw')
+  waves.dissolve_all('disabled')
+  -- A wave whose card left the book and that finds no first leg of a march.
+  reset_book({card(1,0,100,0)})
+  g=vanilla(6,0,3,36)
+  wave=gathered(g,10)
+  fallen=place_gun(20,110)
+  base.book.cards={}
+  move(g,{x=0,y=90})
+  waves.poll(150,{})
+  water=function(p) return dist(p,g.position)>2 end
+  arrive(g,200)
+  assert(wave.phase=='staging' and wave.target.goal.x==20 and wave.target.goal.y==110,
+    'a wave that could not start its march did not attack the turret it saw')
+  water=function() return false end
+  fallen.valid=false
+  waves.dissolve_all('disabled')
+  -- A building comes first.
+  wave,g=marching(6,0)
+  local turret=place_gun(50,22)
+  local factory=f.entity('assembling-machine','assembling-machine-1',60,0,f.player)
+  factory.prototype={is_building=true}
+  arrive(g,wave.march.deadline)
+  assert(wave.target.card and wave.target.card.id==factory.unit_number,'a turret went before a building')
+  factory.valid,turret.valid=false,false
+  waves.dissolve_all('disabled')
+  -- Without a base there is no line to stage on: the wave attacks at once.
+  wave,g=marching(400,0)
+  turret=place_gun(440,20)
+  arrive(g,wave.march.deadline)
+  local c=g.command
+  assert(not wave.base and c.type==defines.command.attack_area and c.destination.x==440 and c.destination.y==20,
+    'a wave without a base did not attack the turret it saw')
+  turret.valid=false
+  waves.dissolve_all('disabled')
+end
+print('PASS a march that ends at seen turrets attacks the weakest of them')
 
 -- No gain: two legs without rising pollution end the trail and the wave walks
 -- home. Twelve legs are the most a march walks out, and the mission deadline

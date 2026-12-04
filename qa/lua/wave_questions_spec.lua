@@ -587,6 +587,20 @@ do
 end
 print('PASS a trail wave at its staging point is asked, with a witnessed value of 1')
 
+-- So is a wave whose march ended at a turret (ruling N-1): its target names a
+-- place and no card.
+do
+  world()
+  local w=wave(955,30)
+  w.target={kind='trail',sector=EAST,goal={x=200,y=0}}
+  decisions.at_staging(s,w,tick)
+  assert(link.pending['operation:wave:955'],'the wave at a turret was not asked')
+  local packet=sent('wave:955')
+  equal(packet.options[1].id,'wave:955:go:'..EAST,'the default of the wave at a turret')
+  assert(packet.options[1].label:find('Attack the sector',1,true),'the turret is named an outpost: '..packet.options[1].label)
+end
+print('PASS a wave whose march ended at a turret is asked too')
+
 -- The hold deadline bounds the wait for a reply: a wave reaching its
 -- staging point at or after its deadline is not asked and takes the default
 -- at once; a wave whose deadline comes while its reply is pending takes the

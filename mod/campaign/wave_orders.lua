@@ -30,6 +30,8 @@ local orders={leg_ticks=3000,walk_radius=8,attack_radius=order.attack_radius,hol
 local COMMANDS={go_to='go_to_location',attack_area='attack_area',attack='attack',stop='stop',compound='compound'}
 local LEG_TICKS,WALK_RADIUS,ATTACK_RADIUS=orders.leg_ticks,orders.walk_radius,orders.attack_radius
 local RAZE_NEAR,RAZE_STEPS=orders.raze_near,orders.raze_steps
+-- How far a group spreads per root of its members, and the search for ground.
+local SPREAD,LEG_SEARCH=1.4,4
 
 local function dist(a,b) return math.sqrt((a.x-b.x)^2+(a.y-b.y)^2) end
 
@@ -72,6 +74,44 @@ function orders.walk(wave,to,distraction)
   return steps
 end
 
+-- One leg that brings the group's centre to its end point. The engine ends a
+-- group's walk once its centre is the radius and 1.4 tiles times the root of its
+-- members from the destination (both engines, 13 to 235 members, within a tile):
+-- 28 tiles for 220 units, nearly a whole leg of a trail march. So the order goes
+-- that far past the end point, or to the last spot before it where the largest
+-- member can stand.
+function orders.leg(wave,to,distraction)
+  local group=wave.group
+  local from,surface=group.position,game.surfaces.nauvis
+  local length=dist(from,to)
+  local name=order.largest(wave)
+  local destination=to
+  local past=WALK_RADIUS+SPREAD*math.sqrt(#group.members)
+  while past>0 and length>0 do
+    local p={x=to.x+(to.x-from.x)*past/length,y=to.y+(to.y-from.y)*past/length}
+    local q=surface.is_chunk_generated{x=math.floor(p.x/32),y=math.floor(p.y/32)}
+      and surface.find_non_colliding_position(name,p,LEG_SEARCH,1)
+    if q then
+      destination={x=q.x,y=q.y}
+      break
+    end
+    past=past-2*LEG_SEARCH
+  end
+  return {type='go_to',destination=destination,radius=WALK_RADIUS,distraction=distraction}
+end
+
+-- The walk of a wave that falls back to the point without fighting. Its centre
+-- comes all the way: a group that stops short of the point, as a walk ends,
+-- stands on the side it fell back from.
+function orders.withdraw(wave,to)
+  local steps=orders.walk(wave,to,'none')
+  steps[#steps]=orders.leg(wave,to,'none')
+  return steps
+end
+
+-- The distance from the group's centre to the end of its walk.
+function orders.left(wave) return dist(wave.group.position,wave.steps[#wave.steps].destination) end
+
 -- A walk that ends in an attack: the go_to legs of a walk to the point, the
 -- last replaced by attack_area there with the radius and distraction.
 function orders.strike(wave,to,radius,distraction)
@@ -97,9 +137,10 @@ function orders.dispatch_steps(wave,corridor,target)
 end
 
 -- The wave's default corridor to its target: the direct one, or with none
--- the least exposed flank (ties to the left); nil when none exists.
+-- the least exposed flank (ties to the left); nil when none exists. A turret
+-- that only the wave's own notes hold, seen on its march, counts as well.
 function orders.approach(s,wave)
-  local c=staging.corridors(s,wave.base,wave.target.goal,order.largest(wave),targets.seen(s,wave.base))
+  local c=staging.corridors(s,wave.base,wave.target.goal,order.largest(wave),order.seen(s,wave))
   local corridor=c.direct
   if not corridor then
     corridor=c.left
@@ -261,11 +302,12 @@ function orders.replan(s,wave,step,tick)
   return joined and steps or nil
 end
 
--- The wave holds: a stop of 600 ticks (by_enemy), renewed in each
--- completion until it goes, then the given steps.
+-- The wave holds: a stop of 600 ticks, renewed in each completion until it
+-- goes, then the given steps. It only fights back (by_damage): a unit sees as
+-- far as a staging point lies from a gun turret, and would leave for it.
 function orders.hold(wave,steps)
   wave.phase='holding'
-  wave.steps,wave.step={{type='stop',ticks=orders.hold_ticks,distraction='by_enemy'}},1
+  wave.steps,wave.step={{type='stop',ticks=orders.hold_ticks,distraction='by_damage'}},1
   for _,step in ipairs(steps) do wave.steps[#wave.steps+1]=step end
 end
 
@@ -293,15 +335,16 @@ function orders.merge(host,donor,tick)
   return moved
 end
 
--- A wave above 150 slots splits: a new group at its position takes the
--- highest-numbered tracked units until it holds half the slots. The new wave
--- (registered through register(group, base, tick), the wave layer's
--- service) shares the target, staging point and dispatch, and waits 60 ticks
--- before its first step. Each half plans again with the units it has.
--- slots(unit) counts a unit's slots. Returns the new wave, or nil when the
--- wave is not above 150 slots.
+-- A wave above 150 slots, or of more units than max_unit_group_size, splits: a
+-- new group at its position takes the highest-numbered tracked units until it
+-- holds half the slots. The new wave (registered through register(group, base,
+-- tick), the wave layer's service) shares the target, staging point and
+-- dispatch, and waits 60 ticks before its first step. Each half plans again with
+-- the units it has. slots(unit) counts a unit's slots. Returns the new wave, or
+-- nil when the wave is not above either.
 function orders.split(wave,tick,register,slots)
-  if wave.slots<=orders.split_slots then return end
+  local most=game.map_settings.unit_group.max_unit_group_size
+  if wave.slots<=orders.split_slots and table_size(wave.members)<=most then return end
   local units={}
   for _,unit in ipairs(wave.group.members) do
     if unit.valid and wave.members[unit.unit_number] then units[#units+1]=unit end
@@ -328,7 +371,7 @@ end
 -- then hold there as a reserve.
 function orders.regroup(wave)
   wave.phase,wave.arrival='regrouping','reserve'
-  wave.steps,wave.step=orders.walk(wave,wave.staging,'none'),1
+  wave.steps,wave.step=orders.withdraw(wave,wave.staging),1
 end
 
 return orders

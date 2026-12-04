@@ -1,0 +1,12 @@
+[
+  {"name":"reads","inMod":true,"spaceAge":true,"runtimeGlobalSettings":{"fed-map-enabled":false}},
+  {"name":"priors","inMod":true,"spaceAge":true,"runtimeGlobalSettings":{"fed-map-enabled":false}},
+  {"name":"groups","inMod":true,"runtimeGlobalSettings":{"fed-map-enabled":false}},
+  {"name":"fight","inMod":true},
+  {"name":"repair","inMod":true},
+  {"name":"walled","inMod":true},
+  {"name":"holds","inMod":true},
+  {"name":"moves","inMod":true},
+  {"name":"joined","inMod":true},
+  {"name":"ends","inMod":true}
+]

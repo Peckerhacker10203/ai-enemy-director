@@ -35,7 +35,8 @@
 --
 -- A target is {kind="breach"|"sector"|"trail", card=, sector=, goal=,
 -- score=, seen_turrets=, deaths=, lured=true|nil}; a breach target holds its queue entry's
--- id in entry=, and a trail target before any sighting only its kind. A
+-- id in entry=, and a trail target before any sighting only its kind. At the
+-- end of a march it may be a turret's place: sector and goal without a card. A
 -- sector target is a card taken from the book, an outpost's included, so
 -- the sector retarget (R90, cycle.retarget) keeps or turns both alike.
 -- Arguments named base are base ids.

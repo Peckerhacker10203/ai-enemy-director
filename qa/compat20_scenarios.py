@@ -93,13 +93,13 @@ def logged(command, log, timeout=180):
     return log.read_text(errors='replace')
 
 
-def native_server(command, save, server_settings, log, wanted, checkpoint=None, console_on_start=None):
+def native_server(command, save, server_settings, log, wanted, checkpoint=None, console_on_start=None, seconds=180):
     with log.open('w') as out:
         process = subprocess.Popen([*command, '--start-server', save, '--server-settings', server_settings,
             '--bind', '127.0.0.1', '--port', '0'], stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT,
             text=True)
         try:
-            until = time.monotonic() + 180
+            until = time.monotonic() + seconds
             while time.monotonic() < until:
                 if process.poll() is not None:
                     raise RuntimeError(f'Server exited {process.returncode} in {log.name}')
@@ -235,7 +235,8 @@ def run_phases(root, work, retained, package, player_save, case, config, previou
     check_module = mod/'enemy-director-qa-phase.lua'
     check_module.write_text('return false\n')
     (mods/'mod-settings.dat').write_bytes(runtime_settings(VERSION, config.get('runtimeGlobalSettings', {})))
-    mod_list(mods, qa=qa_name, active=not config.get('createWithoutMod'))
+    space_age = bool(config.get('spaceAge'))
+    mod_list(mods, qa=qa_name, active=not config.get('createWithoutMod'), dlc=space_age)
     initial = world/'saves'/'initial.zip'
     player_case = case in PLAYER_CASES
     if player_case:
@@ -244,7 +245,7 @@ def run_phases(root, work, retained, package, player_save, case, config, previou
         control.write_text(PRELUDE.replace('PHASE', json.dumps(variant))+source)
         logged([*command,'--create',initial,'--map-gen-seed','104729'], retained/'create.log')
     if config.get('createWithoutMod'):
-        mod_list(mods, qa=qa_name)
+        mod_list(mods, qa=qa_name, dlc=space_age)
     phases = config.get('phases',[variant])
     result = []
     for index, phase in enumerate(phases):
@@ -254,14 +255,15 @@ def run_phases(root, work, retained, package, player_save, case, config, previou
             content = logged([*command,'--benchmark',initial,'--benchmark-ticks',str(MAX_TICKS.get(case, 200)),
                 '--benchmark-runs','1'], log_file)
         else:
-            content = native_server(command, initial, server, log_file, 'COMPAT-2.0.77-FINISHED ')
+            content = native_server(command, initial, server, log_file, 'COMPAT-2.0.77-FINISHED ',
+                seconds=config.get('seconds', 180))
         result.append({'phase':phase, 'tick':completion(content,case)})
         if index+1<len(phases):
             next_save = world/'saves'/('qa-'+phase+'.zip')
             initial = world/'saves'/'initial-checkpoint.zip'
-            mod_list(mods, qa=qa_name, active=not config.get('createWithoutMod'))
+            mod_list(mods, qa=qa_name, active=not config.get('createWithoutMod'), dlc=space_age)
             logged([*command,'--create',initial,'--map-gen-seed','104729'], retained/'create-checkpoint.log')
-            mod_list(mods, qa=qa_name)
+            mod_list(mods, qa=qa_name, dlc=space_age)
             check_module.write_text('return '+json.dumps(phase)+'\n')
             native_server(command, initial, server, retained/('checkpoint-'+phase+'.log'), 'Saving finished', next_save)
             # This checkpoint has no player, so use the scenario's own headless

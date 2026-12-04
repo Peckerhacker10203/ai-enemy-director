@@ -56,15 +56,15 @@
 -- * Priors. A turret that carries its own ammunition (the laser's beam,
 --   the flamethrower's stream, the Tesla's chain) takes its prior from the
 --   fed-turret-priors mod-data, which the data stage builds from data.raw
---   (turret_priors), times the strongest damage bonus a force hostile to
---   the enemy holds for that turret and its ammo category (LuaForce turret
---   attack and ammo damage modifiers). Quality is ignored: the prior is the
---   normal quality's. It is known unless the table marks it uncertain (its
---   walk missed part of the damage). Any other prior is known only when it
---   comes from instant, projectile or artillery damage of the turret's own
---   ammunition, or of the first magazine of an ammo turret: the runtime
---   does not expose a beam, stream or chain reliably, and the first
---   ammunition of a fluid or electric turret's category is a handheld
+--   (turret_priors). It is known unless the table marks it uncertain (its
+--   walk missed part of the damage). Every prior counts the strongest damage
+--   bonus a force hostile to the enemy holds for that turret and its ammo
+--   category (LuaForce turret attack and ammo damage modifiers). Quality is
+--   ignored: the prior is the normal quality's. Any other prior is known
+--   only when it comes from instant, projectile or artillery damage of the
+--   turret's own ammunition, or of the first magazine of an ammo turret:
+--   the runtime does not expose a beam, stream or chain reliably, and the
+--   first ammunition of a fluid or electric turret's category is a handheld
 --   weapon's; nor is one known whose damage lies deeper than the walk
 --   reads. A turret firing on the wave with an unknown prior and no observed
 --   rate makes the estimate prior_known=false with a win chance of 0: an
@@ -289,10 +289,10 @@ local function damages(actions,walk,depth)
   end
 end
 
--- A prototype's attack: {hits={{amount, type}}, cooldown, prior_known}
--- with its own ammunition, else the first of its category by name, times
--- its damage modifier; nil without attack parameters. Prototypes never
--- change while a map runs, so each is read once.
+-- A prototype's attack: {hits={{amount, type}}, cooldown, category,
+-- uncertain} with its own ammunition, else the first of its category by
+-- name, times its damage modifier; nil without attack parameters. Prototypes
+-- never change while a map runs, so each is read once.
 local attacks={}
 local function attack_of(name,proto)
   local known=attacks[name]
@@ -303,15 +303,15 @@ local function attack_of(name,proto)
     local walk={hits={},visited={},uncertain=false}
     damages(a.ammo_type and a.ammo_type.action,walk,0)
     local own=#walk.hits>0
-    local category=not own and a.ammo_categories and a.ammo_categories[1]
-    local first=category and weapons.ammo(category)[1]
+    local category=a.ammo_categories and a.ammo_categories[1]
+    local first=not own and category and weapons.ammo(category)[1]
     if first then
       local typ=prototypes.item[first.name].get_ammo_type('turret')
       damages(typ and typ.action,walk,0)
     end
     for _,hit in ipairs(walk.hits) do hit.amount=hit.amount*(a.damage_modifier or 1) end
-    result={hits=walk.hits,cooldown=a.cooldown,
-      prior_known=#walk.hits>0 and not walk.uncertain and (own or proto.type=='ammo-turret')}
+    result={hits=walk.hits,cooldown=a.cooldown,category=category,
+      uncertain=#walk.hits==0 or walk.uncertain or not (own or proto.type=='ammo-turret')}
   end
   attacks[name]=result
   return result or nil
@@ -343,11 +343,11 @@ local function bonus(name,category)
   return best or 1
 end
 
--- A seen turret's attack: its data-stage prior times the hostile bonus,
--- else its prototype's.
+-- A seen turret's attack, its data-stage prior or else its prototype's,
+-- times the hostile bonus; nil without attack parameters.
 local function turret_attack(name,proto)
-  local row=prior_row(name)
-  if not row then return attack_of(name,proto) end
+  local row=prior_row(name) or attack_of(name,proto)
+  if not row then return end
   local factor=bonus(name,row.category)
   local hits={}
   for i,hit in ipairs(row.hits) do hits[i]={amount=hit.amount*factor,type=hit.type} end
@@ -485,17 +485,12 @@ function order.seen(s,wave)
   return list
 end
 
--- Point 4: what suppressing the set on the corridor costs and gains. A
--- focused wave kills the set one by one, each turret firing until it dies;
--- an unfocused one (a direct strike) kills it in the same time, but every
--- turret of the set fires until the whole set is dead. The objective is
--- the corridor's (a peripheral strike's card), else the wave target's card.
-function order.estimate(s,wave,corridor,set,tick,unfocused)
+-- The ticks the wave needs to kill each turret of the set by its id, none for
+-- one that repair keeps up: its health as seen over the members' damage less
+-- the repair observed. Second whether it can kill them all.
+local function times_to_kill(s,wave,members,set)
   local base=bases.get(s,wave.base)
   local book,own=base and base.book or {},wave.notes or {}
-  local seen=order.seen(s,wave)
-  local members=roster.units(wave)
-  local protection=corridor.protection or {}
   local attacks_of=attacks(members)
   local ttk,killable={},true
   for _,t in ipairs(set) do
@@ -507,6 +502,13 @@ function order.estimate(s,wave,corridor,set,tick,unfocused)
       if dps>repair then ttk[t.id]=math.ceil(health(t,proto,members)/(dps-repair)*60) else killable=false end
     else ttk[t.id]=0 end
   end
+  return ttk,killable
+end
+
+-- The turrets in focus order (point 5): the shortest time to kill first, one
+-- the wave cannot kill last, ties to the higher protection value, then the
+-- lower unit number.
+local function in_focus_order(set,ttk,protection)
   local focus={}
   for i,t in ipairs(set) do focus[i]=t end
   table.sort(focus,function(a,b)
@@ -517,7 +519,23 @@ function order.estimate(s,wave,corridor,set,tick,unfocused)
     if pa~=pb then return pa>pb end
     return a.id<b.id
   end)
-  for i,t in ipairs(focus) do focus[i]=t.id end
+  return focus
+end
+
+-- Point 4: what suppressing the set on the corridor costs and gains. A
+-- focused wave kills the set one by one, each turret firing until it dies;
+-- an unfocused one (a direct strike) kills it in the same time, but every
+-- turret of the set fires until the whole set is dead. The objective is
+-- the corridor's (a peripheral strike's card), else the wave target's card.
+function order.estimate(s,wave,corridor,set,tick,unfocused)
+  local base=bases.get(s,wave.base)
+  local book=base and base.book or {}
+  local seen=order.seen(s,wave)
+  local members=roster.units(wave)
+  local protection=corridor.protection or {}
+  local ttk,killable=times_to_kill(s,wave,members,set)
+  local focus={}
+  for i,t in ipairs(in_focus_order(set,ttk,protection)) do focus[i]=t.id end
   local hopeless={ttk=ttk,focus=focus,killable=false,win=0,band='low',destroyed_value=0}
   if not killable then return hopeless end
   local dies,killing={},0
@@ -604,6 +622,20 @@ local function through(list,n,anchor,p,goal,seen)
   local path={point(anchor),from.staging,point(p),point(goal)}
   return {kind='weak',section=section(p),staging=from.staging,
     weak_point={position=point(p),radius=order.through_radius(p,seen)},path=path,exposure=trail.exposure(seen,path)}
+end
+
+-- The weakest turret the wave's own members saw that it still counts as
+-- standing: the first in focus order. nil without one.
+function order.weakest(s,wave,tick)
+  local own,set={},{}
+  for _,d in ipairs(wave.notes and wave.notes.defenses or {}) do own[d.id]=true end
+  for _,t in ipairs(order.seen(s,wave)) do
+    if own[t.id] then set[#set+1]=t end
+  end
+  if not set[1] then return end
+  local base=bases.get(s,wave.base)
+  local ttk=times_to_kill(s,wave,roster.units(wave),set)
+  return in_focus_order(set,ttk,order.protection(set,base and current(base.book,tick) or {},{}))[1]
 end
 
 local function plan(s,wave,tick)
@@ -702,13 +734,10 @@ function order.refresh(s,wave,corridor,tick)
   return fresh
 end
 
--- The repair a focused turret shows (5.2.14 repair abort): the damage per
--- second of the units that attacked it plus the health it gained per second
--- over the ticks. Returns the turret's class and the rate.
-function order.repair(members,entity,before,ticks)
-  local proto=entity.prototype
-  local rate=dps_of(attacks(members),proto)+(entity.health-before)*60/ticks
-  return weapons.profile(proto,entity.name,entity.type).class,rate
+-- The repair a focused turret shows (5.2.14 repair abort): the health it was
+-- given back over the ticks. Returns the turret's class and the rate per second.
+function order.repair(entity,health,ticks)
+  return weapons.profile(entity.prototype,entity.name,entity.type).class,health*60/ticks
 end
 
 -- The peripheral strike (point 4): of the base's next candidates for the

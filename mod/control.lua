@@ -232,7 +232,7 @@ script.on_event(defines.events.on_entity_damaged, function(event)
     if event.entity.type=='unit' then
       missions.wounded(s,event.entity)
       wave_notes.hit(event)
-    end
+    else waves.hit(event) end
     local trip=missions.attacker(s,event.cause)
     if not trip then
       if not o.reference then engagements.report_contact(event) end

@@ -1460,6 +1460,133 @@ function save_new.update(q,tick)
   end
 end
 
+-- The whole run: a walled factory with boilers (without a polluter the engine's
+-- attack groups never start) between two enemy bases, for 60,000 ticks. Nobody
+-- answers the wave layer's questions, so every wave goes by its defaults.
+-- Reconnaissance has no default: 'whole-run' takes the first one the menu
+-- offers, and 'host-off' runs without a host, so without scouts.
+local whole={}
+local RUN,SAMPLE=60000,3000
+local WALL=24
+
+local function factory_plan()
+  local plan={}
+  local function add(name,x,y) plan[#plan+1]={name=name,x=x,y=y} end
+  for i=-WALL,WALL do
+    for _,side in ipairs{-WALL,WALL} do
+      add('stone-wall',i+.5,side+.5)
+      if math.abs(i)<WALL then add('stone-wall',side+.5,i+.5) end
+    end
+  end
+  for _,x in ipairs{-19,19} do
+    for _,y in ipairs{-19,19} do add('gun-turret',x,y) end
+  end
+  for x=-9,9,6 do
+    for y=-9,3,6 do add('assembling-machine-1',x+.5,y+.5) end
+  end
+  for x=-9,9,6 do add('solar-panel',x+.5,12.5) end
+  add('radar',15.5,.5)
+  for y=-9,6,5 do add('boiler',-17.5,y) end
+  return plan
+end
+
+-- Puts up what is missing, as a player's robots would.
+local function rebuild(q)
+  local s=game.surfaces.nauvis
+  for i,row in ipairs(q.plan) do
+    local e=q.built[i]
+    local p=at(q.factory,row.x,row.y)
+    if not (e and e.valid) then
+      e=s.can_place_entity{name=row.name,position=p,force='player'} and build(s,row.name,p) or nil
+      q.built[i]=e
+      if e and row.name=='boiler' then
+        -- One infinity pipe gives the water, the other takes the steam.
+        for _,pipe in ipairs{{2,.5,'water',1,'at-least'},{0,-1.5,'steam',0,'exactly'}} do
+          local place=at(p,pipe[1],pipe[2])
+          local old=s.find_entity('infinity-pipe',place)
+          if old then old.destroy() end
+          build(s,'infinity-pipe',place).set_infinity_pipe_filter{name=pipe[3],percentage=pipe[4],mode=pipe[5]}
+        end
+      end
+    end
+    if e and row.name=='gun-turret' and e.get_item_count('firearm-magazine')<10 then
+      e.insert{name='firearm-magazine',count=10}
+    elseif e and row.name=='boiler' then e.get_fuel_inventory().insert{name='coal',count=20} end
+  end
+end
+
+function whole.setup(tick)
+  local pollution=game.map_settings.pollution
+  local modifier=pollution.enemy_attack_pollution_consumption_modifier
+  local o={x=-3184,y=-3184}
+  local s=prepare(o,-352,-352,160,160)
+  pollution.enemy_attack_pollution_consumption_modifier=modifier
+  game.forces.enemy.set_evolution_factor(0.3,s)
+  local q={factory=o,plan=factory_plan(),built={},waves={},cells={}}
+  rebuild(q)
+  for i,p in ipairs{at(o,-224,0),at(o,0,-224)} do
+    nest_with(s,p,5)
+    for _,cell in ipairs(line_plume(p,i==1 and 1 or 0,i==2 and 1 or 0,7,8,8,1)) do q.cells[#q.cells+1]=cell end
+  end
+  director(0)
+  return q
+end
+
+-- What the living waves have done so far, by wave.
+local function watch_waves(q)
+  for id,wave in pairs(storage.fed_waves and storage.fed_waves.records or {}) do
+    local row=q.waves[id] or {phases={},closest=math.huge}
+    q.waves[id]=row
+    row.phases[wave.phase]=true
+    row.slots=math.max(row.slots or 0,wave.slots)
+    if wave.group.valid then
+      row.closest=math.min(row.closest,math.floor(distance(wave.group.position,q.factory)))
+      row.fought=row.fought or wave.group.state==defines.group_state.attacking_target
+        or wave.group.state==defines.group_state.attacking_distraction
+    end
+  end
+end
+
+-- The factory's losses to the enemy force, by name.
+local function losses()
+  local lost={}
+  for name,n in pairs(game.forces.enemy.get_kill_count_statistics(game.surfaces.nauvis).input_counts) do lost[name]=n end
+  return lost
+end
+
+local function summary(q)
+  local seen={waves=0,staged=0,dispatched=0,reached=0,fought=0}
+  for _,row in pairs(q.waves) do
+    seen.waves=seen.waves+1
+    if row.phases.staging or row.phases.holding then seen.staged=seen.staged+1 end
+    if row.phases.dispatched or row.phases.breach then seen.dispatched=seen.dispatched+1 end
+    if row.closest<=WALL+16 then seen.reached=seen.reached+1 end
+    if row.fought then seen.fought=seen.fought+1 end
+  end
+  return {seen=seen,losses=losses(),funnel=counts(),credits=math.floor(storage.fed_director.credits),
+    waves=remote.call('factorio-enemy-director','status').waves}
+end
+
+function whole.update(q,tick)
+  local s=game.surfaces.nauvis
+  if tick%600==0 then
+    plume(s,q.cells)
+    rebuild(q)
+  end
+  if tick%15==1 then watch_waves(q) end
+  if q.variant=='whole-run' then pick('^%a+:',function(id) return kinds.is_recon(id:match('^%a+')) end) end
+  if (tick-q.start)%SAMPLE==0 then note('sample',summary(q)) end
+  if tick-q.start<RUN then return end
+  local result=summary(q)
+  note('waves',q.waves)
+  local seen,f=result.seen,result.funnel
+  check(f.waves_adopted>0 and seen.staged>0 and f.waves_dispatched>0,'no wave was adopted, staged and dispatched',result)
+  check(seen.reached>0 and seen.fought>0 and next(result.losses),'no wave reached and damaged the factory',result)
+  check(f.clutches_bought>0 and f.clutch_waves>0,'no clutch was bought and hatched',result)
+  if q.variant=='whole-run' then check(f.recon_returned>0 and f.cards_delivered>0,'no scout came home with a report',result) end
+  return pass(result)
+end
+
 -- A periodic snapshot of the loop for the evidence log.
 local function trace(q)
   local s=engagements.state()
@@ -1494,6 +1621,8 @@ local variants={
   ['stock-starvation']={stock_starvation,16000},
   ['hatch-ground']={hatch_ground,8000},
   ['assault']={assault_run,24000},
+  ['whole-run']={whole,RUN+1000},
+  ['host-off']={whole,RUN+1000},
   ['save-011-old']={save_old,6000},
   ['save-011']={save_new,8000},
 }
@@ -1504,7 +1633,7 @@ script.on_nth_tick(1,function(event)
   local row=variants[name]
   check(row,'unknown variant')
   local tick=event.tick
-  keep_link(tick)
+  if name~='host-off' then keep_link(tick) end
   local q=storage.qa_scout_loop
   if q and q.variant~=name then q=nil end
   if not q then
@@ -1530,3 +1659,79 @@ script.on_nth_tick(1,function(event)
   row[1].update(q,tick)
   check(tick-q.start<row[2],'timed out in stage '..tostring(q.stage))
 end)
+
+-- DBG-BEGIN
+do
+  local o_seen=require('field.seen_turret')
+  local o_order,o_targets=require('campaign.target_order'),require('campaign.wave_targets')
+  local names={} for k,v in pairs(defines.group_state) do names[v]=k end
+  local cmds={} for k,v in pairs(defines.command) do cmds[v]=k end
+  local res={} for k,v in pairs(defines.behavior_result) do res[v]=k end
+  local function records() return storage.fed_waves and storage.fed_waves.records or {} end
+  local function describe(w)
+    local g=w.group
+    local t=w.phase..' step '..tostring(w.step)..'/'..#(w.steps or {})..' slots '..w.slots..' members '..table_size(w.members)
+    local st=w.steps and w.steps[w.step]
+    if st then t=t..' '..st.type..(st.destination and (' to '..math.floor(st.destination.x)..','..math.floor(st.destination.y)) or '') end
+    if g.valid then t=t..' | '..names[g.state]..' at '..math.floor(g.position.x)..','..math.floor(g.position.y)..' cmd '..(g.command and cmds[g.command.type] or 'none')..' n '..#g.members
+      if st and st.destination then local m,c=1e9,0 for _,u in pairs(g.members) do local a=math.sqrt((u.position.x-st.destination.x)^2+(u.position.y-st.destination.y)^2) if a<m then m=a end end t=t..' front '..math.floor(m)..' centre '..math.floor(math.sqrt((g.position.x-st.destination.x)^2+(g.position.y-st.destination.y)^2)) end
+    else t=t..' | INVALID' end
+    return t
+  end
+  local function wrap(event,f)
+    local id=defines.events[event]
+    local product,filters=script.get_event_handler(id),script.get_event_filter(id)
+    script.on_event(id,function(e) f(e,'before') product(e) f(e,'after') end,filters)
+  end
+  wrap('on_unit_group_finished_gathering',function(e,w) if w=='before' then log('DBG gathered '..e.group.unique_id..' n '..#e.group.members..' script '..tostring(e.group.is_script_driven)..' state '..names[e.group.state]..' cmd '..(e.group.command and cmds[e.group.command.type] or 'none')) else local r=records()[e.group.unique_id] log('DBG   -> '..(r and describe(r) or 'not adopted')) end end)
+  wrap('on_ai_command_completed',function(e,w) local r=records()[e.unit_number] if r and w=='after' and r.phase=='staging' and not r.dbg_staged then
+    r.dbg_staged=true
+    local rows={}
+    for _,d in ipairs(o_order.seen(storage.fed_combat,r)) do rows[#rows+1]=math.floor(d.position.x)..','..math.floor(d.position.y)..'r'..math.floor(d.reach) end
+    local book=o_targets.seen(storage.fed_combat,r.base)
+    log('DBG STAGE '..game.tick..' wave '..e.unit_number..' goal '..serpent.line(r.target.goal)..' at '..serpent.line(r.staging)..' book '..#book..' own '..#(r.notes.defenses or {})..' seen '..table.concat(rows,' '))
+  end
+  if r then log('DBG t'..game.tick..' completed '..w..' '..e.unit_number..' '..res[e.result]..' '..tostring(e.was_distracted)..': '..describe(r)) end end)
+  wrap('on_object_destroyed',function(e,w) if w=='before' then local s=storage.fed_waves local id=s and s.registrations[e.registration_number] if id then log('DBG t'..game.tick..' destroyed '..id..' '..(s.records[id] and describe(s.records[id]) or 'no record')) end end end)
+
+  local repair=o_order.repair
+  o_order.repair=function(list,e,before,ticks)
+    local class,rate=repair(list,e,before,ticks)
+    log('DBG t'..game.tick..' ABORT '..e.name..' '..e.position.x..','..e.position.y..' health '..e.health..' before '..before..' ticks '..ticks..' class '..tostring(class)..' rate '..tostring(rate))
+    return class,rate
+  end
+  script.on_nth_tick(30,function(e)
+    for id,r in pairs(records()) do
+      local f=r.focus
+      if f and r.group.valid then
+        local t=o_seen.find(f.id,f)
+        if t then
+          local near,n5,ranged=1e9,0,0
+          for _,u in pairs(r.group.members) do
+            local d=math.sqrt((u.position.x-t.position.x)^2+(u.position.y-t.position.y)^2)
+            if d<near then near=d end
+            if d<5 then n5=n5+1 end
+            if d<16 then ranged=ranged+1 end
+          end
+          local w=r.group.surface.count_entities_filtered{type={'wall','gate'},force='player'}
+          log('DBG t'..e.tick..' FOCUS '..id..' '..math.floor(t.position.x)..','..math.floor(t.position.y)..' health '..math.floor(t.health)..' since '..tostring(f.tick)..' '..names[r.group.state]..' near '..math.floor(near)..' n5 '..n5..' n16 '..ranged..' walls '..w..' n '..#r.group.members..' grouppos '..math.floor(r.group.position.x)..','..math.floor(r.group.position.y))
+        end
+      end
+    end
+  end)
+  script.on_nth_tick(7,function(e)
+    if e.tick%5==0 then
+      for id,r in pairs(records()) do if e.tick%1050==0 then log('DBG t'..e.tick..' wave '..id..' '..describe(r)) end end
+    end
+    if e.tick%2100==0 then
+      local by={}
+      for _,u in pairs(game.surfaces.nauvis.find_entities_filtered{force='enemy',type='unit'}) do
+        local g=u.commandable.parent_group
+        local k=g and (names[g.state]..(g.is_script_driven and '*' or '')) or 'free'
+        by[k]=(by[k] or 0)+1
+      end
+      log('DBG t'..e.tick..' units '..serpent.line(by))
+    end
+  end)
+end
+-- DBG-END

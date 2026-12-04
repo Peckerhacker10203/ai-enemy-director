@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>EnemyDirector.Host</AssemblyName>
-    <Version>0.20.20</Version>
+    <Version>0.30.20</Version>
     <UseAppHost>false</UseAppHost>
     <Copyright>Copyright (c) 2026 Enemy Director contributors</Copyright>
     <InvariantGlobalization>true</InvariantGlobalization>

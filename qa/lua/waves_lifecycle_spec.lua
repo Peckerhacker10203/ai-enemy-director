@@ -20,7 +20,7 @@ prototypes={entity={},mod_data={['fed-roles']={data={units={
   ['small-biter']={slots=1},['fed-tank-biter-3']={slots=3},['fed-swarm-biter-1']={slots=0.5}}}}}}
 local surface={name='nauvis',index=1,peaceful_mode=false}
 surface.find_non_colliding_position=function(_,p) return {x=p.x+3,y=p.y} end
-game={tick=0,forces={enemy={name='enemy'}},surfaces={nauvis=surface}}
+game={tick=0,forces={enemy={name='enemy'}},surfaces={nauvis=surface},map_settings={unit_group={max_unit_group_size=200}}}
 local enemy=game.forces.enemy
 local nest={valid=true,name='biter-spawner',type='unit-spawner',unit_number=1,active=true,force=enemy,surface=surface,
   position={x=50,y=0}}
@@ -341,6 +341,7 @@ do
   waves.release(wave,'stale')
   assert(wave.phase=='home' and g.command.type==defines.command.go_to_location)
   assert(g.command.destination.x==53 and g.command.destination.y==0,'the walk home missed the home tile')
+  assert(g.command.distraction==defines.distraction.none,'a released wave fights on its way home')
   complete(g,'success',500)
   assert(not g.valid and g.destroyed==1 and not s.records[40] and s.released.stale==1,'the arrival did not dissolve the wave')
   fresh()
@@ -361,6 +362,69 @@ do
   assert(not g.valid and s.released.home_unreachable==1 and not s.records[42],'two failed walks home did not dissolve')
 end
 print('PASS a released wave walks home and dissolves there, or in place when home is out of reach')
+
+-- A walk home under way for 3,600 ticks goes on while the wave came at least 16
+-- tiles nearer to its home since the last verdict; else its home is out of reach.
+do
+  local s=fresh()
+  local g=group(44)
+  rawset(g,'position',{x=153,y=0})
+  local wave=waves.register(g,1,0)
+  waves.release(wave,'stale')
+  local function waits(to,tick)
+    rawset(g,'position',{x=to,y=0})
+    for t=tick-3585,tick,15 do waves.poll(t,{}) end
+  end
+  waits(137,3600)
+  local orders=g.orders
+  assert(s.records[44] and orders==2 and g.command.destination.x==53,'a wave on its way home was dissolved, or not sent on')
+  waits(121,7200)
+  assert(s.records[44] and g.orders==3 and s.released.home_unreachable==nil,'a wave that came nearer again was dissolved')
+  waits(106,10800)
+  assert(not g.valid and s.released.home_unreachable==1,'a wave that came no nearer still walks')
+end
+print('PASS a slow walk home goes on while it comes nearer')
+
+-- Something else destroys the group of a living wave (a script of another
+-- mod). 2.0 reports every member as removed from a group that is invalid by
+-- then, 2.1 none (engine-calls, ends): the wave is at its end (done) on both,
+-- without a loss record. Members that died before change nothing, and a wave
+-- whose last member died is destroyed.
+do
+  local losses=0
+  wave_notes.file_loss=function(...) losses=losses+1 return file_loss(...) end
+  local function gone(how)
+    local s=fresh()
+    storage.fed_cycle=nil
+    losses=0
+    local units={unit(),unit(),unit()}
+    local g=group(43,units)
+    local wave=waves.register(g,1,0)
+    wave.phase='dispatched'
+    waves.advance(wave,0)
+    for i,u in ipairs(units) do
+      if how=='fought' or (how=='engine 2.0 after a loss' and i==1) then waves.entity_died{entity=u,tick=10} end
+    end
+    rawset(g,'valid',false)
+    if how:find('2.0',1,true) then
+      for i,u in ipairs(units) do
+        if how=='engine 2.0' or i>1 then waves.unit_removed{group=g,unit=u,tick=20} end
+      end
+    end
+    waves.on_destroyed{registration_number=wave.registration,useful_id=43,tick=20}
+    waves.poll(30,{})
+    assert(not s.records[43],how..': the wave kept its record')
+    return waves.status().cycle.outcomes
+  end
+  for _,how in ipairs{'engine 2.0','engine 2.0 after a loss','engine 2.1'} do
+    local outcomes=gone(how)
+    assert(outcomes.done==1 and not outcomes.destroyed and losses==0,how..': the living wave counted as a loss')
+  end
+  local outcomes=gone('fought')
+  assert(outcomes.destroyed==1 and not outcomes.done and losses==1,'a wave that died counted as done')
+  wave_notes.file_loss=file_loss
+end
+print('PASS a living wave whose group something else destroyed ends the same on both engines')
 
 -- A wave below 1 slot dissolves in place; its units are never killed.
 do

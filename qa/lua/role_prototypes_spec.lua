@@ -229,7 +229,7 @@ for _,engine in ipairs{"2.0","2.1"} do
         same(u.localised_description[2][1],"fed-role-summary."..role,what.." summary line")
         same(found.strong,#roles.strong(role,tier)>0 and joined(roles.strong(role,tier)) or nil,what.." Strong line")
         same(found.weak,#roles.weak(role,tier)>0 and joined(roles.weak(role,tier)) or nil,what.." Weak line")
-        same(found.range,roles.chassis(role)=="spitter" and row.range or nil,what.." range line")
+        same(found.range,roles.chassis(role)=="spitter" and tostring(row.range) or nil,what.." range line")
         equal(u.factoriopedia_description,u.localised_description,what.." factoriopedia description")
       end
       -- fed-roles: every role unit, fed-spitter-5 and the vanilla units.
