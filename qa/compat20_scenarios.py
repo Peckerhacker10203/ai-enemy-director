@@ -179,6 +179,15 @@ def completion(log, case):
     return int(completed[0])
 
 
+# The mod a scenario leaves behind when it removes the game ZIP: only the scenario's removed.lua, which the caller writes to the control.lua returned.
+def install_observer(mods, series):
+    observer = mods/(PRODUCT+'-qa_1.0.0')
+    observer.mkdir()
+    write_json(observer/'info.json', dict(name=PRODUCT+'-qa', version='1.0.0', title='Removal observer',
+        author='QA', factorio_version=series, dependencies=['base']))
+    return observer/'control.lua'
+
+
 # Unpacks the game ZIP into mods and makes its control require enemy-director-qa; returns the mod folder and the path the caller writes the scenario source to.
 def install_in_mod(mods, package):
     with zipfile.ZipFile(package) as archive:
@@ -282,6 +291,12 @@ def run_phases(root, work, retained, package, player_save, case, config, previou
                 shutil.rmtree(mod)
                 mod, control = install_in_mod(mods, package)
                 check_module = mod/'enemy-director-qa-phase.lua'
+            if config.get('removesProduct') and index+2 == len(phases):
+                shutil.rmtree(mod)
+                control = install_observer(mods, '2.0')
+                source = (directory/'removed.lua').read_text()
+                check_module = control.with_name('enemy-director-qa-phase.lua')
+                mod_list(mods, qa=PRODUCT+'-qa', dlc=space_age)
             check_module.write_text('return '+json.dumps(phases[index+1])+'\n')
             initial = next_save
     for exported in (world/'script-output').glob('*.json'):

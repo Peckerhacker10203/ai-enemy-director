@@ -20,7 +20,7 @@ from zipfile import ZipFile
 
 from compat20_scenarios import (
     ROOT, PRODUCT, client_package, digest, logged, mod_list, native_server, stage, stage_scenario_modules,
-    stage_scenario_prototypes, write_json,
+    stage_scenario_prototypes, write_json, install_observer,
 )
 from engine_model_run import runtime_settings
 
@@ -99,6 +99,10 @@ def run_variant(engine, scratch, evidence, package, directory, variant, previous
                     fixture = install_in_mod(mods, directory, package)
                     knob = fixture / 'enemy-director-qa-phase.lua'
                     knob.write_text('return false\n')
+                if variant.get('removesProduct') and index + 2 == len(phases):
+                    shutil.rmtree(fixture)
+                    shutil.copyfile(directory / 'removed.lua', install_observer(mods, '2.1'))
+                    mod_list(mods, qa=PRODUCT + '-qa', dlc=space_age)
         if (world/'script-output').is_dir():
             shutil.copytree(world/'script-output', logs/'write-data/script-output')
         return dict(case=directory.name, variant=name, phases=results)
