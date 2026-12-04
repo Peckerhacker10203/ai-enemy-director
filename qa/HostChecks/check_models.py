@@ -30,8 +30,7 @@ def run(args):
             target = reserved.getsockname()
         host = subprocess.Popen([*app_command(args.host), "--server", str(args.server.resolve()),
                                  "--weights", str(args.weights.resolve()), "--data", str(evidence.resolve()),
-                                 "--lease-seconds", "8", "--device", args.device, "--port", str(target[1]),
-                                 *(["--model-mode", "compact"] if args.model_mode=="compact" else [])], env=env)
+                                 "--lease-seconds", "8", "--device", args.device, "--port", str(target[1])], env=env)
         def send(kind, **fields):
             peer.sendto(json.dumps(dict(v=1, kind=kind, world="fixture", **fields), separators=(",", ":")).encode(), target)
 
@@ -62,9 +61,8 @@ def run(args):
                     break
                 time.sleep(0.25)
             else:
-                raise RuntimeError(f"Workers did not become ready. Evidence: {evidence}")
+                raise RuntimeError(f"The model did not become ready. Evidence: {evidence}")
             cold = time.monotonic() - started
-            assert status.get("modelMode","dual") == args.model_mode
             token = status["session"]
             cases = [
                 ("tactic", "A biter squad is assigned to attack the radar. A car is moving away "
@@ -120,28 +118,22 @@ def run(args):
                     def in_window(window):
                         return [(port,start,duration) for port,start,duration in services
                                 if window[0] <= start and start+duration <= window[1]]
-                    ports = {}
-                    for role,window in single_windows.items():
+                    ports = set()
+                    for window in single_windows.values():
                         [(port, _, _)] = in_window(window)
-                        ports[port] = role
-                    if args.model_mode=="compact":
-                        assert len(ports)==1
-                        ports={next(iter(ports)):"shared"}
-                    else:
-                        assert len(ports)==2
-                    timings = {role: [] for role in ports.values()}
+                        ports.add(port)
+                    assert len(ports)==1, "One model answers both kinds of question"
                     windows=fronts["batch_windows"]
-                    for port,role in ports.items():
-                        per_wave={"operation":1,"tactic":3,"shared":4}[role]
-                        calls=sorted((start,duration) for p,start,duration in services
-                                     if p==port and start>=windows[0][0]-2_000_000)
-                        assert len(calls)==per_wave*len(windows),(role,len(calls))
-                        for index,(start,duration) in enumerate(calls):
-                            begin,end=windows[index//per_wave]
-                            assert begin-2_000_000 <= start and start+duration <= end+2_000_000
-                            timings[role].append({"batch_to_rpc_ms": round(max(0,start-begin)/1e6,3),
+                    # One operation question and three tactic questions make a wave.
+                    calls=sorted((start,duration) for port,start,duration in services
+                                 if port in ports and start>=windows[0][0]-2_000_000)
+                    assert len(calls)==4*len(windows),len(calls)
+                    fronts["timings"] = []
+                    for index,(start,duration) in enumerate(calls):
+                        begin,end=windows[index//4]
+                        assert begin-2_000_000 <= start and start+duration <= end+2_000_000
+                        fronts["timings"].append({"batch_to_rpc_ms": round(max(0,start-begin)/1e6,3),
                                                   "model_rpc_ms": round(duration/1e6,3)})
-                    fronts["timings"] = timings
                 (evidence / "fronts.json").write_text(json.dumps(fronts, indent=2), encoding="utf-8")
                 print("Fronts", json.dumps(fronts["roles"]), flush=True)
                 missed_front_deadlines = sum(role["deadline_misses"] for role in fronts["roles"].values())
@@ -149,14 +141,13 @@ def run(args):
             deadline = time.monotonic()+12
             while time.monotonic()<deadline:
                 log = (evidence / "host.log").read_text(encoding="utf-8")
-                if "tactic stopped" in log and (args.model_mode=="compact" or "operation stopped" in log):
+                if "d1 stopped" in log:
                     break
                 time.sleep(0.1)
             else:
-                raise AssertionError("Every owned process must exit after the last active map")
-            if args.model_mode=="compact":
-                assert log.count("tactic ready model=Laya-Q8_0.gguf")==1 and "operation ready model=" not in log and "operation stopped" not in log
-            result = dict(device=args.device, model_mode=args.model_mode, cold_ready_s=round(cold, 3), roles=results)
+                raise AssertionError("The model must exit after the last active map")
+            assert log.count("d1 ready model=d1-2B-Q4_K_M.gguf")==1 and log.count(" ready model=")==1
+            result = dict(device=args.device, cold_ready_s=round(cold, 3), roles=results)
             for key,path in (("host_sha256",args.host),("mod_sha256",args.mod_zip),("runtime_sha256",args.server)):
                 if path:
                     with path.open("rb") as source:
@@ -176,7 +167,6 @@ if __name__ == "__main__":
     parser.add_argument("--server", required=True, type=Path)
     parser.add_argument("--weights", required=True, type=Path)
     parser.add_argument("--device", default="Vulkan0")
-    parser.add_argument("--model-mode", choices=("compact","dual"), default="dual")
     parser.add_argument("--load", action="store_true", help="run 1/8/32-request deadline and choice measurements")
     parser.add_argument("--purpose-menus", action="store_true", help="score actual mirrored industry menus and protected controls over UDP; needs lupa.lua52")
     parser.add_argument("--mod-zip", type=Path, help="use the shipped Lua modules in the group load test")

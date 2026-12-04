@@ -33,7 +33,7 @@ def compare(files):
         labels.add(label)
         if mode=='brain': strategy[label]=log.get('strategy_config_sha256')
         if mode!='vanilla': balances.add(arena['credit_start'])
-        if mode in ('dual','compact','brain'):
+        if mode in ('model','brain'):
             if not log.get('host_sha256') or not log.get('device'):
                 raise ValueError('Model comparison requires a host fingerprint and inference device')
             models.add((log['host_sha256'],log['device']))
@@ -76,26 +76,26 @@ def held_out(files):
     if groups.keys()!=expected: raise ValueError('Missing or extra held-out family/rotation')
     pairs=[compare(groups[key]) for key in sorted(groups)]
     labels=pairs[0]['cohort']
-    if not {'vanilla','fixed','dual','compact'}<=set(labels) or not any(l.startswith('brain (') for l in labels):
-        raise ValueError('Include vanilla, fixed, Compact, Dual and a named strategic endpoint on every map')
+    if not {'vanilla','fixed','model'}<=set(labels) or not any(l.startswith('brain (') for l in labels):
+        raise ValueError('Include vanilla, fixed, model and a named strategic endpoint on every map')
     for pair in pairs:
         if any(pair[key]!=pairs[0][key] for key in ('cohort','game','mod_sha256','scene_sha256','model_host','strategy_config',
                 'opening_credits','duration_ticks')):
             raise ValueError('Mismatched cohort, host, engine, control settings or archive across rotations')
     summary={}
     for label in labels:
-        if label=='dual': continue
+        if label=='model': continue
         by_metric={'objective_hp_fraction':[],'lost_of_24':[]}
         for pair in pairs:
             results={r['mode']:r for r in pair['rows']}
             for key,values in by_metric.items():
-                base,variant=results['dual'][key],results[label][key]
+                base,variant=results['model'][key],results[label][key]
                 if base is None or variant is None: raise ValueError('Missing observed outcome for '+key)
                 values.append(variant-base)
         summary[label]={metric:dict(median=median(values),minimum=min(values),maximum=max(values),
                 higher=sum(v>0 for v in values),equal=values.count(0),lower=sum(v<0 for v in values))
             for metric,values in by_metric.items()}
-    return dict(pairs=pairs,paired_differences_from_dual=summary)
+    return dict(pairs=pairs,paired_differences_from_model=summary)
 
 
 if __name__=='__main__':

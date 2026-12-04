@@ -1,6 +1,5 @@
-"""Paired field decisions on two real local GGUFs. Start only private loopback workers."""
+"""Paired field decisions on the real local GGUF. Start only a private loopback worker."""
 import argparse
-from contextlib import ExitStack
 import json
 import math
 from pathlib import Path
@@ -8,7 +7,7 @@ from statistics import median
 from time import perf_counter
 from uuid import uuid4
 
-from probe_models import MODELS, device_evidence, digest, http, worker
+from probe_models import MODEL, device_evidence, digest, http, worker
 
 
 # Each scene flips a single relevant situation or priority. Both candidate
@@ -125,10 +124,7 @@ def purpose_inputs(holdout=False, mod_zip=None):
             packet = next(p for p in reversed(packets) if p["role"]=="operation")
             labels = {o["id"]:o["label"] for o in packet["options"]}
             assert expected in labels
-            # Both Compact (Laya) and Dual (Liquid) actually receive colony
-            # operations. Give each worker the same operation question.
-            for role in MODELS:
-                yield role, "guarded-"+guarded, variant, packet["state"], expected, [("purpose", labels)], holdout
+            yield "operation", "guarded-"+guarded, variant, packet["state"], expected, [("purpose", labels)], holdout
 
 
 def run(root, output, compare, production, purpose=False):
@@ -145,20 +141,15 @@ def run(root, output, compare, production, purpose=False):
     rows = []
     result = {"bundle": bundle.name, "device": active["Device"], "server_sha256": server_hash, "compare_prompts": compare,
               "production_holdout": production, "purpose_menus": purpose,
-              "protocol": "/v1/systemone", "workers": {}, "samples": rows}
+              "protocol": "/v1/systemone", "roles": {}, "samples": rows}
     print(f"Probes in {dest}", flush=True)
-    with ExitStack() as stack:
-        ports = {}
-        for role, (filename, expected) in MODELS.items():
-            model = bundle / "weights" / filename
-            if digest(model) != expected:
-                raise ValueError(f"Unexpected GGUF for {role}")
-            port, cold = stack.enter_context(worker(runtime.resolve(), model.resolve(), role, active["Device"], dest,
-                                                   context_tokens=1024 if purpose else 512))
-            ports[role] = port
-            result["workers"][role] = {"gguf": filename, "sha256": expected, "ready_s": cold}
-        for role, port in ports.items():
-            choose(port, "Ready. Hold the existing order.", [("hold", "Hold the existing order.")])
+    filename, expected = MODEL
+    model = bundle / "weights" / filename
+    if digest(model) != expected:
+        raise ValueError(f"Unexpected GGUF {filename}")
+    with worker(runtime.resolve(), model.resolve(), active["Device"], dest) as (port, cold):
+        result.update(gguf=filename, gguf_sha256=expected, ready_s=cold)
+        choose(port, "Ready. Hold the existing order.", [("hold", "Hold the existing order.")])
         inputs = purpose_inputs() if purpose else production_inputs() if production else synthetic_inputs(compare)
         for role, name, number, state, expected, forms, held_out in inputs:
             for reversed_order in (False, True):
@@ -168,21 +159,21 @@ def run(root, output, compare, production, purpose=False):
                         raids = [label for key, label in options if key.startswith("raid:")]
                         assert "Prefer exposed targets. At similar risk," in state and len(raids) >= 2
                         assert any("Low-risk attack." in label for label in raids)
-                        chosen, elapsed = choose(ports[role], state, options,
+                        chosen, elapsed = choose(port, state, options,
                             "What is the safest way to damage the most important visible industry?")
                     else:
-                        chosen, elapsed = choose(ports[role], state, options)
+                        chosen, elapsed = choose(port, state, options)
                     rows.append(dict(role=role, scene=name, variant=number, form=form, held_out=held_out,
                                      order=[k for k, _ in options], state=state, labels=choices,
                                      expected=expected, choice=chosen, correct=chosen == expected, latency_ms=elapsed))
-    for role, info in result["workers"].items():
+    result.update(device_evidence((dest / "d1.log").read_text(encoding="utf8", errors="replace").splitlines(), active["Device"]))
+    for role in sorted({row["role"] for row in rows}):
         rows_for_role = [row for row in rows if row["role"] == role]
         times = sorted(row["latency_ms"] for row in rows_for_role)
-        info.update(device_evidence((dest / f"{role}.log").read_text(encoding="utf8", errors="replace").splitlines(), active["Device"]))
-        info.update(correct=sum(row["correct"] for row in rows_for_role), total=len(times),
+        info = result["roles"][role] = dict(correct=sum(row["correct"] for row in rows_for_role), total=len(times),
                     median_ms=round(median(times), 2), p95_ms=times[math.ceil(.95*len(times))-1])
     (dest / "results.json").write_text(json.dumps(result, indent=2), encoding="utf8")
-    for role, info in result["workers"].items():
+    for role, info in result["roles"].items():
         for form in sorted({r["form"] for r in rows if r["role"] == role}):
             trials = [r for r in rows if r["role"] == role and r["form"] == form]
             print(role, form, sum(r["correct"] for r in trials), "/", len(trials))
@@ -196,6 +187,6 @@ if __name__ == "__main__":
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--compare-prompts", action="store_true", help="run fixed-label A/B on original and held-out field situations")
     modes.add_argument("--production-holdout", action="store_true", help="capture actual Lua requests for twelve new cases; needs bundled lupa.lua52")
-    modes.add_argument("--purpose-menus", action="store_true", help="replay actual power/ammunition operation menus on Compact and Dual workers; needs lupa.lua52")
+    modes.add_argument("--purpose-menus", action="store_true", help="replay actual power/ammunition operation menus on the real model; needs lupa.lua52")
     args = parser.parse_args()
     run(args.root.resolve(), args.output.resolve(), args.compare_prompts, args.production_holdout, args.purpose_menus)

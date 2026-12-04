@@ -1,8 +1,7 @@
-"""Private Windows QA: Factorio UDP -> two real local System One models -> group damage."""
+"""Private Windows QA: Factorio UDP -> the real local System One model -> group damage."""
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -14,7 +13,7 @@ import subprocess
 import time
 from uuid import uuid4
 
-from probe_models import MODELS, decide as warmup, device_evidence, digest, http, worker
+from probe_models import MODEL, SCENES, decide as warmup, device_evidence, digest, http, worker
 if os.name == 'nt':
     import windows_test_console
 
@@ -158,7 +157,7 @@ def choose(port, scene, prompt, options):
     return {"request": request, "choice": choice, "latency_ms": round((time.perf_counter()-start)*1000, 2)}
 
 
-def decide(ports, observation):
+def decide(port, observation):
     candidates = observation["targets"]
     if (len(candidates) != 2 or len({t["id"] for t in candidates}) != 2 or
         observation["event_entity"] not in {t["id"] for t in candidates} or
@@ -167,10 +166,10 @@ def decide(ports, observation):
     targets = dict(zip(("first", "second"), candidates))
     options = {key: f"Attack the observed radar {t['id']} at ({t['x']}, {t['y']}), "
                     f"{t['distance']:.1f} tiles away, {t['health']} health." for key, t in targets.items()}
-    operation = choose(ports["operation"], "A biter squad has observed two hostile radars on clear ground.",
+    operation = choose(port, "A biter squad has observed two hostile radars on clear ground.",
                        "Which radar should the squad target to damage enemy surveillance quickly?", options)
     target = targets[operation["choice"]]
-    tactic = choose(ports["tactic"], f"The biter squad is {target['distance']:.1f} tiles from the selected "
+    tactic = choose(port, f"The biter squad is {target['distance']:.1f} tiles from the selected "
                    f"radar {target['id']}. Both approaches are open.",
                    "Which approach should the squad use to damage that radar?",
                    {"direct": "Attack the selected radar directly across clear ground.",
@@ -186,31 +185,17 @@ def run(args, folder, session, report):
             reservation.bind((LOOPBACK, 0))
             game_port = reservation.getsockname()[1]
         command = stage(folder, args.factorio.resolve(), session, bridge.getsockname()[1])
-        report["weights"] = {}
-        for role, (filename, expected) in MODELS.items():
-            actual = digest(args.weights / filename)
-            if actual != expected:
-                raise ValueError(f"Digest mismatch for {filename}")
-            report["weights"][role] = {"filename": filename, "sha256": actual}
+        filename, expected = MODEL
+        if digest(args.weights / filename) != expected:
+            raise ValueError(f"Digest mismatch for {filename}")
+        report["model"] = {"filename": filename, "sha256": expected}
         with game(folder, command, report["map_seed"], game_port, report) as process:
             hello = await_packet(bridge, process, session, "hello", 60)
             report["handshake"] = hello
-            print(f"Factorio handshake at tick {hello['tick']}; loading both workers", flush=True)
-            with ExitStack() as stack:
-                ports = {}
-                report["workers"] = {}
-                for role, (filename, _) in MODELS.items():
-                    port, startup = stack.enter_context(worker(args.server.resolve(), (args.weights/filename).resolve(),
-                                                               role, args.device, folder))
-                    ports[role] = port
-                    report["workers"][role] = {"startup_s": startup}
-                for role, port in ports.items():
-                    report["workers"][role]["resident_id"] = http(port, "/v1/models")["data"][0]["id"]
-                with ThreadPoolExecutor(max_workers=2) as pool:
-                    warm = {role: pool.submit(warmup, port, role) for role, port in ports.items()}
-                    for role, future in warm.items():
-                        _, ms = future.result()
-                        report["workers"][role]["warmup_ms"] = round(ms, 2)
+            print(f"Factorio handshake at tick {hello['tick']}; loading the model", flush=True)
+            with worker(args.server.resolve(), (args.weights/filename).resolve(), args.device, folder) as (port, startup):
+                report["model"].update(startup_s=startup, resident_id=http(port, "/v1/models")["data"][0]["id"])
+                report["model"]["warmup_ms"] = {role: round(warmup(port, role)[1], 2) for role in SCENES}
                 ready = {"session": session, "kind": "ready"}
                 obs = await_packet(bridge, process, session, "observation", 20, (ready, game_port))
                 if obs["group"] != hello["group"] or obs["observed_tick"] <= hello["tick"]:
@@ -224,7 +209,7 @@ def run(args, folder, session, report):
                     or rejected["generation"] != 0):
                     raise AssertionError("Unknown target changed the group's order")
                 report["negative_control"] = rejected
-                target, operation, tactic = decide(ports, obs)
+                target, operation, tactic = decide(port, obs)
                 answered = time.perf_counter()
                 report["decisions"] = {"operation": operation, "tactic": tactic}
                 choice = dict(header, target=target["id"], tactic=tactic["choice"])
@@ -239,7 +224,7 @@ def run(args, folder, session, report):
                     result["target"] != choice["target"] or result["tactic"] != choice["tactic"] or
                     result["entity"] != "radar" or result["damage"] <= 0 or result["health_after"] >= target["health"] or
                     not obs["observed_tick"] <= result["selected_tick"] <= result["attack_tick"] <= result["hit_tick"]):
-                    raise AssertionError("Game damage does not match the two models' accepted choices")
+                    raise AssertionError("Game damage does not match the model's two accepted choices")
                 print(f"Radar {result['target']} took {result['damage']} damage at tick {result['hit_tick']}", flush=True)
 
 
@@ -263,9 +248,8 @@ def main():
         run(args, folder, session, report)
         if report["game_exit"] != 0:
             raise RuntimeError(f"Factorio did not exit cleanly: {report['game_exit']}")
-        for role in MODELS:
-            lines = (folder / f"{role}.log").read_text(encoding="utf-8", errors="replace").splitlines()
-            report["workers"][role].update(device_evidence(lines, args.device))
+        lines = (folder / "d1.log").read_text(encoding="utf-8", errors="replace").splitlines()
+        report["model"].update(device_evidence(lines, args.device))
         report["result"] = "passed"
     except Exception as exc:
         report["result"], report["error"] = "failed", str(exc)

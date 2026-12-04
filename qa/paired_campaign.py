@@ -1,4 +1,4 @@
-"""Compare base-only and shipping Dual sessions on one instrumented private save, on Windows.
+"""Compare base-only and shipping model sessions on one instrumented private save, on Windows.
 
 prepare --factorio EXE --case default|death-world|megabase --output CASE_DIR [--save WORLD.zip]
 run --factorio EXE --prepared CASE_DIR --arm vanilla|director --output ARM_DIR
@@ -377,7 +377,7 @@ def run(args):
                     sink = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_DGRAM))
                     sink.bind((LOOP, host_port))
                 cfg.update(host_port=host_port, mod_sha256=sha(args.package), difficulty="medium",
-                           mode="dual" if live_models else "offline")
+                           mode="model" if live_models else "offline")
                 shutil.copy2(args.package, mods / args.package.name)
                 (mods / "mod-settings.dat").write_bytes(runtime_settings(version, {"fed-host-port": host_port,
                     "fed-game-port": game_port, "fed-reference-mode": False, "fed-difficulty": "medium", "fed-brain-profile": "off"}))
@@ -421,16 +421,16 @@ def run(args):
                 raise RuntimeError("Offline control applied an order or activated the combat reference mode.")
         if live_models:
             log = (out / "host-data/host.log").read_text(errors="replace")
-            cfg["models"] = {role: {"file": filename, "sha256": digest, "device": device, "gpu": gpu == "True"}
-                             for role, filename, digest, device, gpu in re.findall(
-                r"(operation|tactic) ready model=(\S+) sha256=([a-f0-9]{64}) device=(\S+) gpu_offload_verified=(True|False)", log)}
+            cfg["models"] = {model: {"file": filename, "sha256": digest, "device": device, "gpu": gpu == "True"}
+                             for model, filename, digest, device, gpu in re.findall(
+                r"(d1) ready model=(\S+) sha256=([a-f0-9]{64}) device=(\S+) gpu_offload_verified=(True|False)", log)}
             cfg["inference_timing"] = timings(log)
-            if set(cfg["models"]) != {"tactic", "operation"}:
-                raise RuntimeError("Missing confirmation of both loaded decision models")
+            if not cfg["models"]:
+                raise RuntimeError("Missing confirmation of the loaded decision model")
             observed = cfg["observations"].get("director") or {}
             if (observed.get("status") != "ready" or observed.get("reference") is not False or
                     observed.get("roles") != {"tactic": "ready", "operation": "ready", "brain": "off"}):
-                raise RuntimeError("In-game Dual roles, live mode or Mother Brain setting did not verify")
+                raise RuntimeError("In-game model roles, live mode or Mother Brain setting did not verify")
         if sha(source) != cfg["input_sha256"]:
             raise ValueError("Canonical prepared save changed during measurement")
         if meta.get("performance_window"):
@@ -441,7 +441,7 @@ def run(args):
                 raise ValueError("Missing live checkpoints or nonstandard game speed")
             if live_models and any(s["status"] != "ready" or s["roles"] !=
                               {"tactic": "ready", "operation": "ready", "brain": "off"} for s in checkpoints):
-                raise ValueError("Both local models must be ready throughout the sampled window")
+                raise ValueError("The local model must be ready throughout the sampled window")
             elapsed = checkpoints[-1]["wall_seconds"] - checkpoints[0]["wall_seconds"]
             cfg["live_performance"] = {"window": [first,last], "wall_seconds": round(elapsed,3),
                                        "ups": (last-first)/elapsed}
