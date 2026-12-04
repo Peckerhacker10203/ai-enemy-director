@@ -25,7 +25,7 @@ package.loaded['campaign.colonies']={observe=function() end,deliver=function() e
 -- The origin is the only member of its base.
 package.loaded['field.bases']={of=function() return {id=1} end,get=function() return {id=1} end,
   home=function() return nest end,book=function() end}
-package.loaded['inference.map_session']={record=function(...) reports[#reports+1]={...} end}
+package.loaded['inference.map_session']={finished=function(...) reports[#reports+1]={...} end}
 local trips=require('field.missions')
 local s={nests={},index={}}
 local spec={source='intel',kind='scout',id='test',nest=nest,position={x=10,y=0},limit=1}
@@ -36,14 +36,14 @@ assert(trips.update(s,115,{})[id] and arrivals[1]==false,'virtual group position
 first.position.x=10
 assert(trips.update(s,130,{})[id] and group.command.destination.x==0)
 first.position.x=0
-assert(not trips.update(s,145,{})[id] and #reports==1 and reports[1][2]=='success')
+assert(not trips.update(s,145,{})[id] and #reports==1 and reports[1][4]=='success')
 assert(not trips.update(s,160,{})[id] and #reports==1)
 group.valid=true
 trips.launch(s,spec,{recruit_limit=2},200)
 group.command={type=defines.command.go_to_location,destination={x=99,y=0}}
 trips.update(s,215,{})
 assert(group.valid and group.command.destination.x==99,'stole a commandeered group')
-assert(#reports==2 and reports[2][2]=='aborted')
+assert(#reports==2 and reports[2][4]=='aborted')
 assert(s.recruitment_flow[1].changed_orders==1)
 trips.update(s,230,{})
 assert(s.recruitment_flow[1].changed_orders==1,'retired mission counted twice')
@@ -61,6 +61,6 @@ trips.update(s,480,{})
 assert(group.command.destination.x==10,'assembled scout did not leave')
 -- A 20-tile round trip at the group pace 0.1 of a 0.2 unit: 280 ticks + 600.
 assert(trips.update(s,1179,{})[id],'the 20-tile round trip ended before its deadline')
-assert(not trips.update(s,1180,{})[id] and reports[#reports][2]=='failure')
+assert(not trips.update(s,1180,{})[id] and reports[#reports][4]=='failure')
 assert(#losses==2 and losses[2][2]==1180,'the deadline with the scout away left no lost route')
 print('PASS physical courier return, once-only delivery and foreign command preservation')

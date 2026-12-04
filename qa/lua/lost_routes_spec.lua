@@ -9,7 +9,7 @@ local budget=require('campaign.wave_budget')
 local missions=require('field.missions')
 local bases=require('field.bases')
 local bridge=require('inference.map_session')
-bridge.record=function() end
+bridge.finished=function() end
 local function point(x,y) return {x=x,y=y or 0} end
 local function equal(v,w,label) assert(v==w,(label or '')..' expected '..tostring(w)..' got '..tostring(v)) end
 local function gap(a,b) return math.abs((a-b+180)%360-180) end
@@ -29,7 +29,7 @@ local function world(guards)
   f.map.get_pollution=function(p) return math.max(0,p.x+50) end
   local nest=f.entity('unit-spawner','biter-spawner',0,0,f.enemy)
   combat.on_spawned{spawner=nest}
-  local rules=budget.rules{brain='off',difficulty='medium',experience=false,economy={start_credits=40,credit_cap=40,recruit_max=6}}
+  local rules=budget.rules{difficulty='medium',experience=false,economy={start_credits=40,credit_cap=40,recruit_max=6}}
   rules.model_missions=true
   storage.fed_director=budget.new(0,rules)
   budget.advance(storage.fed_director,rules,120,combat.state())
@@ -422,8 +422,7 @@ do
   local escort='escort:'..w.nest.unit_number..':lost:500'
   for i,tick in ipairs{630,750} do
     account.income_tick,account.recon_credits=tick,2
-    local id,_,class=planner.launch(assert(budget.offer(account,w.rules,tick,0,false,0)),tick,
-      {brain='off',difficulty='medium',experience=false})
+    local id,_,class=planner.launch(assert(budget.offer(account,w.rules,tick,0,false,0)),tick)
     assert(id and class=='recon' and #tried==i and tried[i]==escort,'the escort did not take the place: '..table.concat(tried,','))
   end
   equal(counted('escorts_offered','escort'),2,'escorts_offered')

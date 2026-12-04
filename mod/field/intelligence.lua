@@ -2,7 +2,6 @@
 -- and dated observations, never remote LuaEntity handles.
 local contacts = require("field.contact_map")
 local groups = require("field.recruitment")
-local experience = require("field.local_experience")
 local survey=require('field.industry_survey')
 local funnel=require('field.funnel')
 local units=require('campaign.brood_units')
@@ -29,7 +28,7 @@ local kept_vanished=32
 -- A wave's notes keep the trip bounds when two waves merge.
 intel.trip_cards,intel.trip_defenses=trip_cards,trip_defenses
 -- Dated notebook lists keep their newest records within these limits.
-local dated={{'defenses',book_defenses},{'visits',12},{'radars',8},{'alarms',4},{'overdue_scouts',4},
+local dated={{'defenses',book_defenses},{'visits',12},{'radars',8},{'overdue_scouts',4},
   {'weak_points',8},{'lost_routes',8}}
 local kept={}
 for _,list in ipairs(dated) do kept[list[1]]=list[2] end
@@ -52,8 +51,8 @@ local function learning(rules)
 end
 
 -- What scouts deliver belongs to the nest's base (bases.book). Readings taken
--- at the nest's own position stay with the nest: its pollution, the cars it
--- sees and its alarm pace.
+-- at the nest's own position stay with the nest: its pollution and its alarm
+-- pace.
 local function readings(s,n)
   if not contacts.is_nest(n) then return end
   local entry=s.nests[s.index[n.unit_number] or 0]
@@ -582,8 +581,6 @@ end
 local function card_mission(n,kind,card,suffix)
   local v=spec(n,kind,card.position,suffix)
   v.contact_id,v.seen=card.id,card.seen
-  v.front=card.front or "unknown"
-  v.purpose_rank,v.purpose=card.purpose_rank,card.purpose
   return v
 end
 
@@ -615,19 +612,11 @@ local function sought(s,base,card)
   return false
 end
 
-local function member(base,id)
-  for _,other in ipairs(base.members) do if other==id then return true end end
-  return false
-end
-
 -- Relays carry reports only between bases: one relay per report and receiving
 -- base, between the closest pair of living members, under the same identity
 -- whichever member proposes it.
-local function relay(s,base,book,tick,learn,memo)
+local function relay(s,base,book,tick,memo)
   local reports={}
-  if learn then
-    for _,a in ipairs(book.alarms) do if member(base,a.origin) and tick-a.seen<1800 then reports[#reports+1]=a end end
-  end
   for _,card in ipairs(book.cards) do if tick-card.seen<=report_ticks and card.hops<2 then reports[#reports+1]=card end end
   if #reports==0 then return end
   local links=memo and memo.links[base.id]
@@ -641,7 +630,7 @@ local function relay(s,base,book,tick,learn,memo)
       local pursuit="relay:"..link.base.id..":"..report.id..":"..report.seen
       if live(to) and not visited(report,to.unit_number) and not pursued(s,base,pursuit) then
         local destination=bases.book(s,to)
-        local copy=get(report.alarm and destination.alarms or destination.cards,report.id)
+        local copy=get(destination.cards,report.id)
         if not copy or copy.seen<report.seen then
           local v=spec(link.from,"relay",to.position,to.unit_number..":"..report.id..":"..report.seen)
           v.receiver,v.payload,v.pursuit=to,report,pursuit
@@ -768,7 +757,7 @@ function intel.propose(s,n,tick,rules,memo)
       end
     end
   end
-  local runner=rules.reserve and relay(s,base,book,tick,learn,memo)
+  local runner=rules.reserve and relay(s,base,book,tick,memo)
   if runner then result[#result+1]=runner end
   local prediction=learn and rules.alternate_route and survey.prediction(book,tick)
   local ore=prediction and shared('scout',prediction.position,'ore:'..prediction.pole)
@@ -875,7 +864,7 @@ local function deliver_relay(s,op,tick,learn)
   local v=op.spec
   local to=v.receiver
   local source=v.payload
-  if not source or not live(to) or tick-source.seen>(source.alarm and 1800 or report_ticks) then return false end
+  if not source or not live(to) or tick-source.seen>report_ticks then return false end
   local book,base=bases.book(s,to)
   if not book then return false end
   local copy={}
@@ -884,10 +873,7 @@ local function deliver_relay(s,op,tick,learn)
   for _,id in ipairs(source.trail) do copy.trail[#copy.trail+1]=id end
   copy.trail[#copy.trail+1]=to.unit_number
   copy.hops=source.hops+1
-  if copy.alarm and learn then
-    copy.foreign=true
-    record(book.alarms,copy,kept.alarms)
-  elseif not copy.alarm and accept(book,copy,learn,base.anchor,tick) then registry.witness(s,to.unit_number,tick) end
+  if accept(book,copy,learn,base.anchor,tick) then registry.witness(s,to.unit_number,tick) end
   return true
 end
 
@@ -991,7 +977,7 @@ local function deliver_home(s,book,anchor,notes,op,tick,learn)
 end
 
 -- Readings a 0.11 notebook took at its own nest.
-local sensed={'observed','pollution','rising','cars','departures','last_departure','last_match','last_alarm'}
+local sensed={'observed','pollution','rising','last_alarm'}
 -- One nest's notebook joins its base's: the best cards and the newest
 -- records within each list's limit. Its ore sites and route lessons stay behind:
 -- the rules revision (compat/rules.lua) ends those of a save that old.
@@ -1002,7 +988,6 @@ local function merge_book(book,old,anchor)
     local name,limit=list[1],list[2]
     if book[name] or old[name] then book[name]=bases.merge(book[name],old[name],limit,'seen',by_id) end
   end
-  experience.merge(book,old)
 end
 
 -- Field notes from 0.11 carried a single card and no defense sightings,
@@ -1045,6 +1030,16 @@ function intel.migrate(s)
       local book,base=bases.book(s,entry.nest)
       if book then migrate_hits(entry,book,base.anchor,entry.nest,game.tick) else entry.contacts=nil end
     end
+  end
+  -- 0.20 sent alarms to other bases and watched cars leave, to tell Mother Brain
+  -- which places hang together. A relay with an alarm ends at its receiver.
+  for _,entry in ipairs(s.nests or {}) do
+    local own=entry.readings
+    if own then own.cars,own.departures,own.last_departure,own.last_match=nil,nil,nil,nil end
+  end
+  for _,book in ipairs(bases.books(s)) do book.alarms,book.connections=nil,nil end
+  for _,trip in pairs(s.missions or {}) do
+    if trip.spec.payload and trip.spec.payload.alarm then trip.spec.payload=nil end
   end
 end
 
@@ -1224,14 +1219,13 @@ function intel.step(s,op,unit,tick,arrived,rules)
   return {position=point(op.nest.position)}
 end
 
-function intel.observe(s,n,tick,rules)
+function intel.observe(s,n,tick)
   if not live(n) then return end
   local book=bases.book(s,n)
   local own=readings(s,n)
   if not book or (own.observed and tick-own.observed<60) then return end
   own.observed=tick
   trail.expire_gaps(book,tick)
-  if learning(rules) then experience.observe(book,own,n,tick) end
   local pollution=n.surface.get_pollution and n.surface.get_pollution(n.position)
   if pollution then
     local old=own.pollution or pollution
@@ -1242,11 +1236,8 @@ end
 
 function intel.alarm(s,n,tick,rules)
   if not live(n) or not learning(rules) then return end
-  local book=bases.book(s,n)
   local own=readings(s,n)
-  if book and (not own.last_alarm or tick-own.last_alarm>=300) then
-    record(book.alarms,{id="alarm-"..n.unit_number.."-"..tick,origin=n.unit_number,seen=tick,
-      alarm=true,hops=0,trail={n.unit_number}},kept.alarms)
+  if own and (not own.last_alarm or tick-own.last_alarm>=300) then
     own.last_alarm=tick
     registry.witness(s,n.unit_number,tick)
   end

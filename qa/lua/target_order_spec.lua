@@ -7,7 +7,7 @@ local f=dofile('qa/lua/front_fixture.lua')()
 settings={global={}}
 data={extend=function(_,rows) for _,row in ipairs(rows) do settings.global[row.name]={value=row.default_value} end end}
 dofile('mod/settings.lua')
-storage.enemy_director={enabled=true,recruitment='free-units',surface_scope='nauvis',admin_profiles=false,initialized_tick=0}
+storage.enemy_director={enabled=true,recruitment='free-units',surface_scope='nauvis',initialized_tick=0}
 defines.behavior_result={fail=1,success=2,deleted=3}
 defines.group_state={gathering=0,moving=1,finished=4}
 defines.compound_command={return_last=2}

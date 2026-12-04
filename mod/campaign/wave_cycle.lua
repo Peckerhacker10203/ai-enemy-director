@@ -2,18 +2,13 @@
 --
 -- * The cycle. A base's wave cycle runs from one dispatched wave of the base
 --   to the next. The first cycle starts when the base's first wave is
---   adopted: the base asks its composition question and buys the clutch that
---   serves its second wave; the first wave goes with its nests' own mix.
---   Every later dispatch (the first leg of a trail march included) asks
---   the next cycle's composition, unless the base's clutch still waits for
---   its wave or its composition for its answer. A base has at most one
---   clutch and one composition question at a time.
--- * The composition question (5.5.3, 5.2.13): when the operation model can
---   take it (wave_decisions), the base asks its menu and buys the clutch of
---   the answer, or of the default once the 300-tick window has passed;
---   otherwise it buys the default at once. The clutch counts as bought in
---   the tick the cycle asked, so a wave adopted while the answer comes
---   still meets it.
+--   adopted: the base buys the clutch that serves its second wave; the first
+--   wave goes with its nests' own mix. Every later dispatch (the first leg of a
+--   trail march included) orders the next cycle's clutch, unless the base's
+--   clutch still waits for its wave. A base has at most one clutch at a time.
+--   Its composition (5.5.3) is chosen when it can be bought. The clutch counts
+--   as bought in the tick the cycle ordered it, so a wave adopted while it is
+--   owed still meets it.
 -- * The 0.20 pause: while the budget holds to defense (rules.defense_only:
 --   the grace period and the rest after a heavy attack) no clutch is bought
 --   and no ready clutch goes alone; it waits and may go once the pause ends. The
@@ -50,7 +45,7 @@
 --   adopted wave that can take it, and so does every stocked fighter that came
 --   home from a group that ended.
 -- * Trials (5.5.5): the clutch keeps the front its composition was chosen
---   for (the menu's front), and so does the wave that takes it (mix_front),
+--   for (the sector of its target), and so does the wave that takes it (mix_front),
 --   unless that wave carries a front of its own.
 --   Such a wave records its composition's outcome there once: a failure
 --   when it is destroyed, a success
@@ -182,13 +177,13 @@ end
 
 -- The clutch of the purchase the base's cycle ordered ({buyer, from, last, tick,
 -- chosen, front}), or the purchase stays owed (row.owed) until the next minute: in a
--- pause, and the base asks again after it; while its nests have no room; while the
+-- pause, and the base chooses again after it; while its nests have no room; while the
 -- bank holds too little or another base has waited longer for it. The room and the
 -- fighters that stand at the nests must come to half the target size, or to all the
 -- nests can have while nobody of the base is out. Where those fighters leave no room
 -- they are the clutch. A clutch is the slot gap between the last wave's slots and
 -- the target size, at least half the target size, as far as the bank pays. Its
--- composition is asked once, when it can be bought. One that cannot hatch, as where
+-- composition is chosen once, when it can be bought. One that cannot hatch, as where
 -- the whole bank is less than the price of a unit, gives way to the nests' mix, and
 -- where that cannot hatch either the order stays owed without a place in the line.
 local function proceed(s,base_id,row,purchase,tick,rules)
@@ -233,10 +228,8 @@ local function proceed(s,base_id,row,purchase,tick,rules)
   row.waits=row.waits or tick
   if director.credits<enough(director,rules) or not in_turn(base_id,row) then return end
   if not purchase.chosen then
-    purchase.chosen,purchase.front=decisions.composition(s,base_id,tick)
-    if purchase.chosen then return proceed(s,base_id,row,purchase,tick,rules) end
-    row.owed,row.order=nil,purchase
-    return
+    purchase.chosen,purchase.front=composition.choose(s,base_id,tick)
+    return proceed(s,base_id,row,purchase,tick,rules)
   end
   row.waits=nil
   local gap=math.max(target-purchase.last,half)
@@ -253,7 +246,7 @@ end
 
 -- The wave's base orders the next cycle's clutch; while its clutch is called the
 -- order is owed. A wave whose base left the registry starts no cycle; on a map
--- without a bank the base neither asks nor buys.
+-- without a bank the base buys none.
 local function order(s,wave,tick,rules,last)
   local base=bases.get(s,wave.base)
   if not base then return end
@@ -272,7 +265,7 @@ end
 -- at its nests is owed for the wave that ordered it.
 local function owe(base_id,last,tick,buyer)
   local row,base=state().bases[base_id],bases.get(storage.fed_combat,base_id)
-  if row and base and storage.fed_director and not (row.clutch or row.order or row.owed) then
+  if row and base and storage.fed_director and not (row.clutch or row.owed) then
     row.owed={buyer=buyer,from=point(base.anchor),last=last,tick=tick}
   end
 end
@@ -324,11 +317,11 @@ end
 
 -- A wave of the base goes (a dispatch, or the first leg of a trail march):
 -- the base orders the next cycle's clutch, unless its clutch still hatches
--- or waits for its wave, or its composition waits for its answer.
+-- or waits for its wave.
 function cycle.on_dispatch(s,wave,tick,rules)
   if not wave.base then return end
   local row=state().bases[wave.base]
-  if row and (row.clutch or row.order) then return end
+  if row and row.clutch then return end
   order(s,wave,tick,rules,wave.dispatch_slots or wave.slots)
 end
 
@@ -383,25 +376,15 @@ function cycle.strikes(unit,target)
   return roster.of(unit)~=nil and units.origin(unit)~=nil and contacts.strikes(unit,target)
 end
 
--- Every 60 ticks, after the brood hatched: a base whose composition is
--- decided (answered, or past its window) and one that owes a clutch buy it when
--- they can, and a ready clutch is called by a wave or goes alone. A base that left
--- the registry ends its cycle and its question; its stocked units stay at their nests.
+-- Every 60 ticks, after the brood hatched: a base that owes a clutch buys it when it
+-- can, and a ready clutch is called by a wave or goes alone. A base that left the
+-- registry ends its cycle; its stocked units stay at their nests.
 function cycle.update(s,tick,rules)
   local root=storage.fed_cycle
   if not root then return end
   for _,id in ipairs(ordered.keys(root.bases)) do
     local row=root.bases[id]
-    if not bases.get(s,id) then
-      if row.order then decisions.close('mix',id) end
-      root.bases[id]=nil
-    elseif row.order then
-      local chosen=decisions.mix(id,tick)
-      if chosen then
-        local purchase=row.order
-        row.order,purchase.chosen=nil,chosen
-        proceed(s,id,row,purchase,tick,rules)
-      end
+    if not bases.get(s,id) then root.bases[id]=nil
     elseif row.owed then
       if not cycle.called(id) then proceed(s,id,row,row.owed,tick,rules) end
     elseif ready(row,id,tick) then send(s,id,row,tick,rules) end

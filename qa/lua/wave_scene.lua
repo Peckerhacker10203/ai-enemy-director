@@ -272,24 +272,16 @@ local function move()
   end
 end
 
--- The host answers every question with the first of its picks on offer, or the
--- last option. delay is the time it takes: longer than the question's window it
--- answers too late.
-local picks={mix={'siege','flood'}}
+-- The host answers every question with its last option. delay is the time it
+-- takes: longer than the question's window it answers too late.
 local delay=30
 local asked,replies=0,{}
-local function pick(kind,options)
-  for _,pattern in ipairs(picks[kind] or {}) do
-    for _,o in ipairs(options) do if o.id:find(pattern) then return o.id end end
-  end
-  return options[#options].id
-end
 local function host()
   for i=asked+1,#f.packets do
     local p=f.packets[i]
     -- A menu too long for a packet is drawn up again: only the sent one counts.
     if p.kind=='observe' and not replies[p.request] then
-      replies[p.request]={due=game.tick+delay,kind=p.group:match('^%l+'),packet={v=1,kind='choice',world=p.world,session=p.session,
+      replies[p.request]={due=game.tick+delay,packet={v=1,kind='choice',world=p.world,session=p.session,
         role=p.role,group=p.group,request=p.request,generation=p.generation,tick=p.tick,expires=p.expires,medianMs=800},of=p}
     end
   end
@@ -297,7 +289,7 @@ local function host()
   for _,request in ipairs(ordered.keys(replies)) do
     local r=replies[request]
     if r.due and game.tick>=r.due then
-      r.due,r.packet.option=nil,pick(r.kind,r.of.options)
+      r.due,r.packet.option=nil,r.of.options[#r.of.options].id
       raise('on_udp_packet_received',{payload=helpers.table_to_json(r.packet),source_port=10,player_index=0})
     end
   end
@@ -369,7 +361,7 @@ for _,e in ipairs{east,north,far,guns[1],guns[2],guns[3],guns[4],guns[5],guns[6]
 
 load_mod()
 configure()
-storage.fed_link.roles={operation='ready',tactic='ready',brain='off'}
+storage.fed_link.roles={operation='ready',tactic='ready'}
 storage.fed_link.session,storage.fed_link.world,storage.fed_link.host_port,storage.fed_link.status='s','w',10,'ready'
 for _,n in ipairs{west,side,south} do
   for i=1,8 do raise('on_entity_spawned',{spawner=n,entity=unit('small-biter',n.position.x+2,n.position.y-i,n)}) end
@@ -384,13 +376,13 @@ local home=bases.book(storage.fed_combat,west)
 local other=bases.book(storage.fed_combat,south)
 home.cards,home.defenses={card(east),card(north)},{sighting(guns[1]),sighting(guns[2]),sighting(guns[3]),sighting(guns[4])}
 other.cards,other.defenses={card(far)},{sighting(guns[5]),sighting(guns[6])}
-storage.fed_director.credits,storage.fed_director.maturity,storage.fed_director.grace_until=40,100,0
+storage.fed_director.credits,storage.fed_director.maturity,storage.fed_director.grace_until=30,100,0
 
 play(600)
 gather(3,3,8,4)
 play(900)
 gather(-3,3,8,4)
-gather(2,602,3,0)
+gather(2,602,7,0)
 play(2700)
 gather(3,3,12,0)
 play(4600)

@@ -51,7 +51,7 @@ local function setup(tick)
   game.forces.enemy.set_ammo_damage_modifier('melee',-.94)
   game.forces.player.set_ammo_damage_modifier('bullet',mode=='factory' and -.5 or -.93)
   local link=storage.fed_link
-  link.roles,link.world,link.session={operation='ready',tactic='ready',brain='off'},'qa','factory-opening'
+  link.roles,link.world,link.session={operation='ready',tactic='ready'},'qa','factory-opening'
   storage.fed_director.credits=24
   local q={start=tick}
   q.gun=place(s,'gun-turret',mode=='factory' and 323 or 316,mode=='factory' and 327 or 332)
@@ -125,8 +125,8 @@ local function state(q,op,tick)
         assert(script.test_arg~='crossfire' and script.test_arg~='same-side' and
           script.test_arg~='partial' and script.test_arg~='hidden-detour','unsafe opening offered')
         if op==q.rear then
-          assert(q.operational=='reinforce' or q.operational=='split','second mission changed without a Liquid decision')
-          assert(script.test_arg~='split-rebuilt','sealed route offered to Laya')
+          assert(q.operational=='reinforce' or q.operational=='split','second mission changed without a model decision')
+          assert(script.test_arg~='split-rebuilt','sealed route offered to the model')
         end
         reply(link,'tactic',tostring(op.id),id,tick)
       end

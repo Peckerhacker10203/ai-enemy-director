@@ -8,10 +8,9 @@
     <NuGetAudit>false</NuGetAudit>
     <StartupObject>BridgeChecks</StartupObject>
   </PropertyGroup>
-  <!-- The whole host, so the bridge runs as shipped; only the models are the fake in FakeModels.cs. -->
+  <!-- The whole host, so the bridge runs as shipped; only the model is the fake in FakeModel.cs. -->
   <ItemGroup>
     <Compile Include="../../../host/*.cs" Link="Host/%(Filename)%(Extension)" />
-    <Compile Include="../../../host/Brain/*.cs" Link="Host/Brain/%(Filename)%(Extension)" />
     <Compile Include="../../../shared/HostControl.cs" Link="Host/HostControl.cs" />
     <Compile Include="../../../shared/ProjectNotice.cs" Link="Host/ProjectNotice.cs" />
     <EmbeddedResource Include="../../../packaging/Host-notice.txt" LogicalName="EnemyDirector.HostNotice" />

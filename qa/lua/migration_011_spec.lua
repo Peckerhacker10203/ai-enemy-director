@@ -175,17 +175,11 @@ for _,e in ipairs(s.nests) do assert(e.used==nil and e.queue=='fresh' and e.note
 local ids={}
 for _,c in ipairs(base.book.cards) do ids[c.id]=true end
 assert(ids[90] and ids[96] and not ids[95],'per-nest notebooks did not merge into the base without defense cards')
--- Connections merge by origin, the newest of each kept. The route lessons,
--- supply checks and ore sites of its raids do not come along.
+-- The route lessons, supply checks and ore sites of its raids do not come along,
+-- nor do the alarms and the connections between places.
 local book=base.book
-local function rows(list,field)
-  local out={}
-  for _,row in ipairs(list or {}) do out[#out+1]=tostring(row[field]) end
-  table.sort(out)
-  return table.concat(out,',')
-end
-assert(rows(book.connections,'last')=='1000,900','connections did not merge by origin')
 assert(not book.routes and not book.industry,'a lesson of the raids was kept')
+assert(not book.alarms and not book.connections,'an alarm or a connection was kept')
 for _,c in ipairs(book.cards) do
   assert(c.front==nil and c.seen==(c.id==90 and 1000 or 1050),'a card lost its date or kept its old front')
 end

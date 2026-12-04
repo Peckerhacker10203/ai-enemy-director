@@ -5,39 +5,45 @@ public sealed record Adapter(string Name, uint VendorId, uint DeviceId, ulong De
 
 public static class Catalog
 {
-    public const string Build = "b11960";
-    private const string Release = "https://github.com/ggml-org/llama.cpp/releases/download/b11960/";
+    public const string Build = "b12973";
+    private const string Release = "https://github.com/ggml-org/llama.cpp/releases/download/b12973/";
     private static Asset Zip(string name, long size, string hash) => new(name, Release + name, hash, size);
-    private static readonly Asset[] Weights = [
-        new("Laya-Q8_0.gguf", "https://huggingface.co/ggml-org/Laya-GGUF/resolve/f9a697b4e5a39d085bded9576a592e6850d139e7/Laya-Q8_0.gguf", "ac6a51fd7a7907bc9dd61e85f7e6b989f57a635e2232a8f0345f5c51ca6cb3ea", 449397728),
-        new("d1-2B-Q4_K_M.gguf", "https://huggingface.co/LiquidAI/d1-2B-GGUF/resolve/4a181094d1b6addfaa3a0956f78e7ab2aa406a0c/d1-2B-Q4_K_M.gguf", "adca5789ad30ae6027e8e936749bb9f19673097492ab26fa1c5b69643ca50b4b", 1099629888)
-    ];
+    private static readonly Asset Weights =
+        new("d1-2B-Q4_K_M.gguf", "https://huggingface.co/LiquidAI/d1-2B-GGUF/resolve/4a181094d1b6addfaa3a0956f78e7ab2aa406a0c/d1-2B-Q4_K_M.gguf", "adca5789ad30ae6027e8e936749bb9f19673097492ab26fa1c5b69643ca50b4b", 1099629888);
     private static readonly Dictionary<string, Asset[]> Backends = new() {
-        ["cpu"] = [Zip("llama-b11960-bin-win-cpu-x64.zip",24407745,"73f962f82850d244db47eaacb9d913637027b82399124324298576d58c5f4287")],
-        ["vulkan"] = [Zip("llama-b11960-bin-win-vulkan-x64.zip",37345851,"bac6914b5e83523eb008c6789eaa12669f93fbc196c3b9e8237b6672323b33e9")],
-        ["cuda-13.4"] = [
-            Zip("llama-b11960-bin-win-cuda-13.4-x64.zip",164986387,"31c75ea62b80f0816c855ea783ef68757bc2d48028edaa57d904e4982bddea4a"),
-            Zip("cudart-llama-bin-win-cuda-13.4-x64.zip",423535356,"738f8c251ac22b70c3ae6f83a10cf222725df0395246a2cf58f32bdb85fbe668")],
+        ["cpu"] = [Zip("llama-b12973-bin-win-cpu-x64.zip",25598826,"617e10f8d9ad0029660fa2507c330e2141f98fb29c8712af6f4e4af7a2b3785f")],
+        ["vulkan"] = [Zip("llama-b12973-bin-win-vulkan-x64.zip",38599366,"773341304d3cec928b746586ecc2d7d08a8a03e12dbaef13bc01b5353b1de87e")],
+        ["cuda-13.5"] = [
+            Zip("llama-b12973-bin-win-cuda-13.5-x64.zip",234761071,"dc5f735d0804ce17ceae5bca3cf6becb22f165df28620ed6f343432ea2f67226"),
+            Zip("cudart-llama-bin-win-cuda-13.5-x64.zip",426314199,"c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba")],
         ["cuda-12.4"] = [
-            Zip("llama-b11960-bin-win-cuda-12.4-x64.zip",279763224,"8d9d819261de10cc2f03921b8b79c779c5c458e21edb60c170ee30a7d462d684"),
-            Zip("cudart-llama-bin-win-cuda-12.4-x64.zip",391443627,"8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6")],
-        ["rocm-10.0"] = [Zip("llama-b11960-bin-win-rocm-10.0-x64.zip",264908778,"7036a6008ea4b83229f5db5b0624f5c880a0c49c57aa38d904d0419ce74783b4")]
+            Zip("llama-b12973-bin-win-cuda-12.4-x64.zip",375547479,"a66111df88e53aef4cfb17309be34b5f368b8a072168efbf8764b49a7dff7aa2"),
+            Zip("cudart-llama-bin-win-cuda-12.4-x64.zip",391443627,"8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6")]
     };
     public static string[] Engines => ["auto", .. Backends.Keys];
-    public static Asset[] Files(string engine, string modelMode = "dual") => modelMode switch
-    {
-        "dual" => [.. Weights, .. Backends[engine]],
-        "compact" => [Weights[0], .. Backends[engine]],
-        _ => throw new ArgumentException("Choose dual or compact model mode.")
-    };
+    public static Asset[] Files(string engine) => [Weights, .. Backends[engine]];
+    public static IEnumerable<string> Digests => Backends.Keys.SelectMany(Files).Select(file => file.Sha256);
     public static string Select(string requested, IReadOnlyList<Adapter> devices, Version? cuda)
     {
         if (requested != "auto")
-            return Backends.ContainsKey(requested) ? requested : throw new ArgumentException("Unknown backend: " + requested);
+            return Backends.ContainsKey(requested) ? requested : throw new ArgumentException($"Unknown backend {requested}. Choose one of {string.Join(", ", Engines)}.");
         if (devices.Count == 0) return "cpu";
         var preferred = devices.OrderByDescending(d => d.DedicatedMiB).First();
-        if (preferred.VendorId == 0x10de && cuda >= new Version(13,4)) return "cuda-13.4";
+        // Every CUDA 13 runtime runs on the driver of an earlier CUDA 13 release. The driver branch of CUDA 13.0 still
+        // serves Maxwell, Pascal and Volta cards, for which the 13.5 build has no kernels, so it keeps the 12.4 build.
+        if (preferred.VendorId == 0x10de && cuda >= new Version(13,1)) return "cuda-13.5";
         if (preferred.VendorId == 0x10de && cuda >= new Version(12,4)) return "cuda-12.4";
         return "vulkan";
+    }
+
+    // d1 takes about 1.5 GB of graphics memory beside the game. On a smaller card setup leaves the choice to the player.
+    public const ulong EnoughMiB = 4000;
+    public static string? Advice(string engine, IReadOnlyList<Adapter> devices)
+    {
+        const string Alone = "The mod also works alone, without this host.";
+        if (engine == "cpu") return "d1-2B runs on the CPU and takes seconds for an answer. " + Alone;
+        ulong memory = devices.Select(d => d.DedicatedMiB).DefaultIfEmpty().Max();
+        return memory >= EnoughMiB ? null : string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"This graphics card has {memory:N0} MiB of its own memory. d1-2B needs about 1.5 GB beside the game, so the game can stutter below {EnoughMiB:N0} MiB. Choose the CPU backend for slower answers. {Alone}");
     }
 }

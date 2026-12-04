@@ -24,20 +24,13 @@ local function result(default)
 end
 local build={}
 
-if kind=='wave' or kind=='mix' then
+if kind=='wave' then
   local f=fixture()
-  settings={global={['fed-experience']={value=true}}}
-  prototypes=dofile('qa/lua/roles_fixture.lua').install(prototypes)
-  local allowed={}
-  for _,role in ipairs{'tank','runner','swarm','artillery','spitter','mirror','ceramic'} do allowed[role..'-1']=true end
-  package.loaded['campaign.brood_technology']={allowed=function() return allowed end}
-  f.enemy.get_evolution_factor=function() return 0 end
   local targets=require('campaign.wave_targets')
   local outposts={}
   targets.outpost=function(_,card) return outposts[card.id]==true end
   local decisions=require('campaign.wave_decisions')
   local order=require('campaign.target_order')
-  local trials=require('campaign.brood_trials')
   local deaths=require('campaign.death_memory')
   local contacts=require('field.contact_map')
   require('campaign.wave_orders').plan_default=function() return {{type='go_to',destination={x=1,y=1}}} end
@@ -55,28 +48,20 @@ if kind=='wave' or kind=='mix' then
     end
   end
   local function world(places)
-    storage={fed_generation=1,fed_link={roles={operation='ready',tactic='off',brain='off'},session='s',world='w',seq=0,
-      pending={},outbox={},host_port=10},fed_waves={records={}}}
+    storage={fed_generation=1,fed_link={roles={operation='ready',tactic='off'},session='s',world='w',seq=0,
+      pending={},host_port=10},fed_waves={records={}}}
     outposts,serial={},0
     local cards,defenses={},{}
     for i,p in ipairs(places) do
       cards[i]={id=60+i,name='assembling-machine-1',kind='assembling-machine',position={x=p.x,y=p.y},seen=0,
-        purpose_rank=p.rank or 1,front='G0L0F0W'..(p.walls and 6 or 0)}
+        purpose_rank=1,front='G0L0F0W0'}
       turrets(defenses,p.gun,'gun-turret','ammo-turret',18,p)
       turrets(defenses,p.laser,'laser-turret','electric-turret',24,p)
-      turrets(defenses,p.flame,'flamethrower-turret','fluid-turret',30,p)
       if p.outpost then outposts[60+i]=true end
     end
-    s.bases={[3]={id=3,anchor={x=0,y=0},surface=1,members={},book={cards=cards,defenses=defenses,visits={},radars={},alarms={},connections={}}}}
+    s.bases={[3]={id=3,anchor={x=0,y=0},surface=1,members={},book={cards=cards,defenses=defenses,visits={},radars={}}}}
     for _,p in ipairs(places) do
-      local sector=contacts.sector{x=p.x,y=p.y}
-      local rest=p.losses or 0
-      for _,k in ipairs{'laser','fire'} do
-        local n=p[k..'_kills'] or 0
-        if n>0 then deaths.record(s,3,sector,k,n,1000) rest=rest-n end
-      end
-      if rest>0 then deaths.record(s,3,sector,'physical',rest,1000) end
-      if p.water then s.bases[3].book.water=s.bases[3].book.water or {} s.bases[3].book.water[sector]={seen=0} end
+      if p.losses then deaths.record(s,3,contacts.sector{x=p.x,y=p.y},'physical',p.losses,1000) end
     end
     return cards
   end
@@ -103,15 +88,6 @@ if kind=='wave' or kind=='mix' then
         if o.id:sub(-5)==':hold' and q.slots<q.target_slots then r.default=o.id end
       end
     end
-    return r
-  end
-  function build.mix(q)
-    world(q.places)
-    local front=contacts.sector{x=q.places[1].x,y=q.places[1].y}
-    for i,t in ipairs(q.trials or {}) do trials.record(3,front,t[1],t[2],i) end
-    decisions.composition(s,3,1000)
-    local r=result()
-    if r then r.default=r.options[1].id end
     return r
   end
 end

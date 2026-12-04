@@ -1,9 +1,9 @@
 local rules=require('compat.rules')
--- The memory profile holds the Director's rules revision, never its package version.
+-- The profile holds the Director's rules revision, never its package version.
 local function package_profile(version,warfare)
   return rules.describe({base='2.0.77',['factorio-enemy-director']=version,bobwarfare=warfare},{})
 end
--- Saves of the released 0.7.3 to 0.20 mods use this profile in Lua and in host memory.
+-- Saves of the released 0.7.3 to 0.20 mods use this profile.
 rules.REVISION='0.7.3'
 assert(package_profile('0.20.20').signature=='p1-8e46460f','the profile hash changed for existing saves')
 rules.REVISION='0.30'
@@ -23,7 +23,6 @@ end
 assert(hatching_profile('hard').signature~=current,'modified birth intervals reused the original profile')
 assert(not rules.install(package_profile('0.30.21'),true),'packaging-only upgrade invalidated existing research')
 assert(storage.fed_generation==9 and storage.fed_brood_trials==learned)
-assert(rules.memory_sector('nauvis/2,4','west')==rules.memory_sector('nauvis/2,4','west',current))
 assert(package_profile('0.30.21','2.1.0').signature~=package_profile('0.30.21','2.1.1').signature)
 local active={base='2.0.77',bobwarfare='2.1.0',boblibrary='2.1.0'}
 local a=rules.describe(active,{['bobmods-warfare-robotupdate']={value=true}})
@@ -34,14 +33,12 @@ assert(changed.signature~=a.signature)
 local op={trial={front='example'}}
 storage={fed_generation=5,fed_director={credits=91,booked={[42]=60}},
   fed_combat={operations={[42]=op},nests={},missions={}},fed_brood_trials={fronts={}},
-  fed_brood={research=9},fed_link={outbox={{sector='old'}},pending={}},fed_compatibility=a}
+  fed_brood={research=9},fed_compatibility=a}
 assert(not rules.install(b))
 assert(rules.install(changed))
 assert(storage.fed_director.credits==91 and storage.fed_director.booked[42]==60 and storage.fed_brood.research==9)
-assert(op.legacy_profile==a.signature)
-assert(storage.fed_generation==6 and not storage.fed_brood_trials and storage.fed_link.outbox[1].sector=='old')
-local one=rules.memory_sector('nauvis/2,4','first'); local two=rules.memory_sector('nauvis/2,4','second')
-assert(one~=two and one~=rules.memory_sector('nauvis/2,4','first',a.signature) and #one<=96)
+assert(op.legacy_profile)
+assert(storage.fed_generation==6 and not storage.fed_brood_trials)
 
 local colony={id=51,origin=3,sector='nauvis/1,1',cost=2,spec={job='lookout'},group={valid=false}}
 local plasma='G0L0F0W0|plasma=3'
@@ -57,7 +54,7 @@ local told={repair={gun={rate=90,tick=20}},fire={gun={damage=500,ticks=600,tick=
 storage.fed_waves={records={[7]={id=7,notes=told},[8]={id=8}},groups={}}
 storage.fed_combat.origin_reports={{id=1,seen=23}}
 storage.fed_combat.bases={{id=1,anchor={x=0,y=0},surface=1,members={},book=book}}
-local trip={id=52,spec={kind='scout',payload=gone,front=plasma},sector=colony.sector,cost=1,group={valid=false},
+local trip={id=52,spec={kind='scout',payload=gone},sector=colony.sector,cost=1,group={valid=false},
   field_notes={stage='home',cards={{id=21,seen=30,name='radar',kind='radar',front=plasma,risk=0,guns=0,approach_guns=0}},
     approach={shape='old'},defenses={{id=5,reach=18,seen=20}},weak_points={{id='1,1',seen=20}},
     trail={turrets={{id=5,reach=18}},walk={kind='leg',flat=0},revisit={id='1,1'},filed={['1,1']={}},perimeter={steps=1}}}}
@@ -77,19 +74,17 @@ assert(book.danger and not book.danger.turret_seen and not book.danger.source_cl
 assert(not book.opening and not storage.fed_combat.origin_reports)
 local carried=trip.field_notes.cards
 assert(#carried==1 and carried[1].id==21 and not carried[1].front and not carried[1].risk and not carried[1].guns
-  and not trip.spec.payload and trip.spec.front=='unknown',
+  and not trip.spec.payload,
   'a returning scout or a relay cannot republish the old weapon layout')
 local way=trip.field_notes.trail
 assert(#trip.field_notes.defenses==0 and not trip.field_notes.weak_points and #way.turrets==0 and way.reopened
   and not way.revisit and not way.filed and not way.perimeter and way.walk.kind=='leg',
   'a trail under way kept what it judged by the old reaches, or lost the leg it walks')
-assert(colony.legacy_profile==changed.signature and trip.legacy_profile==changed.signature,'all active missions retain their own ruleset')
+assert(trip.legacy_profile,'a trip under way forgot that it began under older rules')
 assert(not op.battle.source_class and not op.battle.turret_seen)
-local notes={}
-package.loaded['inference.map_session']={cancel=function() end,record=function(...) notes[#notes+1]={...} end}
+package.loaded['inference.map_session']={cancel=function() end,finished=function() end}
 require('field.missions').suspend(storage.fed_combat,50)
 require('campaign.colonies').update(50,{})
-assert(#notes==2 and notes[1][6]==changed.signature and notes[2][6]==changed.signature,'retiring missions report to their original rule profiles')
 
 local surface={name='nauvis'}
 local enemy={get_friend=function() return false end,get_cease_fire=function() return false end}

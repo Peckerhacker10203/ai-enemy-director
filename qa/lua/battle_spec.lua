@@ -165,7 +165,7 @@ local function evacuation(now)
   game.surfaces={}
   return raid,escort,enemy_target
 end
-bridge.record=function() end
+bridge.finished=function() end
 local raid,escort,lost=evacuation(1500)
 assert(escort.sent==2 and escort.injured==1)
 lost.valid=false

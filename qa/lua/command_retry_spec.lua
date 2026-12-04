@@ -171,11 +171,11 @@ do
   missions.update(s,1975,rules)
   assert(op.field_notes.stage=='home' and party_group.command.destination.x==0,'an exhausted relay turns home')
   local outcomes={}
-  local record=bridge.record
-  bridge.record=function(_,outcome,_,note) outcomes[#outcomes+1]={outcome,note} end
+  local finished=bridge.finished
+  bridge.finished=function(_,_,_,outcome,_,note) outcomes[#outcomes+1]={outcome,note} end
   courier.position={x=2,y=0}
   assert(not missions.update(s,1990,rules)[id] and not s.missions[id],'the relay ends at home')
-  bridge.record=record
+  bridge.finished=finished
   assert(outcomes[1][1]=='failure' and outcomes[1][2]:find('relay route failed',1,true),
     'a relay that never reached its receiver reports a failure')
   local function cards(n) return #require('field.bases').book(s,n).cards end
@@ -196,8 +196,8 @@ do
   local opts=orders.candidates(op,member,2000,rules)
   assert(orders.apply_order(op,1,opts,opts[#opts].id,2000) and g.command.target==factory)
   local notes={}
-  local record=bridge.record
-  bridge.record=function(_,_,_,note) notes[#notes+1]=note end
+  local finished=bridge.finished
+  bridge.finished=function(_,_,_,_,_,note) notes[#notes+1]=note end
   local failures=counts().command_failures
   for _,tick in ipairs{2010,2085} do
     g.command=nil
@@ -210,7 +210,7 @@ do
   g.command=nil
   complete(op,'fail',2160)
   combat.update(2175,rules)
-  bridge.record=record
+  bridge.finished=finished
   assert(counts().command_failures==failures+3)
   assert(not s.operations[op.id] and not g.valid,'an operation that exhausts its re-issues ends')
   assert(notes[#notes]:find('End: path_failed.',1,true),'the operation ends with reason path_failed')

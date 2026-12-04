@@ -36,21 +36,19 @@ function diagnostics.export(player)
     mod_version = script.active_mods[script.mod_name],
     factorio_version = script.active_mods.base,
     map_mode = status.status,
-    difficulty = status.difficulty,
-    local_model_mode = storage.fed_link and storage.fed_link.model_mode
+    difficulty = status.difficulty
   }
   if status.host then
     local host=status.host
-    report.host={roles=host.roles,brain_status=host.brain_status,brain_detail=host.brain_detail,
-      last_reply=host.last_reply,pending=host.pending}
+    report.host={roles=host.roles,last_reply=host.last_reply,pending=host.pending}
   end
   if status.decision_counts or status.host then
     report.decision_counts={}
-    for _,role in ipairs{'operation','tactic','plan'} do
+    for _,role in ipairs{'operation','tactic'} do
       local row=status.decision_counts and status.decision_counts[role] or {}
       local counts={}
       for _,field in ipairs{'requested','received','taken','applied','expired','cancelled','rejected_reply',
-          'not_ready','pending_collision','too_many','too_large','short_labels','omitted_sketch'} do
+          'not_ready','pending_collision','too_many','too_large','short_labels'} do
         counts[field]=row[field] or 0
       end
       counts.round_trip_ticks={}

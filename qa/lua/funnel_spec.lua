@@ -92,24 +92,18 @@ assert(exported.funnel and exported.funnel.paid_objective_hits==1 and exported.f
   "The admin support report lost the funnel")
 print("PASS funnel counts, mission kinds, unknown keys and kinds, status copies, legacy saves and admin-only export")
 
--- The released host reviews scouting episodes by the mission name scout. A
--- trail or an escort episode goes out as scout; the game's own record keeps
--- the trip's kind.
-storage={fed_generation=1,fed_link={world="w",checkpoint="root",seq=0,outbox={},pending={},episode_namespace="ns"}}
+-- The action history names how each trip ended, by its kind.
+storage={fed_generation=1,fed_link={world="w",seq=0,pending={}}}
 local bridge=require("inference.map_session")
-bridge.record("nauvis/1,0","failure",100,"trail. 1 committed. carrier lost",nil,nil,7,"trail")
-bridge.record("nauvis/1,0","success",110,"escort. 3 committed.",nil,nil,8,"escort")
-bridge.record("nauvis/1,0","success",120,"relay. 1 committed.",nil,nil,9,"relay")
-local sent={}
-for i,episode in ipairs(storage.fed_link.outbox) do sent[i]=episode.mission end
-assert(table.concat(sent,",")=="scout,scout,relay","trail and escort episodes did not go out as scout: "..table.concat(sent,","))
+bridge.finished(7,"trail","nauvis/1,0","failure",100,"1 committed. carrier lost")
+bridge.finished(8,"escort","nauvis/1,0","success",110,"3 committed.")
+bridge.finished(9,"relay","nauvis/1,0","success",120,"1 committed.")
 local kept={}
-for _,event in ipairs(storage.fed_recent_decisions or {}) do
+for _,event in ipairs(storage.fed_recent_decisions) do
   if event.event=="outcome" then kept[#kept+1]=event.mission end
 end
 assert(table.concat(kept,",")=="trail,escort,relay","the game's record lost the trip kinds: "..table.concat(kept,","))
-assert(storage.fed_link.outbox[1].summary:find("^trail%."),"the summary lost the trip kind")
-print("PASS trail and escort episodes go out to the host as scout")
+print("PASS the action history keeps how each trip ended")
 
 -- The host drops a question with more than eight options unanswered, so the
 -- game never sends one: it counts the refusal, and the support report lists it.

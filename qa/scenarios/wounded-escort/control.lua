@@ -28,7 +28,7 @@ local function arrange(tick)
     assert(surface.create_entity{name="medium-biter",position={364+math.floor(i/3)*1.5,125+(i%3)*2},force="enemy"})
   end
   local link=storage.fed_link
-  link.roles,link.world,link.session={operation="off",tactic="ready",brain="off"},"qa","wounded-escort"
+  link.roles,link.world,link.session={operation="off",tactic="ready"},"qa","wounded-escort"
   local bank=storage.fed_director
   bank.credits=12
   local rules=budget.rules(ruleset.get())

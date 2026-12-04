@@ -9,6 +9,6 @@ AI Enemy Director is built for clean vanilla Factorio and needs no other
 mod. There is no support for other mods for now; other enemy-AI mods are
 incompatible.
 
-The Windows companion is a separate download. Laya, Liquid d1, llama.cpp,
+The Windows companion is a separate download. Liquid d1, llama.cpp,
 Microsoft .NET and hardware-specific runtime libraries have their own authors
 and license terms. The companion includes third-party notices.

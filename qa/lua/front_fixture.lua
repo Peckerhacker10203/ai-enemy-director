@@ -15,8 +15,8 @@ return function()
   -- The values Factorio 2.0.77 and 2.1.25 report.
   defines={command={attack=1,go_to_location=2,compound=3,group=4,attack_area=5,wander=6,build_base=7,flee=8,stop=9},
     distraction={none=0,by_enemy=1,by_anything=3,by_damage=4},entity_status={working=1}}
-  storage={fed_generation=1,fed_link={roles={operation='ready',tactic='ready',brain='off'},session='s',world='w',
-    seq=0,pending={},outbox={},host_port=10}}
+  storage={fed_generation=1,fed_link={roles={operation='ready',tactic='ready'},session='s',world='w',
+    seq=0,pending={},host_port=10}}
   local packets={}
   helpers={table_to_json=function(p) packets[#packets+1]=p return tostring(#packets) end,
     json_to_table=function(k) return packets[tonumber(k)] end}

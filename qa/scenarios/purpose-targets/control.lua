@@ -94,13 +94,13 @@ local function production(map,s,tick)
   storage.fed_combat=nil
   combat.on_spawned{spawner=nest}
   for i=1,12 do place(map,'small-biter',i%4-2,5+math.floor(i/4),'enemy') end
-  local opts={brain='off',difficulty='nightmare',experience=true,economy={start_credits=90,credit_cap=90,recruit_max=6}}
+  local opts={difficulty='nightmare',experience=true,economy={start_credits=90,credit_cap=90,recruit_max=6}}
   local r=budget.rules(opts)
   r.model_missions=true
   storage.fed_director=budget.new(0,r)
   storage.fed_director.maturity=100
   local link=storage.fed_link
-  link.roles,link.world,link.session,link.pending={operation='ready',tactic='ready',brain='off'},'qa','purpose',{}
+  link.roles,link.world,link.session,link.pending={operation='ready',tactic='ready'},'qa','purpose',{}
   planner.model_operation(assert(budget.offer(storage.fed_director,r,tick,0,false)),tick,opts)
   local offered=assert(link.pending['operation:front']).options
   local power,military=false,false

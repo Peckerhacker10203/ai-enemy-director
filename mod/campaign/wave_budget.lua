@@ -372,14 +372,17 @@ end
 -- the offer alive while a recon slot and a recon credit above the reserve are
 -- free; the gate is returned with it. Front pacing, the unit limit and the
 -- main bank never gate reconnaissance. The recon reserve holds credits that
--- only a scout clutch may spend (brood.scout_reserve).
+-- only a scout clutch may spend (brood.scout_reserve). Building is open while a
+-- colony job would leave one more front free: where units defend their nests (reserve)
+-- the last front is theirs, so there no colony builds with one front in all.
 function director.offer(state, rules, tick, active_count, alarm, recon_active, recon_reserve)
   director.advance(state,rules,tick,storage and storage.fed_combat)
   local booked,units=ledger(state)
   local defense_only = director.defense_only(state, rules, tick)
   local logistics = tick>=state.grace_until and rules.model_missions
   local front_gate
-  if math.max(active_count,booked)>=rules.front_limit then front_gate="all_fronts_committed"
+  local fronts=math.max(active_count,booked)
+  if fronts>=rules.front_limit then front_gate="all_fronts_committed"
   elseif units>=rules.active_limit then front_gate="animal_limit"
   elseif state.credits==0 then front_gate="no_credits"
   elseif tick<state.next_wave then front_gate="wave_cooldown"
@@ -397,6 +400,7 @@ function director.offer(state, rules, tick, active_count, alarm, recon_active, r
   -- the unit limit. Recruitment must still verify the physical surplus.
   local room=math.max(0,math.min(director.cap(state,rules),rules.active_limit-units))
   offer.front_gate=front_gate
+  offer.building_open=not front_gate and (not rules.reserve or fronts+1<rules.front_limit)
   offer.free_recon=free_recon
   offer.recon_open=recon_open
   offer.recon_reserve=reserve

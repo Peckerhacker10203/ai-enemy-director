@@ -19,7 +19,7 @@ from megabase_save import sha
 
 def timings(log):
     by_role=defaultdict(list)
-    for role,ms in re.findall(r"choice role=(operation|tactic|plan) latency_ms=([0-9]+)",log):
+    for role,ms in re.findall(r"choice role=(operation|tactic) latency_ms=([0-9]+)",log):
         by_role[role].append(int(ms))
     results={}
     for role,samples in by_role.items():
@@ -45,7 +45,7 @@ def main():
     if args.ticks < 120 or args.ticks > 36000:
         parser.error("Choose 120 to 36000 ticks")
     cfg=stage(out,args.package.resolve(),args.factorio.resolve(),normal_damage=True)
-    settings={"fed-host-port":cfg["host_port"],"fed-game-port":cfg["game_port"],"fed-brain-profile":"off",
+    settings={"fed-host-port":cfg["host_port"],"fed-game-port":cfg["game_port"],
         "fed-reference-mode":False,"fed-difficulty":args.difficulty}
     (out/"world/mods/mod-settings.dat").write_bytes(runtime_settings(cfg["game_version"],settings))
     cfg.update(settings=settings, supplied_world=True)
@@ -67,7 +67,7 @@ def main():
     command=[*app_command(host),"--assets",str((args.installation/slot["Directory"]).resolve()),
         "--data",str(out/"host-data"),"--device",slot["Device"],"--port",str(cfg["host_port"])]
     report=dict(save_sha256=sha(snapshot),mod_sha256=cfg["archive_sha256"],engine=cfg["game_version"],
-        host_sha256=sha(host),encounter=args.encounter,model_mode="dual",requested_ticks=args.ticks)
+        host_sha256=sha(host),encounter=args.encounter,requested_ticks=args.ticks)
     try:
         if cfg["console_reply"]:
             key.write_text(password,encoding="ascii")
@@ -97,12 +97,11 @@ def main():
                 proc.terminate()
                 proc.wait(timeout=20)
         host_log=(out/"host-console.log").read_text(errors="replace")
-        report["gpu_roles"]=sorted(set(re.findall(r"(tactic|operation) ready model=[^\n]+?gpu_offload_verified=True",host_log)))
         report["host_timing"]=timings(host_log)
-        report["models"]={role:dict(filename=name, sha256=digest, device=device) for role,name,digest,device in
-            re.findall(r"(tactic|operation) ready model=(\S+) sha256=([0-9a-f]{64}) device=(\S+) gpu_offload_verified=True",host_log)}
-        if report.get("game_exit") != 0 or report["status"] != "ready" or report["gpu_roles"] != ["operation","tactic"]:
-            raise RuntimeError("Engine shutdown, ready status or dual GPU offload missing")
+        report["models"]={model:dict(filename=name, sha256=digest, device=device) for model,name,digest,device in
+            re.findall(r"(d1) ready model=(\S+) sha256=([0-9a-f]{64}) device=(\S+) gpu_offload_verified=True",host_log)}
+        if report.get("game_exit") != 0 or report["status"] != "ready" or not report["models"]:
+            raise RuntimeError("Engine shutdown, ready status or GPU offload missing")
         raid=(report.get("encounter") or {}).get("raid") if args.encounter else None
         report["encounter_raid_measured"]=bool(raid)
         if args.encounter and not args.observe_only and not raid:

@@ -60,7 +60,7 @@ for k in KINDS:
     z=sorted(((margin(g(r)[0]),first(r) in r["ref"]) for r in clear(k)),reverse=True); h=len(z)//2
     print(f"{k:7s} median margin {st.median(x[0] for x in z):.2f} upper {pc(mean([x[1] for x in z[:h]]))} lower {pc(mean([x[1] for x in z[h:]]))}")
 print("\n== what is chosen, host order")
-tail=lambda i:re.sub(r"^(wave|mix):\d+:","",re.sub(r"(go|outpost|defend|worm_guard)([:/]).*",r"\1",i))
+tail=lambda i:re.sub(r"^wave:\d+:","",re.sub(r"(go|outpost|defend|worm_guard)([:/]).*",r"\1",i))
 for k in KINDS:
     L=clear(k); count=lambda f:dict(collections.Counter(f(r) for r in L).most_common())
     print(k,"acceptable",count(lambda r:"/".join(sorted(tail(x) for x in r["ref"]))),"default",count(lambda r:tail(r["default"])),"d1",count(lambda r:tail(first(r))))

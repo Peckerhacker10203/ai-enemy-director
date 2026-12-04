@@ -31,7 +31,7 @@ local brood=require('campaign.brood')
 local intel=require('field.intelligence')
 local bases=require('field.bases')
 local bridge=require('inference.map_session')
-bridge.record=function() end
+bridge.finished=function() end
 
 local canonical=dofile(qa_dir..'/canonical.lua')
 checkpoints={}
@@ -43,7 +43,7 @@ local nest=f.entity('unit-spawner','biter-spawner',0,0,f.enemy)
 combat.on_spawned{spawner=nest}
 combat.on_spawned{spawner=f.entity('unit-spawner','biter-spawner',12,4,f.enemy)}
 f.entity('assembling-machine','assembling-machine-1',120,10,f.player)
-local rules=budget.rules{brain='off',difficulty='medium',experience=true,
+local rules=budget.rules{difficulty='medium',experience=true,
   economy={start_credits=40,credit_cap=40,recruit_max=6}}
 rules.model_missions=true
 local account=budget.new(0,rules)
@@ -99,7 +99,7 @@ end
 local far=f.entity('unit-spawner','biter-spawner',-100,0,f.enemy)
 combat.on_spawned{spawner=far}
 for _=1,6 do f.guard(nest,'small-biter') end
-local hard=budget.rules{brain='off',difficulty='hard',experience=true,
+local hard=budget.rules{difficulty='hard',experience=true,
   economy={start_credits=40,credit_cap=40,recruit_max=6}}
 hard.model_missions=true
 local function open(tick)

@@ -13,14 +13,6 @@ D(o) = seen turrets + 0.5 x recent losses of a target; best target b, second c.
 2. When attacking with several targets: b if D(c) >= 2 x D(b) + 3, else unclear (equal D: a tie, used for position bias only).
 Default: hold while offered and slots < target size, else the wave's own target (first in the mod's menu).
 
-## mix
-E seen turrets, L recent losses. A type (laser, flame) dominates when it is >= 75 % of E with E >= 3, or made >= 75 % of
-the losses with L >= 6. Counter matrix of the design (5.3.5): lasers beat tanks, so the shield comes before the siege line.
-1. Two types dominate, or water and a dominant type: unclear.
-2. Water: Shore. 3. Laser dominates: Laser shield. Fire dominates: Fire shield.
-4. Guns >= 75 % of E with E >= 3: Siege line. 5. E <= 1, no losses, no walls: Flood. Else unclear.
-Default: first preset in the mod's rank.
-
 ## plan
 Win band high > medium > low (cannot kill counts as low).
 1. Every attack low: merge if offered with >= 15 s left, else unclear.

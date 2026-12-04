@@ -21,10 +21,4 @@ function words.slots(n) return word(SLOTS,n) end
 local SECONDS={{20,'short'},{60,'medium'},{math.huge,'long'}}
 function words.seconds(n) return word(SECONDS,n) end
 
--- The part of the whole.
-function words.share(part,whole)
-  if part<=0 then return 'none' end
-  return part>=.9*whole and 'nearly all' or part>=.6*whole and 'most' or part>=.5*whole and 'half' or 'a few'
-end
-
 return words

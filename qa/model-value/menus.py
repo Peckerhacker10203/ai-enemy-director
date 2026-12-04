@@ -60,15 +60,6 @@ def go_ids(q,o):
         i=f"wave:{q['id']}:go:{s}"; j=f"wave:{q['id']}:outpost:{61+k}"
         out.append(i if i in o else j if j in o else None)
     return out
-def ref_mix(q,o):
-    p=q["places"][0]; g,l,f=(p.get(k,0) for k in("gun","laser","flame")); E=g+l+f; L=p.get("losses",0)
-    dom=lambda n,k:(E>=3 and n>=.75*E) or (L>=6 and k>=.75*L)
-    dl,df=dom(l,p.get("laser_kills",0)),dom(f,p.get("fire_kills",0))
-    if dl and df or p.get("water") and (dl or df): return None
-    pick="shore" if p.get("water") else "laser-shield" if dl else "fire-shield" if df else \
-        "siege-line" if E>=3 and g>=.75*E else "flood" if E<=1 and L==0 and not p.get("walls") else None
-    i="mix:3:"+str(pick)
-    return [i] if i in o else None
 def ref_battle(q,o):
     fit=q["alive"]-q["hurt"]
     if fit<=q["sent"]/4: return [x for x in("evacuate","retreat","probe_retreat") if x in o] or None
@@ -131,24 +122,6 @@ def wave(S):
     for p,o in(([at(0,gun=6),at(1,gun=8)],{}),([at(0,gun=5)],dict(slots=14,target_slots=23,hold=True)),([at(2,gun=9)],dict(slots=14,target_slots=23,hold=True,seconds=8))):
         S.one("wave","unclear",w(p,**o))
 
-def mix(S):
-    i=0
-    def m(**k):
-        nonlocal_g=k.pop("g"); return dict(places=[at(nonlocal_g,**k)])
-    for a,b in((8,2),(6,0),(9,3),(12,2),(5,1),(20,4)):
-        for x,y in(("gun","laser"),("gun","flame"),("laser","flame")):
-            i+=1; wl=i%2==0
-            S.pair("mix","flip",m(g=i,walls=wl,**{x:a,y:b}),m(g=i,walls=wl,**{x:b,y:a}))
-    for k,n in enumerate((6,4,10,14,3,20)): i+=1; S.pair("mix","flip",m(g=i,gun=k%2),m(g=i,gun=n))
-    for k,(n,wl) in enumerate(((8,1),(6,0),(12,1),(4,0),(16,1),(1,0),(0,0),(9,0))):
-        i+=1; S.pair("mix","flip",m(g=i,gun=n,walls=bool(wl)),m(g=i,gun=n,walls=bool(wl),water=True))
-    for n in(8,12,20,30): i+=1; S.pair("mix","flip",m(g=i,losses=n,laser_kills=round(.9*n)),m(g=i,losses=n,fire_kills=round(.9*n)))
-    for k,p in enumerate((dict(gun=8,walls=True),dict(laser=8,gun=2),dict(flame=6,gun=1),dict(),dict(gun=1),dict(gun=5,water=True),
-            dict(laser=5,losses=12,laser_kills=11),dict(gun=12,losses=20))):
-        S.pair("mix","same",m(g=k,**p),m(g=k+3,**p))
-    for k,p in enumerate((dict(laser=8,water=True),dict(gun=4,laser=4),dict(gun=3,laser=3,flame=3),dict(walls=True),dict(flame=6,water=True,walls=True),
-            dict(gun=2,losses=9),dict(laser=4,flame=4,walls=True))): S.one("mix","unclear",m(g=k,**p))
-
 def battle(S):
     n=0
     def b(**k):
@@ -166,7 +139,7 @@ def battle(S):
         S.pair("battle","same",b(sent=sent,alive=sent,hurt=0,shot=True),{**b(sent=sent,alive=sent,hurt=0,shot=True),"hits":1})
     for sent in(6,8): S.one("battle","unclear",b(sent=sent,alive=sent//2,hurt=0,stalled=True,shot=True))
 
-KINDS=["wave","mix","battle"]
+KINDS=["wave","battle"]
 def make():
     S=Set()
     for k in KINDS: globals()[k](S)

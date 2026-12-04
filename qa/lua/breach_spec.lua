@@ -8,8 +8,8 @@ local f=dofile('qa/lua/front_fixture.lua')()
 settings={global={}}
 data={extend=function(_,rows) for _,row in ipairs(rows) do settings.global[row.name]={value=row.default_value} end end}
 dofile('mod/settings.lua')
-storage.enemy_director={enabled=true,recruitment='free-units',surface_scope='nauvis',admin_profiles=false,initialized_tick=0}
-storage.fed_host_options={['fed-brain-profile']='off',['fed-brain-images']=false}
+storage.enemy_director={enabled=true,recruitment='free-units',surface_scope='nauvis',initialized_tick=0}
+storage.fed_host_options={}
 defines.behavior_result={fail=1,success=2,deleted=3}
 defines.group_state={gathering=0,moving=1,attacking_distraction=2,attacking_target=3,finished=4}
 defines.compound_command={return_last=2}
@@ -324,16 +324,15 @@ print('PASS clutches, reserves, waves going back or home are not called; a rebui
 -- clutch the wave itself bought, one whose wave left the staging point
 -- before, and one whose group is gone stay as they are.
 do
-  local decisions=require('campaign.wave_decisions')
-  -- Only a base with credits asks its composition (wave_cycle): the question
-  -- stays open here, so each ask is one started cycle.
-  local composition,asked=decisions.composition,0
-  decisions.composition=function() asked=asked+1 end
+  -- Each composition chosen is one started cycle (wave_cycle).
+  local composition,started=require('campaign.composition'),0
+  local choose=composition.choose
+  composition.choose=function(...) started=started+1 return choose(...) end
   local budget=require('campaign.wave_budget')
   storage.fed_director=budget.new(0)
   local function scene(o)
     reset()
-    asked=0
+    started=0
     local witness=wave_at(0,0,3,nil)
     local w=wave_at(-60,0,5,base.id,{phase='staging',staging={x=-40,y=0},tick=0})
     w.sent=o.sent
@@ -354,13 +353,13 @@ do
     -- No turret is seen at the breach: the clutch pushes 32 tiles through it.
     assert(attack(g,16,'by_enemy',37,0),'the clutch has no breach order')
     assert(clutch.clutch==nil and storage.fed_cycle.alone==0,'the clutch went as a clutch alone')
-    assert(asked==(o.sent and 0 or 1),'the base started '..asked..' cycles')
+    assert(started==(o.sent and 0 or 1),'the base started '..started..' cycles')
   end
   for _,o in ipairs{{staging={x=-100,y=0}},{phase='home'},{buyer=true},{out=true},{gone=true}} do
     local clutch=scene(o)
     assert(clutch.phase==(o.phase or 'staging') and not clutch.breach and clutch.clutch,'a clutch that does not wait for the wave went with it')
   end
-  decisions.composition,storage.fed_director=composition,nil
+  composition.choose,storage.fed_director=choose,nil
 end
 print('PASS a clutch waiting for a wave the breach takes goes there with it')
 
@@ -569,7 +568,7 @@ end
 do
   local roles,session,request=storage.fed_link.roles,require('inference.map_session'),nil
   request,session.request=session.request,function() error('a witness was asked its move') end
-  storage.fed_link.roles={operation='ready',tactic='ready',brain='off'}
+  storage.fed_link.roles={operation='ready',tactic='ready'}
   for _,row in ipairs{{12,12,'push'},{12,40,'left'}} do
     reset()
     local w,wg=wave_at(0,0,row[1],base.id,{dispatch_slots=row[2],staging={x=-20,y=0}})

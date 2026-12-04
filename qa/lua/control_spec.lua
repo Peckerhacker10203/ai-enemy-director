@@ -38,6 +38,10 @@ local function latest(kind,role)
     if m.kind==kind and (not role or m.role==role) then return m,wire[i][2] end
   end
 end
+local function last_outcome()
+  local rows=storage.fed_recent_decisions or {}
+  for i=#rows,1,-1 do if rows[i].event=='outcome' then return rows[i] end end
+end
 local function step(t)
   for i=game.tick+1,t do game.tick=i
     if handlers.on_tick then handlers.on_tick{tick=i} end
@@ -50,7 +54,7 @@ local function deliver(m,origin,port)
 end
 local function ready(h)
   return {v=1,kind='ready',status='ready',world=h.world,worldId='world-abc',boot=h.boot,session='session-A',
-    challenge=h.challenge,roles={tactic='ready',operation='ready',brain='off'},profiles={'default'}}
+    challenge=h.challenge,roles={tactic='ready',operation='ready'}}
 end
 local nonce_seq=0
 local function prove(h)
@@ -115,7 +119,7 @@ assert(#wire==0,'models contacted before gameplay')
 step(1)
 local h, index = latest('hello')
 assert(h and index==1,'missing first simulation tick singleplayer handshake')
-assert(h.open and h.world=='new' and h.brain=='off' and h.experience==true)
+assert(h.open and h.world=='new')
 deliver(ready(h),0)
 assert(iface.status().status=='waiting','accepted UDP input from wrong instance')
 deliver(ready(h),1,61346)
@@ -148,10 +152,11 @@ assert(toggle.enabled and toggle.state,'reopened panel lost current map pacing')
 toggle.state=false
 handlers.on_gui_checked_state_changed{player_index=1,element=toggle}
 assert(panel.host_detail and panel.host_detail.visible,'per-role host status missing')
-local picker=assert(panel.live_rules.fields['fed-brain-profile'],'profile selector missing')
-assert(picker.enabled and #picker.items>=2,'configured profile not selectable')
-handlers.on_gui_click{player_index=1,element=panel.host_test}
-assert(latest('hello').probe==true,'admin connectivity test did not request a live probe')
+do
+  local before=#wire
+  handlers.on_gui_click{player_index=1,element=panel.host_test}
+  assert(#wire==before+1 and wire[#wire][1].kind=='hello','the connection check did not ask the host for its state')
+end
 local nest = {unit_number=1,valid=true,name='biter-spawner',type='unit-spawner',active=true,
   surface=surface,position={x=0,y=0},force=enemy}
 local function radar(id,x)
@@ -259,34 +264,30 @@ assert(iface.status().funnel.paid_objective_hits==1,'confirmed paid hit missing 
 assert(iface.status().funnel.by_kind.paid_objective_hits.defend==1,'a defense hit did not count as defend')
 attacker.valid=false
 step(780)
-local ep=assert(latest('episode'),'missing observed group outcome')
-assert(ep.parent=='root' and ep.world=='world-abc' and ep.outcome=='success' and ep.summary:find('7'))
 local mission=assert(storage.fed_campaign_orders[1])
-assert(mission.source=='local' and mission.selected=='defend:1:102' and mission.group==tostring(group.unique_id))
-assert(mission.recruits>0 and mission.finished==ep.tick and mission.outcome=='success' and ep.mission=='defend')
-assert(ep.summary:find('1 observed recruit deaths') and ep.summary:find('no confirmed kill'),'unsupported combat outcome')
-assert(ep.summary:find('character'),'missing defended attacker evidence')
-local checkpoint=ep.checkpoint
-deliver{v=1,kind='ack',world=ep.world,session=ep.session,id=ep.id,checkpoint=ep.checkpoint}
-picker.selected_index=2
-handlers.on_gui_selection_state_changed{player_index=1,element=picker}
-assert(settings.global['fed-brain-profile'].value=='default','GUI failed to select host profile')
-handlers.on_runtime_mod_setting_changed{setting='fed-brain-profile'}
+assert(mission.selected=='defend:1:102' and mission.group==tostring(group.unique_id))
+local ended=assert(last_outcome(),'missing observed group outcome')
+assert(ended.outcome=='success' and ended.mission=='defend' and ended.summary:find('7.0 damage',1,true))
+assert(mission.recruits>0 and mission.finished==ended.tick and mission.outcome=='success' and mission.mission=='defend')
+assert(ended.summary:find('1 observed recruit deaths') and ended.summary:find('no confirmed kill'),'unsupported combat outcome')
+assert(ended.summary:find('character'),'missing defended attacker evidence')
+settings.global['fed-game-port'].value=61347
+handlers.on_runtime_mod_setting_changed{setting='fed-game-port'}
 step(781)
 local reopened=latest('hello')
-assert(reopened.brain=='default' and reopened.checkpoint==checkpoint)
+assert(reopened.boot~=h.boot and reopened.replyPort==61347)
 deliver(ready(h))
 assert(iface.status().status=='waiting','stale handshake survived settings change')
 local second=ready(prove(reopened))
 second.session='session-B'
 deliver(second)
 assert(iface.status().status=='ready')
--- Existing group orders and episode lineage survive a save reload. Old
+-- Existing group orders survive a save reload. Old
 -- choices and role confirmations cannot reactivate the previous session.
 load_control()
 step(782)
 local reloaded=latest('hello')
-assert(reloaded.open and reloaded.boot~=reopened.boot and reloaded.checkpoint==checkpoint)
+assert(reloaded.open and reloaded.boot~=reopened.boot)
 deliver(second)
 assert(iface.status().status=='waiting')
 game.simulation={}
@@ -313,11 +314,9 @@ settings.global['fed-map-enabled'].value=true
 settings.global['fed-reference-mode'].value=false
 for _,u in ipairs(units) do u.commandable.parent_group=nil end
 group=nil
-print('PASS normal mod lifecycle, operational defense, memory and host addressing')
+print('PASS normal mod lifecycle, operational defense and host addressing')
 
--- Follow a scout through the actual callbacks, including the combat damage callback,
--- with no optional strategy endpoint.
-settings.global['fed-brain-profile'].value='off'
+-- Follow a scout through the actual callbacks, including the combat damage callback.
 for _,u in ipairs(units) do u.commandable.parent_group=nil end
 group=nil
 setup()
@@ -354,7 +353,7 @@ assert(storage.fed_director.recon_credits==2 and iface.status().funnel.recon_lau
 local status=iface.status()
 assert(status.recon_credits==2 and status.recon_cap>0 and status.recon_limit>0 and status.active_recon==0
   and type(status.scent_origins)=='number','the status lacks the reconnaissance ledger')
-assert(latest('episode').outcome=='success')
+assert(last_outcome().outcome=='success')
 assert(iface.status().recent_decisions and #iface.status().recent_decisions>0,'no action history for support')
 print('PASS paid scout through the normal planner, physical homecoming and support history')
 

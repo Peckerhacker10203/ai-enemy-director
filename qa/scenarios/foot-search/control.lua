@@ -37,7 +37,7 @@ local function setup(p,tick)
   local factory=build('assembling-machine-2',661,640,p.force)
   local rules=budget.rules(ruleset.get())
   local link=storage.fed_link
-  link.roles,link.world,link.session={operation='ready',tactic='ready',brain='off'},'qa','foot-search'
+  link.roles,link.world,link.session={operation='ready',tactic='ready'},'qa','foot-search'
   storage.fed_director.credits=24
   rules.recruit_limit=4
   local scombat=combat.state()

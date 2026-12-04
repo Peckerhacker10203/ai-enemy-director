@@ -223,9 +223,9 @@ do
       for i=to,from,-1 do list[#list+1]={id=prefix and prefix..i or i,seen=seen+i,position={x=i,y=0}} end
       return list
     end
-    local old_a={cards={},defenses=dated(nil,1,70,0),visits=dated('v',1,8,0),radars={},alarms={},connections={},
+    local old_a={cards={},defenses=dated(nil,1,70,0),visits=dated('v',1,8,0),radars={},
       opening={seen=40,facility='old'},rising=true,pollution=3}
-    local old_b={cards={},defenses=dated(nil,61,130,0),visits=dated('v',5,12,100),radars={},alarms={},connections={},
+    local old_b={cards={},defenses=dated(nil,61,130,0),visits=dated('v',5,12,100),radars={},
       opening={seen=90,facility='new'},pollution=9}
     for i=1,8 do old_a.cards[#old_a.cards+1]=card(100+i,40+i*10,50) end
     for i=1,8 do old_b.cards[#old_b.cards+1]=card(105+i,40+i*10+5,60) end

@@ -3,8 +3,8 @@
 .SYNOPSIS
 Installs AI Enemy Director and starts the local model host and Factorio through Steam.
 .DESCRIPTION
-Install verifies the host and its cache. Play reuses a matching installation. Stop,
-Profiles and Diagnostics manage this host without launching Factorio.
+Install verifies the host and its cache. Play reuses a matching installation. Stop
+and Diagnostics manage this host without launching Factorio.
 .EXAMPLE
 .\Install-and-Play.ps1 -Action Play
 .EXAMPLE
@@ -12,14 +12,15 @@ Profiles and Diagnostics manage this host without launching Factorio.
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('Install','Play','Stop','Profiles','Diagnostics')]
+    [ValidateSet('Install','Play','Stop','Diagnostics')]
     [string] $Action = 'Install',
     [string] $HostDirectory = (Join-Path $env:LOCALAPPDATA 'FactorioEnemyDirector'),
     [string] $ModDirectory = (Join-Path $env:APPDATA 'Factorio\mods'),
-    [ValidateSet('auto','cuda-13.4','cuda-12.4','vulkan','rocm-10.0','cpu')]
-    [string] $Backend = 'auto',
-    [ValidateSet('dual','compact')]
-    [string] $ModelMode,
+    [ValidateSet('auto','cuda-13.5','cuda-12.4','vulkan','cpu')]
+    # Without a name setup keeps the backend chosen before, or chooses one itself.
+    [string] $Backend,
+    # Old shortcuts and scripts can still pass a mode.
+    [Parameter(DontShow)][string] $ModelMode,
     [string] $ImportDirectory,
     [switch] $Offline,
     [version] $GameVersion,
@@ -34,6 +35,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $setup = Join-Path $PSScriptRoot 'EnemyDirector.Setup.dll'
 $installRoot = [IO.Path]::GetFullPath($HostDirectory)
+if ($ModelMode) { Write-Host 'This release ignores -ModelMode. The host runs d1-2B for every decision, so there is only one mode.' }
 
 function Find-DesktopRuntime {
     $locations = @($env:DOTNET_ROOT_X64)
@@ -104,6 +106,14 @@ function Invoke-DirectorSetup([string[]] $Arguments) {
     } finally { $process.Dispose() }
 }
 
+function Get-InstallOptions([string] $Root, [string] $Backend, [string] $CancelEvent, [string] $Import, [bool] $Offline) {
+    '--install'; '--root'; $Root
+    if ($Backend) { '--backend'; $Backend }
+    if ($CancelEvent) { '--cancel-event'; $CancelEvent }
+    if ($Import) { '--import'; $Import }
+    if ($Offline) { '--offline' }
+}
+
 function Get-PackageHash([string] $File) {
     $sha = [Security.Cryptography.SHA256]::Create()
     $stream = [IO.File]::OpenRead($File)
@@ -117,11 +127,6 @@ function Test-CurrentHost([string] $Root, [string] $PackageDirectory) {
     $state = [IO.File]::ReadAllText($stateFile) | ConvertFrom-Json
     $slot = $state.Current.Directory
     if ($slot -notmatch '^bundles[\\/][a-zA-Z0-9_-][a-zA-Z0-9_.-]*$') { return $false }
-    if ($state.Current.ModelMode -eq 'compact') {
-        $weights = Join-Path (Join-Path $Root $slot) 'weights'
-        $laya = Get-Item -LiteralPath (Join-Path $weights 'Laya-Q8_0.gguf') -ErrorAction SilentlyContinue
-        if (-not $laya -or $laya.Length -ne 449397728 -or [IO.File]::Exists((Join-Path $weights 'd1-2B-Q4_K_M.gguf'))) { return $false }
-    }
     if ($state.RolledBack -is [bool] -and $state.RolledBack) {
         return (Invoke-DirectorSetup @('--check-rollback','--root',$Root))
     }
@@ -289,7 +294,6 @@ function Confirm-ProjectNotice {
 }
 switch ($Action) {
     'Stop' { Invoke-DirectorSetup @('--stop-host','--root',$installRoot); return }
-    'Profiles' { Confirm-ProjectNotice; Invoke-DirectorSetup @('--profiles','--root',$installRoot); return }
     'Diagnostics' {
         Confirm-ProjectNotice
         $report = Join-Path $installRoot ('Diagnostics-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.json')
@@ -337,14 +341,10 @@ try {
     Confirm-GameClosed $mods
     [void]@(Get-SupersededMods $package $mods $manifest.modSha256 $manifest.factorioSeries)
     Confirm-ProjectNotice
-    if ($Action -eq 'Install' -or $ModelMode -or -not (Test-CurrentHost $installRoot $PSScriptRoot)) {
-        Write-Host 'Checking the model host, models and runtime.'
-        $options = @('--install','--root',$installRoot,'--backend',$Backend)
-        if ($InstallCancelEvent) { $options += @('--cancel-event',$InstallCancelEvent) }
-        if ($ModelMode) { $options += @('--model-mode',$ModelMode) }
-        if ($ImportDirectory) { $options += @('--import', (Resolve-Path -LiteralPath $ImportDirectory).Path) }
-        if ($Offline) { $options += '--offline' }
-        Invoke-DirectorSetup $options
+    if ($Action -eq 'Install' -or -not (Test-CurrentHost $installRoot $PSScriptRoot)) {
+        Write-Host 'Checking the model host, its model and its runtime.'
+        $import = if ($ImportDirectory) { (Resolve-Path -LiteralPath $ImportDirectory).Path }
+        Invoke-DirectorSetup @(Get-InstallOptions $installRoot $Backend $InstallCancelEvent $import $Offline)
     }
     if ($InstallCancelEvent) {
         $cancel = [Threading.EventWaitHandle]::OpenExisting($InstallCancelEvent)

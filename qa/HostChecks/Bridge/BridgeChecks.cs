@@ -1,18 +1,19 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using EnemyDirector.Host;
 
-// Drives the real Bridge over loopback UDP with fake models, so what the bridge does around a model needs no
+// Drives the real Bridge over loopback UDP with a fake model, so what the bridge does around a model needs no
 // model: the reply's medianMs, the stage line of every question, the lanes and the replay of a duplicate.
 internal static class BridgeChecks
 {
-    // One bridge with its game, fake models and log, in a folder of its own.
+    // One bridge with its game, fake model and log, in a folder of its own.
     private sealed class Rig : IAsyncDisposable
     {
         public readonly ManualClock Clock = new(new DateTimeOffset(2026, 12, 1, 10, 0, 0, TimeSpan.Zero));
-        public readonly FakeModels Models;
+        public readonly FakeModel Model;
         public readonly Game Game;
         private readonly string data = Directory.CreateTempSubdirectory("bridge-checks-").FullName;
         private readonly UdpClient socket = new(new IPEndPoint(IPAddress.Loopback, 0));
@@ -22,10 +23,10 @@ internal static class BridgeChecks
 
         public Rig()
         {
-            Models = new FakeModels(Clock);
+            Model = new FakeModel(Clock);
             int port = ((IPEndPoint)socket.Client.LocalEndPoint!).Port;
             var settings = new Settings(data, Path.Combine(data, "llama-server.exe"), Path.Combine(data, "weights"), "cpu", data, port, 120);
-            bridge = new Bridge(settings, socket, new HostLog(data), () => Models, Clock);
+            bridge = new Bridge(settings, socket, new HostLog(data), () => Model, Clock);
             running = bridge.RunAsync(stop.Token);
             Game = new Game(port);
         }
@@ -53,13 +54,13 @@ internal static class BridgeChecks
             }
         }
 
-        // Waits until the models have been asked this many questions in all.
+        // Waits until the model has been asked this many questions in all.
         public async Task AskedAsync(int count)
         {
             var deadline = DateTime.UtcNow.AddSeconds(5);
-            while (Models.Calls < count)
+            while (Model.Calls < count)
             {
-                if (DateTime.UtcNow > deadline) throw new Exception($"The models were asked {Models.Calls} questions, expected {count}");
+                if (DateTime.UtcNow > deadline) throw new Exception($"The model was asked {Model.Calls} questions, expected {count}");
                 await Task.Delay(10);
             }
         }
@@ -105,6 +106,10 @@ internal static class BridgeChecks
             Console.Error.WriteLine("Bridge checks did not finish within 2 minutes");
             Environment.Exit(1);
         }, null, TimeSpan.FromMinutes(2), Timeout.InfiniteTimeSpan);
+        await Released();
+        Console.WriteLine("Released mod passed: a 0.20 mod opens its session and has its questions answered, its plan question is not.");
+        await Server();
+        Console.WriteLine("Server files passed: every library setup installed is checked, a server elsewhere needs the known starter.");
         await Timing();
         Console.WriteLine("Bridge timing passed: every reply carries its role's median, one stage line per question, a duplicate replays its reply.");
         await Lanes();
@@ -114,6 +119,56 @@ internal static class BridgeChecks
         await Window();
         Console.WriteLine("Bridge window passed: host.log keeps as many decisions as it kept before a decision wrote its stage line.");
         return 0;
+    }
+
+    // A server can still run the 0.20 mod when its host is updated.
+    private static async Task Released()
+    {
+        await using var rig = new Rig();
+        await rig.Game.OpenAsync(released: true);
+        rig.Game.Question("plan", "front", "r1", 10);
+        Expect.Equal(await rig.Game.SilentAsync(TimeSpan.FromMilliseconds(200)), true, "a plan question stays without an answer");
+        rig.Game.Question("operation", "front", "r2", 11);
+        Expect.Equal(Option(await rig.Game.ReceiveAsync()), "front:a", "the answer to a question of the 0.20 mod");
+    }
+
+    // llama-server.exe is a starter of 10 KB. The libraries beside it do the work, so a damaged one must not start.
+    private static async Task Server()
+    {
+        string root = Directory.CreateTempSubdirectory("server-checks-").FullName;
+        try
+        {
+            string[] names = [@"runtime\llama-server.exe", @"runtime\llama-server-impl.dll", @"weights\other.gguf"];
+            foreach (string name in names)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(root, name))!);
+                File.WriteAllText(Path.Combine(root, name), name);
+            }
+            string receipt = Path.Combine(root, "receipt.json");
+            void Record(params string[] files) => File.WriteAllText(receipt, JsonSerializer.Serialize(new { Key = "k", Files = files.Select(name => new
+                { Name = name, Sha256 = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Path.Combine(root, name)))), Bytes = 1L }) }));
+            async Task<bool> Starts(string folder)
+            {
+                try { await ModelWorker.VerifyServerAsync(new Settings(root, Path.Combine(root, folder, "llama-server.exe"), root, "cpu", root, 1, 1), default); return true; }
+                catch (Exception e) when (e is InvalidDataException or IOException) { return false; }
+            }
+            Record(names);
+            Expect.Equal(await Starts("runtime"), true, "an installed runtime starts");
+            File.WriteAllText(Path.Combine(root, names[2]), "weights have their own check");
+            Expect.Equal(await Starts("runtime"), true, "the server check reads only the runtime");
+            File.WriteAllText(Path.Combine(root, names[1]), "damaged");
+            Expect.Equal(await Starts("runtime"), false, "a damaged library starts");
+            File.Delete(Path.Combine(root, names[1]));
+            Expect.Equal(await Starts("runtime"), false, "a runtime without one of its libraries starts");
+            Record(names[2]);
+            Expect.Equal(await Starts("runtime"), false, "a receipt that does not name the server lets it start");
+            File.Delete(receipt);
+            Expect.Equal(await Starts("runtime"), false, "a runtime without a receipt starts");
+            Directory.CreateDirectory(Path.Combine(root, "elsewhere"));
+            File.WriteAllText(Path.Combine(root, "elsewhere", "llama-server.exe"), "unknown");
+            Expect.Equal(await Starts("elsewhere"), false, "an unknown server starts");
+        }
+        finally { Directory.Delete(root, true); }
     }
 
     private static async Task Timing()
@@ -133,7 +188,7 @@ internal static class BridgeChecks
         long tick = 100;
         foreach (var (role, group, millis, median) in asked)
         {
-            rig.Models.Millis = millis;
+            rig.Model.Millis = millis;
             packets.Add(rig.Game.Question(role, group, "r-" + group, tick, tick + 600));
             replies.Add(await rig.Game.ReceiveAsync());
             Expect.Equal(Median(replies[^1]), median, $"medianMs of {role} {group}");
@@ -145,10 +200,10 @@ internal static class BridgeChecks
         }
 
         // (d) A duplicate of an answered question replays the stored reply, byte for byte, without asking again.
-        int before = rig.Models.Calls;
+        int before = rig.Model.Calls;
         rig.Game.Resend(packets[0]);
         Expect.Equal(Game.Text(await rig.Game.ReceiveAsync()), Game.Text(replies[0]), "replayed reply");
-        Expect.Equal(rig.Models.Calls, before, "model questions after a duplicate");
+        Expect.Equal(rig.Model.Calls, before, "model questions after a duplicate");
 
         // (b) One stage line per question taken, in the fixed format: each stage in milliseconds after the
         // question was received, "-" for a stage it did not reach.
@@ -169,13 +224,20 @@ internal static class BridgeChecks
         }
 
         // A question that expires before its model answers has no inference end and no reply.
-        rig.Models.Hold = new TaskCompletionSource().Task;
+        rig.Model.Hold = new TaskCompletionSource().Task;
         rig.Game.Question("operation", "g5", "r-g5", tick, tick + 2);
         lines = await rig.LogLinesAsync(" decision stages .* result=expired ", 1);
         Expect.Equal(Regex.IsMatch(lines[0], $"^{time} decision stages session={diagnostic} role=operation result=expired received=\\S+ " +
             @"queued=\+0\.000 inference_start=\+0\.000 inference_end=- sent=-$"), true, $"expired stage line: {lines[0]}");
         Expect.Equal(await rig.Game.SilentAsync(TimeSpan.FromMilliseconds(200)), true, "reply to an expired question");
         Expect.Equal((await rig.LogLinesAsync(" decision stages ", 5)).Length, 5, "stage lines after the expired question");
+
+        // A question the queue drops because its window is too short for an answer counts as expired as well.
+        rig.Model.Late = true;
+        rig.Game.Question("tactic", "g6", "r-g6", tick, tick + 600);
+        lines = await rig.LogLinesAsync(" decision stages .* role=tactic result=expired ", 1);
+        Expect.Equal(Regex.IsMatch(lines[0], @"queued=\+0\.000 inference_start=- inference_end=- sent=-$"), true,
+            $"stage line of a late question: {lines[0]}");
     }
 
     private static int Refusals(Rig rig, string role) =>
@@ -194,11 +256,11 @@ internal static class BridgeChecks
         await using var rig = new Rig();
         await rig.Game.OpenAsync();
         var release = new TaskCompletionSource();
-        rig.Models.Hold = release.Task;
+        rig.Model.Hold = release.Task;
         long tick = 100;
         for (int i = 1; i <= 16; i++) rig.Game.Question("operation", $"g{i}", $"r{i}", tick++);
         // A question the bridge replaces before its task has started never reaches a model, so the replacement
-        // below counts as the 17th only once all 16 are with the models.
+        // below counts as the 17th only once all 16 are with the model.
         await rig.AskedAsync(16);
         rig.Game.Question("operation", "g17", "r17", tick++);
         await rig.LogLinesAsync(" decision metric .* role=operation result=capacity ", 1);
@@ -215,7 +277,7 @@ internal static class BridgeChecks
 
         // The mod frees a question's slot once it is answered, so the host counts only unanswered questions:
         // with the 16 above answered, a 17th within the same window is taken and answered.
-        rig.Models.Hold = null;
+        rig.Model.Hold = null;
         rig.Game.Question("operation", "g17", "r17b", tick++);
         Expect.Equal(Request(await rig.Game.ReceiveAsync()), "r17b", "reply to the 17th question after 16 answered ones");
         Expect.Equal(Refusals(rig, "operation"), 1, "refusals after the 17th question was answered");
@@ -274,10 +336,10 @@ internal static class BridgeChecks
         await using var rig = new Rig();
         await rig.Game.OpenAsync();
         var release = new TaskCompletionSource();
-        rig.Models.Hold = release.Task;
+        rig.Model.Hold = release.Task;
         rig.Game.Question("operation", "g0", "r0", 99);
         await rig.AskedAsync(1);
-        rig.Models.Hold = null;
+        rig.Model.Hold = null;
         // Each role keeps its own: answered tactic questions do not count against the operation lane.
         for (int i = 1; i <= 10; i++)
         {
@@ -294,16 +356,16 @@ internal static class BridgeChecks
         // A new question of a group that is already kept takes its place and drops nothing.
         rig.Game.Question("operation", "g40", "r40b", 141, generation: 2);
         Expect.Equal(Request(await rig.Game.ReceiveAsync()), "r40b", "reply to the new question of group g40");
-        int asked = rig.Models.Calls;
+        int asked = rig.Model.Calls;
         foreach (int kept in new[] { 10, 39 })
         {
             rig.Game.Resend(packets[kept - 1]);
             Expect.Equal(Request(await rig.Game.ReceiveAsync()), $"r{kept}", $"replay of question {kept}");
-            Expect.Equal(rig.Models.Calls, asked, $"model questions after the duplicate of question {kept}");
+            Expect.Equal(rig.Model.Calls, asked, $"model questions after the duplicate of question {kept}");
         }
         rig.Game.Resend(packets[8]);
         Expect.Equal(Request(await rig.Game.ReceiveAsync()), "r9", "reply to the dropped question 9");
-        Expect.Equal(rig.Models.Calls, asked + 1, "model questions after the duplicate of the dropped question 9");
+        Expect.Equal(rig.Model.Calls, asked + 1, "model questions after the duplicate of the dropped question 9");
         release.SetResult();
         Expect.Equal(Request(await rig.Game.ReceiveAsync()), "r0", "reply to the question that waited through all of it");
     }

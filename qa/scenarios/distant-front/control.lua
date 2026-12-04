@@ -36,7 +36,7 @@ local function arrange(tick)
   ledger.maturity,ledger.credits,ledger.income_tick=100,180,tick
   ledger.next_wave,ledger.grace_until=tick+5400,tick
   local link=storage.fed_link
-  link.roles,link.world,link.session={operation="ready",tactic="ready",brain="off"},"qa","distant-front"
+  link.roles,link.world,link.session={operation="ready",tactic="ready"},"qa","distant-front"
   storage.qa_distant={start=tick,nest=n,target=target,sources={},homes={},ids={}}
 end
 

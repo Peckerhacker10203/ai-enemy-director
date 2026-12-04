@@ -18,8 +18,8 @@ local function walker(x,y)
   return u,g
 end
 local notes={}
-local record=bridge.record
-bridge.record=function(_,_,_,note) notes[#notes+1]=note end
+local finished=bridge.finished
+bridge.finished=function(_,_,_,_,_,note) notes[#notes+1]=note end
 
 local real_groups=require('field.recruitment')
 local courier,party_group
@@ -239,5 +239,5 @@ do
   assert(s.missions[id]==op and courier.commandable.parent_group==party_group,'a living carrier dropped from its party was lost')
   missions.suspend(s,40100)
 end
-bridge.record=record
+bridge.finished=finished
 print('PASS deadlines per phase: missions by planned path, operations by travel and attack window')

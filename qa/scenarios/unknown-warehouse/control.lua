@@ -39,13 +39,13 @@ local function launch(tick)
   storage.fed_combat = nil
   combat.on_spawned{spawner=nest}
   for i=1,12 do place('small-biter',i%4-2,4+math.floor(i/4),'enemy') end
-  local options = {brain='off',difficulty='nightmare',experience=true,economy={start_credits=90,credit_cap=90,recruit_max=6}}
+  local options = {difficulty='nightmare',experience=true,economy={start_credits=90,credit_cap=90,recruit_max=6}}
   local rules = budget.rules(options)
   rules.model_missions = true
   storage.fed_director = budget.new(0,rules)
   storage.fed_director.maturity = 100
   local link = storage.fed_link
-  link.roles,link.world,link.session,link.pending = {operation='ready',tactic='ready',brain='off'},'qa','warehouse',{}
+  link.roles,link.world,link.session,link.pending = {operation='ready',tactic='ready'},'qa','warehouse',{}
   local offer = assert(budget.offer(storage.fed_director,rules,tick,0,false))
   planner.model_operation(offer,tick,options)
   local pending = assert(link.pending['operation:front'])

@@ -7,15 +7,18 @@ using EnemyDirector.Shared;
 namespace EnemyDirector.Host;
 
 internal record Settings(string Assets, string Server, string Weights, string Device, string Data, int Port, int LeaseSeconds,
-    int RconPort = 0, string? RconKey = null, string ModelMode = "dual")
+    int RconPort = 0, string? RconKey = null)
 {
+    internal bool OnCpu => Device.Equals("cpu", StringComparison.OrdinalIgnoreCase);
+
     internal static Settings Parse(string[] args)
     {
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         string[] known = ["--assets", "--server", "--weights", "--device", "--data", "--port", "--lease-seconds",
-            "--legacy-rcon-port", "--legacy-rcon-password-file", "--model-mode"];
+            "--legacy-rcon-port", "--legacy-rcon-password-file"];
         for (int i = 0; i < args.Length; i += 2)
         {
+            if (args[i] == "--model-mode") throw new ArgumentException("--model-mode is gone. The host runs d1-2B for every decision.");
             if (!known.Contains(args[i]) || i + 1 >= args.Length || !values.TryAdd(args[i], args[i + 1]))
                 throw new ArgumentException("Unknown, missing or duplicate command-line option.");
         }
@@ -31,8 +34,6 @@ internal record Settings(string Assets, string Server, string Weights, string De
         if (!string.Equals(Path.GetFileName(server), "llama-server.exe", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("The worker executable must be llama-server.exe.");
         var device = values.GetValueOrDefault("--device", "Vulkan0");
-        var modelMode = values.GetValueOrDefault("--model-mode","dual");
-        if (modelMode is not ("dual" or "compact")) throw new ArgumentException("Choose dual or compact model mode.");
         if (!Regex.IsMatch(device, @"^[A-Za-z][A-Za-z0-9:_-]{0,31}$"))
             throw new ArgumentException("Invalid model device.");
         int rconPort = Number("--legacy-rcon-port", 0, 65535);
@@ -43,7 +44,7 @@ internal record Settings(string Assets, string Server, string Weights, string De
             device, Path.GetFullPath(values.GetValueOrDefault("--data",
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FactorioEnemyDirector", "data"))),
             Number("--port", 61344, 65535), Number("--lease-seconds", 120, 3600),
-            rconPort, keyFile == null ? null : Path.GetFullPath(keyFile), modelMode);
+            rconPort, keyFile == null ? null : Path.GetFullPath(keyFile));
     }
 }
 
@@ -82,7 +83,6 @@ internal static class Program
         {
             Console.WriteLine("Copyright (c) 2026 Enemy Director contributors");
             Console.WriteLine("EnemyDirector.Host [--assets DIR] [--server llama-server.exe] [--weights DIR] [--device Vulkan0|CPU] [--port 61344] [--data DIR] [--lease-seconds 120] [--legacy-rcon-port PORT --legacy-rcon-password-file FILE]");
-            Console.WriteLine("--model-mode dual|compact selects Laya and Liquid or a single shared Laya worker.");
             Console.WriteLine("First use: --show-project-notice displays the Windows host notice. Use setup to acknowledge it or pass --accept-project-notice before the host options.");
             return 0;
         }
@@ -104,8 +104,8 @@ internal static class Program
             // A closed game can leave a pending ICMP Port Unreachable on a Windows UDP socket.
             if (OperatingSystem.IsWindows())
                 socket.Client.IOControl(unchecked((int)0x9800000C), BitConverter.GetBytes(false), null);
-            await using var bridge = new Bridge(config, socket, log, () => new DecisionWorkers(config, log), TimeProvider.System);
-            log.Write($"listening loopback:{config.Port}; model processes idle");
+            await using var bridge = new Bridge(config, socket, log, () => new DecisionModel(config, log), TimeProvider.System);
+            log.Write($"listening loopback:{config.Port}; model idle");
             await bridge.RunAsync(stop.Token);
             return 0;
         }

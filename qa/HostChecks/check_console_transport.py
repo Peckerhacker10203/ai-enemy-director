@@ -58,8 +58,8 @@ def run(host):
         proc=subprocess.Popen([*app_command(host),"--assets",temp,"--data",temp,"--port",str(endpoint[1]),
                                "--legacy-rcon-port",str(listener.getsockname()[1]),"--legacy-rcon-password-file",str(key)])
         try:
-            hello=dict(v=1,kind="hello",world="new",boot="b:1:1",checkpoint="root",brain="off",experience=False,
-                       tick=1,open=True,replyPort=game.getsockname()[1],replyTransport="rcon")
+            hello=dict(v=1,kind="hello",world="new",boot="b:1:1",tick=1,
+                       open=True,replyPort=game.getsockname()[1],replyTransport="rcon")
             def send():
                 observations.sendto(json.dumps(hello).encode(),endpoint)
             deadline=time.monotonic()+10

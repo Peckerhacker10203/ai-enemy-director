@@ -1,10 +1,9 @@
--- Decisions on a wave and on a base's next composition (spec 5.2.9,
--- 5.2.13, 5.2.14, 5.5.3, 5.8). Each has a deterministic default; the models are
--- asked within a budget, and their answers only replace that default.
+-- Decisions on a wave (spec 5.2.9, 5.2.13, 5.2.14, 5.8). Each has a deterministic
+-- default; the model is asked within a budget, and its answers only replace that
+-- default.
 --
--- * Kinds: the wave question and the composition question (mix), both to the
---   operation model, with a reply window of 300 ticks; after it the default
---   decides.
+-- * Kinds: the wave question to the operation model, with a reply window of 300
+--   ticks; after it the default decides.
 -- * Capacity: the questions pending never exceed the reply window over the
 --   median inference time the host last reported with a reply (map_session),
 --   at least 1; before any report, 1. Nor do they exceed the questions the
@@ -51,11 +50,9 @@
 -- * Plans (5.2.14 point 7): each time a wave stands at its staging point it
 --   takes the default plan of target_order. No model is asked: code picks the
 --   best way as well.
--- * Compositions: the base's composition question is asked at most once per
---   cycle (wave_cycle); its menu and default come from composition.options.
 -- * A reply after the default, for a wave merged, called away, released or
---   dead, for a composition already bought, or naming an option not
---   offered decides nothing and counts late (map_session).
+--   dead, or naming an option not offered decides nothing and counts late
+--   (map_session).
 --
 -- Shapes: storage.fed_questions = {open={[group]={request, expires, default}},
 -- passed=tick, waves={[wave id]=q}}. q holds queued, asked, choice, turn,
@@ -74,7 +71,7 @@ local traps=require('field.traps')
 local ordered=require('field.ordered')
 local decisions={}
 
-local KINDS={'wave','mix'}
+local KINDS={'wave'}
 local ROLE='operation'
 local WINDOW=300
 -- The questions of a map the host keeps open for the role (host/Bridge.cs
@@ -82,7 +79,6 @@ local WINDOW=300
 local LANE=16
 local BRIEF={
   wave='A wave of this base stands at its staging point. Choose its target from what its units saw, or hold it for a wave on its way.',
-  mix='The next wave of this base gets a clutch. Choose its mix from what the base\'s units saw at this front.',
 }
 -- Waves still on the way to, or holding at, their staging point.
 local STAGED={staging=true,holding=true}
@@ -469,24 +465,6 @@ function decisions.at_staging(s,wave,tick)
   local hold=decisions.hold(s,wave,tick)
   local q=root.waves[wave.id]
   return {staged=true,hold=hold or (q~=nil and q.turn~=nil)}
-end
-
--- The composition of the base's next clutch (5.5.3) and the front it is
--- chosen for. The base's menu is asked when it can be; then the preset is
--- nil until decisions.mix gives it. Otherwise the default: the top-ranked
--- preset at the front of the base's default target, which leads the menu.
-function decisions.composition(s,base,tick)
-  local options,default,front=composition.options(s,base,tick)
-  if decisions.ask('mix',base,options,default,tick) then return nil,front end
-  session.tally('mix','defaulted')
-  return options[1].preset,front
-end
-
--- The preset of the base's asked composition once decided (the answer, or
--- the default after the window); nil while the reply may still come.
-function decisions.mix(base,tick)
-  local choice=decisions.answer('mix',base,tick)
-  return choice and choice:match('^mix:[^:]+:(.+)$')
 end
 
 return decisions

@@ -41,13 +41,7 @@ colonies.launch=function(v,offer)
 end
 brood.top_up_scouts=function() tried[#tried+1]='breed' end
 
-local plans=0
-bridge.request=function(role)
-  assert(role=='plan','the '..role..' model was asked for a mission')
-  plans=plans+1
-  return true
-end
-bridge.take=function() end
+bridge.request=function(role) error('the '..role..' model was asked for a mission') end
 
 local function scene()
   tried,held={},{}
@@ -59,13 +53,13 @@ local function scene()
   combat.on_spawned{spawner=nest}
   for _=1,14 do f.guard(nest,'small-biter') end
   f.entity('solar-panel','solar-panel',22,0,f.player)
-  local options={brain='off',difficulty='hard',experience=false,economy={start_credits=40,credit_cap=40,recruit_max=6}}
+  local options={difficulty='hard',experience=false,economy={start_credits=40,credit_cap=40,recruit_max=6}}
   local rules=budget.rules(options)
   rules.model_missions=true
   local state=budget.new(0,rules)
   state.maturity=100
   storage.fed_director=state
-  local w={f=f,nest=nest,state=state,s=combat.state(),options=options}
+  local w={f=f,nest=nest,state=state,s=combat.state()}
   function w.offer(tick,live,recon_credits)
     state.recon_credits=recon_credits
     return assert(budget.offer(state,rules,tick,live,false))
@@ -73,7 +67,7 @@ local function scene()
   -- Drafts and launches; the missions tried are in tried.
   function w.launch(offer,tick)
     tried={}
-    return planner.launch(offer,tick,options)
+    return planner.launch(offer,tick)
   end
   return w
 end
@@ -88,8 +82,7 @@ do
   local id,count,class=w.launch(open,630)
   assert(id and count==1 and class=='recon' and #tried==1 and scout(tried[1]),'no scout left first: '..table.concat(tried,','))
   local first=tried[1]
-  assert(storage.fed_campaign_orders[1].selected==first and storage.fed_campaign_orders[1].source=='local',
-    'the order of the scout is not recorded as decided by code')
+  assert(storage.fed_campaign_orders[1].selected==first,'the order of the scout is not recorded')
   w=scene()
   held.scout=true
   id,count,class=w.launch(w.offer(630,0,2),630)
@@ -161,70 +154,13 @@ do
 end
 print('PASS scouts launch and book with an empty bank')
 
--- A reserve of the Mother Brain limits what a front may take of the bank and stops it
--- when too little is left; it never holds reconnaissance, nor opens a gated front.
-do
-  local w=scene()
-  local credits=w.state.credits
-  local function reserve(floor)
-    storage.fed_link.plan={id='reserve',reference='test-reserve',author='mother-brain',sector='nauvis/0,0',
-      reserve_floor=floor,expires=1800,enforced_until=1800,generation=1}
-  end
-  reserve(credits)
-  local reserved=w.offer(630,0,2)
-  local id,count,class=w.launch(reserved,630)
-  assert(id and count==1 and class=='recon','a reserve with no spare credits stopped a scout')
-  assert(budget.book_recon(w.state,id,1,reserved,count-1) and w.state.credits==credits and w.state.recon_credits==1,
-    'a scout under the reserve touched the bank')
-  held.scout=true
-  assert(w.launch(w.offer(690,0,2),690)==nil and #tried==2,'a colony job spent the reserve: '..table.concat(tried,','))
-  reserve(credits-5)
-  id,count=w.launch(w.offer(750,0,2),750)
-  assert(id=='party:'..JOB and count==5,'a colony job took more than the reserve leaves: '..tostring(count))
-  -- Credits that came in since the plan are held too: six at most are spare.
-  reserve(credits-20)
-  local rich=w.offer(760,0,2)
-  rich.recruit_limit=8
-  _,count=w.launch(rich,760)
-  assert(count==6,'a reserve left more than six credits: '..tostring(count))
-  local order=storage.fed_campaign_orders[#storage.fed_campaign_orders]
-  assert(order.plan=='test-reserve' and order.source=='mother-brain','the order does not name the reserve it went under')
-  assert(w.launch(w.offer(810,2,2),810)==nil and tried[#tried]=='breed','a reserved front ignored the gate')
-end
-print('PASS a strategic reserve limits fronts, not reconnaissance')
-
--- A draft without a front asks no strategist for a front plan, and no draft waits for
--- the plan.
-do
-  local w=scene()
-  w.options.brain='default'
-  plans=0
-  local _,_,class=w.launch(w.offer(630,2,2),630)
-  assert(class=='recon' and plans==0 and storage.fed_link.last_plan==nil,'a gated draft asked for a front plan')
-  -- A colony job is a front a rest phase may still start; without one the draft is reconnaissance only.
-  local propose=colonies.propose
-  colonies.propose=function() return {} end
-  local resting=w.offer(690,0,2)
-  resting.defense_only=true
-  _,_,class=w.launch(resting,690)
-  assert(class=='recon' and plans==0,'a rest-phase recon draft asked for a front plan')
-  colonies.propose=propose
-  _,_,class=w.launch(w.offer(750,0,2),750)
-  assert(class=='recon' and plans==1,'an open draft did not ask the strategist, or waited for the plan')
-  storage.fed_link.brainStatus='loading'
-  storage.fed_link.last_plan,storage.fed_link.assessments=nil,nil
-  w.launch(w.offer(2550,0,2),2550)
-  assert(plans==1,'a Mother Brain that is not ready was asked')
-end
-print('PASS a draft with a front asks the strategist and goes on')
-
 -- A gate that closes the fronts is counted once per decision, and without an offer
 -- nothing leaves.
 do
   local w=scene()
   for i=1,3 do
     tried={}
-    assert(planner.launch(nil,570+60*i,w.options,'no_credits')==nil and #tried==0,'something left without an offer')
+    assert(planner.launch(nil,570+60*i,'no_credits')==nil and #tried==0,'something left without an offer')
     local rows=w.s.raid_reviews
     local n=0
     for _,row in ipairs(rows) do n=n+(row.no_credits or 0) end

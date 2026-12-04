@@ -22,7 +22,7 @@ local function scene(nests,difficulty)
   prototypes=dofile('qa/lua/roles_fixture.lua').install{item={},get_entity_filtered=function() return {} end,
     entity={['small-biter']={collision_mask={layers={player=true}}}}}
   storage.fed_compatibility=require('compat.rules').describe(script.active_mods,{})
-  local options={brain='off',difficulty=difficulty or 'hard',experience=false,
+  local options={difficulty=difficulty or 'hard',experience=false,
     economy={start_credits=40,credit_cap=40,recruit_max=30}}
   local rules=budget.rules(options)
   storage.fed_director=budget.new(0,rules)
@@ -45,7 +45,7 @@ local function scene(nests,difficulty)
   function w.decide(tick,live)
     game.tick=tick
     local offer=budget.offer(storage.fed_director,rules,tick,live or 0,combat.has_alarm(tick))
-    local id,count,class=planner.launch(offer,tick,options)
+    local id,count,class=planner.launch(offer,tick)
     if not id then return end
     assert(class=='front','a defense is booked as '..tostring(class))
     local op=combat.state().operations[id]
@@ -67,9 +67,8 @@ do
   sent(count,nest,5,1,'the defense is not every unit the nest can spare')
   assert(not combat.has_alarm(630),'an answered attack still counts as one')
   assert(w.decide(690)==nil,'one attack was answered twice')
-  local order=storage.fed_campaign_orders[1]
-  assert(order.selected=='defend:'..w.nests[1].unit_number..':'..w.attacker.unit_number and order.source=='local',
-    'the defense is not recorded as decided by code')
+  assert(storage.fed_campaign_orders[1].selected=='defend:'..w.nests[1].unit_number..':'..w.attacker.unit_number,
+    'the defense is not recorded')
   assert(combat.state().raid_reviews[1].emergency_defense==1,'the defense is not counted')
 end
 print('PASS the nest sends every unit it can spare at once')

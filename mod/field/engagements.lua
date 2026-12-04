@@ -344,18 +344,16 @@ local function finish(s,op,tick,reason)
   bridge.cancel("tactic",tostring(op.id))
   local outcome=battle.outcome(op,reason)
   if op.nest.valid then battle.deliver_danger(bases.book(s,op.nest),op,tick) end
-  local note=string.format("%s damage goal. %d units committed, %d observed recruit deaths. %d observed objective hits, %.1f damage, %s. End: %s.",
-    op.kind,op.cost,op.deaths or 0,op.hits,op.damage,op.lethal_hit and "lethal hit" or "no confirmed kill",reason)
-  note=note..string.format(" Objective %s.",op.objective_name or "unrecorded")
   local b=op.battle or {}
-  note=note..string.format(" Last order %s. Repairs seen %d. Later effect unknown.",op.phase or "unknown",b.repairs or 0)
+  local note=string.format("%d units committed, %d observed recruit deaths. %d observed objective hits, %.1f damage, %s. End: %s. "..
+    "Objective %s. Last order %s. Repairs seen %d.",op.cost,op.deaths or 0,op.hits,op.damage,
+    op.lethal_hit and "lethal hit" or "no confirmed kill",reason,op.objective_name or "unrecorded",op.phase or "unknown",b.repairs or 0)
   if b.rescue_result then
     local r=b.rescue_result
-    local statement=string.format(" Escort %s. %d/%d home, %d/%d wounded home, %d deaths.",
+    note=note..string.format(" Escort %s. %d/%d home, %d/%d wounded home, %d deaths.",
       r.status,r.returned,r.sent,r.injured_returned,r.injured,r.deaths)
-    note=note:sub(1,384-#statement)..statement
   end
-  bridge.record(op.sector,outcome,tick,note,nil,nil,op.id,op.kind)
+  bridge.finished(op.id,op.kind,op.sector,outcome,tick,note)
 end
 
 local function paid_strength(op)

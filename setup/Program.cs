@@ -32,14 +32,13 @@ internal static class Program
                     With no arguments, open the model host setup window.
                     --probe      Show detected hardware, selected backend and download sizes.
                     --install    Verify or install the host. Options: --import PATH, --offline,
-                                 --backend auto|vulkan|cuda-13.4|cuda-12.4|cpu|rocm-10.0
-                                 --model-mode dual|compact (default on first install: dual)
+                                 --backend auto|cpu|vulkan|cuda-13.5|cuda-12.4
+                                 Setup keeps the backend until another one or auto is named.
                     --start-host Start only the local host. Options: --factorio-series 2.0|2.1,
                                  --port PORT, --legacy-rcon, --mod-directory PATH
                     --play       Start the host and Factorio through Steam. Options:
                                  --mod-directory PATH, --factorio-series 2.0|2.1, --legacy-rcon
                     --stop-host  Stop this installation's host and its workers.
-                    --profiles   Manage optional Mother Brain profiles and world memory.
                     --support    Save host diagnostics. Requires --output FILE.
                     --rollback   Restore the previous verified host installation.
                     --check-rollback  Check the explicitly restored slot (exit 3 if unavailable).
@@ -54,8 +53,8 @@ internal static class Program
             var verb = args[0];
             bool accept=false, decline=false;
             string? series=null; bool legacyOverride=false; int? hostPort=null;
-            string root=DefaultRoot, backend="auto"; string? import=null, output=null, modDirectory=null; bool offline=false;
-            string? modelMode=null, cancelEvent=null;
+            string root=DefaultRoot; string? backend=null, import=null, output=null, modDirectory=null; bool offline=false;
+            string? cancelEvent=null;
             for (int i=1;i<args.Length;i++)
             {
                 switch(args[i])
@@ -65,7 +64,10 @@ internal static class Program
                     case "--decline-project-notice" when verb=="--check-project-notice": decline=true; break;
                     case "--mod-directory" when (verb is "--play" or "--start-host" or "--remember-launch") && i+1<args.Length: modDirectory=Path.GetFullPath(args[++i]); break;
                     case "--backend" when i+1<args.Length: backend=args[++i]; break;
-                    case "--model-mode" when (verb is "--install" or "--probe") && i+1<args.Length: modelMode=args[++i]; break;
+                    case "--model-mode":
+                        Console.Error.WriteLine("Setup ignores --model-mode. The host runs d1-2B for every decision, so there is only one mode.");
+                        if (i+1<args.Length && !args[i+1].StartsWith("--")) i++;
+                        break;
                     case "--cancel-event" when verb=="--install" && i+1<args.Length:
                         cancelEvent=args[++i]; break;
                     case "--import" when i+1<args.Length: import=Path.GetFullPath(args[++i]); break;
@@ -83,7 +85,7 @@ internal static class Program
             var install = new Installation(root);
             if (accept && decline) throw new ArgumentException("Choose either acceptance or decline.");
             if (decline) { Console.Error.WriteLine("Setup stopped at the user's request."); return 2; }
-            if (verb is "--review-project-notice" or "--check-project-notice" or "--install" or "--rollback" or "--start-host" or "--play" or "--remember-launch" or "--profiles" or "--support")
+            if (verb is "--review-project-notice" or "--check-project-notice" or "--install" or "--rollback" or "--start-host" or "--play" or "--remember-launch" or "--support")
             {
                 if (accept) ProjectNotice.Acknowledge(install.Data);
                 if (!ProjectNotice.Acknowledged(install.Data))
@@ -104,7 +106,6 @@ internal static class Program
             int Success() { if (journal!=null) HostSupport.Record(journal,action!,"completed"); return 0; }
             switch (verb)
             {
-                case "--profiles": ApplicationConfiguration.Initialize(); ProfileEditor.ShowFor(null!,install.Data); return 0;
                 case "--support":
                     if(output==null) throw new ArgumentException("--support requires --output FILE.");
                     File.WriteAllText(output, HostSupport.Export(install)); return 0;
@@ -114,25 +115,25 @@ internal static class Program
                     if (series==null || modDirectory==null) throw new ArgumentException("Select the game series and mod directory.");
                     install.RememberLaunch(legacy!.Value,hostPort ?? 61344,series,modDirectory);
                     return Success();
-                case "--start-host": install.StartHost(legacy,hostPort,series,modDirectory,()=>MigrateCredentials(install)); return Success();
+                case "--start-host": install.StartHost(legacy,hostPort,series,modDirectory); return Success();
                 case "--stop-host": Console.WriteLine(install.StopHost() ? "Stopped the model host." : "The model host is already stopped."); return Success();
                 case "--play":
-                    var game=install.StartHost(legacy,series==null ? null : 61344,series,modDirectory,()=>MigrateCredentials(install));
+                    var game=install.StartHost(legacy,series==null ? null : 61344,series,modDirectory);
                     Installation.LaunchSteam(game.ModDirectory,game.Config); return Success();
                 case "--probe":
                 case "--install":
                     var adapters=Hardware.Adapters();
                     var cuda=Hardware.CudaAsync(default).GetAwaiter().GetResult();
-                    var engine=Catalog.Select(backend,adapters,cuda);
+                    var engine=Catalog.Select(install.Choice(backend),adapters,cuda);
                     if (verb=="--probe")
                     {
-                        modelMode ??= install.Read()?.Current.ModelMode ?? "dual";
-                        var files=Catalog.Files(engine,modelMode);
-                        Console.WriteLine(JsonSerializer.Serialize(new {adapters,cuda=cuda?.ToString(),backend=engine,modelMode,
+                        var files=Catalog.Files(engine);
+                        Console.WriteLine(JsonSerializer.Serialize(new {adapters,cuda=cuda?.ToString(),backend=engine,advice=Catalog.Advice(engine,adapters),
                             files=files.Select(a=>new {a.Name,a.Size}),bytes=files.Sum(a=>a.Size)}));
                     }
                     else
                     {
+                        if (Catalog.Advice(engine,adapters) is { } advice) Console.Error.WriteLine(advice);
                         using var cancel = new CancellationTokenSource();
                         using var signal = cancelEvent==null ? null : EventWaitHandle.OpenExisting(cancelEvent);
                         var poll = signal==null ? null : new System.Threading.Timer(_ =>
@@ -142,7 +143,7 @@ internal static class Program
                         try
                         {
                             Console.WriteLine(JsonSerializer.Serialize(install.InstallBestAsync(backend,adapters,cuda,Payload,import,offline,
-                                new Progress<string>(s=>Console.Error.WriteLine(s)),cancel.Token,modelMode).GetAwaiter().GetResult()));
+                                new Progress<string>(s=>Console.Error.WriteLine(s)),cancel.Token).GetAwaiter().GetResult()));
                         }
                         finally { poll?.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
                     }
@@ -159,8 +160,4 @@ internal static class Program
             return 1;
         }
     }
-
-    static void MigrateCredentials(Installation install) =>
-        ProfileFile.MigrateOnStart(install.Data,new WindowsProfileVault(),install.KeptHostsAcceptProductCredentials,
-            (operation,result,failure)=>HostSupport.Record(install.Data,operation,result,failure));
 }
