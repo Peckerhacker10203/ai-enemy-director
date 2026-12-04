@@ -19,7 +19,7 @@
 -- standable tile in a generated chunk; where there is none, the next leg is longer.
 local deadlines=require('field.deadlines')
 local bases=require('field.bases')
-local breach=require('field.breach')
+local exposure=require('field.walk_exposure')
 local notes=require('campaign.wave_notes')
 local contacts=require('field.contact_map')
 local seen_turret=require('field.seen_turret')
@@ -419,10 +419,10 @@ end
 local function past_staging(wave,corridor)
   local p,path=wave.group.position,corridor.path
   local to=corridor.staging
-  local way,past=breach.walk_dist2(p,wave.staging,to),false
+  local way,past=exposure.dist2(p,wave.staging,to),false
   for i=2,#path-1 do
     past=past or path[i].x==to.x and path[i].y==to.y
-    if past and breach.walk_dist2(p,path[i],path[i+1])<=way then return true end
+    if past and exposure.dist2(p,path[i],path[i+1])<=way then return true end
   end
   return false
 end

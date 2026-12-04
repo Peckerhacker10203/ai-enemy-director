@@ -92,7 +92,7 @@ end
 local function behind(points,p,d)
   local stretch,nearest=1
   for i=1,#points-1 do
-    local off=breach.walk_dist2(p,points[i],points[i+1])
+    local off=exposure.dist2(p,points[i],points[i+1])
     if not nearest or off<nearest then stretch,nearest=i,off end
   end
   for i=stretch,1,-1 do

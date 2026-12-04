@@ -293,17 +293,9 @@ function breach.open_near(s,base,position,tick,rules)
   return best
 end
 
--- The squared distance from p to the straight walk a-b.
-function breach.walk_dist2(p,a,b)
-  local dx,dy=b.x-a.x,b.y-a.y
-  local length=dx*dx+dy*dy
-  local t=length>0 and math.max(0,math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/length)) or 0
-  return dist2(p,{x=a.x+t*dx,y=a.y+t*dy})
-end
-
 -- True when p lies within 24 tiles of the straight walk from one point to
 -- the other.
-function breach.near_walk(p,from,to) return breach.walk_dist2(p,from,to)<=NEAR^2 end
+function breach.near_walk(p,from,to) return exposure.dist2(p,from,to)<=NEAR^2 end
 
 -- The breaches the book holds open, in book order, at the places that near(position)
 -- accepts.
@@ -606,10 +598,10 @@ function breach.led(s,wave,points,tick)
   for i=1,base and #points-1 or 0 do
     local from,to=points[i],points[i+1]
     local function on_way(p,width)
-      return breach.walk_dist2(p,from,to)<=(width/2+crossing.beside)^2 and depth(from,p,to)>SPOT
+      return exposure.dist2(p,from,to)<=(width/2+crossing.beside)^2 and depth(from,p,to)>SPOT
     end
     for _,place in ipairs(known(base.book,on_way,tick)) do
-      local d=breach.walk_dist2(place.position,from,to)
+      local d=exposure.dist2(place.position,from,to)
       if not (place.breach and intel.closed(wave.notes or {},place.breach)) and (not best or d<off) then best,off=place,d end
     end
   end
@@ -627,7 +619,7 @@ end
 -- The squared distance from p to the wave's track.
 local function off_track(track,p)
   local best=dist2(p,track[1])
-  for i=1,#track-1 do best=math.min(best,breach.walk_dist2(p,track[i],track[i+1])) end
+  for i=1,#track-1 do best=math.min(best,exposure.dist2(p,track[i],track[i+1])) end
   return best
 end
 
