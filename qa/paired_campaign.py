@@ -380,7 +380,7 @@ def run(args):
                            mode="model" if live_models else "offline")
                 shutil.copy2(args.package, mods / args.package.name)
                 (mods / "mod-settings.dat").write_bytes(runtime_settings(version, {"fed-host-port": host_port,
-                    "fed-game-port": game_port, "fed-reference-mode": False, "fed-difficulty": "medium", "fed-brain-profile": "off"}))
+                    "fed-game-port": game_port, "fed-reference-mode": False, "fed-difficulty": "medium"}))
                 if live_models:
                     host = stack.enter_context(host_process(args, out, cfg, port, password))
             server = stack.enter_context(game(out, cmd, 0, game_port, cfg, rcon_port=port, password=password,
@@ -429,8 +429,8 @@ def run(args):
                 raise RuntimeError("Missing confirmation of the loaded decision model")
             observed = cfg["observations"].get("director") or {}
             if (observed.get("status") != "ready" or observed.get("reference") is not False or
-                    observed.get("roles") != {"tactic": "ready", "operation": "ready", "brain": "off"}):
-                raise RuntimeError("In-game model roles, live mode or Mother Brain setting did not verify")
+                    observed.get("roles") != {"tactic": "ready", "operation": "ready"}):
+                raise RuntimeError("In-game model roles or live mode did not verify")
         if sha(source) != cfg["input_sha256"]:
             raise ValueError("Canonical prepared save changed during measurement")
         if meta.get("performance_window"):
@@ -440,7 +440,7 @@ def run(args):
                     any(s["game_speed"] != 1 for s in checkpoints)):
                 raise ValueError("Missing live checkpoints or nonstandard game speed")
             if live_models and any(s["status"] != "ready" or s["roles"] !=
-                              {"tactic": "ready", "operation": "ready", "brain": "off"} for s in checkpoints):
+                              {"tactic": "ready", "operation": "ready"} for s in checkpoints):
                 raise ValueError("The local model must be ready throughout the sampled window")
             elapsed = checkpoints[-1]["wall_seconds"] - checkpoints[0]["wall_seconds"]
             cfg["live_performance"] = {"window": [first,last], "wall_seconds": round(elapsed,3),

@@ -14,7 +14,6 @@ def compare(files):
     fingerprints=set()
     balances=set()
     models=set()
-    strategy={}
     rows=[]
     if not entries: raise ValueError('Expected at least one engine report')
     for log in entries:
@@ -28,12 +27,10 @@ def compare(files):
                           log.get('family'),log.get('rotation'),arena['start'],arena['duration'],
                           json.dumps(arena['opening'],sort_keys=True),json.dumps(arena.get('opening_hp',{}),sort_keys=True)))
         mode=log['mode']
-        label=mode if mode!='brain' else 'brain ('+log['endpoint']+')'
-        if label in labels: raise ValueError('Duplicate policy label in a paired comparison: '+label)
-        labels.add(label)
-        if mode=='brain': strategy[label]=log.get('strategy_config_sha256')
+        if mode in labels: raise ValueError('Duplicate policy in a paired comparison: '+mode)
+        labels.add(mode)
         if mode!='vanilla': balances.add(arena['credit_start'])
-        if mode in ('model','brain'):
+        if mode=='model':
             if not log.get('host_sha256') or not log.get('device'):
                 raise ValueError('Model comparison requires a host fingerprint and inference device')
             models.add((log['host_sha256'],log['device']))
@@ -46,21 +43,19 @@ def compare(files):
         radar=sum(damage.get(key,0) for key in ('open','covered') if opening.get(key+'_name','radar')=='radar')
         total_hp=sum(hp.values())
         consumed=Counter(x['role'] for x in chosen)
-        rows.append(dict(mode=label,consumed=dict(consumed),
-                         planning_observed=bool(consumed['plan']) if mode=='brain' else None,
+        rows.append(dict(mode=mode,consumed=dict(consumed),
                          host_decisions=log.get('host_decisions'),paid_objective_hits=arena.get('paid_objective_hits'),
                          radar_hp=round(radar,2),exposed_hp=round(damage.get('open',0),2),
                          guarded_hp=round(damage.get('covered',0),2),
                          objective_hp_fraction=(damage.get('open',0)+damage.get('covered',0))/total_hp if total_hp else None,
                          turret_hp=round(damage.get('turret',0),2),wall_hp=round(damage.get('wall',0),2),
                          kills=arena.get('destroyed',{}),lost_of_24=arena['lost'],first_hit=arena.get('first_hit'),
-                         paid_recruits=arena.get('committed'),paid_orders=arena.get('departures') if mode!='vanilla' else None,
-                         ending_brain_status=arena.get('brain')))
+                         paid_recruits=arena.get('committed'),paid_orders=arena.get('departures') if mode!='vanilla' else None))
     if len(fingerprints)!=1 or len(balances)>1 or len(models)>1:
         raise ValueError('Incomparable inputs, interval, host or opening balance')
     return dict(cohort=sorted(labels),map_seed=entries[0]['seed'],game=entries[0]['game'],
                 family=entries[0].get('family'),rotation=entries[0].get('rotation'),split=entries[0].get('split'),
-                model_host=next(iter(models),None),strategy_config=strategy,
+                model_host=next(iter(models),None),
                 mod_sha256=entries[0]['archive_sha256'],scene_sha256=entries[0]['scene_sha256'],
                 opening_credits=next(iter(balances),None),duration_ticks=entries[0]['arena']['duration'],rows=rows)
 
@@ -76,10 +71,10 @@ def held_out(files):
     if groups.keys()!=expected: raise ValueError('Missing or extra held-out family/rotation')
     pairs=[compare(groups[key]) for key in sorted(groups)]
     labels=pairs[0]['cohort']
-    if not {'vanilla','fixed','model'}<=set(labels) or not any(l.startswith('brain (') for l in labels):
-        raise ValueError('Include vanilla, fixed, model and a named strategic endpoint on every map')
+    if not {'vanilla','fixed','model'}<=set(labels):
+        raise ValueError('Include vanilla, fixed and model on every map')
     for pair in pairs:
-        if any(pair[key]!=pairs[0][key] for key in ('cohort','game','mod_sha256','scene_sha256','model_host','strategy_config',
+        if any(pair[key]!=pairs[0][key] for key in ('cohort','game','mod_sha256','scene_sha256','model_host',
                 'opening_credits','duration_ticks')):
             raise ValueError('Mismatched cohort, host, engine, control settings or archive across rotations')
     summary={}

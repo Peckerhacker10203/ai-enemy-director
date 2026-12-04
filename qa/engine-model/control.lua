@@ -42,10 +42,7 @@ local function small_scene(s)
   for y=-40,40 do for x=-40,50 do ground[#ground+1]={name='grass-1',position={x,y}} end end
   s.set_tiles(ground)
   storage.nests={}
-  -- Focus constrains competing raids originating in its own sector. Put
-  -- all three origin nests in that sector when measuring this narrow case.
-  local positions=configuration.shared_sector and {{2,2},{3,16},{16,4}} or {{0,0},{-8,-12},{-8,12}}
-  for _,p in ipairs(positions) do
+  for _,p in ipairs{{0,0},{-8,-12},{-8,12}} do
     local nest=assert(s.create_entity{name='biter-spawner',position=p,force='enemy',raise_built=true})
     storage.nests[#storage.nests+1]=nest
   end
@@ -99,8 +96,7 @@ local function goals(s)
     end
   end
   if not configuration.large then
-    local x=configuration.shared_sector and 22 or 14
-    for y=-2,2 do s.create_entity{name='stone-wall',force='player',position={x,y}} end
+    for y=-2,2 do s.create_entity{name='stone-wall',force='player',position={14,y}} end
   end
   for _,nest in ipairs(storage.nests) do script.raise_script_built{entity=nest} end
 end
@@ -343,26 +339,6 @@ script.on_event(defines.events.on_tick,function(e)
   local surface=game.surfaces.nauvis
   if not storage.report then setup(surface) end
   local r=storage.report
-  -- Exploration can earn a strategic plan before radar targets appear.
-  -- Capture the Director's own consumption trace throughout the session.
-  if configuration.brain and e.tick%15==0 then
-    r.strategic_choices=r.strategic_choices or {}
-    local snapshot=status()
-    r.plan_counts=snapshot.decision_counts and snapshot.decision_counts.plan
-    r.planner_status=snapshot.host and snapshot.host.brain_status
-    r.planner_detail=snapshot.host and snapshot.host.brain_detail
-    r.chain=r.chain or {}
-    for _,choice in ipairs(snapshot.recent_decisions or {}) do
-      if r.ready and choice.tick>=r.ready and choice.event~='choice' and choice.plan and #r.chain<100 then
-        local key=table.concat({'chain',choice.event,choice.tick,choice.group or '',choice.order or ''},'/')
-        if not storage.seen[key] then storage.seen[key]=true;r.chain[#r.chain+1]=choice end
-      end
-      if choice.event=='choice' and choice.role=='plan' and choice.tick>(r.last_plan_choice or -1) then
-        r.strategic_choices[#r.strategic_choices+1]=choice
-        r.last_plan_choice=choice.tick
-      end
-    end
-  end
   if r.phase=='preparing' then
     if not configuration.large and e.tick%600==0 then replenish(surface) end
     local elapsed=e.tick-r.begin_preparation
@@ -387,23 +363,6 @@ script.on_event(defines.events.on_tick,function(e)
     return
   end
   if r.phase~='live' then return end
-  -- A player adds two independent outposts after initial contact. Fresh
-  -- objectives allow a slower planner to affect a later paid mission after
-  -- the opening radar has already fallen. Neither site is ever repaired.
-  if configuration.live_profile and not configuration.large then
-    local elapsed=e.tick-r.ready
-    if elapsed==1800 or elapsed==3600 then
-      local site=elapsed==1800 and {28,-13} or {23,23}
-      local pos=surface.find_non_colliding_position('radar',site,5,.5)
-      if pos then
-        local radar=surface.create_entity{name='radar',position=pos,force='player'}
-        if radar then
-          storage.radars[#storage.radars+1]=radar
-          storage.target_area[radar.unit_number]=elapsed
-        end
-      end
-    end
-  end
   if not configuration.normal_damage then
     for _,radar in ipairs(storage.radars) do if radar.valid then radar.health=radar.max_health end end
   end
@@ -420,24 +379,8 @@ script.on_event(defines.events.on_tick,function(e)
     end
     local enough=not configuration.large or (r.peak_full_fronts or 0)==3
     if configuration.joint then enough=joint_fought(r) end
-    local linked=not configuration.live_profile
-    if not linked then
-      for _,plan in ipairs(r.strategic_choices or {}) do
-        for _,event in ipairs(r.chain or {}) do
-          local selected=event.chosen or ''
-          local focus=plan.chosen:match('^focus:(%d+)$')
-          local attacks=selected:match('^raid:') or selected:match('^joint:') or selected:match('^lead:')
-          if event.plan==plan.order and event.event=='departure' and attacks and r.first_hits and r.first_hits[event.group]
-              and (plan.chosen=='pressure' or focus and selected:match(':(%d+)$')==focus) then
-            linked=true break
-          end
-        end
-        if linked then break end
-      end
-    end
-    if e.tick-r.ready>=(configuration.large and 9000 or configuration.live_profile and 7200 or 4500)
-      or (enough and #r.injuries>0 and #r.commands>0 and operational and tactical and e.tick-r.ready>=600
-          and linked and (not configuration.brain or #(r.strategic_choices or {})>0)) then
+    if e.tick-r.ready>=(configuration.large and 9000 or 4500)
+      or (enough and #r.injuries>0 and #r.commands>0 and operational and tactical and e.tick-r.ready>=600) then
       r.phase='complete';output()
       game.server_save('engine-model-proof')
     end

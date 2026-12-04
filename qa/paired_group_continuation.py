@@ -103,7 +103,7 @@ def run(args):
             for role,model in meta['models'].items():
                 expected=f"{role} ready model={model['file']} sha256={model['sha256']}"
                 if expected not in log: raise RuntimeError(f'Unverified model {role}')
-            if obs['elapsed_ticks']>=600 and (obs['director']['status']!='ready' or obs['director']['roles']!={'tactic':'ready','operation':'ready','brain':'off'}):
+            if obs['elapsed_ticks']>=600 and (obs['director']['status']!='ready' or obs['director']['roles']!={'tactic':'ready','operation':'ready'}):
                 raise RuntimeError('Live host did not resume the saved model roles')
         cfg['success']=True
     finally:

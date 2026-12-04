@@ -41,7 +41,7 @@ def run(args):
         try:
             started = time.monotonic()
             deadline = started + 210
-            hello = dict(boot="fixture-boot", checkpoint="root", experience=False, brain="off", tick=0)
+            hello = dict(boot="fixture-boot", tick=0)
             while time.monotonic() < deadline:
                 send("hello", **hello)
                 status = read(deadline)

@@ -108,7 +108,6 @@ script.on_event(defines.events.on_tick,function(e)
       r.paid_objective_hits=current.combat.paid_objective_hits-storage.start_objective_hits
     end
     r.credit_end=current.credits
-    r.brain=current.host and current.host.brain_status
   end
   if e.tick>=start+window then
     storage.done=true

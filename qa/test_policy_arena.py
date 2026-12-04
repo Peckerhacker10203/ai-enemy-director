@@ -16,10 +16,10 @@ class ArenaTests(unittest.TestCase):
     def report(self, family, rotation, mode, **overrides):
         design=specification(family,rotation)
         row=dict(mode=mode,game='2.1.25',archive_sha256='a',scene_sha256='b',create_exit=0,game_exit=0,
-            seed=design['seed'],family=family,rotation=rotation,split=design['split'],endpoint='controlled' if mode=='brain' else 'off',
+            seed=design['seed'],family=family,rotation=rotation,split=design['split'],
             arena=dict(opening=design['opening'],start=2400,duration=1500,credit_start=12,lost=4,
                 choices=[],damage={'open':50,'covered':10},opening_hp={'covered':100,'open':100}),**overrides)
-        if mode in ('model','brain'): row.update(host_sha256='c',device='test-device')
+        if mode=='model': row.update(host_sha256='c',device='test-device')
         file=Path(self.root.name)/f'{family}-{rotation}-{mode}.json'
         file.write_text(json.dumps(row))
         return file
@@ -64,10 +64,10 @@ class ArenaTests(unittest.TestCase):
 
     def test_complete_holdout_and_all_required_pairs(self):
         all_files=[self.report(f,r,m) for f,val in FAMILIES.items() if val[0]=='holdout'
-            for r in ROTATIONS for m in ('vanilla','fixed','model','brain')]
+            for r in ROTATIONS for m in ('vanilla','fixed','model')]
         result=held_out(all_files)
         self.assertEqual(len(result['pairs']),6)
-        self.assertEqual(len(result['paired_differences_from_model']),3)
+        self.assertEqual(len(result['paired_differences_from_model']),2)
         with self.assertRaises(ValueError):
             held_out(all_files[:-1])
         with self.assertRaises(ValueError):

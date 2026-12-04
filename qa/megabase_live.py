@@ -19,7 +19,7 @@ from megabase_save import sha
 
 def timings(log):
     by_role=defaultdict(list)
-    for role,ms in re.findall(r"choice role=(operation|tactic|plan) latency_ms=([0-9]+)",log):
+    for role,ms in re.findall(r"choice role=(operation|tactic) latency_ms=([0-9]+)",log):
         by_role[role].append(int(ms))
     results={}
     for role,samples in by_role.items():
@@ -45,7 +45,7 @@ def main():
     if args.ticks < 120 or args.ticks > 36000:
         parser.error("Choose 120 to 36000 ticks")
     cfg=stage(out,args.package.resolve(),args.factorio.resolve(),normal_damage=True)
-    settings={"fed-host-port":cfg["host_port"],"fed-game-port":cfg["game_port"],"fed-brain-profile":"off",
+    settings={"fed-host-port":cfg["host_port"],"fed-game-port":cfg["game_port"],
         "fed-reference-mode":False,"fed-difficulty":args.difficulty}
     (out/"world/mods/mod-settings.dat").write_bytes(runtime_settings(cfg["game_version"],settings))
     cfg.update(settings=settings, supplied_world=True)

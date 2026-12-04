@@ -82,8 +82,7 @@ def check_contents(bundle):
 
 
 def wait_models(port):
-    hello = dict(v=1, kind="hello", world="handoff-qa", boot="b:1:1", checkpoint="root",
-                 brain="off", tick=1, experience=False, open=True)
+    hello = dict(v=1, kind="hello", world="handoff-qa", boot="b:1:1", tick=1, open=True)
     deadline = time.monotonic() + 120
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as peer:
         peer.bind(("127.0.0.1", 0))
