@@ -14,8 +14,8 @@
 --   has the place. Competing missions rotate inside each pool on subsequent drafts, so
 --   a permanent easy target cannot hide every other opportunity. When none of them
 --   leaves, a nest breeds scouts while they are short.
--- * What holds missions back: front pacing, the unit limit, the bank and its recon
---   credits, the recon slots, the garrison of each nest, and a reserve of the Mother
+-- * What holds missions back: front pacing, the last front, which colony jobs leave to
+--   the defense, the unit limit, the bank and its recon credits, the recon slots, the garrison of each nest, and a reserve of the Mother
 --   Brain (directives).
 -- * The Mother Brain is optional. It is asked for a plan when a draft offers a front
 --   (directives.due): to hold a reserve, or to hold it for the probe of the draft.
@@ -225,7 +225,6 @@ end
 -- reconnaissance, then up to three places with building. linked(v) is true for the
 -- probe of the Mother Brain's plan, which has the place.
 local function draft(s,offer,tick,linked)
-  local fronts=not offer.front_gate
   local recon,trails,probes,building={},{},{},{}
   local memo=intelligence.draft_memo()
   local review=review_window(s,tick)
@@ -275,10 +274,10 @@ local function draft(s,offer,tick,linked)
             end
           end
         end
-        if fronts then colony_offers(e.nest) end
+        if offer.building_open then colony_offers(e.nest) end
       else count_reason(review,"inactive_origin") end
     end
-    if fronts and offer.model_missions and (offer.difficulty=="hard" or offer.difficulty=="nightmare") then
+    if offer.building_open and offer.model_missions and (offer.difficulty=="hard" or offer.difficulty=="nightmare") then
       for _=1,2 do
         local nest=colonies.next_origin(tick)
         if nest then colony_offers(nest) end

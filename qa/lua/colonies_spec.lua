@@ -355,7 +355,7 @@ do
   local supply=assert(job(mother,120,"supply"))
   storage.fed_link={roles={operation="ready"},session="test",outbox={},pending={}}
   storage.fed_director=require("campaign.wave_budget").new(0)
-  local offer={difficulty="hard",model_missions=true,recruit_limit=4,reserve=true}
+  local offer={difficulty="hard",model_missions=true,recruit_limit=4,reserve=true,building_open=true}
   local launch,started=colonies.launch,nil
   colonies.launch=function(v) started=v.id return 90,1 end
   planner.launch(offer,210,{difficulty="hard",brain="off"})
