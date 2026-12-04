@@ -348,6 +348,7 @@ local function launch(wave,tick,rules)
     second.dispatch_slots,second.mix,second.half_of=second.slots,wave.mix,wave.id
     if wave.breach then
       second.phase,second.redirected,second.breach=wave.phase,wave.redirected,breach.copy(wave.breach)
+      second.breach_sector=wave.breach_sector
     end
     leave(second,tick)
   end
@@ -689,7 +690,7 @@ end
 -- decision, which replaces any hold it had.
 local function arrive(wave,tick)
   local rules=rules_now(tick)
-  if wave.arrival=='reserve' then wave.reserve,wave.hold_from,wave.target_slots=true,tick,nil end
+  if wave.arrival=='reserve' then wave.reserve,wave.hold_from,wave.target_slots,wave.breach_sector=true,tick,nil,nil end
   wave.arrival=nil
   local other=fellow(wave,HOLDING,MERGE_NEAR)
   local stays=wave

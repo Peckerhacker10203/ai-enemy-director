@@ -666,7 +666,7 @@ do
     'the reserve did not walk home')
   arrive(g,9500)
   assert(not g.valid,"the reserve did not end at home")
-  assert(require('campaign.death_memory').count(s,base.id,contacts.sector({x=190,y=0}),9500)>0,'the reserve did not deliver')
+  assert(require('campaign.death_memory').count(s,base.id,contacts.sector({x=200,y=0}),9500)>0,'the reserve did not deliver')
   -- Too slow, or pushing a breach: no regroup.
   wave,g=dispatched(6)
   kill(wave,g,1,4000)

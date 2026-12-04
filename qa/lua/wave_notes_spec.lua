@@ -142,12 +142,11 @@ do
 end
 print('PASS death memory halves every 18,000 ticks and keeps the 64 newest sectors')
 
--- A lost wave adds its dispatch slots to the sector it was sent to, and
--- nothing else reaches the base.
+-- A lost wave adds the slots sent to the sector it was sent to, and nothing
+-- else reaches the base.
 do
-  local wave,g,list=wave_at(2,600)
+  local wave,g,list=wave_at(2,600,12)
   wave.phase,wave.dispatch_slots,wave.target='dispatched',12,{kind='sector',sector='nauvis/20,0'}
-  notes.death(wave,list[1],{name='physical'},1)
   local cards,defenses=#base.book.cards,#base.book.defenses
   for _,u in ipairs(list) do
     u.valid=false
@@ -156,12 +155,74 @@ do
   g.members={}
   waves.poll(60,{})
   assert(wave.phase=='dead','the lost wave was not dead')
-  assert(deaths.count(s,base.id,'nauvis/20,0',60)==12,'the loss record missed its target sector')
+  assert(deaths.count(s,base.id,'nauvis/20,0',60)==12 and next(deaths.by_type(s,base.id,'nauvis/20,0',60))==nil,
+    'the loss record missed its target sector or told how the wave died')
   assert(table_size(base.book.deaths)==1,'a lost wave told the base where it died')
   assert(#base.book.cards==cards and #base.book.defenses==defenses,'a lost wave delivered its notes')
   base.book.deaths={}
 end
 print('PASS a lost wave files only its dispatch slots in its target sector')
+
+-- T37-3: the losses count for the sector the wave was sent to, not where the units
+-- fell; a wave that marches a trail keeps the place. A wave wiped out on its walk
+-- to its staging point or while it holds is a loss too, and what it delivered
+-- before is not counted again.
+do
+  local A,B='nauvis/20,0','nauvis/30,0'
+  local function fall(wave,list,n,tick)
+    for i=1,n do
+      local u=table.remove(list)
+      u.valid=false
+      waves.entity_died{entity=u,damage_type={name='physical'},tick=tick+i}
+    end
+    waves.poll(tick+20,{})
+  end
+  -- The sectors of the book that hold losses, with their slots.
+  local function filed(tick)
+    local out={}
+    for sector in pairs(base.book.deaths or {}) do out[#out+1]=sector..'='..math.floor(deaths.count(s,base.id,sector,tick)+.5) end
+    table.sort(out)
+    base.book.deaths={}
+    return table.concat(out,' ')
+  end
+  local function sent(phase,target,count)
+    local wave,g,list=wave_at(20,600,count)
+    wave.phase,wave.target=phase,target
+    return wave,g,list
+  end
+  local a,b={kind='sector',sector=A},{kind='sector',sector=B}
+  local wave,g,list=sent('dispatched',a,12)
+  fall(wave,list,5,100)
+  assert(wave.notes.deaths[A].physical==5 and table_size(wave.notes.deaths)==1,'the losses before the target do not count for it')
+  move(g,100)
+  assert(notes.deliver(s,wave,130) and filed(130)==A..'=5')
+  fall(wave,list,7,140)
+  assert(wave.phase=='dead' and filed(160)==A..'=7','the losses delivered before counted again')
+  for _,phase in ipairs{'staging','holding'} do
+    wave,g,list=sent(phase,a,12)
+    fall(wave,list,12,200)
+    assert(wave.phase=='dead' and filed(220)==A..'=12','a wave lost while '..phase..' left no loss')
+  end
+  -- It stages for A while its plan strikes B; on its way there it was sent to B.
+  wave,g,list=sent('holding',b,4)
+  wave.aim=a
+  fall(wave,list,2,300)
+  wave.phase='dispatched'
+  fall(wave,list,2,330)
+  assert(filed(350)==B..'=4')
+  wave,g,list=sent('holding',b,4)
+  wave.aim=a
+  fall(wave,list,4,400)
+  assert(filed(420)==A..'=4','a wave lost at its staging point for one target counts for another')
+  -- A march has no sector: its survivors tell where the units fell, and a march
+  -- nobody comes back from tells nothing.
+  wave,g,list=sent('dispatched',{kind='trail'},4)
+  fall(wave,list,2,500)
+  assert(wave.notes.deaths[contacts.sector{x=600,y=0}].physical==2,'a march does not keep the place of its losses')
+  fall(wave,list,2,530)
+  assert(wave.phase=='dead' and filed(550)=='','a lost march told where it was lost')
+end
+print('PASS losses count once, for the sector the wave was sent to')
 
 -- A turret the wave saw and then sees gone is marked destroyed in the base
 -- book on delivery; a later sighting restores it. Every query stays in sight.

@@ -431,6 +431,63 @@ do
 end
 print('PASS called waves widen at the neighbouring turrets, then push behind the line or 32 tiles inward')
 
+-- T37-3: what a wave loses on the orders of a breach, and on its way back from
+-- there, counts for the breach's sector, not for the target it had; once it pushes
+-- at that target it counts for it again, and so it does for a wave back at its
+-- staging point.
+do
+  local contacts=require('field.contact_map')
+  local hole,far=contacts.sector{x=10,y=0},contacts.sector{x=-100,y=0}
+  local function called(goal)
+    reset()
+    local w=wave_at(0,0,5,base.id)
+    local t,n=turret(10,0),turret(10,8)
+    saw(w,{t,n})
+    local a,ag=wave_at(-30,0,8,base.id,{target={kind='sector',sector=goal.sector,goal=goal},staging={x=-60,y=0}})
+    kill(t,100,w.group.members[1])
+    waves.field(120,rules())
+    assert(a.phase=='breach')
+    return a,ag,n
+  end
+  local function lose(wave,g,tick)
+    local u=g.members[1]
+    local rows=notes.of(wave).deaths
+    local old={}
+    for sector,row in pairs(rows) do old[sector]=row.physical end
+    waves.entity_died{entity=u,damage_type={name='physical'},tick=tick}
+    table.remove(g.members,1)
+    for sector,row in pairs(rows) do
+      if row.physical~=old[sector] then return sector end
+    end
+  end
+  local a,g,n=called{x=-100,y=0,sector=far}
+  assert(lose(a,g,130)==hole,'a loss on a widen order does not count for the breach')
+  gone[n.unit_number]=true
+  complete(g,200)
+  assert(a.breach.pushed and lose(a,g,210)==hole,'a loss on a push past the breach does not count for it')
+  complete(g,300)
+  assert(a.phase=='home' and lose(a,g,310)==hole,'a loss on the way back from the breach does not count for it')
+  waves.entity_died{entity=g.members[1],damage_type={name='physical'},tick=320}
+  for i=2,#g.members do waves.entity_died{entity=g.members[i],damage_type={name='physical'},tick=320} end
+  g.members={}
+  waves.poll(330,rules())
+  local deaths=require('campaign.death_memory')
+  assert(a.phase=='dead' and deaths.count(s,base.id,hole,330)==8 and deaths.count(s,base.id,far,330)==0,
+    'a wave lost at a breach is a loss of the target it had')
+  a,g,n=called{x=60,y=0,sector='goal'}
+  gone[n.unit_number]=true
+  complete(g,200)
+  assert(a.breach.pushed and g.command.destination.x==60 and lose(a,g,210)=='goal','a loss on the push at its own goal does not count for it')
+  a,g=called{x=-100,y=0,sector=far}
+  a.phase,a.breach,a.arrival='regrouping',nil,'reserve'
+  assert(lose(a,g,220)==hole)
+  a.steps={a.steps[a.step]}
+  a.step=1
+  complete(g,400)
+  assert(a.reserve and lose(a,g,410)==far,'a loss at its staging point does not count for the target of that')
+end
+print('PASS the losses of a called wave count for the breach it went to')
+
 -- T17 M8: a widening wave takes first the neighbouring turret whose walk
 -- from where it stands lies least inside the reach of the other turrets it
 -- has seen standing; nearest the breach only breaks ties. The turret at

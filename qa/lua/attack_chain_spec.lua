@@ -840,7 +840,7 @@ for _,late in ipairs{false,'both','added','removed'} do
   for i=1,5 do die(support.members[1],400+i) end
   flush()
   assert(wave.slots==7 and wave.first_casualty==401,'the support group\'s losses are not the wave\'s')
-  local row=notes.of(wave).deaths[require('field.contact_map').sector{x=174,y=0}]
+  local row=notes.of(wave).deaths[wave.target.sector]
   assert(row and row.physical==5,'the support group\'s deaths are not in the wave\'s notes')
   waves.poll(405,{})
   assert(wave.phase=='dispatched' and wave.support,'the wave regrouped with more than half its slots')

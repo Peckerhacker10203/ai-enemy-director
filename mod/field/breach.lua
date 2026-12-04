@@ -71,7 +71,9 @@
 -- assigned={[turret id]=true}, called=tick, question="open"|"decided" when
 -- the witness was asked}; a filed breach is {position,
 -- tick, type, near}; wave.breach = {entry=id, point, from, tick,
--- done={[turret id]=true}, pushed, razed, holding}; an order is
+-- done={[turret id]=true}, pushed, razed, holding}; wave.breach_sector is the
+-- sector of the breach its orders are for, none once it pushes at its own goal
+-- (wave_notes); an order is
 -- {kind="widen"|"wait"|"push"|"raze"|"hold", position}.
 local notes=require('campaign.wave_notes')
 local exposure=require('field.walk_exposure')
@@ -364,7 +366,7 @@ end
 
 local function begin(wave,entry,from,tick)
   wave.breach={entry=entry.id,point=point(entry.position),from=point(from),tick=entry.tick,done={}}
-  wave.redirected=tick
+  wave.redirected,wave.breach_sector=tick,contacts.sector(entry.position)
   learn(wave,entry.turrets)
 end
 
@@ -408,14 +410,14 @@ end
 -- Where the wave pushes: its goal behind the line, else the nearest card of
 -- its notes behind it (ties to the lower id), else 32 tiles inward along
 -- its approach. Without an approach (it came from the breach itself) it
--- pushes at the breach.
+-- pushes at the breach. The second value is true for its own goal.
 local function push_point(wave,b)
   local dx,dy=b.point.x-b.from.x,b.point.y-b.from.y
   local length=math.sqrt(dx*dx+dy*dy)
   if length<1 then return point(b.point) end
   local function behind(g) return (g.x-b.point.x)*dx+(g.y-b.point.y)*dy>0 end
   local goal=wave.target and wave.target.kind~='breach' and wave.target.goal
-  if goal and behind(goal) then return point(goal) end
+  if goal and behind(goal) then return point(goal),true end
   local cards={}
   for _,card in ipairs(notes.of(wave).cards) do
     if behind(card.position) then cards[#cards+1]=card end
@@ -427,7 +429,9 @@ end
 
 local function push(wave)
   wave.breach.pushed=true
-  return {kind='push',position=push_point(wave,wave.breach)}
+  local p,own=push_point(wave,wave.breach)
+  if own then wave.breach_sector=nil end
+  return {kind='push',position=p}
 end
 
 local HOLD={kind='hold'}

@@ -12,7 +12,9 @@
 --     missing={[card id]=tick}|nil, -- cards of the book whose spot a member saw
 --                                 -- without the building
 --     breaches={{position, tick, type, near}}, -- near as in the book, below
---     deaths={[sector]={[damage_type]=slots}},  -- sector from contacts.sector
+--     deaths={[sector]={[damage_type]=slots}},  -- the base has not been told of:
+--                                 -- the sector the wave was sent to, else where
+--                                 -- they died
 --     repair={[class]={rate, tick}},            -- Task 20 writes it
 --     fire={[class]={damage, ticks, tick}}|nil, -- what seen turrets dealt the
 --                                 -- wave, over the ticks they fired (notes.hit)
@@ -77,10 +79,20 @@ function notes.of(wave)
   return wave.notes
 end
 
--- A tracked member died: its slots count in its sector under the damage type
--- that killed it, the unit the death memory and the loss record use.
+-- The sector the wave was sent to by its last order (ruling T37-3): the breach
+-- it was called to, also on its way back from there, the target it stages for
+-- while it holds, whatever its plan strikes, else its target. Nil while it
+-- marches a trail.
+local function sent_to(wave)
+  local target=wave.phase=='holding' and wave.aim or wave.target
+  return wave.breach_sector or target and target.sector
+end
+
+-- A tracked member died: its slots count for the sector the wave was sent to,
+-- whose guns reach into the ones beside it, else where it died, under the damage
+-- type that killed it, the unit the death memory and the loss record use.
 function notes.death(wave,unit,damage_type,slots)
-  local sector=contacts.sector(unit.position)
+  local sector=sent_to(wave) or contacts.sector(unit.position)
   local own=notes.of(wave)
   local row=own.deaths[sector] or {}
   own.deaths[sector]=row
@@ -378,11 +390,16 @@ function notes.absorb(s,into,from)
   end
 end
 
--- A wave that never came back: its dispatch slots count as deaths in the
--- sector it was sent to. Nothing else reaches the base.
+-- A wave that never came back, sent out or not: the slots the base has not been
+-- told are dead count as deaths in the sector it was sent to. Nothing else
+-- reaches the base, not even how they died.
 function notes.file_loss(s,wave,tick)
-  local sector=wave.target and wave.target.sector
-  if wave.dispatch_slots and sector then deaths.record(s,wave.base,sector,nil,wave.dispatch_slots,tick) end
+  local sector,slots=sent_to(wave),0
+  local rows=notes.of(wave).deaths
+  for _,place in ipairs(ordered.keys(rows)) do
+    for _,kind in ipairs(ordered.keys(rows[place])) do slots=slots+rows[place][kind] end
+  end
+  if sector and slots>0 then deaths.record(s,wave.base,sector,nil,slots,tick) end
 end
 
 return notes
