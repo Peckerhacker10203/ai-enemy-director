@@ -2011,6 +2011,28 @@ do
   fights(g,tick+40015,tick+46000)
   assert(wave.phase=='home','a wave that sees nothing attacks on: '..ahead(wave))
 
+  -- Outside it does not go back for it, nor inside for what it gave up for another reason
+  -- as well, whichever came first.
+  local strange={position={x=205,y=0}}
+  for _,row in ipairs{{true,true},{false,false},{true,false,strange},{true,false,strange,true}} do
+    g,wave=sent{goal}
+    wave.aside={{id=goal.id,held=true},row[3]}
+    if row[4] then wave.aside[1],wave.aside[2]=wave.aside[2],wave.aside[1] end
+    sights={goal}
+    move(g,{x=180,y=0})
+    local option=orders.further(s,wave,row[1],900)
+    assert((option~=nil)==row[2],'inside '..tostring(row[1])..', given up twice '..tostring(row[3]~=nil))
+    sights={}
+  end
+  -- A wave inside that neither fights nor gets an order done goes home at the second time.
+  g,wave=sent{goal,near,last}
+  wave.inside={position={x=170,y=0},tick=300,slots=12}
+  g.state=D.moving
+  waves.poll(wave.completed+3600,{})
+  assert(wave.phase=='dispatched' and wave.stale==1)
+  waves.poll(wave.completed+7200,{})
+  assert(wave.phase=='home','a wave that stands inside stays there')
+
   -- A wave that fights on its way strikes nothing.
   g=vanilla(5,0,10)
   wave=gathered(g,0)

@@ -176,6 +176,18 @@ do
   wave=gathered(g,700)
   die(g,8,800)
   assert(at(book.lost_ways)=='100,6:8','the wave is lost in '..at(book.lost_ways))
+  -- When the staging point moves before the hole, what was on its way through it is so no
+  -- longer.
+  book.breaches={hole(195,0)}
+  g=group(5,0,8)
+  wave=gathered(g,900)
+  move(g,wave.staging.x,0)
+  complete(g,1200)
+  local coming=gathered(group(5,0,8),1210)
+  assert(wave.phase=='holding' and coming.staging.x==200 and way(coming)=='195,0:8')
+  book.defenses={gun(50,200,4)}
+  waves.decide(1260,{difficulty='medium'})
+  assert(coming.phase=='staging' and coming.staging.x<180 and not coming.way,'walking to '..coming.staging.x..' it is through '..tostring(way(coming)))
   -- A hole before which it stages is none it is led through.
   reset{card(200,0)}
   book.defenses={gun(50,200,0)}
@@ -633,6 +645,14 @@ do
   wave.inside={position={x=140,y=25},tick=10,slots=8}
   assert(order.further(s,wave,rows(),true,10).target.card==near,'a wave inside shuns the trap behind it')
   wave.inside=nil
+  -- A covered way comes after a free one, whatever covers it; a turret that does not reach
+  -- a way leaves it free.
+  book.traps=nil
+  book.defenses={gun(80,140,65)}
+  assert(order.further(s,wave,rows(),nil,10).target.card==far,'the covered way comes first')
+  book.defenses={gun(80,157.7,57.7)}
+  assert(order.further(s,wave,rows(),nil,10).target.card==near,'a turret that reaches no way covers one')
+  book.defenses=nil
   local before=order.corridors(s,wave,20)
   assert(order.corridors(s,wave,30)==before)
   traps.file(book,{x=170,y=0},5,40)
@@ -695,6 +715,18 @@ do
   move(g,wave.staging.x,0)
   complete(g,300)
   assert(wave.patience==3600)
+  -- A flank within 12 tiles of a turret's reach gives way to the next one farther out.
+  reset{card(300,0)}
+  traps.file(book,{x=60,y=0},8,0)
+  local staging=require('campaign.wave_staging')
+  local function left(seen) return staging.corridors(s,base.id,{x=300,y=0},'small-biter',seen).left end
+  local p=left{}.staging
+  local d=math.sqrt((p.x-300)^2+p.y^2)
+  local ux,uy=(p.x-300)/d,p.y/d
+  local side=ux*uy>0 and 25 or -25
+  local x,y=p.x-uy*side,p.y+ux*side
+  local q=left{gun(81,x,y)}
+  assert(q and (q.staging.x-x)^2+(q.staging.y-y)^2>=30^2 and q.exposure==0,'a turret at the flank leaves none')
 end
 print('PASS a trap far before the goal makes no attack that cannot arrive')
 

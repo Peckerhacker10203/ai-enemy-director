@@ -222,7 +222,7 @@ local function patience(wave,step)
   local way,pace={wave.group.position},deadlines.pace(wave.group.members)
   for _,c in ipairs(step.commands or {step}) do way[#way+1]=c.destination or c.position end
   local length=deadlines.length(way)
-  return pace>0 and length/pace>orders.leg_ticks and deadlines.at(length,pace,0) or STALE
+  return length/pace>orders.leg_ticks and deadlines.at(length,pace,0) or STALE
 end
 
 -- An attack step makes its turret or building the wave's focus, watched from the
@@ -401,14 +401,14 @@ inside=function(wave,tick)
 end
 
 -- The ticks the wave waits until it may look around, nil when it is its turn: no wave
--- looked in this tick, and none with a lower unique_id has waited for it (wave.turn, the
--- tick its stop ends) for less than 60 ticks. Each wave it waits for takes a tick.
+-- looked in this tick, and none with a lower unique_id waits for it (wave.turn, the tick
+-- its stop ends, less than 60 ticks ago). Each wave it waits for takes a tick.
 local function queued(wave,tick)
-  local s,before,due=waves.state(),0,false
+  local s,before=waves.state(),0
   for id,other in pairs(s.records) do
-    if id<wave.id and other.turn and tick-other.turn<TURN_TICKS then before,due=before+1,due or other.turn<=tick end
+    if id<wave.id and other.turn and tick-other.turn<TURN_TICKS then before=before+1 end
   end
-  if s.looked==tick or due then return before+1 end
+  if s.looked==tick or before>0 then return before+1 end
   s.looked=tick
 end
 
@@ -650,6 +650,12 @@ local function to_breach(wave,order,tick,rules)
   leave(clutch,tick)
 end
 
+-- The walk to its staging point leads the wave through a hole, or none.
+local function send_staging(wave,tick)
+  send_through(wave,{wave.group.position,wave.staging},tick)
+  if wave.way then wave.way.slots=wave.slots end
+end
+
 -- The wave walks to the staging point of its target (5.2.5): the one a wave
 -- of its base already uses for that sector, else its own; a target without one
 -- gives way to the next candidate. With no standable staging point for any of
@@ -660,8 +666,7 @@ local function stage(wave,target,tick,rules)
   if other then wave.target,wave.staging=stages_for(other),other.staging
   else wave.staging=own_staging(wave,target,tick) end
   if not wave.staging then return waves.release(wave,'no_staging') end
-  send_through(wave,{wave.group.position,wave.staging},tick)
-  if wave.way then wave.way.slots=wave.slots end
+  send_staging(wave,tick)
   wave.hold_from=wave.adopted
   refresh(wave,rules,evolution())
   wave.phase,wave.arrival='staging','staging'
@@ -740,6 +745,7 @@ local function restage(wave,tick)
         and other.staging.x==old.x and other.staging.y==old.y and stages_for(other).sector==target.sector then
       if not kept then decisions.leave(other) end
       other.target,other.aim,other.staging,other.restaged=wave.target,nil,point,other.restaged or 0
+      if other.arrival~='reserve' then send_staging(other,tick) end
       other.steps,other.step=other.arrival=='reserve' and orders.withdraw(other,point) or orders.walk(other,point,'by_damage'),1
       waves.advance(other,tick)
     end
