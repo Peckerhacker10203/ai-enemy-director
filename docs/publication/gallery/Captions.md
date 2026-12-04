@@ -2,7 +2,7 @@
 
 The images in the order of the mod portal. `results.json` and `breakthrough.json` are written by `qa/war_figures.py`.
 
-**A breakthrough.** The test run in which the mod alone destroyed the most inside the factory. It is the strongest of [[runs]] runs, not a typical one. The map shows the factory with its walls and turrets: what fell before the line was broken, what fell after, and the buildings inside in the order in which they fell. [Plotted data](breakthrough.json)
+**A breakthrough.** The test run in which the mod alone destroyed the most inside the factory. It is the strongest of [[pairs_alone]] runs, not a typical one. The map shows the factory with its walls and turrets: what fell before the line was broken, what fell after, and the buildings inside in the order in which they fell. [Plotted data](breakthrough.json)
 
 **Breakthroughs and damage, measured.** Base game, mod alone and mod with the model, [[runs]] runs of each on Factorio [[engines]], all from the same start saves. Shown are the runs in which the factory's line was broken, the groups that came in after the first one, and the value destroyed in the factory, inside all walls and in all. Value is counted in raw resources. The thin lines are 95% intervals. The test is one kind of factory in [[seeds]] layouts, at one stage of the game. [Plotted data](../results.json)
 

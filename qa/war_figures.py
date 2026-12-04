@@ -4,7 +4,8 @@ breakthrough beside the gallery, and the markers [[name]] in the texts.
 python -B qa/war_figures.py --base FOLDER --alone FOLDER --model FOLDER [--fill] [--text NAME=VALUE ...]
 
 Each folder is an output of qa/war_runs.py. The figure shows the seeds that every arm played on an engine, so all its
-bars come from the same start saves. The gains compare two arms over all seeds that both played.
+bars come from the same start saves. The gains compare two arms over all seeds that both played, and the breakthrough is
+from all seeds that the base game and the mod alone played.
 
 --fill puts the figures into the texts in place of their markers. --text gives the ones that no series measures.
 A marker without a value stays, and qa/test_publication.py names it.
@@ -43,19 +44,19 @@ SHOWN = dict(
 )
 
 
-def common(runs):
-    """The runs of the seeds every arm played: {arm: {(engine, seed): run}}."""
-    engines = sorted({engine for engine, arm in runs if all((engine, other) in runs for other in NAMES)})
+def common(runs, names=tuple(NAMES)):
+    """The runs of the seeds that each of these arms played: {arm: {(engine, seed): run}}."""
+    engines = sorted({engine for engine, arm in runs if all((engine, other) in runs for other in names)})
     if not engines:
-        raise ValueError('No engine has runs of all three arms')
-    chosen = {arm: {} for arm in NAMES}
+        raise ValueError(f"No engine has runs of all of these arms: {', '.join(names)}")
+    chosen = {arm: {} for arm in names}
     for engine in engines:
-        rows = {arm: runs[engine, arm] for arm in NAMES}
+        rows = {arm: runs[engine, arm] for arm in names}
         # The comparison's own check that two runs of a seed are a pair.
-        for other in ('alone', 'model'):
-            arms.pairing(rows['base'], rows[other])
+        for other in names[1:]:
+            arms.pairing(rows[names[0]], rows[other])
         for seed in sorted(set.intersection(*(set(row) for row in rows.values()))):
-            for arm in NAMES:
+            for arm in names:
                 chosen[arm][engine, seed] = rows[arm][seed]['run']
     return engines, chosen
 
@@ -187,7 +188,7 @@ def collect(runs):
                     for name, (_, of, total) in SHOWN.items()} for arm, rows in chosen.items()},
         course={arm: course(rows, ticks) for arm, rows in chosen.items()},
         gains=gains, model=answers([runs[engine, 'model'][seed]['decisions'] for engine, seed in chosen['model']])
-    ), breakthrough(chosen['alone'], chosen['base'])
+    ), breakthrough(**common(runs, PAIRS[0])[1])
 
 
 def fill(text, values):

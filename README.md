@@ -17,7 +17,7 @@ Factorio 2.0 and 2.1 · Nauvis, with or without Space Age · works on its own, n
 5. **Inside, they go for what keeps you running.** Buildings without turret cover come first, and among them power and running production before the rest.
 6. **They remember.** The hole stays a target for ten minutes, or until an alien sees it closed, so a later attack can use it again. A hole that only killed them is a trap, and their base avoids it for good.
 
-![A factory map from a test run: the line falls on one side, and the buildings behind it fall in the order in which the waves reached them.](docs/publication/gallery/breakthrough.png)
+![A factory map from a test run: the line falls, and the buildings behind it fall in the order in which the waves reached them.](docs/publication/gallery/breakthrough.png)
 *One recorded breakthrough. It is the strongest run of the mod in the test, not a typical one.*
 
 ## What it changes, measured

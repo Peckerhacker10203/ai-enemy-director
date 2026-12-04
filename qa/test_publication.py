@@ -162,6 +162,13 @@ class FigureTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'do not add up'):
             figures.lost_inside(dict(run, inside=dict(value=8)))
 
+    def test_the_seeds_of_two_arms_do_not_wait_for_the_third(self):
+        row = lambda seed: dict(engine_sha256='e', scene_sha256='s', ticks=1, start_world_sha256=seed, run=seed)
+        runs = {('2.0', arm): {seed: row(seed) for seed in range(first, 6)} for arm, first in (('base', 0), ('alone', 1), ('model', 3))}
+        self.assertEqual([seed for _, seed in figures.common(runs)[1]['base']], [3, 4, 5])
+        chosen = figures.common(runs, ('base', 'alone'))[1]
+        self.assertEqual({arm: [seed for _, seed in rows] for arm, rows in chosen.items()}, dict(base=[1, 2, 3, 4, 5], alone=[1, 2, 3, 4, 5]))
+
 
 class MeasuredFigures(unittest.TestCase):
     """The one part that fails until the last test series is in the texts and images."""

@@ -28,7 +28,7 @@ The next table compares the arms in pairs of the same seed. Each field shows the
 
 **What the test does not show.** It is one kind of factory at one stage of the game and one difficulty. It says nothing about the first hours, megabases, Space Age weapons or games of many hours. A script is no human player. The figures are sums over many runs, and single runs differ a lot.
 
-![A factory map from a test run: the line falls on one side, and the buildings behind it fall in the order in which the waves reached them.](gallery/breakthrough.png)
+![A factory map from a test run: the line falls, and the buildings behind it fall in the order in which the waves reached them.](gallery/breakthrough.png)
 
 The picture shows the run in which the mod alone destroyed the most inside the factory.
 

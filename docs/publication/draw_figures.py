@@ -548,6 +548,10 @@ def factory(sides):
     raise ValueError(f"The plan has no such sides: {sides}")
 
 
+def duration(ticks):
+    return f"{ticks / 60:.0f} seconds" if ticks < 2 * 3600 else f"{ticks / 3600:.0f} minutes"
+
+
 def breakthrough(trace):
     image, d = panel("A breakthrough", f'The strongest of {trace["runs"]} test runs of the mod alone, on Factorio {trace["engine"]}.')
     plate(d, (29, 205, 700, 690), RECESS, recessed=True)
@@ -588,7 +592,7 @@ def breakthrough(trace):
         swatch(d, x, y, color, label)
     for i, color in enumerate(FALLEN):
         d.rectangle((734 + 22 * i, 497, 754 + 22 * i, 511), fill=color)
-    text(d, 832, 504, f"fell inside, early to late over {span / 3600:.0f} minutes", 19, color=SUBTLE)
+    text(d, 832, 504, f"fell inside, early to late over {duration(span)}", 19, color=SUBTLE)
     plate(d, (716, 544, 1250, 690), PANEL)
     y = 566
     for point in (f'Value lost inside the factory: {trace["value"]:,.0f} raw resources. The base game, from the same save: '
