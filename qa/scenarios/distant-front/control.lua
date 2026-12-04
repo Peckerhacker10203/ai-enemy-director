@@ -1,7 +1,11 @@
--- Real native units report and reacquire a radar outside every registered nest's
--- view. Only the test world's terrain, initial bank, and model choices are fixed.
-local session=require("inference.map_session")
+-- A scout the base sends brings home a radar outside every nest's view, and the next
+-- group of the base's own hatched units goes for it. Only the test world's terrain,
+-- initial bank, peace until the scout may leave and the moment the group gathers are
+-- fixed; whole-run in scout-loop shows groups the engine forms itself.
 local combat=require("field.engagements")
+local waves=require("campaign.waves")
+local adoption=require("campaign.wave_adoption")
+local VIEW=36
 local function dist(a,b) return math.sqrt((a.x-b.x)^2+(a.y-b.y)^2) end
 
 local function arrange(tick)
@@ -35,113 +39,104 @@ local function arrange(tick)
   local ledger=storage.fed_director
   ledger.maturity,ledger.credits,ledger.income_tick=100,180,tick
   ledger.next_wave,ledger.grace_until=tick+5400,tick
-  local link=storage.fed_link
-  link.roles,link.world,link.session={operation="ready",tactic="ready"},"qa","distant-front"
-  storage.qa_distant={start=tick,nest=n,target=target,sources={},homes={},ids={}}
+  storage.qa_distant={start=tick,nest=n,target=target}
 end
 
-local function choose(qa,s,link,key,p,tick)
-  local role,group=key:match("^([^:]+):(.+)$")
-  local choice
-  if role=="operation" and group=="front" then
-    for _,v in ipairs(s.proposed or {}) do
-      if v.nest==qa.nest and v.kind=="scout" and not qa.dispatched then
-        choice=v.id
-        qa.dispatched=true
-      elseif v.nest==qa.nest and v.kind=="lead" and v.capacity==60 and v.contact_id==qa.target.unit_number then
-        assert(qa.carried and not v.target and v.report and not v.report.valid)
-        choice=v.id
-        qa.offered=tick
-      end
-    end
-    choice=choice or "wait"
-  elseif group:match("^muster:") then choice="advance"
-  elseif role=="tactic" then choice="objective/"..qa.target.unit_number end
-  if not choice or not p.options[choice] then return end
-  session.receive{source_port=link.host_port,player_index=game.is_multiplayer() and 0 or game.connected_players[1].index,
-    tick=tick,payload=helpers.table_to_json{v=1,kind="choice",world=link.world,session=link.session,
-      role=role,group=group,request=p.request,generation=p.generation,option=choice}}
+local function near_nest(map,p)
+  return map.count_entities_filtered{position=p,radius=VIEW,type="unit-spawner",limit=1}>0
+end
+
+-- The free units of the nest and its neighbors gather, and the product takes the group
+-- over as it takes one the engine gathered.
+local function gather(qa,tick)
+  local map=qa.nest.surface
+  local free={}
+  for _,u in ipairs(map.find_entities_filtered{position=qa.nest.position,radius=48,type="unit",force="enemy"}) do
+    if u.commandable.spawner and not u.commandable.parent_group then free[#free+1]=u end
+  end
+  assert(#free>=12,"only "..#free.." hatched units near the nest")
+  table.sort(free,function(a,b) return a.unit_number<b.unit_number end)
+  local group=map.create_unit_group{position=qa.nest.position,force="enemy"}
+  for i=1,12 do group.add_member(free[i]) end
+  local eligible=adoption.eligible
+  adoption.eligible=function() return true end
+  waves.on_gathered{group=group,tick=tick}
+  adoption.eligible=eligible
+  return assert(waves.state().records[group.unique_id],"the product did not take the group over")
 end
 
 script.on_nth_tick(1,function(e)
   local tick=e.tick
   if not game.get_player(1) or tick<600 then return end
   if not storage.qa_distant then arrange(tick) end
-  local qa,s,link=storage.qa_distant,combat.state(),storage.fed_link
+  local qa,s=storage.qa_distant,combat.state()
+  local map=qa.nest.surface
   if tick==qa.start+5400 then
-    game.surfaces.nauvis.peaceful_mode=false
+    map.peaceful_mode=false
     storage.fed_director.credits,storage.fed_director.maturity,storage.fed_director.income_tick=180,100,tick
   end
   -- Exercise this registered origin on each opportunity, without waiting for the
   -- campaign to visit unrelated starting-map sectors again.
-  s.offer=s.index[qa.nest.unit_number]
-  if not qa.group and tick%120==0 then
-    for _,u in ipairs(qa.nest.surface.find_entities_filtered{position=qa.nest.position,radius=110,type="unit",force="enemy"}) do
-      if u.commandable.spawner then qa.homes[u.unit_number]=u.commandable.spawner.unit_number end
-    end
-  end
+  if not qa.delivered then s.offer=s.index[qa.nest.unit_number] end
   assert(qa.target.valid)
-  qa.target.health=qa.target.max_health
-  link.last_packet=tick
-  for key,p in pairs(link.pending) do if not p.choice then choose(qa,s,link,key,p,tick) end end
+  if qa.target.health<qa.target.max_health then
+    local wave=assert(qa.wave,"the radar was hit before a wave went for it")
+    assert(wave.group.valid,"the radar was hit without the wave")
+    local closest=math.huge
+    for _,u in ipairs(wave.group.members) do
+      closest=math.min(closest,dist(u.position,qa.target.position))
+    end
+    assert(closest<=20,"the radar was hit, but no member of the wave stands at it: "..closest)
+    assert(qa.out,"the wave hit the radar without leaving the view of the nests")
+    log("DISTANT-FRONT "..helpers.table_to_json{distance=dist(qa.nest.position,qa.target.position),carried=qa.carried,
+      delivered=qa.delivered,gathered=qa.gathered,left=qa.left,out=qa.out,hit=tick,members=#wave.group.members,phase=wave.phase})
+    log("ENEMY-DIRECTOR-PASS distant-front")
+    script.finish_test(true)
+    return
+  end
   if tick%15~=1 then return end
   for id,trip in pairs(s.missions or {}) do
-    if trip.spec.kind=="scout" then
-      local carried=trip.field_notes.cards[1]
-      if carried and not qa.carried then
-        -- The card is a remote sighting: its target lies beyond the nest's own
-        -- 36 tiles. Hatchlings start in their nest's spawning area, a few
-        -- tiles out, so the scout itself may still stand inside them when it
-        -- sees the target.
-        assert(carried.id==qa.target.unit_number and dist(qa.nest.position,qa.target.position)>36)
-        -- The scout is reconnaissance: one recon credit, outside the front ledger.
-        local ledger=storage.fed_director
-        assert(ledger.recon_booked[id]==1 and not ledger.booked[id])
-        qa.carried=tick
-      end
-    elseif trip.large_lead then
-      assert(qa.offered and trip.cost==60)
-      if not qa.group then
-        assert(trip.battle.muster and not trip.group.command)
-        qa.group=id
-        for _,u in ipairs(trip.group.members) do
-          assert(trip.recruits[u.unit_number] and u.commandable.parent_group==trip.group)
-          qa.ids[u.unit_number]=true
-          local home=qa.homes[u.unit_number]
-          if home then qa.sources[home]=true end
+    local carried=trip.field_notes.cards[1]
+    if carried and not qa.carried then
+      -- The card is a remote sighting: its target lies beyond the nest's own
+      -- 36 tiles. Hatchlings start in their nest's spawning area, a few
+      -- tiles out, so the scout itself may still stand inside them when it
+      -- sees the target.
+      assert(carried.id==qa.target.unit_number and not near_nest(map,qa.target.position))
+      -- The scout is reconnaissance: one recon credit, outside the front ledger.
+      local ledger=storage.fed_director
+      assert(ledger.recon_booked[id]==1 and not ledger.booked[id])
+      qa.carried=tick
+    end
+  end
+  if not qa.delivered then
+    for _,base in pairs(s.bases or {}) do
+      for _,card in ipairs(base.book.cards) do
+        if card.id==qa.target.unit_number and card.delivered then
+          assert(qa.carried,"the base knows the radar without a scout")
+          qa.delivered=tick
         end
-        assert(table_size(qa.ids)==60 and table_size(qa.sources)>=2)
-      end
-      if not qa.marched and not trip.battle.muster then
-        assert(trip.group.command.destination and dist(trip.group.command.destination,qa.target.position)<1)
-        assert(dist(trip.scout.position,qa.target.position)>36)
-        qa.marched=tick
       end
     end
-  end
-  local op=qa.group and s.operations[qa.group]
-  if op then
-    assert(qa.marched and op.objective==qa.target and not s.missions[qa.group])
-    for _,u in ipairs(op.group.members) do assert(qa.ids[u.unit_number]) end
-    if not qa.seen then
-      qa.seen=tick
-      assert(dist(op.scout.position,qa.target.position)<=math.min(36,op.scout.prototype.vision_distance or 30)+1)
+  elseif not qa.wave then
+    qa.wave,qa.gathered=gather(qa,tick),tick
+  elseif not qa.left then
+    -- It gathers at the base until it has its mass or its time is over, and then chooses.
+    local target=qa.wave.target
+    if target then
+      assert(target.card and target.card.id==qa.target.unit_number,"the wave does not go for the radar: "..serpent.line(target))
+      assert(storage.fed_director.operations==0,"a front was paid for the radar")
+      qa.left=tick
     end
-    if op.hits>0 then
-      -- The lead is the only front: 60 recruits from the main bank, one operation.
-      assert(storage.fed_director.spent==60 and storage.fed_director.operations==1)
-      log("DISTANT-FRONT "..helpers.table_to_json{distance=dist(qa.nest.position,qa.target.position),
-        recruits=table_size(qa.ids),sources=table_size(qa.sources),paid=storage.fed_director.spent,
-        carried=qa.carried,offered=qa.offered,departed=qa.marched,reacquired=qa.seen,hit=tick,group=qa.group})
-      log("ENEMY-DIRECTOR-PASS distant-front")
-      script.finish_test(true)
-    end
+  elseif qa.wave.group.valid and not qa.out and not near_nest(map,qa.wave.group.position) then
+    qa.out=tick
   end
-  if tick>qa.start+9800 then
-    local trips={}
+  if tick>qa.start+18000 then
+    local trips,list={},{}
     for id,t in pairs(s.missions or {}) do trips[id]={type=t.spec.kind,stage=t.field_notes.stage,
       at=t.scout.valid and t.scout.position,target=t.destination} end
-    error("distant timeout "..helpers.table_to_json{dispatched=qa.dispatched,seen=qa.carried,
-      offered=qa.offered,march=qa.marched,group=qa.group,spent=storage.fed_director.spent,trips=trips})
+    for id,w in pairs(waves.state().records) do list[#list+1]={phase=w.phase,base=w.base,target=w.target and w.target.kind,card=w.target and w.target.card and w.target.card.name} end
+    error("distant timeout "..helpers.table_to_json{carried=qa.carried,delivered=qa.delivered,gathered=qa.gathered,left=qa.left,out=qa.out,
+      trips=trips,waves=list})
   end
 end)
