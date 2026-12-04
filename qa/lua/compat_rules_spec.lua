@@ -102,3 +102,48 @@ local battle=require('field.battle')
 battle.damage(op,{entity=unit,cause=gun,tick=51})
 assert(op.battle.source_class=='railgun' and not storage.fed_brood_observations,
   'a defense saved with a trial does not fight on, or fills the retired trial memory')
+
+-- The traps of a base are places, not rates (ruling T37-12): another mod or setting
+-- leaves them, other turrets end them.
+do
+  local function turrets(list)
+    prototypes={entity={},get_entity_filtered=function(filters)
+      assert(#filters==5 and filters[1].filter=='type','the search reads more than turrets')
+      local found={}
+      for name,row in pairs(list) do
+        found[name]={name=name,type='ammo-turret',attack_parameters={range=row[1],cooldown=row[2],damage_modifier=row[3]},
+          get_max_health=function() return row[4] end}
+        prototypes.entity[name]=found[name]
+      end
+      return found
+    end}
+    return rules.turrets()
+  end
+  package.loaded['compat.weapons'],package.loaded['compat.rules']=nil,nil
+  local function fresh(list)
+    package.loaded['compat.weapons'],package.loaded['compat.rules']=nil,nil
+    rules=require('compat.rules')
+    return turrets(list)
+  end
+  local gun={18,6,1,400}
+  local same=fresh{a=gun,b={25,40,2,1000}}
+  assert(same==fresh{b={25,40,2,1000},a=gun},'the turrets read otherwise in another order')
+  for i=1,4 do
+    local other={18,6,1,400}
+    other[i]=other[i]+1
+    assert(fresh{a=other,b={25,40,2,1000}}~=same,'a turret changed in value '..i..' reads the same')
+  end
+  assert(fresh{a=gun}~=same,'a turret less reads the same')
+  local function installed(prior,next_turrets)
+    local held={cards={},defenses={},traps={{position={x=1,y=1},seen=1,lost=5}},lost_ways={{position={x=90,y=1},wave=1,seen=1,lost=5}}}
+    storage={fed_compatibility={signature='old',turrets=prior},fed_combat={bases={{id=1,anchor={x=0,y=0},surface=1,members={},book=held}}}}
+    assert(rules.install({signature='new',turrets=next_turrets},true))
+    return held
+  end
+  local held=installed('x','x')
+  assert(#held.traps==1 and #held.lost_ways==1,'another mod ended the traps')
+  held=installed('x','y')
+  assert(not held.traps and not held.lost_ways,'other turrets left the traps')
+  assert(not installed(nil,'y').traps,'traps of unknown turrets stay')
+end
+print('PASS other turrets end the traps of a base, another mod does not')

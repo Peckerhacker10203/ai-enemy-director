@@ -1,6 +1,7 @@
 -- Profile keys isolate observations and host lessons across mod/setting changes.
 local bases=require('field.bases')
 local trail=require('field.trail')
+local weapons=require('compat.weapons')
 local rules={}
 -- The Director's part of the profile in combat and Mother Brain memory keys.
 -- Advance it when Director changes the rules that interpret those observations.
@@ -35,6 +36,19 @@ function rules.describe(active,startup)
   end
   table.sort(rows)
   return {signature='p1-'..hash(table.concat(rows,'\n'))}
+end
+
+-- What a base learned of the turrets as places holds while this stays the same: the
+-- turret prototypes by name with their weapon, their damage and their health.
+function rules.turrets()
+  if not prototypes or not prototypes.get_entity_filtered then return end
+  local filters,rows={},{}
+  for i,kind in ipairs(weapons.turrets) do filters[i]={filter='type',type=kind} end
+  for name,p in pairs(prototypes.get_entity_filtered(filters)) do
+    local a=p.attack_parameters
+    rows[name]={weapons.profile(p),a and a.damage_modifier or 0,p.get_max_health()}
+  end
+  return hash(flatten(rows))
 end
 
 -- Preserve the witnessed objective and its date while its surroundings are
@@ -93,13 +107,15 @@ function rules.install(next_profile,existing)
     -- Preserve the sighting and its age. A removed prototype cannot be a target.
     -- Weak points and dated defense sightings were measured with the old
     -- weapon reaches, and the repair and fire rates of their classes with the
-    -- old weapons; lost routes are only headings and stay. Hits still carried
+    -- old weapons; lost routes are only headings and stay, and so do the traps
+    -- unless the turrets themselves changed. Hits still carried
     -- home by a 0.20 combat-mod save belong to the old profile.
     for _,book in ipairs(bases.books(combat)) do
       forget_shooter(book.danger)
       book.routes,book.approved,book.industry,book.opening,book.returning_hits=nil,nil,nil,nil,nil
       book.weak_points,book.defenses=nil,{}
       book.repair,book.fire=nil,nil
+      if not prior or not prior.turrets or prior.turrets~=next_profile.turrets then book.traps,book.lost_ways=nil,nil end
       for i=#book.cards,1,-1 do
         if not retained_card(book.cards[i]) then table.remove(book.cards,i) end
       end
