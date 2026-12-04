@@ -51,7 +51,7 @@ local function setup(tick)
   game.forces.enemy.set_ammo_damage_modifier('melee',-.94)
   game.forces.player.set_ammo_damage_modifier('bullet',mode=='factory' and -.5 or -.93)
   local link=storage.fed_link
-  link.roles,link.world,link.session={operation='ready',tactic='ready',brain='off'},'qa','factory-opening'
+  link.roles,link.world,link.session={operation='ready',tactic='ready'},'qa','factory-opening'
   storage.fed_director.credits=24
   local q={start=tick}
   q.gun=place(s,'gun-turret',mode=='factory' and 323 or 316,mode=='factory' and 327 or 332)

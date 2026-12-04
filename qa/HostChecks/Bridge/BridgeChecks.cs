@@ -106,6 +106,8 @@ internal static class BridgeChecks
             Console.Error.WriteLine("Bridge checks did not finish within 2 minutes");
             Environment.Exit(1);
         }, null, TimeSpan.FromMinutes(2), Timeout.InfiniteTimeSpan);
+        await Released();
+        Console.WriteLine("Released mod passed: a 0.20 mod opens its session and has its questions answered, its plan question is not.");
         await Server();
         Console.WriteLine("Server files passed: every library setup installed is checked, a server elsewhere needs the known starter.");
         await Timing();
@@ -117,6 +119,17 @@ internal static class BridgeChecks
         await Window();
         Console.WriteLine("Bridge window passed: host.log keeps as many decisions as it kept before a decision wrote its stage line.");
         return 0;
+    }
+
+    // A server can still run the 0.20 mod when its host is updated.
+    private static async Task Released()
+    {
+        await using var rig = new Rig();
+        await rig.Game.OpenAsync(released: true);
+        rig.Game.Question("plan", "front", "r1", 10);
+        Expect.Equal(await rig.Game.SilentAsync(TimeSpan.FromMilliseconds(200)), true, "a plan question stays without an answer");
+        rig.Game.Question("operation", "front", "r2", 11);
+        Expect.Equal(Option(await rig.Game.ReceiveAsync()), "front:a", "the answer to a question of the 0.20 mod");
     }
 
     // llama-server.exe is a starter of 10 KB. The libraries beside it do the work, so a damaged one must not start.

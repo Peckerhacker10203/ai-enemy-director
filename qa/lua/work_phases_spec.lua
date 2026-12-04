@@ -130,9 +130,9 @@ do
   local calls={}
   for label,row in pairs{poll={'campaign.waves','poll'},switch={'campaign.waves','switch'},decide={'campaign.waves','decide'},
       field={'campaign.waves','field'},brood={'campaign.brood','update'},cycle={'campaign.wave_cycle','update'},
-      watch={'interface.front_watch','tick'},turrets={'field.turret_reaction','update'},
+      watch={'interface.front_watch','tick'},
       engagements={'field.engagements','update'},missions={'field.missions','update'},
-      colonies={'campaign.colonies','update'},planner={'campaign.operation_planner','model_operation'},
+      colonies={'campaign.colonies','update'},planner={'campaign.operation_planner','launch'},
       industry={'field.origin_reports','inspect'}} do record(calls,label,row[1],row[2]) end
   local order={}
   for _,row in ipairs{{'campaign.waves','poll','poll'},{'campaign.waves','decide','decide'},{'campaign.waves','field','field'},
@@ -157,9 +157,9 @@ do
   ran('brood',0) ran('cycle',0) ran('pacing',0)
   ran('watch',1) ran('industry',1)
   assert(table.concat(chunks,' ')==at(1),'the look for unknown nests ran at '..table.concat(chunks,' '))
-  ran('decide',2)
+  ran('decide',2) ran('planner',2)
   ran('field',3)
-  for _,label in ipairs{'switch','poll','turrets','engagements','missions','colonies','planner'} do ran(label) end
+  for _,label in ipairs{'switch','poll','engagements','missions','colonies'} do ran(label) end
   -- In one slot the poll comes before the work that reads the waves, and the
   -- brood's eggs hatch before the clutches form their waves.
   local sequence=table.concat(order,' ',1,8)
@@ -363,7 +363,7 @@ end
 do
   boot()
   local questions=assert(iface.status().questions,'the status lacks the questions')
-  assert(questions.asked.wave==0 and questions.defaulted.mix==0 and questions.latency)
+  assert(questions.asked.wave==0 and questions.defaulted.wave==0 and questions.latency)
   require('inference.map_session').tally('wave','asked')
   assert(iface.status().questions.asked.wave==1,'the status does not show the asked questions')
   local state=defines.group_state

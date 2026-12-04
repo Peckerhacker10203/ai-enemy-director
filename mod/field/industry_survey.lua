@@ -81,7 +81,6 @@ function survey.prediction(book,tick)
 end
 
 local shift_producers={['mining-drill']=true,['assembling-machine']=true,furnace=true,lab=true}
-local phase_names={'midday','dusk','midnight','dawn'}
 function survey.phase(surface)
   if surface.daytime and surface.ticks_per_day and not surface.freeze_daytime and not surface.always_day then
     return math.floor(surface.daytime*4+.5)%4+1
@@ -150,7 +149,7 @@ function survey.shift_prediction(book,surface,tick)
     local row=site.phases[phase]
     if site.day==surface.ticks_per_day and row and fresh(row.confirmed,tick,3*site.day)
         and tick-row.seen>=site.day*.75 and not fresh(site.attempt,tick,site.day*.75) then
-      return site,phase_names[phase]
+      return site
     end
   end
 end

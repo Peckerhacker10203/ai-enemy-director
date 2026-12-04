@@ -247,31 +247,21 @@ unit.position=a.position
 assert(intel.step(s,sweep,unit,601,true).outcome=='success' and targeted(s,a,602,79))
 kettle.valid=false
 
--- A remote alarm is evidence only after a courier arrives, and a departure must
--- be visible. Losing sight of an idle vehicle gives no positive departure.
+-- An alarm brings the nest into view of the Director and sends nobody to other
+-- bases: there is no card in it.
 s=state()
-local car=entity(90,'car',point(b.position.x+6))
-car.get_driver=function() return true end
-local local_target=entity(91,'radar',point(b.position.x+5))
-local function alarm_report(t)
-  intel.alarm(s,a,t)
-  local alarm=assert(proposal(s,a,t+1,'relay'))
-  local courier=start(s,a,alarm,t+1)
+intel.alarm(s,a,10000)
+assert(s.nests[1].witnessed==10000 and s.nests[1].readings.last_alarm==10000)
+assert(not proposal(s,a,10001,'relay'),'an alarm sent a relay')
+-- A relay of 0.20 that carries one files nothing at its receiver.
+do
+  local courier={id=1,nest=a,origin=a.position,started=10001,cost=1,scout=unit,destination=a.position,
+    spec={nest=a,kind='relay',position=point(b.position.x),receiver=b,
+      payload={id='alarm-10-9900',origin=10,seen=9900,alarm=true,hops=0,trail={10}}}}
+  intel.begin(s,courier,10001)
+  s.missions={courier}
+  intel.migrate(s)
   unit.position=b.position
-  assert(intel.step(s,courier,unit,t+180,true).outcome=='success')
+  assert(intel.step(s,courier,unit,10180,true).outcome=='failure' and #bases.book(s,b).cards==0,'an old alarm became a card')
 end
-local function leave(t)
-  car.position=point(b.position.x+6); intel.observe(s,b,t)
-  car.position=point(b.position.x+28); intel.observe(s,b,t+90)
-end
-alarm_report(10000);leave(10100)
-alarm_report(11000);leave(11100)
-alarm_report(12000)
-local quiet=state()
-settings={global={["fed-experience"]={value=false}}}
-for i=1,3 do
-  intel.alarm(quiet,a,13000+i*400)
-  assert(not proposal(quiet,a,13001+i*400,'relay'),'learning-disabled nest sent a correlation alarm')
-end
-settings=nil
-print('PASS radar decoys, real pollution samples, bounded measured two-front reactions')
+print('PASS radar decoys, real pollution samples, an alarm without a relay')

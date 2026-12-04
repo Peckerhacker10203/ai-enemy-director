@@ -344,14 +344,10 @@ local function next_step(wave,tick)
   waves.advance(wave,tick)
 end
 
--- The base's B slots (5.2.4), from which on a wave is asked its plan and its
--- move at a breach (5.2.13).
-local function base_slots(rules) return BASE_SLOTS[rules.difficulty] end
-
 -- Target size (5.2.4): min(max_unit_group_size, round(B x (1 + 3 x
 -- evolution))).
 function waves.target_slots(rules,evolution)
-  local size=math.floor(base_slots(rules)*(1+3*evolution)+0.5)
+  local size=math.floor(BASE_SLOTS[rules.difficulty]*(1+3*evolution)+0.5)
   return math.min(game.map_settings.unit_group.max_unit_group_size,size)
 end
 
@@ -698,13 +694,31 @@ local function march(wave,result,tick)
   attack(wave,result.target,tick)
 end
 
+-- The target that has become clearly weaker than the wave's own (targets.weaker) and has
+-- a staging point, or nil. It stays at one the operation model or its plan chose.
+local function weaker(wave,tick)
+  local s,own=storage.fed_combat,wave.target
+  if not own or (wave.aim and wave.aim~=own) or decisions.chose(wave,tick) then return end
+  local other=targets.weaker(s,wave,tick,order.seen(s,wave))
+  if not other then return end
+  wave.target=other
+  local corridor=orders.approach(s,wave)
+  wave.target=own
+  return corridor and corridor.staging and other or nil
+end
+
 -- R90 (cycle.retarget): a wave whose card left its base's book turns to
--- another card and walks to that target's staging point; with no witnessed
--- target left it marches the pollution trail. True when the wave keeps its
--- target.
+-- another card and walks to that target's staging point, and so does one for which
+-- another target has become clearly weaker; with no witnessed target left it
+-- marches the pollution trail. True when the wave keeps its target.
 on_target=function(wave,tick)
   local turn=cycle.retarget(storage.fed_combat,wave,tick)
-  if turn=='kept' then return true end
+  if turn=='kept' then
+    local other=weaker(wave,tick)
+    if not other then return true end
+    decisions.leave(wave)
+    wave.target,turn=other,'turned'
+  end
   if turn=='turned' then stage(wave,wave.target,tick,rules_now(tick))
   else
     wave.target={kind='trail'}
@@ -778,13 +792,13 @@ end
 
 -- At the staging point (5.2.9, 5.2.14 point 7): a wave whose card left the
 -- book turns first (R90); it holds on its plan while wave_decisions says so
--- (its wave and plan questions, else the default: below target size before
+-- (its wave question, else the default: below target size before
 -- the deadline, or while its plan waits to merge), then goes on it; with no
 -- corridor left the wave is released, or attacks when its base is gone.
 local function at_staging(wave,tick,rules)
   if not on_target(wave,tick) then return end
   wave.aim=wave.target
-  local d=decisions.at_staging(storage.fed_combat,wave,tick,base_slots(rules))
+  local d=decisions.at_staging(storage.fed_combat,wave,tick)
   if not d.staged then return no_corridor(wave,tick) end
   if d.hold then return stay(wave,tick,rules,true) end
   go(wave,tick,rules,true)
@@ -869,7 +883,7 @@ end
 -- A holding wave waits while wave_decisions holds it: a reply that may come, its
 -- answer, or the default.
 local function waits(wave,tick,rules)
-  return decisions.hold(storage.fed_combat,wave,tick,base_slots(rules))
+  return decisions.hold(storage.fed_combat,wave,tick)
 end
 
 -- The wave's current order completed: a release falls due, the march takes
@@ -1035,12 +1049,10 @@ local function lose(wave,unit)
 end
 
 -- A unit died: a tracked member of a wave is lost. Any other entity is a
--- player defense, which may be a breach (5.2.6); the witness of one that is
--- queued may be asked its move.
+-- player defense, which may be a breach (5.2.6).
 function waves.entity_died(event)
   if event.entity.type~='unit' then
-    local entry=breach.record(event)
-    if entry and entry.id then decisions.breach_opened(entry,event.tick,base_slots(budget.rules(map_rules.get()))) end
+    breach.record(event)
     return
   end
   local commandable=event.entity.commandable
@@ -1461,7 +1473,7 @@ end
 -- Returns the work done: the breach entries processed and the follow steps.
 function waves.field(tick,rules)
   local done={breach=0,follow=0}
-  for _,row in ipairs(breach.update(storage.fed_combat,tick,rules,decisions.breach_move)) do to_breach(row.wave,row.order,tick,rules) end
+  for _,row in ipairs(breach.update(storage.fed_combat,tick,rules)) do to_breach(row.wave,row.order,tick,rules) end
   -- An entry that calls no wave is processed too.
   if breach.state().processed==tick then done.breach=1 end
   local s=waves.state()
@@ -1501,6 +1513,6 @@ local function coming(wave) return fellow(wave,COMING,MERGE_NEAR)~=nil end
 
 cycle.bind{register=waves.register,start=start,host=host,call=call,take=take,target_slots=waves.target_slots,
   hold_deadline=waves.hold_deadline,slots_of=waves.slots_of}
-order.bind{slots_of=waves.slots_of,coming=coming,steps=orders.plan_steps}
+order.bind{slots_of=waves.slots_of,coming=coming}
 
 return waves

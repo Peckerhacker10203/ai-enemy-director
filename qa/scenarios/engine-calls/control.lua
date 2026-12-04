@@ -1234,8 +1234,9 @@ local function new_cycle(q)
   storage.fed_cycle={bases={[q.base.id]={}},bought=0,alone=0,ended={},outcomes={}}
 end
 
--- The base's clutches go alone. The first finds no way to the island and comes
--- home before it was ever sent. The base buys the next ones all the same, and they
+-- The base's clutches go alone. Its scouts come from the hatchlings too, as it has no
+-- other unit, so a clutch goes with those at home. The first finds no way to the island
+-- and comes home before it was ever sent. The base buys the next ones all the same, and they
 -- attack the target they can walk to, which is built again once the wave that felled
 -- it has left: a wave goes on as long as something stands around it. Once the island
 -- has been out of reach for long enough the base may try it again.
@@ -1257,7 +1258,7 @@ function alone.update(q,tick)
     out=out or wave.phase=='dispatched'
     local row=q.seen[id]
     if not row then
-      row={began=tick-q.start,alone=wave.waited==true,members=table_size(wave.members),
+      row={began=tick-q.start,alone=wave.waited==true,members=table_size(wave.members),stayed=#brood.free(q.base.id,true),
         east=wave.target.card~=nil and wave.target.card.position.x>q.o.x+160}
       q.seen[id],q.m.waves[#q.m.waves+1]=row,row
     end
@@ -1273,7 +1274,7 @@ function alone.update(q,tick)
   if q.strikes<STRIKES then return end
   local first=q.m.waves[1]
   q.m.home=#brood.free(q.base.id,true)
-  expect(q,not first.east and not first.sent and first.members==FIRST,'the first clutch did not set out for the island')
+  expect(q,not first.east and not first.sent and first.stayed==0,'the first clutch did not set out for the island')
   expect(q,next(q.base.book.unreachable or {}),'the base does not know that the island is out of reach')
   for i,row in ipairs(q.m.waves) do
     expect(q,row.alone,'wave '..i..' is no clutch that goes alone')

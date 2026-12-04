@@ -80,8 +80,8 @@ do
     "Vanilla artillery has no reach against walking units")
   assert(weapons.walker_reach(weapons.of(near),1)==18 and math.abs(weapons.walker_reach(weapons.of(near),1.3)-23.4)<1e-9,
     "A gun's reach is its range times the quality multiplier")
-  assert(not weapons.covers(big,point(100)),"Vanilla artillery covered a point 100 tiles out")
-  assert(weapons.covers(near,point(10)),"A gun turret lost its cover")
+  assert(not weapons.arc(weapons.of(big),big.position,0,point(100)),"Vanilla artillery covered a point 100 tiles out")
+  assert(weapons.arc(weapons.of(near),near.position,0,point(10)),"A gun turret lost its cover")
 end
 print("PASS artillery has no reach against walking units; a gun keeps range x quality")
 
@@ -104,9 +104,6 @@ do
   assert(trail.exposure(seen,{point(0,10),point(200,10)})==1,"A walk through the gun's reach is exposed")
   assert(not trail.covered(seen,point(60,-20)),"A weak point 20 tiles from the artillery counted as covered")
   assert(trail.covered(seen,point(60,30)),"A weak point 20 tiles from the gun is covered")
-  -- The scout's own leg checks never counted the artillery.
-  assert(not contacts.covered(u,point(48,-30),{big}),"A leg point in artillery range counted as covered")
-  assert(contacts.safe_leg(u,point(48,-30),{big},false),"A leg through artillery range counted as unsafe")
 end
 print("PASS artillery is a defense sighting with reach 0; exposure and weak points ignore it; a gun still counts")
 

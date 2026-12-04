@@ -274,7 +274,11 @@ function battle.finish_whole_escort(op,reason)
   b.rescue_all=nil
 end
 
-function battle.condition(op,tick)
+-- What the battle question tells the model (spec 5.9.3). Its rule of thumb asks how much of
+-- the group is fit to fight and whether fire burns before it, so both come first; what else
+-- the units saw follows, then what survivors reported of this place. The order it has now is
+-- not told: the model kept to it whatever the state of the group.
+function battle.report(op,offered,tick)
   local alive,injured=0,0
   local function count(group)
     if not group or not group.valid then return end
@@ -287,12 +291,13 @@ function battle.condition(op,tick)
   end
   count(op.group)
   local b=op.battle or {}
-  local text=string.format('%d of %d recruits present, %d severely hurt, %d observed goal hits.',alive,op.cost or alive,injured,op.hits or 0)
   local paid=op.cost or alive
-  if paid>0 and (alive-injured)*4>=paid*3 then
-    text=text..' Most of the attacking group is fit for combat.'
-  elseif paid>0 and (alive-injured)*2<=paid then
-    text=text..' Most of the attacking group is missing or badly wounded.'
+  local fit=alive-injured
+  local text=string.format('%s: %d of %d units are here, %d of them badly hurt.',
+    4*fit>=3*paid and 'Most of the group is fit to fight' or 2*fit>=paid and 'Half of the group is fit to fight'
+      or 'Most of the group is dead or badly hurt',alive,paid,injured)
+  for _,v in ipairs(offered) do
+    if v.phase=='fire_wait' then text=text..' Fire burns where the group was hurt.' end
   end
   if b.last_hurt then
     local age=tick-b.last_hurt
@@ -302,6 +307,11 @@ function battle.condition(op,tick)
       text=text..' Impact: '..(b.damage_kind or 'unknown damage')..'; '..(b.source_name and
         ('witness saw '..b.source_name..' ('..b.source_class..')') or 'source unknown')..'.'
     end
+  end
+  local danger=op.known_danger
+  if danger and tick-danger.seen<=1800 and op.scout.valid and distance(op.scout.position,danger.position)<=24^2 then
+    text=text..(danger.source_class and (' A survivor reported '..danger.source_class..' fire here.')
+      or danger.turret_seen and ' A survivor saw turret fire here.' or ' A survivor reported damage here; source unknown.')
   end
   return text
 end

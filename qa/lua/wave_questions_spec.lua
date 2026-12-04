@@ -1,10 +1,8 @@
--- Model questions on waves and compositions within a budget (spec 5.2.9,
--- 5.2.13, 5.5.3, 5.8): Liquid answers the wave and composition questions,
--- Laya the plan and breach questions. Every question has a deterministic
--- default. Pending questions per role never exceed the host's capacity, the
+-- Model questions on waves within a budget (spec 5.2.9, 5.2.13, 5.8). Every question has a deterministic default.
+-- Pending questions never exceed the host's capacity, the
 -- reply window over the median inference time the host reports with its
--- replies (synchronized input), at least 1 and at most the host's lane limit
--- for the role. Waiting waves are asked by slots x witnessed value, ties by
+-- replies (synchronized input), at least 1 and at most the host's lane limit.
+-- Waiting waves are asked by slots x witnessed value, ties by
 -- unique_id; a wave not asked takes its default.
 -- A reply that decides nothing (after the default, for a subject that went,
 -- naming an option not offered) is counted late and changes nothing.
@@ -46,15 +44,13 @@ local function gun(id,x,y) return {id=id,name='gun-turret',type='ammo-turret',po
 local base
 local link
 local tick
--- The tactic model is off unless a case asks for it: no plan question
--- (plan_questions_spec).
 local function world(o)
   o=o or {}
-  storage={fed_generation=1,fed_link={roles={operation='ready',tactic=o.tactic or 'off',brain='off'},session='s',world='w',
-    seq=0,pending={},outbox={},host_port=10},fed_waves={records={}}}
+  storage={fed_generation=1,fed_link={roles={operation='ready',tactic='ready'},session='s',world='w',
+    seq=0,pending={},host_port=10},fed_waves={records={}}}
   link=storage.fed_link
   base={id=3,anchor={x=0,y=0},surface=1,members={},book={cards=o.cards or {card(60,200,0,3),card(61,0,-200,1)},
-    defenses=o.defenses or {gun(1,60,5),gun(2,100,5),gun(3,140,5)},visits={},radars={},alarms={},connections={}}}
+    defenses=o.defenses or {gun(1,60,5),gun(2,100,5),gun(3,140,5)},visits={},radars={}}}
   s.bases={[3]=base}
   outposts={}
   tick=1000
@@ -83,8 +79,7 @@ local function reply(request,option,at,o)
 end
 -- The request a question sent: its group and id.
 local function asked(kind,key)
-  local role=(kind=='plan' or kind=='breach') and 'tactic' or 'operation'
-  local p=link.pending[role..':'..kind..':'..key]
+  local p=link.pending['operation:'..kind..':'..key]
   return p and {group=kind..':'..key,request=p.request}
 end
 local function pending(role)
@@ -109,127 +104,112 @@ local function menu(n,prefix)
   return list
 end
 
--- The capacity per role is the reply window over the median inference time
--- the host last reported for that role, at least 1; 1 before any timing.
--- window_ms = window x 1000/60: 5,000 ms for wave and composition, 2,000 ms
--- for plan and breach.
+-- The capacity is the reply window over the median inference time the host last
+-- reported for the operation role, at least 1; 1 before any timing. The window of
+-- 300 ticks is 5,000 ms.
 do
   world()
-  equal(decisions.capacity('operation'),1,'no timing')
-  equal(decisions.capacity('tactic'),1,'no timing')
-  local first=decisions.ask('mix',7,menu(2,'mix:7:'),'mix:7:1',300,tick)
-  assert(first,'the first question was not asked')
-  reply(asked('mix',7),'mix:7:2',tick+10,{median=1000})
-  equal(decisions.capacity('operation'),5,'5,000 ms over 1,000 ms')
-  equal(decisions.capacity('tactic'),1,'the other role keeps its own timing')
+  local function timing(median,at) reply({group='wave:1',request='none'},'x',tick+at,{median=median}) end
+  equal(decisions.capacity(),1,'no timing')
+  assert(decisions.ask('wave',997,menu(2,'wave:997:'),'wave:997:1',tick),'the first question was not asked')
+  reply(asked('wave',997),'wave:997:2',tick+10,{median=1000})
+  equal(decisions.capacity(),5,'5,000 ms over 1,000 ms')
   reply({group='plan:1',request='none'},'x',tick+11,{role='tactic',median=450})
-  equal(decisions.capacity('tactic'),4,'2,000 ms over 450 ms, rounded down')
-  reply({group='plan:1',request='none'},'x',tick+12,{role='tactic',median=7000})
-  equal(decisions.capacity('tactic'),1,'a slow host is asked one question at a time')
+  equal(decisions.capacity(),5,'the other role keeps its own timing')
+  timing(1100,12)
+  equal(decisions.capacity(),4,'5,000 ms over 1,100 ms, rounded down')
+  timing(7000,13)
+  equal(decisions.capacity(),1,'a slow host is asked one question at a time')
   -- A malformed timing changes nothing.
-  reply({group='plan:1',request='none'},'x',tick+13,{role='tactic',median=450})
+  timing(1100,14)
   for _,bad in ipairs{0,-5,'40',1/0,0/0,600000} do
-    reply({group='plan:1',request='none'},'x',tick+14,{role='tactic',median=bad})
-    equal(decisions.capacity('tactic'),4,'timing '..tostring(bad))
+    timing(bad,15)
+    equal(decisions.capacity(),4,'timing '..tostring(bad))
   end
   -- The host keeps at most so many questions of a map open per role and
   -- drops the rest unanswered (its lane limits, in the host contract): a
   -- fast host is asked no more.
-  local lanes=dofile('qa/lua/host_contract.lua').lanes
-  reply({group='mix:1',request='none'},'x',tick+15,{median=1})
-  equal(decisions.capacity('operation'),lanes.operation,'5,000 ms over 1 ms, within the host lane')
-  reply({group='plan:1',request='none'},'x',tick+16,{role='tactic',median=1})
-  equal(decisions.capacity('tactic'),lanes.tactic,'2,000 ms over 1 ms, within the host lane')
+  timing(1,16)
+  equal(decisions.capacity(),dofile('qa/lua/host_contract.lua').lanes.operation,'5,000 ms over 1 ms, within the host lane')
   -- A new host session starts without timing.
   session.reset(false)
-  equal(decisions.capacity('operation'),1,'a new session kept the old timing')
+  equal(decisions.capacity(),1,'a new session kept the old timing')
 end
-print('PASS the capacity per role is the reply window over the reported median inference time, at least 1 and within the host lane')
+print('PASS the capacity is the reply window over the reported median inference time, at least 1 and within the host lane')
 
--- Pending questions per role never exceed the capacity. Wave and
--- composition questions share the operation role; plan and breach the
--- tactic role. A question not asked returns nil: its subject takes the
--- default.
+-- Pending questions never exceed the capacity. A question not asked returns
+-- nil: its subject takes the default.
 do
-  world{tactic='ready'}
-  assert(decisions.ask('mix',3,menu(2,'mix:3:'),'mix:3:1',300,tick),'the first composition question')
-  assert(not decisions.ask('wave',900,menu(2,'wave:900:'),'wave:900:1',300,tick),'a second operation question at capacity 1')
-  assert(decisions.ask('plan',900,menu(2,'plan:900:'),'plan:900:1',120,tick),'the tactic role has its own capacity')
-  equal(pending('operation'),1,'operation questions') equal(pending('tactic'),1,'tactic questions')
+  world()
+  assert(decisions.ask('wave',990,menu(2,'wave:990:'),'wave:990:1',tick),'the first question')
+  assert(not decisions.ask('wave',900,menu(2,'wave:900:'),'wave:900:1',tick),'a second question at capacity 1')
+  equal(pending('operation'),1,'operation questions') equal(pending('tactic'),0,'tactic questions')
   -- The answer frees the place; with a timing of 2,000 ms two fit.
-  reply(asked('mix',3),'mix:3:2',tick+20,{median=2000})
-  equal(decisions.answer('mix',3,tick+30),'mix:3:2','the answer')
-  assert(decisions.ask('wave',900,menu(2,'wave:900:'),'wave:900:1',300,tick+30))
-  assert(decisions.ask('wave',901,menu(2,'wave:901:'),'wave:901:1',300,tick+30))
-  assert(not decisions.ask('wave',902,menu(2,'wave:902:'),'wave:902:1',300,tick+30),'a third at capacity 2')
+  reply(asked('wave',990),'wave:990:2',tick+20,{median=2000})
+  equal(decisions.answer('wave',990,tick+30),'wave:990:2','the answer')
+  assert(decisions.ask('wave',900,menu(2,'wave:900:'),'wave:900:1',tick+30))
+  assert(decisions.ask('wave',901,menu(2,'wave:901:'),'wave:901:1',tick+30))
+  assert(not decisions.ask('wave',902,menu(2,'wave:902:'),'wave:902:1',tick+30),'a third at capacity 2')
   equal(pending('operation'),2,'operation questions at capacity 2')
   -- A question past its window no longer counts as pending.
-  assert(decisions.ask('wave',902,menu(2,'wave:902:'),'wave:902:1',300,tick+331),'an expired question kept its place')
+  assert(decisions.ask('wave',902,menu(2,'wave:902:'),'wave:902:1',tick+331),'an expired question kept its place')
   -- One question per subject, and no question without a choice.
-  assert(not decisions.ask('wave',902,menu(2,'wave:902:'),'wave:902:1',300,tick+332),'a subject asked twice')
-  assert(not decisions.ask('mix',4,menu(1,'mix:4:'),'mix:4:1',300,tick+400),'a menu of one option was asked')
+  assert(not decisions.ask('wave',902,menu(2,'wave:902:'),'wave:902:1',tick+332),'a subject asked twice')
+  assert(not decisions.ask('wave',994,menu(1,'wave:994:'),'wave:994:1',tick+400),'a menu of one option was asked')
   -- With the operation model off nothing is asked.
   world()
   link.roles.operation='off'
-  assert(not decisions.ask('mix',3,menu(2,'mix:3:'),'mix:3:1',300,tick),'asked with the model off')
+  assert(not decisions.ask('wave',990,menu(2,'wave:990:'),'wave:990:1',tick),'asked with the model off')
   storage.fed_link=nil
-  assert(not decisions.ask('mix',3,menu(2,'mix:3:'),'mix:3:1',300,tick),'asked without a host link')
+  assert(not decisions.ask('wave',990,menu(2,'wave:990:'),'wave:990:1',tick),'asked without a host link')
 end
-print('PASS pending questions per role never exceed the capacity; plan and breach use the tactic role')
+print('PASS pending questions never exceed the capacity')
 
 -- The answer: the option chosen in time; the default once the window has
--- passed (300 ticks for waves and compositions) or the request left the
+-- passed (300 ticks) or the request left the
 -- host link (a map rule change, a new session); nil while the reply may
 -- still come.
 do
   world()
-  decisions.ask('mix',3,menu(3,'mix:3:'),'mix:3:1',300,tick)
-  equal(decisions.answer('mix',3,tick+100),nil,'no reply yet')
-  equal(decisions.answer('mix',3,tick+300),nil,'the window is still open')
-  local choice,how=decisions.answer('mix',3,tick+301)
-  assert(choice=='mix:3:1' and how=='default','the default after the window: '..tostring(choice))
-  equal(decisions.answer('mix',3,tick+302),nil,'a question decided twice')
+  decisions.ask('wave',990,menu(3,'wave:990:'),'wave:990:1',tick)
+  equal(decisions.answer('wave',990,tick+100),nil,'no reply yet')
+  equal(decisions.answer('wave',990,tick+300),nil,'the window is still open')
+  local choice,how=decisions.answer('wave',990,tick+301)
+  assert(choice=='wave:990:1' and how=='default','the default after the window: '..tostring(choice))
+  equal(decisions.answer('wave',990,tick+302),nil,'a question decided twice')
   -- A map rule change drops the request; the subject takes its default.
-  decisions.ask('mix',3,menu(3,'mix:3:'),'mix:3:1',300,tick)
+  decisions.ask('wave',990,menu(3,'wave:990:'),'wave:990:1',tick)
   session.rules_changed()
   -- Until its default decides, the subject is not asked again, even with
   -- room for another question.
   link.median_ms={operation=1000}
-  assert(not decisions.ask('mix',3,menu(3,'mix:3:'),'mix:3:1',300,tick+1),'a subject was asked again before its decision')
-  choice,how=decisions.answer('mix',3,tick+1)
-  assert(choice=='mix:3:1' and how=='default','the default after a map rule change')
+  assert(not decisions.ask('wave',990,menu(3,'wave:990:'),'wave:990:1',tick+1),'a subject was asked again before its decision')
+  choice,how=decisions.answer('wave',990,tick+1)
+  assert(choice=='wave:990:1' and how=='default','the default after a map rule change')
   local status=decisions.status()
-  equal(status.asked.mix,2,'asked') equal(status.defaulted.mix,2,'defaulted') equal(status.answered.mix,0,'answered')
-  -- A composition not asked (the operation model off) is decided by default.
-  link.roles.operation='off'
-  equal(decisions.composition(s,3,tick+2),'flood','the default composition at the unguarded north front')
-  equal(decisions.status().defaulted.mix,3,'an unasked composition counts decided by default')
+  equal(status.asked.wave,2,'asked') equal(status.defaulted.wave,2,'defaulted') equal(status.answered.wave,0,'answered')
 end
 print('PASS the default decides a question past its 300-tick window or without its request')
 
--- A map rule change abandons every pending request and forgets the plan,
--- its sector and its purchases (map_session.rules_changed).
+-- A map rule change abandons every pending request (map_session.rules_changed).
 do
   world()
   link.pending['operation:front']={request='s:1',expires=tick+180,options={}}
   link.pending['tactic:7']={request='s:2',expires=tick+75,options={}}
-  link.plan,link.last_plan,link.plan_sector,link.plan_purchases={id='reserve'},{id='reserve'},'nauvis/0,0',{reserve={}}
-  link.assessments,link.front_changes,link.plan_reference={{}},{},'ref'
   session.rules_changed()
   assert(next(link.pending)==nil,'a request survived the map rule change')
-  assert(link.plan==nil and link.last_plan==nil and link.plan_sector==nil and link.plan_purchases==nil
-    and link.assessments==nil and link.front_changes==nil and link.plan_reference==nil,'the plan survived the map rule change')
   local counts=storage.fed_decision_counts
   equal(counts.operation.cancelled,1,'the operation request counts cancelled')
   equal(counts.tactic.cancelled,1,'the tactic request counts cancelled')
 end
-print('PASS a map rule change abandons the pending requests and the plan')
+print('PASS a map rule change abandons the pending requests')
 
 -- The wave menu (5.2.9), at most four options: go at the default target's
 -- sector (the default), at most one alternative sector, an outpost of the
 -- base, and hold only while another wave of the base walks to the same
 -- staging point before the hold deadline. Labels name the seen turrets on
--- the approach, the sector's recent losses and the wave's slots now.
+-- the approach, the sector's recent losses and the wave's slots now, first in
+-- words and then in numbers.
 do
   world{cards={card(60,200,0,3),card(61,0,-200,1),card(62,0,300,1),card(63,0,-210,1)}}
   deaths.record(s,3,EAST,'physical',12,tick)
@@ -240,8 +220,8 @@ do
   local packet=sent('wave:900')
   equal(ids(packet.options),'wave:900:go:'..EAST..',wave:900:go:'..NORTH,'menu without outpost or hold')
   equal(packet.options[1].id,'wave:900:go:'..EAST,'the default leads')
-  equal(packet.options[1].label,'Attack the sector with 3 seen gun turrets, 12 recent losses, 34 slots now','default label')
-  equal(packet.options[2].label,'Attack the sector with no seen turrets, no recent losses, 34 slots now','alternative label')
+  equal(packet.options[1].label,'Attack the sector (turrets: some; losses: some; large wave): 3 seen gun turrets, 12 recent losses, 34 slots now','default label')
+  equal(packet.options[2].label,'Attack the sector (turrets: none; losses: none; large wave): no seen turrets, no recent losses, 34 slots now','alternative label')
   -- An outpost of the base and a wave on its way to the same staging point
   -- complete the menu.
   world{cards={card(60,200,0,3),card(61,0,-200,1),card(62,0,300,1)}}
@@ -251,8 +231,8 @@ do
   decisions.at_staging(s,holding,tick)
   packet=sent('wave:901')
   equal(ids(packet.options),'wave:901:go:'..EAST..',wave:901:go:'..NORTH..',wave:901:outpost:62,wave:901:hold','full menu')
-  equal(packet.options[3].label,'Attack the outpost with no seen turrets, no recent losses, 10 slots now','outpost label')
-  equal(packet.options[4].label,'Hold for the wave of this base on its way here: 66 s left','hold label')
+  equal(packet.options[3].label,'Attack the outpost (turrets: none; losses: none; small wave): no seen turrets, no recent losses, 10 slots now','outpost label')
+  equal(packet.options[4].label,'Hold for the wave of this base on its way here: 66 s left (long)','hold label')
   -- A target near a lure is no choice, whether a sector or an outpost, nor is
   -- one that became it while the reply was on its way.
   world{cards={card(60,200,0,3),card(61,0,-200,1),card(62,0,300,1)}}
@@ -292,12 +272,12 @@ do
   -- Past the deadline a wave is not asked, so no hold is offered; a queued
   -- wave whose deadline passed while it waited for room is not asked either.
   world()
-  decisions.ask('mix',3,menu(2,'mix:3:'),'mix:3:1',300,tick)
+  decisions.ask('wave',990,menu(2,'wave:990:'),'wave:990:1',tick)
   local late=wave(903,10,nil,{deadline=tick+30})
   wave(904,6,nil,{phase='staging',staging={x=45,y=3}})
   decisions.at_staging(s,late,tick)
-  reply(asked('mix',3),'mix:3:2',tick+20)
-  decisions.mix(3,tick+40)
+  reply(asked('wave',990),'wave:990:2',tick+20)
+  decisions.answer('wave',990,tick+40)
   decisions.hold(s,wave(908,10,nil,{phase='dispatched'}),tick+40)
   assert(not link.pending['operation:wave:903'],'a wave past its deadline was asked')
   world()
@@ -314,17 +294,17 @@ print('PASS the wave menu: default target, one alternative, an outpost, hold whi
 -- turn and take the default if they go before it.
 do
   world{cards={card(60,200,0,3),card(61,0,-200,1)}}
-  -- A composition question fills the capacity of 1 while three waves
+  -- A question on another wave fills the capacity of 1 while three waves
   -- arrive; they wait.
-  decisions.ask('mix',3,menu(2,'mix:3:'),'mix:3:1',300,tick)
+  decisions.ask('wave',990,menu(2,'wave:990:'),'wave:990:1',tick)
   local low=wave(910,30,base.book.cards[2])      -- 30 x 1
   local high=wave(911,12,base.book.cards[1])     -- 12 x 3 = 36
   local tie=wave(909,30,base.book.cards[2])      -- 30 x 1, lower unique_id
   for _,w in ipairs{low,high,tie} do decisions.at_staging(s,w,tick) end
   equal(pending('operation'),1,'a wave was asked beyond the capacity')
   -- The answer reports a timing of 2,500 ms: capacity 2, both places free.
-  reply(asked('mix',3),'mix:3:2',tick+10,{median=2500})
-  equal(decisions.mix(3,tick+20),'2','the composition')
+  reply(asked('wave',990),'wave:990:2',tick+10,{median=2500})
+  equal(decisions.answer('wave',990,tick+20),'wave:990:2','the answer')
   decisions.hold(s,low,tick+20)
   assert(link.pending['operation:wave:911'] and link.pending['operation:wave:909'],'the two best waves were not asked')
   assert(not link.pending['operation:wave:910'],'a third wave was asked beyond the capacity')
@@ -342,7 +322,7 @@ do
   -- Below its target size the unasked wave holds until its deadline, not
   -- in the deadline tick.
   world()
-  decisions.ask('mix',3,menu(2,'mix:3:'),'mix:3:1',300,tick)
+  decisions.ask('wave',990,menu(2,'wave:990:'),'wave:990:1',tick)
   local waiting=wave(912,10,nil,{deadline=tick+100})
   decisions.at_staging(s,waiting,tick)
   assert(decisions.hold(s,waiting,tick+99)==true,'the unasked wave left before its deadline')
@@ -423,8 +403,7 @@ end
 print('PASS an asked wave waits for its reply, then takes the default; go, turn and a hold never past the deadline')
 
 -- Late replies (Review Focus 5) are counted and change nothing: after the
--- default, for a merged, released or dead wave, for a composition already
--- bought by default, or naming an option not offered.
+-- default, for a merged, released or dead wave, or naming an option not offered.
 do
   world()
   local w=wave(930,10)
@@ -452,28 +431,21 @@ do
   decisions.hold(s,wave(934,10),tick+60)
   reply(q,'wave:933:hold',tick+70)
   equal(decisions.status().late.wave,1,'a reply for a released wave counts late')
-  -- A composition bought by default.
-  decisions.ask('mix',3,menu(2,'mix:3:'),'mix:3:1',300,tick)
-  q=asked('mix',3)
-  equal(decisions.mix(3,tick+301),'1','the default composition')
-  reply(q,'mix:3:2',tick+302)
-  equal(decisions.status().late.mix,1,'a reply for a bought composition counts late')
-  equal(decisions.mix(3,tick+303),nil,'the late reply decided the composition')
   -- An option the menu did not offer.
   world()
-  decisions.ask('mix',3,menu(2,'mix:3:'),'mix:3:1',300,tick)
-  q=asked('mix',3)
-  reply(q,'mix:3:9',tick+10)
-  equal(decisions.status().late.mix,1,'an option not offered counts late')
-  equal(decisions.mix(3,tick+20),nil,'an option not offered decided the composition')
-  reply(q,'mix:3:2',tick+30)
-  equal(decisions.mix(3,tick+40),'2','the valid reply after an invalid one')
+  decisions.ask('wave',990,menu(2,'wave:990:'),'wave:990:1',tick)
+  q=asked('wave',990)
+  reply(q,'wave:990:9',tick+10)
+  equal(decisions.status().late.wave,1,'an option not offered counts late')
+  equal(decisions.answer('wave',990,tick+20),nil,'an option not offered decided the question')
+  reply(q,'wave:990:2',tick+30)
+  equal(decisions.answer('wave',990,tick+40),'wave:990:2','the valid reply after an invalid one')
   -- A reply nobody asked is rejected, not late.
   reply({group='wave:999',request='s:99'},'wave:999:hold',tick+50)
-  equal(decisions.status().late.wave,0,'a reply nobody asked counts late')
+  equal(decisions.status().late.wave,1,'a reply nobody asked counts late')
   equal(storage.fed_decision_counts.operation.rejected_reply,1,'a reply nobody asked is rejected')
 end
-print('PASS a late reply counts late and moves no wave and buys nothing')
+print('PASS a late reply counts late and moves no wave')
 
 -- An answer decides only the wave's staging decision. Once the wave goes,
 -- or leaves its staging point before it went, its answer and turn are
@@ -562,15 +534,15 @@ print('PASS the answer that turned a wave sends it from the sector it chose, onc
 -- witnessed value of 1 whatever the card.
 do
   world()
-  decisions.ask('mix',3,menu(2,'mix:3:'),'mix:3:1',300,tick)
+  decisions.ask('wave',990,menu(2,'wave:990:'),'wave:990:1',tick)
   local c=base.book.cards[1]
   local trail=wave(950,30)
   trail.target={kind='trail',card=c,sector=EAST,goal={x=c.position.x,y=c.position.y}}
   local sector=wave(951,11,base.book.cards[1])      -- 11 x 3 = 33 > 30 x 1
   decisions.at_staging(s,trail,tick)
   decisions.at_staging(s,sector,tick)
-  reply(asked('mix',3),'mix:3:2',tick+10)
-  decisions.mix(3,tick+20)
+  reply(asked('wave',990),'wave:990:2',tick+10)
+  decisions.answer('wave',990,tick+20)
   decisions.hold(s,trail,tick+20)
   assert(link.pending['operation:wave:951'] and not link.pending['operation:wave:950'],
     'the trail wave did not rank with a value of 1')
@@ -595,7 +567,7 @@ do
   assert(link.pending['operation:wave:955'],'the wave at a turret was not asked')
   local packet=sent('wave:955')
   equal(packet.options[1].id,'wave:955:go:'..EAST,'the default of the wave at a turret')
-  equal(packet.options[1].label,'Attack the sector with 2 seen gun turrets, no recent losses, 30 slots now','the label at a turret')
+  equal(packet.options[1].label,'Attack the sector (turrets: few; losses: none; large wave): 2 seen gun turrets, no recent losses, 30 slots now','the label at a turret')
 end
 print('PASS a wave whose march ended at a turret is asked too')
 
@@ -610,16 +582,49 @@ do
   w.notes={defenses={}}
   decisions.at_staging(s,w,tick)
   local packet=sent('wave:956')
-  equal(packet.options[1].label,'Attack the sector with 3 seen gun turrets, no recent losses, an open hole on the way, 30 slots now','the label with a hole')
-  equal(packet.options[2].label,'Attack the sector with no seen turrets, no recent losses, a known trap on the way, 30 slots now','the label with a trap')
+  equal(packet.options[1].label,'Attack the sector (turrets: some; losses: none; large wave): 3 seen gun turrets, no recent losses, an open hole on the way, 30 slots now',
+    'the label with a hole')
+  equal(packet.options[2].label,'Attack the sector (turrets: none; losses: none; large wave): no seen turrets, no recent losses, a known trap on the way, 30 slots now',
+    'the label with a trap')
   base.book.traps=nil
   local other=wave(957,30)
   other.notes={defenses={},closed={['100,5']=tick+1,['5,-100']=tick+1}}
   storage.fed_link.pending,storage.fed_questions.open={},{}
   decisions.at_staging(s,other,tick)
-  equal(sent('wave:957').options[1].label,'Attack the sector with 3 seen gun turrets, no recent losses, 30 slots now','the label with a closed hole')
+  equal(sent('wave:957').options[1].label,'Attack the sector (turrets: some; losses: none; large wave): 3 seen gun turrets, no recent losses, 30 slots now',
+    'the label with a closed hole')
 end
 print('PASS a wave question names a known trap or an open hole on the way')
+
+-- The largest menu fits the datagram, and when its labels are cut to fit, the words that
+-- decide stay: they lead each label.
+do
+  local lines={}
+  for class,name in ipairs{'gun-turret','laser-turret','flamethrower-turret','railgun-turret','tesla-turret'} do
+    for i=1,12 do
+      for n,at in ipairs{{60+i,5},{5,-60-i},{5,60+i}} do
+        lines[#lines+1]={id=class*1000+n*100+i,name=name,type=class==1 and 'ammo-turret' or class==3 and 'fluid-turret' or 'electric-turret',
+          position={x=at[1],y=at[2]},reach=18,seen=0}
+      end
+    end
+  end
+  world{cards={card(60,200,0,3),card(61,0,-200,1),card(62,0,300,1)},defenses=lines}
+  outposts[62]=true
+  for _,sector in ipairs{EAST,NORTH,SOUTH} do deaths.record(s,3,sector,'physical',120,tick) end
+  local w=wave(99999901,24)
+  wave(99999902,6,nil,{phase='staging',staging={x=45,y=3}})
+  link.world,link.session=string.rep('w',36),string.rep('s',32)
+  decisions.at_staging(s,w,tick)
+  local packet=sent('wave:99999901')
+  equal(#packet.options,4,'the largest menu')
+  assert(#helpers.table_to_json(packet)<=1200,'the largest menu does not fit the datagram')
+  for i,noun in ipairs{'sector','sector','outpost'} do
+    local label=packet.options[i].label
+    equal(label:match('^(.-%))'),'Attack the '..noun..' (turrets: very many; losses: very many; medium wave)','label '..i)
+  end
+  equal(packet.options[4].label,'Hold for the wave of this base on its way here: 66 s left (long)','the hold label of the largest menu')
+end
+print('PASS the largest wave menu fits the datagram with the words that decide')
 
 -- The hold deadline bounds the wait for a reply: a wave reaching its
 -- staging point at or after its deadline is not asked and takes the default
@@ -663,7 +668,7 @@ do
   outposts[61]=true
   local w=wave(980,10,base.book.cards[2])
   decisions.at_staging(s,w,tick)
-  equal(sent('wave:980').options[1].label,'Attack the outpost with no seen turrets, no recent losses, 10 slots now',
+  equal(sent('wave:980').options[1].label,'Attack the outpost (turrets: none; losses: none; small wave): no seen turrets, no recent losses, 10 slots now',
     'the default label of an outpost target')
 end
 print('PASS the default option names an outpost target as an outpost')
@@ -771,9 +776,7 @@ print('PASS in commit mode a wave holds to its full size or deadline, whatever i
 do
   world()
   local status=decisions.status()
-  for _,kind in ipairs{'wave','mix','plan','breach'} do
-    for _,field in ipairs{'asked','answered','late','defaulted'} do equal(status[field][kind],0,kind..' '..field) end
-  end
+  for _,field in ipairs{'asked','answered','late','defaulted'} do equal(status[field].wave,0,field) end
   equal(next(status.latency),nil,'latency without a reply')
   storage.fed_decision_counts={operation={round_trip_ticks={6,3,12,3,30,6,6,9,3,60}}}
   status=decisions.status()

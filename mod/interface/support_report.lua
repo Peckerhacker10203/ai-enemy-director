@@ -40,16 +40,15 @@ function diagnostics.export(player)
   }
   if status.host then
     local host=status.host
-    report.host={roles=host.roles,brain_status=host.brain_status,brain_detail=host.brain_detail,
-      last_reply=host.last_reply,pending=host.pending}
+    report.host={roles=host.roles,last_reply=host.last_reply,pending=host.pending}
   end
   if status.decision_counts or status.host then
     report.decision_counts={}
-    for _,role in ipairs{'operation','tactic','plan'} do
+    for _,role in ipairs{'operation','tactic'} do
       local row=status.decision_counts and status.decision_counts[role] or {}
       local counts={}
       for _,field in ipairs{'requested','received','taken','applied','expired','cancelled','rejected_reply',
-          'not_ready','pending_collision','too_many','too_large','short_labels','omitted_sketch'} do
+          'not_ready','pending_collision','too_many','too_large','short_labels'} do
         counts[field]=row[field] or 0
       end
       counts.round_trip_ticks={}
@@ -66,7 +65,6 @@ function diagnostics.export(player)
       units_committed=status.units_committed or 0,active_units=status.active_units or 0,
       nest_alarm_hits=status.combat and status.combat.alarms or 0,
       paid_objective_hits=status.combat and status.combat.paid_objective_hits or 0}
-    report.turret_reaction=status.turret_reaction
     report.economy={credits=status.credits,capacity=status.credit_cap,recent_income=status.last_income,
       local_pollution=status.local_pollution,witnessed_losses=status.recent_nest_losses,
       recon_credits=status.recon_credits,recon_cap=status.recon_cap,recon_limit=status.recon_limit,

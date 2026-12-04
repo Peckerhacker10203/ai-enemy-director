@@ -87,8 +87,6 @@ do
   notes=trip('small-biter')
   assert(#notes.cards==0 and #notes.defenses==0,'An ordinary unit with equal vision still scans only 36 tiles')
   local scout,biter=animal('fed-scout-biter-1',40),animal('small-biter',40)
-  equal(contacts.covered(scout,point(38),{}),false,'a scout sees an open leg 38 tiles long')
-  equal(contacts.covered(biter,point(38),{}),true,'beyond its 36-tile scan an ordinary unit cannot prove a leg open')
   local drill={type='mining-drill',status=defines.entity_status.working,mining_target={valid=true,position=point(38),
     prototype={mineable_properties={products={{type='fluid',name='crude-oil'}}}}}}
   equal(purpose.observe(drill,scout),4,'a scout sees the oil a drill 38 tiles away extracts')

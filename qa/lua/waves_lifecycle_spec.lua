@@ -26,12 +26,12 @@ local enemy=game.forces.enemy
 local nest={valid=true,name='biter-spawner',type='unit-spawner',unit_number=1,active=true,force=enemy,surface=surface,
   position={x=50,y=0}}
 storage.fed_combat={nests={{id=1,nest=nest,base=1}},index={[1]=1},
-  bases={[1]={id=1,anchor={x=50,y=0},members={1},book={cards={},defenses={},visits={},radars={},alarms={},connections={}}}}}
+  bases={[1]={id=1,anchor={x=50,y=0},members={1},book={cards={},defenses={},visits={},radars={}}}}}
 settings={global={}}
 data={extend=function(_,rows) for _,row in ipairs(rows) do settings.global[row.name]={value=row.default_value} end end}
 dofile('mod/settings.lua')
-storage.enemy_director={enabled=true,recruitment='free-units',surface_scope='nauvis',admin_profiles=false,initialized_tick=0}
-storage.fed_host_options={['fed-brain-profile']='off',['fed-brain-images']=false}
+storage.enemy_director={enabled=true,recruitment='free-units',surface_scope='nauvis',initialized_tick=0}
+storage.fed_host_options={}
 surface.find_entities_filtered=function() return {} end
 local waves=require('campaign.waves')
 local R=defines.behavior_result

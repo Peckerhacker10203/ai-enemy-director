@@ -79,7 +79,7 @@ internal sealed class DecisionModel : IDecisionModel
         SortedDictionary<string, string> options, CancellationToken token, bool tactical = true)
     {
         var request = new { state, questions = new { next = new { type = "choice",
-            instructions = DecisionQuestion.For(tactical, state, options),
+            instructions = DecisionQuestion.For(tactical),
             criteria = options } } };
         using var content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(request));
         content.Headers.ContentType = new("application/json");

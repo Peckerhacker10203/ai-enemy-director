@@ -9,7 +9,7 @@ local budget=require('campaign.wave_budget')
 local missions=require('field.missions')
 local bases=require('field.bases')
 local bridge=require('inference.map_session')
-bridge.record=function() end
+bridge.finished=function() end
 local function point(x,y) return {x=x,y=y or 0} end
 local function equal(v,w,label) assert(v==w,(label or '')..' expected '..tostring(w)..' got '..tostring(v)) end
 local function gap(a,b) return math.abs((a-b+180)%360-180) end
@@ -29,7 +29,7 @@ local function world(guards)
   f.map.get_pollution=function(p) return math.max(0,p.x+50) end
   local nest=f.entity('unit-spawner','biter-spawner',0,0,f.enemy)
   combat.on_spawned{spawner=nest}
-  local rules=budget.rules{brain='off',difficulty='medium',experience=false,economy={start_credits=40,credit_cap=40,recruit_max=6}}
+  local rules=budget.rules{difficulty='medium',experience=false,economy={start_credits=40,credit_cap=40,recruit_max=6}}
   rules.model_missions=true
   storage.fed_director=budget.new(0,rules)
   budget.advance(storage.fed_director,rules,120,combat.state())
@@ -174,7 +174,6 @@ do
   local escort=w.offered('escort',18000)
   assert(escort and not w.offered('trail',18000),'the base did not offer an escort instead of a trail')
   equal(escort.id,'escort:'..w.nest.unit_number..':lost:500','escort identity')
-  equal(escort.label,'Send a scout with up to 4 escorts along the lost route; 1 recon credit and escort units','escort label')
   equal(escort.heading,30,'escort heading')
   assert(not w.offered('escort',18001) and w.offered('trail',18001),'the loss at tick 0 had not decayed at 18,001')
   book.lost_routes={{heading=60,sector='nauvis/1,0',seen=18050},{heading=0,sector='nauvis/1,0',seen=18040}}
@@ -405,43 +404,31 @@ do
 end
 print('PASS losses near an escorted route inherit its mark')
 
--- The planner offers the escort on the recon place, which it holds on every
--- draft while it is available (R70), and counts each draft that offers it.
+-- The planner sends the escort on the recon place, which it holds on every draft while
+-- it is available (R70), and counts each time it tries to.
 do
   local planner=require('campaign.operation_planner')
   local colonies=require('campaign.colonies')
   colonies.propose=function() return {} end
-  local labels
-  bridge.request=function(role,_,_,_,_,_,choices)
-    if role=='operation' then
-      labels={}
-      for _,v in ipairs(choices) do labels[v.id]=v.label end
-    end
-    return true
-  end
+  bridge.request=function(role) error('the '..role..' model was asked for a mission') end
   bridge.take=function() end
+  local tried={}
+  local launch=missions.launch
+  missions.launch=function(_,v) tried[#tried+1]=v.id return 90,v.limit end
   local w=world(6)
   w.scout()
   w.book().lost_routes={{heading=30,sector='nauvis/1,0',seen=500},{heading=0,sector='nauvis/1,0',seen=400}}
   local account=storage.fed_director
-  local escort,lone='escort:'..w.nest.unit_number..':lost:500','trail:'..w.nest.unit_number..':scent'
-  local drafts=0
-  for _,tick in ipairs{630,750} do
+  local escort='escort:'..w.nest.unit_number..':lost:500'
+  for i,tick in ipairs{630,750} do
     account.income_tick,account.recon_credits=tick,2
-    w.s.proposed,labels=nil,nil
-    planner.model_operation(assert(budget.offer(account,w.rules,tick,0,false,0)),tick,
-      {brain='off',difficulty='medium',experience=false})
-    assert(labels and not labels[lone],'the menu offered a lone trail beside the escort')
-    dofile('qa/lua/host_contract.lua')(w.s.proposed,'escort draft')
-    if labels[escort] then
-      drafts=drafts+1
-      assert(labels[escort]:find(trail.escort_label,1,true),'the escort label')
-    end
+    local id,_,class=planner.launch(assert(budget.offer(account,w.rules,tick,0,false,0)),tick)
+    assert(id and class=='recon' and #tried==i and tried[i]==escort,'the escort did not take the place: '..table.concat(tried,','))
   end
-  equal(drafts,2,'drafts with the escort')
   equal(counted('escorts_offered','escort'),2,'escorts_offered')
+  missions.launch=launch
 end
-print('PASS the planner offers the escort and counts it')
+print('PASS the planner sends the escort and counts it')
 
 -- Reconnaissance other than a trail takes the stocked scout. When the scout
 -- cannot join the party, the mission goes with an ordinary unit, as from a

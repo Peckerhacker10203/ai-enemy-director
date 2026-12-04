@@ -14,10 +14,8 @@ Setup installs the game mod in the selected Factorio profile and can launch
 the game and model host. The model uses local disk, memory and compute.
 Joining players only need the game mod.
 
-Mother Brain is optional. Enabling a profile sends selected game observations
-to its configured endpoint. Sector sketches have a separate sharing setting.
-Check the provider's data handling and charges, and tell other players about
-this choice. Continuing setup does not enable Mother Brain or sketch sharing.
+The host answers the game on this computer. It sends no game data to a service
+on the Internet.
 
 Choose whether to continue with setup. Acknowledgment stores the fingerprint
 of this notice in this installation's data folder. You can read it again in

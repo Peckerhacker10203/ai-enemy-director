@@ -249,7 +249,6 @@ do
   local nursery=spawner()
   local n=brood.start_assault(nursery,16,0,rules,7,nursery,100000,composition.clutch("flood"))
   equal(n,14,"the nursery's clutch")
-  assert(brood.scout_option(nursery,0,rules),"the next scout clutch lost its room")
   assert(brood.ensure_scouts(0,rules,nursery),"the scout clutch did not start")
 end
 print("PASS a composition clutch never takes the next scout clutch's room")

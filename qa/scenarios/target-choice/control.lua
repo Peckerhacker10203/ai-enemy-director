@@ -62,14 +62,14 @@ script.on_nth_tick(60,function(event)
     crossing.destroy()
     assert(contacts.front_key(nest,safe)==bare,'removing the approach gun lost the original front')
   end
-  local options={brain='off',difficulty='nightmare',experience=true,economy={start_credits=90,credit_cap=90,recruit_max=6}}
+  local options={difficulty='nightmare',experience=true,economy={start_credits=90,credit_cap=90,recruit_max=6}}
   local rules=budget.rules(options)
   rules.model_missions=true
   local tick=event.tick
   storage.fed_director=budget.new(0,rules)
   storage.fed_director.maturity=100
   local link=storage.fed_link
-  link.roles,link.world,link.session,link.pending={operation='ready',tactic='ready',brain='off'},'qa','target-choice',{}
+  link.roles,link.world,link.session,link.pending={operation='ready',tactic='ready'},'qa','target-choice',{}
   local offer=assert(budget.offer(storage.fed_director,rules,tick,0,false))
   planner.model_operation(offer,tick,options)
   local pending=assert(link.pending['operation:front'],'no funded native operation offered')

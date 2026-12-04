@@ -242,28 +242,26 @@ equal(next(a),nil,"no hostile force")
 enemy.get_friend=function() return false end
 print("PASS a role-tier is fielded only where every hostile force can counter it")
 
--- The composition menu offers only presets the swarm may field (5.5.3,
+-- A clutch takes only a preset the swarm may field (5.5.3,
 -- 5.5.4). Early game, with no turret researched and a low evolution, no
 -- role-tier is fair: a front whose picture offers Flood gets the nests' mix
--- alone until a gun turret counters the swarm and the runner.
+-- until a gun turret counters the swarm and the runner.
 do
   local composition=require("campaign.composition")
   local base={id=1,anchor={x=0,y=0},surface=1,members={},book={cards={{id=60,name="radar",kind="radar",
     position={x=200,y=0},seen=0,purpose_rank=1}},defenses={}}}
   local s={bases={[1]=base}}
-  local function menu()
+  local function choice()
     tech.invalidate()
-    local ids={}
-    for i,o in ipairs(composition.options(s,1,100)) do ids[i]=o.id end
-    return table.concat(ids,",")
+    return (composition.choose(s,1,100))
   end
   evolution=0.1
   game.players={{force=unarmed}}
-  equal(menu(),"mix:1:nests","the early-game menu")
+  equal(choice(),"nests","the early game")
   game.players={{force=player}}
-  equal(menu(),"mix:1:flood,mix:1:nests","the menu once a gun turret counters the swarm")
+  equal(choice(),"flood","once a gun turret counters the swarm")
 end
-print("PASS the composition menu offers only presets the swarm may field now")
+print("PASS a clutch takes only a preset the swarm may field now")
 
 -- Scouts: the tier of the current evolution, tier 5 only on Nightmare; never
 -- recruited for raids, leads, defense or colony jobs, at any tier.
@@ -317,7 +315,7 @@ rules.model_missions=true
 evolution=0.3
 budget.advance(storage.fed_director,rules,0)
 local credits=storage.fed_director.recon_credits
-assert(brood.choose_scouts(hatchery,0,rules),"a scout clutch starts")
+assert(brood.top_up_scouts(0,rules,hatchery),"a scout clutch starts")
 equal(credits-storage.fed_director.recon_credits,2,"a scout costs one recon credit")
 evolution=0.6
 brood.update(1200,rules,hatchery)
@@ -325,7 +323,7 @@ equal(#births,2,"both scouts hatch")
 equal(births[1].name,"fed-scout-biter-3","hatched at the tier of the evolution at hatching")
 rules.difficulty,evolution="nightmare",0.96
 storage.fed_director.recon_credits=2
-assert(brood.choose_scouts(hatchery,1200,rules),"a second scout clutch starts")
+assert(brood.top_up_scouts(1200,rules,hatchery),"a second scout clutch starts")
 brood.update(1800,rules,hatchery)
 equal(births[3].name,"fed-scout-biter-5","a Nightmare scout at evolution 0.96 is tier 5")
 rules.difficulty="hard"

@@ -93,25 +93,6 @@ local cover_code={G=1,L=2,F=3,W=4}
 -- Estimate nominal coverage from a direct sighting. Magazine contents, power
 -- and targets beyond the observer's view are not queried. Coverage is the
 -- fire a walking unit meets, so vanilla artillery covers nothing.
-local in_fire_arc=weapons.covers
-local cardinal={'N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'}
-function observations.brief(front)
-  if not front or front=='unknown' then return 'unknown defenses' end
-  local parts={}
-  for class,n,hex in front:gmatch('|([%w-]+)=(%d+)@?(%x*)') do
-    local dirs={}
-    local mask=tonumber(hex,16) or 0
-    for i,label in ipairs(cardinal) do if math.floor(mask/2^(i-1))%2==1 then dirs[#dirs+1]=label end end
-    parts[#parts+1]=n..' '..class..(#dirs>0 and ' facing '..table.concat(dirs,'/') or '')
-  end
-  local g,l,f,w=front:match('^G(%d+)L(%d+)F(%d+)W(%d+)')
-  local water=front:match('T(%d+)')
-  local detail=#parts>0 and ('Seen '..table.concat(parts,', ')..'. ') or ''
-  return detail..'Cover MG/laser/flame/wall '..table.concat({g or '?',l or '?',f or '?',w or '?'},'/')..
-    (water and ('. Water samples '..water..'/3') or '')..(front:sub(-1)=='+' and ' (partial)' or '')..
-    '. Firing/loading unknown.'
-end
-
 function observations.front_key(observer,target,visible)
   if not (observer and observer.valid and target and target.valid and observer.surface==target.surface) then
     return 'unknown',0
@@ -264,56 +245,6 @@ function observations.scout_contacts(unit,sight)
   return seen
 end
 
-local sight=units.sight
-function observations.covered(scout,point,seen)
-  if distance2(scout.position,point)>sight(scout)^2 then return true end
-  seen=seen or scout.surface.find_entities_filtered{position=scout.position,radius=sight(scout),type=defenses,limit=48}
-  -- Saturated scans cannot prove that a path is clear.
-  if #seen>=48 then return true end
-  for _,e in ipairs(seen) do
-    if observations.hostile(scout,e) and distance2(scout.position,e.position)<=sight(scout)^2
-      and in_fire_arc(e,point) then return true end
-  end
-  return false
-end
-
-function observations.safe_leg(scout,point,seen,terrain_from)
-  local a=scout.position
-  local dx,dy=point.x-a.x,point.y-a.y
-  local length=math.sqrt(dx*dx+dy*dy)
-  if length>sight(scout) or length<1 then return false end
-  seen=seen or scout.surface.find_entities_filtered{position=a,radius=sight(scout),type=defenses,limit=48}
-  if observations.covered(scout,point,seen) then return false,"changed" end
-  -- Inside a gun's arc a withdrawal may exit that arc. Never enter a new
-  -- firing sector or re-enter one after clearing it on the same leg.
-  local entered={}
-  for _,e in ipairs(seen) do
-    if observations.hostile(scout,e) and weapons.of(e).offensive then
-      entered[#entered+1]={gun=e,inside=in_fire_arc(e,a)}
-    end
-  end
-  if terrain_from==nil then terrain_from=4 end
-  if not terrain_from and #entered==0 then return true end
-  local steps=math.ceil(length*2)
-  for i=1,steps do
-    local q={x=a.x+dx*i/steps,y=a.y+dy*i/steps}
-    if terrain_from and i>=terrain_from and scout.surface.entity_prototype_collides(scout.name,q,false) then return false end
-    for _,row in ipairs(entered) do
-      local inside=in_fire_arc(row.gun,q)
-      if inside and not row.inside then return false,"changed" end
-      row.inside=inside
-    end
-  end
-  return true
-end
-
-function observations.can_strike(unit,target)
-  local p=weapons.of(unit)
-  local d=distance2(unit.position,target.position)
-  local reach=math.min(p.range,p.flight_range or p.range)
-  return reach>0 and d<=reach^2 and d>=p.min_range^2
-end
-
 -- A building stands on a card's spot within a tile of its position.
 local spot=1
 function observations.on_spot(a,b) return distance2(a,b)<=spot^2 end
@@ -382,24 +313,4 @@ function observations.rank_sighting(a,b)
 end
 
 -- Sparse, relative sketch. Unknown cells stay unknown, including off-map cells.
-function observations.grid(observer,target)
-  local cells={}
-  for y=1,5 do cells[y]={"?","?","?","?","?"} end
-  local origin=observer.position
-  local function mark(position,symbol)
-    local x=3+math.floor((position.x-origin.x)/16+0.5)
-    local y=3+math.floor((position.y-origin.y)/16+0.5)
-    if cells[y] and cells[y][x] and (symbol~="#" or cells[y][x]=="?") then cells[y][x]=symbol end
-  end
-  for _,e in ipairs(observer.surface.find_entities_filtered{position=origin,radius=origin_sight,type=defenses,limit=32}) do
-    if observations.at_nest(observer,e) then
-      mark(e.position,(e.type=="wall" or e.type=="gate") and "#" or "!")
-    end
-  end
-  mark(origin,"G")
-  mark(target,"T")
-  for i,row in ipairs(cells) do cells[i]=table.concat(row) end
-  return cells
-end
-
 return observations

@@ -3,8 +3,8 @@
 .SYNOPSIS
 Installs AI Enemy Director and starts the local model host and Factorio through Steam.
 .DESCRIPTION
-Install verifies the host and its cache. Play reuses a matching installation. Stop,
-Profiles and Diagnostics manage this host without launching Factorio.
+Install verifies the host and its cache. Play reuses a matching installation. Stop
+and Diagnostics manage this host without launching Factorio.
 .EXAMPLE
 .\Install-and-Play.ps1 -Action Play
 .EXAMPLE
@@ -12,7 +12,7 @@ Profiles and Diagnostics manage this host without launching Factorio.
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('Install','Play','Stop','Profiles','Diagnostics')]
+    [ValidateSet('Install','Play','Stop','Diagnostics')]
     [string] $Action = 'Install',
     [string] $HostDirectory = (Join-Path $env:LOCALAPPDATA 'FactorioEnemyDirector'),
     [string] $ModDirectory = (Join-Path $env:APPDATA 'Factorio\mods'),
@@ -294,7 +294,6 @@ function Confirm-ProjectNotice {
 }
 switch ($Action) {
     'Stop' { Invoke-DirectorSetup @('--stop-host','--root',$installRoot); return }
-    'Profiles' { Confirm-ProjectNotice; Invoke-DirectorSetup @('--profiles','--root',$installRoot); return }
     'Diagnostics' {
         Confirm-ProjectNotice
         $report = Join-Path $installRoot ('Diagnostics-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.json')

@@ -37,7 +37,7 @@ Hosting or playing alone
 5. Enable "AI Enemy Director for new maps" in the mod settings before starting
    a Nauvis map with enemies. Leave "Combat test without models" off for AI
    play. Load the map and open AI Enemy Director. Look for "Decision model
-   ready". Mother Brain can stay off.
+   ready".
 
 Graphics memory
 
@@ -120,11 +120,9 @@ changes. To read the text again, open Host-notice.txt or run
       Supply the same -HostDirectory for subsequent maintenance commands.
 
   .\Install-and-Play.ps1 -Action Stop
-  .\Install-and-Play.ps1 -Action Profiles
   .\Install-and-Play.ps1 -Action Diagnostics
 
-The Profiles window manages optional Mother Brain endpoints, API keys and
-world memory. Diagnostics saves a local JSON report and prints its location.
+Diagnostics saves a local JSON report and prints its location.
 Use "Save support report" in the mod window for in-game status and counters.
 Run "dotnet .\EnemyDirector.Setup.dll" for the advanced setup window.
 Its "Restore previous package" button reactivates a
@@ -146,7 +144,16 @@ host replies over local RCON at 127.0.0.1:61346. That series uses a private
 config.ini and rcon.key under factorio-2.0-host. Keep both files on the host.
 Other players join through Factorio.
 
-Mother Brain uses the base URL (normally ending in /v1) and model ID you
-assign to a profile. A selected profile can send observations to that endpoint.
-Sharing observed sector sketches is a separate option. API keys are stored in
-Windows Credential Manager. See legal/ for upstream terms and download sources.
+Files of Mother Brain
+
+Releases before 0.30 had an optional planner, Mother Brain. This release
+neither reads nor deletes its files, which are profiles.json,
+experience.sqlite3, the files whose names begin with one of these two, and
+credential-migration.json, in the data folder of the installation, normally
+%LOCALAPPDATA%\FactorioEnemyDirector\data: you can delete them once you no
+longer want to restore an older package. To delete a stored API key, open
+Credential Manager in the Windows Control Panel, choose Windows Credentials
+and remove the generic credentials whose names begin with
+"AI Enemy Director/" or "GegnerKI/".
+
+See legal/ for upstream terms and download sources.

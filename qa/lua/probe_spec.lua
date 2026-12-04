@@ -2,8 +2,7 @@
 -- lost, from outside every known reach, and brings back what stands there.
 -- Offered for the sector of the freshest loss that has a known card and that no
 -- scout has looked at since; the look or the loss of the probe ends the offer,
--- a later loss opens it again. A Mother Brain plan that links the probe holds
--- main-bank credits while it is out (5.9.2).
+-- a later loss opens it again. The probe leaves with the draft that has its turn.
 package.path='mod/?.lua;'..package.path
 local fixture=dofile('qa/lua/front_fixture.lua')
 local combat=require('field.engagements')
@@ -33,7 +32,7 @@ local function scene(difficulty)
   local nest=f.entity('unit-spawner','biter-spawner',0,0,f.enemy)
   combat.on_spawned{spawner=nest}
   for _=1,14 do f.guard(nest,'small-biter') end
-  local options={brain='on',difficulty=difficulty or 'hard',experience=false,economy={start_credits=40,credit_cap=40,recruit_max=6}}
+  local options={difficulty=difficulty or 'hard',experience=false,economy={start_credits=40,credit_cap=40,recruit_max=6}}
   local rules=budget.rules(options)
   rules.model_missions=true
   local account=budget.new(0,rules)
@@ -41,7 +40,7 @@ local function scene(difficulty)
   storage.fed_director=account
   local s=combat.state()
   local book,base=bases.book(s,nest)
-  local w={f=f,s=s,nest=nest,book=book,base=base,account=account,options=options}
+  local w={f=f,s=s,nest=nest,book=book,base=base,account=account}
   local function card(id,p,seen)
     return {id=id,name='assembling-machine-1',kind='assembling-machine',position=p,seen=seen or 0,delivered=seen or 0,
       purpose_rank=1,front='G0L0F0W0',guns=1,risk=0,hops=0,trail={}}
@@ -90,8 +89,7 @@ do
   w.lost(EAST,200)
   local v=assert(w.probes(260),'no probe after a lost wave')
   equal(v.id,'probe:'..w.nest.unit_number..':'..EAST..':200','id')
-  equal(v.label,'Look from outside the known reach at what stands where the last wave was lost','label')
-  assert(v.contact_id==60 and v.seen==0 and v.position.x==200 and v.position.y==0 and v.front=='G0L0F0W0','the probe does not name its card')
+  assert(v.contact_id==60 and v.seen==0 and v.position.x==200 and v.position.y==0,'the probe does not name its card')
   -- The freshest loss first, whatever it cost; a sector without a card is none.
   w.lost(NORTH,300,1)
   equal(w.probes(360).contact_id,61,'the freshest loss')
@@ -264,89 +262,48 @@ do
 end
 print('PASS a probe and a search never leave for the same card at the same time')
 
--- The planner: one colony job makes a front to plan for.
+-- The planner, with one colony job beside the reconnaissance.
 colonies.propose=function(_,n)
-  return {{id='colony:'..n.unit_number..':expand:1',nest=n,kind='colony',job='expand',label='Found a colony nearby'}}
+  return {{id='colony:'..n.unit_number..':expand:1',nest=n,kind='colony',job='expand',min_count=1}}
 end
 colonies.valid=function() return true end
-local menus,queued={},{}
-local request,take,record=bridge.request,bridge.take,bridge.record
-bridge.request=function(role,_,_,_,_,_,options) menus[role]=options return 'r:'..role end
-bridge.take=function(role)
-  local reply=queued[role]
-  queued[role]=nil
-  return reply
-end
-local function find(menu,prefix)
-  for _,v in ipairs(menu or {}) do if v.id:sub(1,#prefix)==prefix then return v end end
+-- What the planner tried to start, by its id. The colony jobs stay at home.
+local tried={}
+colonies.launch=function(v) tried[#tried+1]=v.id end
+local launch=missions.launch
+missions.launch=function(s,v,...)
+  tried[#tried+1]=v.id
+  return launch(s,v,...)
 end
 local function ask(w,tick)
-  menus={}
-  return planner.model_operation(w.offer(tick),tick,w.options)
+  tried={}
+  return planner.launch(w.offer(tick),tick)
 end
 
--- From the offered probe to the released hold (5.9.2).
-for _,case in ipairs{'back','nothing seen','lost'} do
-  local w=scene()
-  storage.fed_link.roles.brain='ready'
-  local building=w.f.entity('assembling-machine','assembling-machine-1',200,0,w.f.player)
-  building.prototype={is_building=true}
-  w.book.cards={w.card(building.unit_number,point(200),9000)}
-  w.lost(EAST,9300)
-  -- It is the probe's turn for the place (the last case of this file).
-  w.s.nests[1].draft_round=1
-  ask(w,9330)
-  local link=storage.fed_link
-  local plan=assert(find(menus.plan,'test-route'),'the plan question offers no probe')
-  equal(plan.label,'Hold reserve while one scout looks where the last wave was lost; release it when the scout is back or lost.','plan label')
-  queued.plan='test-route'
-  ask(w,9345)
-  assert(link.plan and link.plan.stage=='recon' and link.plan.goal==building.unit_number,'the plan did not link the probe')
-  equal(link.plan.reserve_floor,34,'credits held of a bank of 40')
-  local probe=assert(find(menus.operation,'probe:'),'the menu offers no probe')
-  dofile('qa/lua/host_contract.lua')(menus.operation,'probe menu')
-  assert(w.s.proposed_order.recommended[probe.id],'the probe is not recommended by its plan')
-  queued.operation=probe.id
-  local id,count,class=ask(w,9405)
-  assert(id and class=='recon' and budget.book_recon(w.account,id,1,w.offer(9405),count-1),'the probe did not leave')
-  assert(link.plan.reserve_floor==34 and link.plan.enforced_until<=9345+3600,'the hold does not last while the probe is out')
-  local op=w.s.missions[id]
-  if case=='lost' then
-    op.scout.valid=false
-    missions.update(w.s,10005,w.offer(10005))
-  else
-    if case=='nothing seen' then
-      building.valid=false
-      w.f.entity('lab','lab',204,0,w.f.player).prototype={is_building=true}
-    end
-    w.walk(op,10005)
-    assert(link.plan.reserve_floor,'the hold ended before the probe')
-    w.walk(op,10605)
-  end
-  assert(next(w.s.missions)==nil and not link.plan,case..': the probe ended and its plan with the hold did not')
-end
-print('PASS a Mother Brain plan holds credits for an offered probe until it is back or lost')
-
--- A search of the same card is not the probe the plan linked.
+-- The probe waits for no model, with a host and without: it leaves with the draft that
+-- has its turn, and the colony job goes on with the next.
 do
   local w=scene()
-  w.book.cards={w.card(60,point(200),5000)}
-  local link=storage.fed_link
-  require('campaign.directives').accept(link,'test-route',storage.fed_generation,9330,'nauvis/0,0',
-    {goal=60,origin=w.nest.unit_number,deadline=11130},'mother-brain','plan:hold')
-  ask(w,9390)
-  assert(find(menus.operation,'search:') and not next(w.s.proposed_order.recommended),'a search was taken for the linked probe')
+  w.book.cards={w.card(60,point(200),9000)}
+  w.lost(EAST,9300)
+  w.s.nests[1].draft_round=1
+  local request=bridge.request
+  bridge.request=function(role) error('the '..role..' model was asked about a mission') end
+  local id,count,class=ask(w,9330)
+  bridge.request=request
+  assert(id and count==1 and class=='recon' and #tried==1 and tried[1]:find('^probe:'),'the probe did not leave: '..table.concat(tried,','))
+  assert(w.s.missions[id].spec.kind=='probe','the trip is none')
 end
-print('PASS the plan holds for its probe alone, not for a search of the same card')
+print('PASS the probe leaves at once')
 
--- Trails take the one reconnaissance place of a menu; a probe takes turns with
+-- Trails take the one reconnaissance place of a draft; a probe takes turns with
 -- them, and with the other trips while there is no trail.
 do
   local w=scene()
-  w.options.brain='off'
   w.lost(EAST,9300)
   local scent=budget.scent_origins
   local stocked=brood.take_scout
+  missions.launch=function(_,v) tried[#tried+1]=v.id return 90,1 end
   for _,trails in ipairs{true,false} do
     if trails then
       budget.scent_origins=function() return {w.s.nests[1]} end
@@ -355,7 +312,7 @@ do
     local seen={}
     for i=1,6 do
       ask(w,9330+60*i)
-      seen[assert(menus.operation,'no menu')[1].id:match('^[^:]+')]=true
+      seen[assert(tried[1],'no mission'):match('^[^:]+')]=true
     end
     assert(seen.probe,'the probe never gets the reconnaissance place')
     assert(seen.trail==(trails or nil),'the trail')
@@ -363,8 +320,8 @@ do
     budget.scent_origins,brood.take_scout=scent,stocked
   end
 end
-print('PASS a probe takes turns with the trails for the place of a menu')
-bridge.request,bridge.take,bridge.record=request,take,record
+print('PASS a probe takes turns with the trails for the place of a draft')
+missions.launch=launch
 
 -- Trips of a 0.20 save: a supply check and a route test in flight bring home
 -- what they see, under the rules of every trip, and end their booking.

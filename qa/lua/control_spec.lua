@@ -38,6 +38,10 @@ local function latest(kind,role)
     if m.kind==kind and (not role or m.role==role) then return m,wire[i][2] end
   end
 end
+local function last_outcome()
+  local rows=storage.fed_recent_decisions or {}
+  for i=#rows,1,-1 do if rows[i].event=='outcome' then return rows[i] end end
+end
 local function step(t)
   for i=game.tick+1,t do game.tick=i
     if handlers.on_tick then handlers.on_tick{tick=i} end
@@ -50,7 +54,7 @@ local function deliver(m,origin,port)
 end
 local function ready(h)
   return {v=1,kind='ready',status='ready',world=h.world,worldId='world-abc',boot=h.boot,session='session-A',
-    challenge=h.challenge,roles={tactic='ready',operation='ready',brain='off'},profiles={'default'}}
+    challenge=h.challenge,roles={tactic='ready',operation='ready'}}
 end
 local nonce_seq=0
 local function prove(h)
@@ -60,10 +64,6 @@ local function prove(h)
   local echo=latest('hello')
   assert(echo.challenge==challenge and echo.open,'runtime did not confirm host nonce')
   return echo
-end
-local function choose(req,id)
-  return {v=1,kind='choice',world=req.world,session=req.session,request=req.request,role=req.role,
-    generation=req.generation,group=req.group,option=id}
 end
 local function load_control()
   for _,name in ipairs{
@@ -119,7 +119,7 @@ assert(#wire==0,'models contacted before gameplay')
 step(1)
 local h, index = latest('hello')
 assert(h and index==1,'missing first simulation tick singleplayer handshake')
-assert(h.open and h.world=='new' and h.brain=='off' and h.experience==true)
+assert(h.open and h.world=='new')
 deliver(ready(h),0)
 assert(iface.status().status=='waiting','accepted UDP input from wrong instance')
 deliver(ready(h),1,61346)
@@ -152,10 +152,11 @@ assert(toggle.enabled and toggle.state,'reopened panel lost current map pacing')
 toggle.state=false
 handlers.on_gui_checked_state_changed{player_index=1,element=toggle}
 assert(panel.host_detail and panel.host_detail.visible,'per-role host status missing')
-local picker=assert(panel.live_rules.fields['fed-brain-profile'],'profile selector missing')
-assert(picker.enabled and #picker.items>=2,'configured profile not selectable')
-handlers.on_gui_click{player_index=1,element=panel.host_test}
-assert(latest('hello').probe==true,'admin connectivity test did not request a live probe')
+do
+  local before=#wire
+  handlers.on_gui_click{player_index=1,element=panel.host_test}
+  assert(#wire==before+1 and wire[#wire][1].kind=='hello','the connection check did not ask the host for its state')
+end
 local nest = {unit_number=1,valid=true,name='biter-spawner',type='unit-spawner',active=true,
   surface=surface,position={x=0,y=0},force=enemy}
 local function radar(id,x)
@@ -173,8 +174,10 @@ surface.find_entities_filtered=function(q)
   return {}
 end
 local group
+local formed=16
 surface.create_unit_group=function()
-  group={unique_id=17,valid=true,is_script_driven=true,members={},surface=surface,force=enemy}
+  formed=formed+1
+  group={unique_id=formed,valid=true,is_script_driven=true,members={},surface=surface,force=enemy}
   group.add_member=function(u) u.commandable.parent_group=group group.members[#group.members+1]=u end
   group.set_command=function(c) group.command=c end
   group.destroy=function() group.valid=false end
@@ -182,8 +185,8 @@ surface.create_unit_group=function()
   return group
 end
 handlers.on_entity_spawned{tick=1,spawner=nest}
--- Every attack is a commanded wave; the operational model is asked for the
--- nest's defense. A character standing at the nest hits it twice.
+-- Every attack is a commanded wave; an attack on a nest is answered by code at once
+-- (spec 5.9.3). A character standing at the nest hits it twice.
 local attacker=radar(102,12)
 attacker.type,attacker.name='character','character'
 local function strike(tick,hp)
@@ -195,24 +198,14 @@ nest.health=200
 settings.global['fed-difficulty'].value='hard'
 handlers.on_runtime_mod_setting_changed{setting='fed-difficulty',player_index=1}
 step(600)
+local credits=iface.status().credits
 strike(601,191) strike(610,182)
+step(615)
+assert(not group,'a defense was decided outside its phase')
 step(630)
-local req=assert(latest('observe','operation'),'a defense never requested the operational model')
-assert(req.world=='world-abc' and req.expires>game.tick and not group and iface.status().credits==12)
-local function find(req,fragment)
-  for _,v in ipairs(req.options) do if v.id:find(fragment,1,true) then return v.id end end
-  error('missing candidate '..fragment)
-end
-local selected=find(req,'defend:1:102')
-for _,v in ipairs(req.options) do assert(not v.id:match('^raid:'),'a raid was offered') end
-deliver(choose(req,'invalid'))
-step(645)
-assert(not group,'unknown choice recruited units')
-deliver(choose(req,selected))
-step(660)
-assert(group and group.command.target==attacker and iface.status().credits==6,'d1 defense/booking ignored')
-deliver(choose(req,selected))
-assert(iface.status().operation_count==1)
+assert(group and group.command.target==attacker and #group.members==6 and iface.status().credits==credits-6,
+  'the nest was not defended at once, or the defense was not booked')
+assert(iface.status().operation_count==1 and not latest('observe','operation'),'a model was asked about the attack')
 handlers.on_entity_died{tick=game.tick,entity=units[2]}
 -- Every player defense that dies reaches the reconnaissance parties.
 do
@@ -241,6 +234,21 @@ do
   assert(seen==event,'a hit on a unit did not reach the waves')
   wave_notes.hit=hit
 end
+-- A native patrol under turret fire keeps its order, and no model is asked
+-- (spec 5.9.3).
+do
+  local gun={unit_number=301,valid=true,type='ammo-turret',name='gun-turret',surface=surface,force=player.force,health=400,
+    destructible=true,position={x=14,y=0},prototype={name='gun-turret',type='ammo-turret',attack_parameters={range=18}}}
+  local patrol=units[12]
+  local before,own=#wire,patrol.commandable.parent_group
+  patrol.commandable.parent_group,patrol.health=nil,9
+  surface.entity_prototype_collides=function() return false end
+  handlers.on_entity_damaged{tick=game.tick,entity=patrol,cause=gun,final_damage_amount=5,final_health=4}
+  step(game.tick+30)
+  for i=before+1,#wire do assert(wire[i][1].role~='tactic','a native patrol under fire asked a model') end
+  patrol.commandable.parent_group,patrol.health=own,nil
+  surface.entity_prototype_collides=nil
+end
 -- Every hit on anything else reaches the waves' focus watch.
 do
   local waves=require('campaign.waves')
@@ -256,34 +264,30 @@ assert(iface.status().funnel.paid_objective_hits==1,'confirmed paid hit missing 
 assert(iface.status().funnel.by_kind.paid_objective_hits.defend==1,'a defense hit did not count as defend')
 attacker.valid=false
 step(780)
-local ep=assert(latest('episode'),'missing observed group outcome')
-assert(ep.parent=='root' and ep.world=='world-abc' and ep.outcome=='success' and ep.summary:find('7'))
 local mission=assert(storage.fed_campaign_orders[1])
-assert(mission.order==req.request and mission.selected==selected and mission.group==tostring(group.unique_id))
-assert(mission.recruits>0 and mission.finished==ep.tick and mission.outcome=='success' and ep.mission=='defend')
-assert(ep.summary:find('1 observed recruit deaths') and ep.summary:find('no confirmed kill'),'unsupported combat outcome')
-assert(ep.summary:find('character'),'missing defended attacker evidence')
-local checkpoint=ep.checkpoint
-deliver{v=1,kind='ack',world=ep.world,session=ep.session,id=ep.id,checkpoint=ep.checkpoint}
-picker.selected_index=2
-handlers.on_gui_selection_state_changed{player_index=1,element=picker}
-assert(settings.global['fed-brain-profile'].value=='default','GUI failed to select host profile')
-handlers.on_runtime_mod_setting_changed{setting='fed-brain-profile'}
+assert(mission.selected=='defend:1:102' and mission.group==tostring(group.unique_id))
+local ended=assert(last_outcome(),'missing observed group outcome')
+assert(ended.outcome=='success' and ended.mission=='defend' and ended.summary:find('7.0 damage',1,true))
+assert(mission.recruits>0 and mission.finished==ended.tick and mission.outcome=='success' and mission.mission=='defend')
+assert(ended.summary:find('1 observed recruit deaths') and ended.summary:find('no confirmed kill'),'unsupported combat outcome')
+assert(ended.summary:find('character'),'missing defended attacker evidence')
+settings.global['fed-game-port'].value=61347
+handlers.on_runtime_mod_setting_changed{setting='fed-game-port'}
 step(781)
 local reopened=latest('hello')
-assert(reopened.brain=='default' and reopened.checkpoint==checkpoint)
+assert(reopened.boot~=h.boot and reopened.replyPort==61347)
 deliver(ready(h))
 assert(iface.status().status=='waiting','stale handshake survived settings change')
 local second=ready(prove(reopened))
 second.session='session-B'
 deliver(second)
 assert(iface.status().status=='ready')
--- Existing group orders and episode lineage survive a save reload. Old
+-- Existing group orders survive a save reload. Old
 -- choices and role confirmations cannot reactivate the previous session.
 load_control()
 step(782)
 local reloaded=latest('hello')
-assert(reloaded.open and reloaded.boot~=reopened.boot and reloaded.checkpoint==checkpoint)
+assert(reloaded.open and reloaded.boot~=reopened.boot)
 deliver(second)
 assert(iface.status().status=='waiting')
 game.simulation={}
@@ -310,11 +314,9 @@ settings.global['fed-map-enabled'].value=true
 settings.global['fed-reference-mode'].value=false
 for _,u in ipairs(units) do u.commandable.parent_group=nil end
 group=nil
-print('PASS normal mod lifecycle, operational defense, memory and host addressing')
+print('PASS normal mod lifecycle, operational defense and host addressing')
 
--- Follow a Liquid-selected scout through the actual callbacks, including
--- the combat damage callback, with no optional strategy endpoint.
-settings.global['fed-brain-profile'].value='off'
+-- Follow a scout through the actual callbacks, including the combat damage callback.
 for _,u in ipairs(units) do u.commandable.parent_group=nil end
 group=nil
 setup()
@@ -324,9 +326,8 @@ handlers.on_entity_spawned{tick=1,spawner=nest}
 -- The empty scout stock keeps the clutch price in reserve (ruling R64); the scout pays the credit above it.
 storage.fed_director.recon_credits=3
 step(630)
-local survey=latest('observe','operation')
-deliver(choose(survey,find(survey,'scout:')))
-step(645)
+assert(storage.fed_campaign_orders[1].selected:find('^scout:') and not latest('observe','operation'),
+  'no scout left on its own, or a model was asked for it')
 local trip=assert(storage.fed_combat.missions[group.unique_id])
 local field=trip.destination
 local miner=radar(401,field.x)
@@ -352,26 +353,52 @@ assert(storage.fed_director.recon_credits==2 and iface.status().funnel.recon_lau
 local status=iface.status()
 assert(status.recon_credits==2 and status.recon_cap>0 and status.recon_limit>0 and status.active_recon==0
   and type(status.scent_origins)=='number','the status lacks the reconnaissance ledger')
-assert(latest('episode').outcome=='success')
+assert(last_outcome().outcome=='success')
 assert(iface.status().recent_decisions and #iface.status().recent_decisions>0,'no action history for support')
 print('PASS paid scout through the normal planner, physical homecoming and support history')
+
+-- Without a host the colonies do the same (spec 5.9.3): a scout leaves and an attack on a
+-- nest is answered.
+do
+  local saved=settings.global['fed-difficulty'].value
+  settings.global['fed-difficulty'].value='hard'
+  for _,u in ipairs(units) do u.commandable.parent_group=nil end
+  group=nil
+  setup()
+  step(1)
+  handlers.on_entity_spawned{tick=1,spawner=nest}
+  storage.fed_director.recon_credits=3
+  step(630)
+  assert(iface.status().status=='waiting','the scene has a host')
+  assert(group and storage.fed_combat.missions[group.unique_id].spec.kind=='scout' and iface.status().active_recon==1,
+    'no scout left without a host')
+  local scout=group
+  attacker.valid=true
+  strike(631,191) strike(640,182)
+  step(690)
+  assert(group~=scout and group.command.target==attacker and iface.status().operation_count==1,
+    'no defense left without a host')
+  attacker.valid=false
+  settings.global['fed-difficulty'].value=saved
+end
+print('PASS without a host a scout leaves and an attacked nest is defended')
 
 -- A front the ledger refuses to book after its launch keeps running: the
 -- refusal is counted by the front's class, and a booked front is not.
 do
   local planner,budget,session=require('campaign.operation_planner'),require('campaign.wave_budget'),require('inference.map_session')
-  local plan,book,booked=planner.model_operation,budget.book,session.booked
+  local launch,book,booked=planner.launch,budget.book,session.booked
   local accept=false
-  planner.model_operation=function() return 'front:refused',3,'front' end
+  planner.launch=function() return 'front:refused',3,'front' end
   budget.book=function() return accept end
   session.booked=function() end
-  step(game.tick+15-game.tick%15)
+  step(game.tick+60)
   local funnel=iface.status().funnel
   assert(funnel.bookings_refused==1 and funnel.by_kind.bookings_refused.front==1,'a refused front booking was not counted')
   accept=true
-  step(game.tick+15)
+  step(game.tick+60)
   assert(iface.status().funnel.bookings_refused==1,'a booked front was counted as refused')
-  planner.model_operation,budget.book,session.booked=plan,book,booked
+  planner.launch,budget.book,session.booked=launch,book,booked
 end
 print('PASS a front booking refused after launch is counted by its class')
 

@@ -95,23 +95,16 @@ try
         "2026-01-01T00:00:00Z choice role=tactic latency_ms=19",
         "2026-01-01T00:00:01Z choice role=tactic latency_ms=27",
         "2026-01-01T00:00:02Z tactic error IOException: C:/Users/private/example.gguf; retry in 5s",
-        "2026-01-01T00:00:03Z brain call=review result=http-503",
-        "2026-01-01T00:00:03Z brain call=probe result=response-refused",
+        "2026-01-01T00:00:03Z choice role=plan latency_ms=900",
         "2026-01-01T00:00:03Z brain call=probe result=private",
         "2026-01-01T00:00:03Z arbitrary secret https://example.invalid/bearer-key"]);
     HostSupport.Record(install.Data,"install","started");
     HostSupport.Record(install.Data,"install","failed",new IOException("access-token-value"));
-    HostSupport.Record(install.Data,"credential-migration","failed",new IOException("private-target-value"));
-    HostSupport.Record(install.Data,"credential-migration","completed");
-    var migrationLog=File.ReadAllLines(Path.Combine(install.Data,"setup.log")).TakeLast(2).Select(line=>line[(line.IndexOf(' ')+1)..]).ToArray();
-    Check(migrationLog.SequenceEqual(["credential-migration failed IOException","credential-migration completed"]),
-        "credential migration logs only its fixed outcome");
     var report=HostSupport.Export(install);
     var reportRoot=System.Text.Json.JsonDocument.Parse(report).RootElement;
     Check(reportRoot.GetProperty("decisions").GetProperty("tactic").GetProperty("p95_ms").GetInt32()==27,"support statistics");
     Check(reportRoot.GetProperty("roles").GetProperty("tactic").GetProperty("errors").GetInt32()==1,"support missing worker error");
-    Check(reportRoot.GetProperty("brain_calls").GetProperty("review").GetProperty("http-503").GetInt32()==1 &&
-        reportRoot.GetProperty("roles").GetProperty("plan").GetProperty("state").GetString()=="response-refused","support classifies sanitized model errors");
+    Check(!reportRoot.GetProperty("decisions").TryGetProperty("plan",out _),"the report skips what an older host logged of its planner");
     Check(!report.Contains("private") && !report.Contains("bearer-key") && !report.Contains("access-token"),"sensitive diagnostic details");
     File.WriteAllText(Path.Combine(install.Root,"active.json"),System.Text.Json.JsonSerializer.Serialize(
         new InstallationState(new Slot("bundles/fixture","cpu","cpu"),null)));

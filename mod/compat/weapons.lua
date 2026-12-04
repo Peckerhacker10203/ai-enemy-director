@@ -59,9 +59,6 @@ local function inspect(actions,info,depth)
     elseif action.type=='area' then info.radius=math.max(info.radius or 0,action.radius or 0) end
     for _,delivery in ipairs(action.action_delivery or {}) do
       if delivery.type=='projectile' then
-        if delivery.max_range and delivery.max_range>0 then
-          info.flight_range=math.max(info.flight_range or 0,delivery.max_range)
-        end
         local name=delivery.projectile
         if type(name)=='string' then
           info.projectile=name
@@ -161,10 +158,6 @@ function weapons.arc(profile,source,direction,point,quality)
   if not arc or arc>=1 or d==0 then return true end
   local angle=(direction or 0)*math.pi/8
   return dx*math.sin(angle)-dy*math.cos(angle)>=math.sqrt(d)*math.cos(arc*math.pi)
-end
-function weapons.covers(e,position)
-  local p=weapons.of(e)
-  return p.offensive and weapons.arc(p,e.position,e.direction,position,e.quality and e.quality.range_multiplier)
 end
 local published
 function weapons.summary()

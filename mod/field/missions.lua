@@ -280,8 +280,7 @@ local function finish(s,op,tick,outcome,reason)
   elseif reason=='carrier lost' or (reason=='mission deadline' and not at_home(op)) then
     intelligence.record_loss(s,op,tick)
   else funnel.count("recon_failed",1,kind) end
-  bridge.record(op.sector,outcome,tick,string.format('%s. %d committed. %s',op.spec.kind,op.cost,reason):sub(1,384),
-    nil,op.legacy_profile,op.id,op.spec.kind)
+  bridge.finished(op.id,kind,op.sector,outcome,tick,string.format('%d committed. %s',op.cost,reason))
   if owned(op) then op.group.destroy() end
   release(op,tick)
   s.missions[op.id]=nil

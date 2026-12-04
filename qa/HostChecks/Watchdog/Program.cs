@@ -4,7 +4,7 @@ using System.Net.Sockets;
 using EnemyDirector.Host;
 
 DecisionQuestionChecks.Run();
-Console.WriteLine("Decision questions passed for local industry, strategic orders, alarms, squad tactics, reconnaissance, wave and composition menus.");
+Console.WriteLine("Decision questions passed for wave, mix and battle menus.");
 DecisionTimingChecks.Run();
 Console.WriteLine("Decision timing passed: median of the last 32 inference times per role, the reply's medianMs, one stage line per question.");
 

@@ -60,11 +60,6 @@ local slack=1e-6
 
 -- The planned route: twelve legs out and the same trail back.
 trail.route=2*max_legs*leg
-local budget_ticks=deadlines.at(trail.route,deadlines.group_pace(scout_speed),0)
-trail.label=string.format("Send a scout along rising pollution, up to %d tiles, about %d s; 1 recon credit",
-  max_legs*leg,math.floor(budget_ticks/60))
-trail.escort_label=string.format("Send a scout with up to %d escorts along the lost route; 1 recon credit and escort units",
-  trail.escorts)
 
 local function point(p) return {x=p.x,y=p.y} end
 local function dist2(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end

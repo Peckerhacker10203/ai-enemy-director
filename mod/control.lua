@@ -7,7 +7,6 @@ local technology=require('campaign.brood_technology')
 local panel = require("interface.director_panel")
 local player_notice = require("interface.player_notice")
 local budget = require("campaign.wave_budget")
-local directives = require("campaign.directives")
 local brood = require("campaign.brood")
 local planner = require("campaign.operation_planner")
 local cycle = require("campaign.wave_cycle")
@@ -25,7 +24,6 @@ local watch = require("interface.front_watch")
 local recruitment = require("field.recruitment")
 local battle = require("field.battle")
 local retry = require("field.command_retry")
-local turret_reaction = require("field.turret_reaction")
 local ordered = require("field.ordered")
 local work = require("campaign.work_phases")
 local decisions = require("campaign.wave_decisions")
@@ -48,7 +46,7 @@ local function initialize()
   -- 0.20 raids, leads, joint operations and savings retire before the
   -- escorts are indexed.
   engagements.retire(storage.fed_combat,storage.fed_director)
-  directives.migrate(storage.fed_link)
+  session.migrate()
   funnel.migrate()
   battle.reindex_escorts(storage.fed_combat)
   missions.migrate(storage.fed_combat)
@@ -102,7 +100,7 @@ script.on_event(defines.events.on_tick,function(event)
   local options=map_rules.get()
   if not model_enabled(options) then return end
   local before=storage.fed_link.status
-  session.tick(event.tick,options)
+  session.tick(event.tick)
   if before~=storage.fed_link.status or event.tick%120==0 then sync_players() end
 end)
 
@@ -151,7 +149,6 @@ local live_settings = {
   ["fed-native-map-pacing"] = true,
   ["fed-difficulty"] = true, ["fed-dynamic-pauses"] = true,
   ["fed-experience"] = true, ["fed-reference-mode"] = true,
-  ["fed-brain-profile"] = true, ["fed-brain-images"] = true,
   ["fed-host-port"]=true,["fed-game-port"]=true
 }
 script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
@@ -163,7 +160,6 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
   storage.fed_generation = storage.fed_generation + 1
   if event.setting == "fed-reference-mode" then
     waves.switch(map_rules.get())
-    turret_reaction.suspend()
     brood.suspend()
     missions.suspend(storage.fed_combat,game.tick)
     colonies.suspend()
@@ -173,8 +169,6 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
   elseif event.setting=="fed-host-port" or event.setting=="fed-game-port" then
     session.reset(true)
     session.init()
-  elseif event.setting=="fed-brain-profile" or event.setting=="fed-brain-images" or event.setting=="fed-experience" then
-    session.reset(false)
   else
     if map_rules.economy_setting[event.setting] then
       budget.advance(storage.fed_director,budget.rules(map_rules.get()),game.tick,storage.fed_combat)
@@ -182,15 +176,6 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
     session.rules_changed()
   end
   sync_players()
-end)
-
--- Dedicated/listen server console or server RCON. Public Lua API has no
--- reliable multiplayer "host player" index. Normal player commands always
--- carry a player_index, including commands issued by an admin.
-commands.add_command("enemy-director-profile",{"enemy-director.profile-command"},function(command)
-  if command.player_index~=nil or not storage.fed_link then return end
-  local selected=command.parameter
-  if map_rules.advertised_profile(selected) then settings.global["fed-brain-profile"]={value=selected} end
 end)
 
 local function registration(event)
@@ -221,7 +206,6 @@ script.on_event(defines.events.on_entity_damaged, function(event)
   local s=storage.fed_combat
   if not o.reference then
     engagements.battle_damage(event)
-    turret_reaction.hit(event)
     colonies.on_damage(event)
   end
   if event.entity.type == "unit-spawner" then
@@ -307,7 +291,6 @@ local function update(event)
   local commanding=waves.switch(options)
   if not options or not options.enabled or options.recruitment~="free-units" or game.simulation then return end
   local state = storage.fed_director
-  if not options.reference then turret_reaction.update(event.tick,options) end
   if phase==1 and not options.reference then
     local all=colonies.active_groups()
     local s=storage.fed_combat
@@ -349,9 +332,6 @@ local function update(event)
   end
   -- Ready Director clutches leave their nests after the brood's work.
   if commanding and phase==0 then cycle.update(engagements.state(),event.tick,wave_rules) end
-  if not options.reference and not storage.fed_link.roles and next(state.booked)==nil and next(state.recon_booked)==nil then
-    return
-  end
   local live,live_recon = engagements.update(event.tick, rules),{}
   if rules.model_missions then
     local s=engagements.state()
@@ -369,19 +349,18 @@ local function update(event)
       local function see(nest)
         if nest and nest.valid and nest.active and not nest.surface.peaceful_mode and not nest.surface.no_enemies_mode then
           looks=looks+1
-          intelligence.observe(s,nest,event.tick,rules)
+          intelligence.observe(s,nest,event.tick)
           colonies.sample(nest,event.tick)
           local slot=s.index[nest.unit_number]
           local own=slot and s.nests[slot].readings
-          if own and (next(own.cars or {}) or (own.last_alarm and event.tick-own.last_alarm<=900)) then
+          if own and own.last_alarm and event.tick-own.last_alarm<=900 then
             s.watch_nests[nest.unit_number]=event.tick
           end
         end
       end
       -- Prioritize the few currently observed fronts. Even with the registry's
       -- 512 nests the background cursor revisits a nest within 960 ticks.
-      -- Base members share alarms, so the order of the looks decides which
-      -- member claims one: nests are looked at by unit number.
+      -- Nests are looked at by unit number, in the same order on every peer.
       if phase==1 then
         for _,id in ipairs(ordered.keys(s.operations)) do see(s.operations[id].nest) end
         local fronts={}
@@ -402,7 +381,7 @@ local function update(event)
     end
   end
   budget.release_missing(state, live, live_recon)
-  if options.reference and phase~=2 then return end
+  if phase~=2 then return end
   local offer, gate = budget.offer(state, rules, event.tick, table_size(live), engagements.has_alarm(event.tick),
     table_size(live_recon), brood.scout_reserve(rules,planner.scout_nursery(event.tick)))
   local id,count,class
@@ -410,7 +389,7 @@ local function update(event)
     -- Reference play has no reconnaissance. It only defends its nests.
     if offer and not offer.front_gate then id,count=planner.try_operation(offer,event.tick) class="front" end
   else
-    id,count,class=planner.model_operation(offer,event.tick,options,gate)
+    id,count,class=planner.launch(offer,event.tick,gate)
   end
   if not id then return end
   local booked
@@ -453,7 +432,6 @@ remote.add_interface("factorio-enemy-director", {
     result.scent_origins = #state.scent
     result.pacing = budget.phase(state, budget.rules(result), game.tick)
     result.combat = engagements.status()
-    result.turret_reaction = turret_reaction.status()
     result.colonies=colonies.status()
     result.brood=brood.status(nil,nil,game.tick)
     result.waves=waves.status()
@@ -470,8 +448,7 @@ remote.add_interface("factorio-enemy-director", {
     result.funnel=funnel.status()
     local link=storage.fed_link
     if link and link.roles then
-      result.host={roles=link.roles,brain_status=link.brainStatus,brain_detail=link.brainDetail,last_reply=link.last_reply,
-        pending=table_size(link.pending),episodes=#link.outbox}
+      result.host={roles=link.roles,last_reply=link.last_reply,pending=table_size(link.pending)}
     end
     return result
   end,

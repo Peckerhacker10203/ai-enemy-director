@@ -1,15 +1,12 @@
 """Matched Windows policy comparison on Factorio 2.0.77 or 2.1.25+.
 
 Supply --zip and --factorio. For model arms also supply --assets (installed llama.cpp
-and GGUF directory), --host (EnemyDirector.Host.dll) and --device. Optional --profiles
-and --alias use an approved host profile for the brain arm. Without them that arm
-uses a deterministic strategy endpoint and records this in the result. Each invocation
+and GGUF directory), --host (EnemyDirector.Host.dll) and --device. Each invocation
 writes its own result; group equal seed/archive/scene hashes before comparisons.
 """
 import argparse
 from contextlib import ExitStack
 from hashlib import sha256
-from http.server import ThreadingHTTPServer
 import json
 from math import ceil
 import os
@@ -21,14 +18,12 @@ import socket
 import subprocess
 import tarfile
 import tempfile
-import threading
 import time
 from uuid import uuid4
 from zipfile import ZipFile
 
 from HostChecks.check_console_transport import command
 from compare_policy_arena import compare
-from engine_brain_check import Planner
 from engine_model_run import runtime_settings, stage
 from policy_layouts import FAMILIES, ROTATIONS, specification
 from HostChecks.runtime_fixture import app_command, seed_runtime_fixture
@@ -50,9 +45,7 @@ class Fixed:
             if p['world']=='new' and p.get('challenge')!=self.challenge:
                 return dict(kind='challenge',world='new',boot=p['boot'],challenge=self.challenge)
             return dict(kind='ready',world=p['world'],boot=p['boot'],challenge=self.challenge,worldId=self.world,
-                        session=self.session,roles=dict(tactic='ready',operation='ready',brain='off'))
-        if p['kind']=='episode':
-            return dict(kind='ack',world=self.world,session=self.session,id=p['id'],checkpoint=p['checkpoint'])
+                        session=self.session,roles=dict(tactic='ready',operation='ready'))
         if p['kind']=='observe' and p['role'] in ('operation','tactic'):
             fields={k:p[k] for k in ('world','session','request','group','role','generation','tick','expires')}
             return dict(fields,kind='choice',option=fixed_choice(p['role'],[o['id'] for o in p['options']]))
@@ -61,8 +54,7 @@ class Fixed:
 def warm_host(process,port):
     # A separate empty session absorbs first-launch compilation. The benchmark
     # world still starts at the same tick and pays for its own in-game choices.
-    hello=dict(v=1,kind='hello',world='arena-prewarm',boot=uuid4().hex,tick=0,
-        checkpoint='root',experience=False,brain='off')
+    hello=dict(v=1,kind='hello',world='arena-prewarm',boot=uuid4().hex,tick=0)
     limit=time.monotonic()+210
     with socket.socket(type=socket.SOCK_DGRAM) as peer:
         peer.bind((LOOPBACK,0))
@@ -91,7 +83,7 @@ def host_timing(data):
     samples={}
     outcomes={}
     pattern=re.compile(r'\bdecision metric session=[0-9a-f]+ backend=[a-z]+ '
-        r'role=(operation|tactic|plan) result=([a-z-]+) ms=(\d+)$')
+        r'role=(operation|tactic) result=([a-z-]+) ms=(\d+)$')
     for name in ('host.log.1','host.log'):
         path=data/name
         if not path.exists(): continue
@@ -112,15 +104,12 @@ def host_timing(data):
 
 
 def run(args,root):
-    model=args.mode in ('model','brain')
+    model=args.mode=='model'
     if model and not (args.assets and args.host):
-        raise ValueError('Model arms require --host and --assets')
-    brain=args.mode=='brain'
-    if bool(args.profiles)!=bool(args.alias) or args.alias and not brain:
-        raise ValueError('--profiles and --alias belong together on the brain arm')
+        raise ValueError('The model arm requires --host and --assets')
     archive=args.zip.resolve(strict=True)
     design=specification(args.family,args.rotation)
-    cfg=stage(root,archive,args.factorio.resolve(strict=True),brain_profile=(args.alias or 'qa-planner') if brain else None)
+    cfg=stage(root,archive,args.factorio.resolve(strict=True))
     version=tuple(map(int,cfg['game_version'].split('.')))
     if not (version==(2,0,77) or version[:2]==(2,1) and version[2]>=25):
         raise ValueError('Expected Factorio 2.0.77 or 2.1.25+')
@@ -149,7 +138,7 @@ def run(args,root):
     write_json(root/'run.json',cfg)
     info=dict(seed=design['seed'],family=args.family,rotation=args.rotation,split=design['split'],
               archive_sha256=cfg['archive_sha256'],scene_sha256=sha256(lua.read_bytes()).hexdigest(),
-              game=cfg['game_version'],mode=args.mode,endpoint='off')
+              game=cfg['game_version'],mode=args.mode)
     report=root/'world/script-output/policy-arena.json'
     with socket.socket() as reserve:
         reserve.bind((LOOPBACK,0))
@@ -166,25 +155,6 @@ def run(args,root):
         if model:
             data=root/'host-data'
             data.mkdir()
-            if brain:
-                if args.alias:
-                    registry=json.loads(args.profiles.read_bytes())
-                    profile,=[p for p in registry if p['id']==args.alias]
-                    if set(profile)-{'id','baseUrl','model','vision','contextTokens','timeoutSeconds','credentialTarget'}:
-                        raise ValueError('Expected a host registry containing only supported profile fields')
-                    write_json(data/'profiles.json',[profile])
-                    info['endpoint']='user-approved '+args.alias
-                    declared={k:profile.get(k) for k in ('model','vision','contextTokens','timeoutSeconds')}
-                    info['strategy_config_sha256']=sha256(json.dumps(declared,sort_keys=True).encode()).hexdigest()
-                else:
-                    http=stack.enter_context(ThreadingHTTPServer((LOOPBACK,0),Planner))
-                    http.history=[]
-                    http.directive='focus'
-                    threading.Thread(target=http.serve_forever,daemon=True).start()
-                    stack.callback(http.shutdown)
-                    write_json(data/'profiles.json',[dict(id='qa-planner',baseUrl=f'http://{LOOPBACK}:{http.server_port}/v1',
-                        model='controlled-planner',vision=False,contextTokens=8192,timeoutSeconds=5)])
-                    info['endpoint']='controlled: focus when offered'
             binary=args.host.resolve(strict=True)
             seed_runtime_fixture(binary,data)
             key=root/'console-session.key'
@@ -226,7 +196,6 @@ def run(args,root):
                         wire.sendto(payload.encode(),(LOOPBACK,cfg['game_port']))
         info['arena']=json.loads(report.read_bytes())
         if info['game_exit']!=0: raise RuntimeError('Engine did not exit cleanly')
-        if brain and not args.profiles: info['controlled_endpoint_requests']=len(http.history)
     if model: info['host_decisions']=host_timing(data)
     write_json(root/'result.json',info)
     print(json.dumps({k:v for k,v in info['arena'].items() if k!='choices'},ensure_ascii=True),flush=True)
@@ -234,7 +203,7 @@ def run(args,root):
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--mode',required=True,nargs='+',choices=('vanilla','fixed','reference','model','brain'),
+    parser.add_argument('--mode',required=True,nargs='+',choices=('vanilla','fixed','reference','model'),
         help='One arm or a sequential matched batch. Only one model host runs at a time.')
     parser.add_argument('--family',choices=FAMILIES,default='reference')
     parser.add_argument('--rotation',type=int,choices=ROTATIONS,default=0)
@@ -243,17 +212,14 @@ if __name__=='__main__':
     engine=parser.add_mutually_exclusive_group(required=True)
     engine.add_argument('--factorio',type=Path)
     engine.add_argument('--headless-archive',type=Path,help='Official Linux headless archive for the vanilla, reference and fixed controls')
-    for name in ('assets','host','profiles'): parser.add_argument('--'+name,type=Path)
+    for name in ('assets','host'): parser.add_argument('--'+name,type=Path)
     parser.add_argument('--device',default='CUDA0')
-    parser.add_argument('--alias')
     parser.add_argument('--output-dir',type=Path,default=ROOT/'out/policy-arena',help='Private save and results directory')
     args=parser.parse_args()
     modes=args.mode
     if len(set(modes))!=len(modes): parser.error('A matched batch requires unique policies')
-    if bool(args.profiles)!=bool(args.alias) or args.alias and 'brain' not in modes:
-        parser.error('An endpoint profile belongs to the brain arm')
-    if any(m in ('model','brain') for m in modes) and not (args.assets and args.host):
-        parser.error('The local model arms require --assets and --host')
+    if 'model' in modes and not (args.assets and args.host):
+        parser.error('The model arm requires --assets and --host')
     output=args.output_dir.resolve()/uuid4().hex[:12]
     output.mkdir(parents=True)
     print(output,flush=True)
@@ -286,7 +252,6 @@ if __name__=='__main__':
         for mode in modes:
             policy=argparse.Namespace(**vars(args))
             policy.mode=mode
-            if mode!='brain': policy.profiles=policy.alias=None
             result=output/mode if len(modes)>1 else output
             result.mkdir(exist_ok=True)
             # WSL keeps maps and saves off the Windows-mounted filesystem.

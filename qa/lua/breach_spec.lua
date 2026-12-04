@@ -8,8 +8,8 @@ local f=dofile('qa/lua/front_fixture.lua')()
 settings={global={}}
 data={extend=function(_,rows) for _,row in ipairs(rows) do settings.global[row.name]={value=row.default_value} end end}
 dofile('mod/settings.lua')
-storage.enemy_director={enabled=true,recruitment='free-units',surface_scope='nauvis',admin_profiles=false,initialized_tick=0}
-storage.fed_host_options={['fed-brain-profile']='off',['fed-brain-images']=false}
+storage.enemy_director={enabled=true,recruitment='free-units',surface_scope='nauvis',initialized_tick=0}
+storage.fed_host_options={}
 defines.behavior_result={fail=1,success=2,deleted=3}
 defines.group_state={gathering=0,moving=1,attacking_distraction=2,attacking_target=3,finished=4}
 defines.compound_command={return_last=2}
@@ -246,21 +246,20 @@ do
   local first=kill(turret(5,0),0,a.group.members[1])
   local second=kill(turret(5,300),0,b.group.members[1])
   assert(first and second)
-  local function default() end
-  breach.update(s,60,rules(),default)
+  breach.update(s,60,rules())
   assert(first.called==60 and not second.called,'the first entry was not processed first')
-  breach.update(s,90,rules(),default)
+  breach.update(s,90,rules())
   assert(not second.called,'two entries were processed within 60 ticks')
-  breach.update(s,120,rules(),default)
+  breach.update(s,120,rules())
   assert(second.called==120,'the next entry waited more than 60 ticks')
   assert(not kill(turret(6,0),599,a.group.members[1]),'a base called twice within 600 ticks')
   assert(kill(turret(7,0),600,a.group.members[1]),'a base did not call again after 600 ticks')
   -- The call of a base that calls no more is forgotten then.
   local called=breach.state().called
   assert(called[base.id]==600 and not called[base.id+1],'the calls of 600 ticks ago are still held')
-  breach.update(s,1199,rules(),default)
+  breach.update(s,1199,rules())
   assert(called[base.id]==600,'a call was forgotten before its 600 ticks')
-  breach.update(s,1200,rules(),default)
+  breach.update(s,1200,rules())
   assert(not next(called),'the call of a base that calls no more is held for good')
 end
 print('PASS the queue holds 16 entries, processes one per 60 ticks, and a base calls once per 600 ticks')
@@ -332,16 +331,15 @@ print('PASS clutches, reserves, waves going back or home are not called; a rebui
 -- before, one whose group is gone, and one beyond the 4 waves of the entry
 -- stay as they are.
 do
-  local decisions=require('campaign.wave_decisions')
-  -- Only a base with credits asks its composition (wave_cycle): the question
-  -- stays open here, so each ask is one started cycle.
-  local composition,asked=decisions.composition,0
-  decisions.composition=function() asked=asked+1 end
+  -- Each composition chosen is one started cycle (wave_cycle).
+  local composition,started=require('campaign.composition'),0
+  local choose=composition.choose
+  composition.choose=function(...) started=started+1 return choose(...) end
   local budget=require('campaign.wave_budget')
   storage.fed_director=budget.new(0)
   local function scene(o)
     reset()
-    asked=0
+    started=0
     local witness=wave_at(0,0,3,nil)
     local w=wave_at(-60,0,5,base.id,{phase='staging',staging={x=-40,y=0},tick=0})
     w.sent=o.sent
@@ -363,14 +361,14 @@ do
     -- No turret is seen at the breach: the clutch pushes 32 tiles through it.
     assert(entry.waves==2 and attack(g,16,'by_enemy',37,0),'the clutch has no breach order')
     assert(clutch.clutch==nil and storage.fed_cycle.alone==0,'the clutch went as a clutch alone')
-    assert(asked==(o.sent and 0 or 1),'the base started '..asked..' cycles')
+    assert(started==(o.sent and 0 or 1),'the base started '..started..' cycles')
   end
   for _,o in ipairs{{staging={x=-100,y=0}},{phase='home'},{buyer=true},{out=true},{gone=true},{waves=3}} do
     local clutch,_,entry=scene(o)
     assert(clutch.phase==(o.phase or 'staging') and not clutch.breach and clutch.clutch,'a clutch that does not wait for the wave went with it')
     assert(entry.waves==(o.waves or 0)+1)
   end
-  decisions.composition,storage.fed_director=composition,nil
+  composition.choose,storage.fed_director=choose,nil
 end
 print('PASS a clutch waiting for a wave the breach takes goes there with it')
 
@@ -558,64 +556,48 @@ do
 end
 print('PASS a widening wave takes the neighbouring turret its walk reaches through the least seen reach first')
 
--- The witness's default move: push with at least half its dispatch slots,
--- else widen toward the side with fewer seen turrets among the sides that
--- have any (facing along its approach, map y south). The breach menu has at
--- most four moves.
+-- The witness's move: push with at least half its dispatch slots and 2 slots per seen
+-- turret around the hole, else widen toward the side with fewer seen turrets among the
+-- sides that have any (facing along its approach, map y south). Code decides it, with a
+-- host or without: the witness takes it as its entry is processed and asks no model.
 do
   reset()
   local w,wg=wave_at(0,0,3,base.id,{dispatch_slots=6,staging={x=-20,y=0}})
   local t,right,left1,left2=turret(10,0),turret(10,8),turret(10,-15),turret(12,-20)
   saw(w,{t,right,left1,left2})
   local entry=kill(t,100,w.group.members[1])
-  assert(breach.default(w,entry)=='push','a wave with half its dispatch slots did not push')
-  w.slots=2
-  assert(breach.default(w,entry)=='widen-right','the wave did not widen toward the side with fewer seen turrets')
-  local moves=breach.moves(w,entry)
-  assert(#moves==4 and moves[1]=='breach:widen-left' and moves[2]=='breach:widen-right' and moves[3]=='breach:push'
-    and moves[4]=='breach:hold')
-  local only={position=entry.position,turrets={entry.turrets[3]}}
-  assert(breach.default(w,only)=='widen-left' and #breach.moves(w,only)==3 and breach.moves(w,only)[1]=='breach:widen-left',
-    'the menu offered widening toward a side without a seen turret')
-  local other={position=entry.position,turrets={entry.turrets[1]}}
-  assert(#breach.moves(w,other)==3 and breach.moves(w,other)[1]=='breach:widen-right',
-    'the menu offered widening to the left without a seen turret there')
-  assert(breach.default(w,{position=entry.position,turrets={}})=='push','a wave widened with no seen turret around')
-  assert(breach.default(w,{position=entry.position,turrets={entry.turrets[1],entry.turrets[2]}})=='widen-left',
+  w.slots,w.dispatch_slots=6,12
+  assert(breach.move(w,entry)=='push','a wave with half its dispatch slots and 2 per turret did not push')
+  w.slots,w.dispatch_slots=5,5
+  assert(breach.move(w,entry)=='right','a wave with less than 2 slots per turret pushed between them')
+  w.slots,w.dispatch_slots=6,13
+  assert(breach.move(w,entry)=='right','the wave did not widen toward the side with fewer seen turrets')
+  assert(breach.move(w,{position=entry.position,turrets={entry.turrets[3]}})=='left'
+    and breach.move(w,{position=entry.position,turrets={entry.turrets[1]}})=='right',
+    'a wave widened toward a side without a seen turret')
+  assert(breach.move(w,{position=entry.position,turrets={}})=='push','a wave widened with no seen turret around')
+  assert(breach.move(w,{position=entry.position,turrets={entry.turrets[1],entry.turrets[2]}})=='left',
     'a tie between the sides did not widen to the left')
   waves.field(120,rules())
-  assert(w.phase=='breach' and attack(wg,12,'by_damage',10,8),'the witness did not take its default move')
+  assert(w.phase=='breach' and attack(wg,12,'by_damage',10,8),'the witness did not take its move')
 end
-print('PASS the witness pushes with half its dispatch slots, else widens toward fewer seen turrets')
-
--- Each breach menu move maps to its own order; a hold renews finite stops
--- while the breach is young, then the wave goes on as its members see it;
--- an unknown move takes the default.
 do
-  reset()
-  local w,wg=wave_at(0,0,3,base.id,{dispatch_slots=6,staging={x=-20,y=0}})
-  local right,left=turret(10,8),turret(10,-15)
-  saw(w,{right,left})
-  local function entry() return {id=1,position={x=10,y=0},tick=100,turrets={sighting(right),sighting(left)},near={},waves=0,assigned={}} end
-  local o=breach.order(w,entry(),'breach:widen-left',100)
-  assert(o.kind=='widen' and o.position.x==10 and o.position.y==-15,'widen-left did not widen to the left')
-  o=breach.order(w,entry(),'breach:widen-right',100)
-  assert(o.kind=='widen' and o.position.x==10 and o.position.y==8,'widen-right did not widen to the right')
-  o=breach.order(w,entry(),'breach:push',100)
-  assert(o.kind=='push' and w.breach.pushed,'push did not push')
-  w.slots=2
-  o=breach.order(w,entry(),'breach:retreat',100)
-  assert(o.kind=='widen' and o.position.y==-15,'an unknown move did not take the default')
-  o=breach.order(w,entry(),'breach:hold',100)
-  assert(o.kind=='hold','hold did not hold')
-  w.phase,w.steps,w.step='breach',{{type='stop',ticks=600,distraction='by_enemy'}},1
-  waves.advance(w,100)
-  complete(wg,700)
-  assert(wg.command.type==defines.command.stop and wg.command.ticks_to_wait==600,'the hold was not renewed with a finite stop')
-  complete(wg,3700)
-  assert(attack(wg,12,'by_damage',10,8),'the hold did not end once the breach was old')
+  local roles,session,request=storage.fed_link.roles,require('inference.map_session'),nil
+  request,session.request=session.request,function() error('a witness was asked its move') end
+  storage.fed_link.roles={operation='ready',tactic='ready'}
+  for _,row in ipairs{{12,12,'push'},{12,40,'left'}} do
+    reset()
+    local w,wg=wave_at(0,0,row[1],base.id,{dispatch_slots=row[2],staging={x=-20,y=0}})
+    local right,left=turret(10,8),turret(10,-15)
+    saw(w,{right,left})
+    kill(f.entity('wall','stone-wall',10,0,f.player),100,w.group.members[1])
+    waves.field(120,rules())
+    assert(w.phase=='breach' and (w.breach.pushed==true)==(row[3]=='push') and (row[3]=='push' or attack(wg,12,'by_damage',10,-15)),
+      'a witness of '..row[1]..' slots waited for a model')
+  end
+  session.request,storage.fed_link.roles=request,roles
 end
-print('PASS each breach move maps to its order; a hold renews finite stops; an unknown move takes the default')
+print('PASS the witness decides its move at once: push with half its dispatch slots, else widen toward fewer seen turrets')
 
 -- While the Director commands no wave, a dying defense is never looked at.
 do
@@ -794,7 +776,7 @@ do
   for key,value in pairs(h.breach) do
     assert(type(value)=='table' or second.breach[key]==value,'the split half lost the breach field '..key)
   end
-  local held={entry=3,point={x=1,y=2},from={x=3,y=4},tick=50,done={[7]=true},pushed=true,holding=true,own=true}
+  local held={entry=3,point={x=1,y=2},from={x=3,y=4},tick=50,done={[7]=true},pushed=true,own=true}
   local copied=breach.copy(held)
   for key,value in pairs(held) do
     if type(value)=='table' then

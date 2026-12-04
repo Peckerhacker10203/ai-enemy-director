@@ -55,17 +55,6 @@ end
 function profile_phases(enabled) interface.profile_phases(enabled) end
 function take() return require('inference.map_session').take('tactic','7',game.tick) end
 function foreign_edit()
-  for k,v in pairs{['fed-brain-profile']='permitted',['fed-host-port']=65300} do
-    settings.global[k]={value=v}
-    callbacks.on_runtime_mod_setting_changed{setting=k,player_index=2,tick=game.tick}
-  end
-end
-function edit_profile(admin,name)
-  guest.admin=admin
-  settings.global['fed-brain-profile']={value=name}
-  callbacks.on_runtime_mod_setting_changed{setting='fed-brain-profile',player_index=2,tick=game.tick}
-end
-function server_profile()
-  command_handlers['enemy-director-profile']{name='enemy-director-profile',parameter='permitted',tick=game.tick}
-  callbacks.on_runtime_mod_setting_changed{setting='fed-brain-profile',tick=game.tick}
+  settings.global['fed-host-port']={value=65300}
+  callbacks.on_runtime_mod_setting_changed{setting='fed-host-port',player_index=2,tick=game.tick}
 end

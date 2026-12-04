@@ -15,20 +15,19 @@
 --     witnesses saw cross water (Task 28 files it).
 --   - deaths and kills: the sector's death memory, in all and by the damage
 --     type that killed.
---   - heading: the compass direction of the approach, for the labels.
 -- * The presets (5.5.2), in table order. Each is offered when its witnessed
 --   condition holds, the nests' mix always. Deaths are recent while their
 --   decayed count reaches 0.5: one death stays recent for one half-life.
 -- * Ranking (5.5.3, 5.5.5): every two consecutive failures of a preset at
 --   the front move it one round back; within a round, more recent successes
---   at the front go first, then the table order. Two failures of the top
+--   at the front go first, then the table order, in which the shield that fits
+--   more than half of the seen turrets goes before the siege line. Two failures of the top
 --   preset so put the second first until it fails twice too or a wave
 --   succeeds, which ends every run (brood_trials).
--- * The menu: the three best-ranked offered presets besides the nests' mix
---   that the swarm may field now, plus the nests' mix, in rank order, each
---   labelled with its witnessed reason. A preset can be fielded while one of
---   its roles has a fielded tier. Ids are mix:<base>:<preset>; the default is
---   the first option. Its front is the sector of the base's default target.
+-- * The choice: the best-ranked offered preset that the swarm may field now, the nests'
+--   mix always. A preset can be fielded while one of its roles has a fielded tier. No
+--   model is asked: code picks the best mix as well. Its front is the sector of the
+--   base's default target.
 -- * A role's fielded tier is its highest tier that the fairness rule fields now
 --   (tech.allowed: the evolution unlock, tier 5 only on Nightmare, a counter for
 --   every hostile force). It holds for the normal spitter's vanilla tiers as for
@@ -48,26 +47,20 @@ local trail=require('field.trail')
 local weapons=require('compat.weapons')
 local composition={}
 
-local NESTS,RECENT,MENU='nests',0.5,3
+local NESTS,RECENT='nests',0.5
 
 -- Shares per role id (fed-roles); the nests' mix hatches the base's own
 -- spawn by evolution (brood.assault_spawn).
 composition.PRESETS={
-  {id='shore',name='Shore',shares={artillery=.5,spitter=.5}},
-  {id='siege-line',name='Siege line',shares={tank=.4,artillery=.35,spitter=.25}},
-  {id='flood',name='Flood',shares={swarm=.6,runner=.4}},
-  {id='laser-shield',name='Laser shield',shares={mirror=.5,tank=.3,swarm=.2}},
-  {id='fire-shield',name='Fire shield',shares={ceramic=.5,tank=.3,runner=.2}},
-  {id=NESTS,name="Nests' mix"},
+  {id='shore',shares={artillery=.5,spitter=.5}},
+  {id='siege-line',shares={tank=.4,artillery=.35,spitter=.25}},
+  {id='flood',shares={swarm=.6,runner=.4}},
+  {id='laser-shield',shares={mirror=.5,tank=.3,swarm=.2}},
+  {id='fire-shield',shares={ceramic=.5,tank=.3,runner=.2}},
+  {id=NESTS},
 }
 local order={}
 for i,preset in ipairs(composition.PRESETS) do order[preset.id]=i end
-
-local COMPASS={'east','south-east','south','south-west','west','north-west','north','north-east'}
-local function heading(from,to)
-  local turn=math.atan2(to.y-from.y,to.x-from.x)/(math.pi/4)
-  return COMPASS[math.floor(turn+0.5)%8+1]
-end
 
 local function class_of(d)
   local p=prototypes and prototypes.entity and prototypes.entity[d.name]
@@ -84,7 +77,7 @@ end
 -- seen standing.
 function composition.approach(s,home,target,turrets,tick)
   local sector,path=target.sector,{home.anchor,target.goal}
-  local p={heading=heading(home.anchor,target.goal),turrets={},exposure=0,walls=false,water=false,
+  local p={turrets={},exposure=0,walls=false,water=false,
     deaths=deaths.count(s,home.id,sector,tick),kills=deaths.by_type(s,home.id,sector,tick)}
   for _,d in ipairs(turrets) do
     if trail.exposure({d},path)==1 then
@@ -134,6 +127,15 @@ function composition.offered(picture)
   return list
 end
 
+local SHIELDS={['laser-shield']='laser',['fire-shield']='flame'}
+
+-- The preset's place in the table order for the picture.
+local function place(id,p)
+  local class=SHIELDS[id]
+  if class and conditions['siege-line'](p) and 2*(p.turrets[class] or 0)>p.exposure then return order['siege-line']-.5 end
+  return order[id]
+end
+
 -- The offered presets in rank order.
 function composition.ranked(s,base,front,picture,tick)
   local e=trials.evidence(base,front,tick)
@@ -143,7 +145,7 @@ function composition.ranked(s,base,front,picture,tick)
     if round(a)~=round(b) then return round(a)<round(b) end
     local x,y=e.successes[a] or 0,e.successes[b] or 0
     if x~=y then return x>y end
-    return order[a]<order[b]
+    return place(a,picture)<place(b,picture)
   end)
   return list
 end
@@ -151,63 +153,25 @@ end
 local NOUNS={gun='gun turret',laser='laser turret',flame='flamethrower turret',railgun='railgun turret',
   tesla='tesla turret'}
 local function count(n,noun) return n..' '..noun..(n==1 and '' or 's') end
-local function rounded(x) return math.floor(x+0.5) end
 local function listing(parts)
   if #parts<2 then return parts[1] end
   return table.concat(parts,', ',1,#parts-1)..' and '..parts[#parts]
 end
 
--- The seen turrets by name, most first: "3 gun turrets", "2 laser turrets",
--- each noun after the adjective when one is given.
-local function seen_turrets(p,adjective)
+-- The picture's seen turrets by name for a wave's menu, most first: "3 seen gun
+-- turrets and 1 seen laser turret", or "no seen turrets".
+function composition.seen(p)
   local by_noun,nouns={},{}
   for class,n in pairs(p.turrets) do
     local noun=NOUNS[class] or 'other turret'
     if not by_noun[noun] then nouns[#nouns+1]=noun end
     by_noun[noun]=(by_noun[noun] or 0)+n
   end
+  if #nouns==0 then return 'no seen turrets' end
   table.sort(nouns,function(a,b) return by_noun[a]>by_noun[b] or (by_noun[a]==by_noun[b] and a<b) end)
   local parts={}
-  for i,noun in ipairs(nouns) do parts[i]=count(by_noun[noun],(adjective or '')..noun) end
-  return parts
-end
-
--- The picture's seen turrets for a wave's menu: "3 seen gun turrets and 1
--- seen laser turret", or "no seen turrets".
-function composition.seen(p)
-  local parts=seen_turrets(p,'seen ')
-  if #parts==0 then return 'no seen turrets' end
+  for i,noun in ipairs(nouns) do parts[i]=count(by_noun[noun],'seen '..noun) end
   return listing(parts)
-end
-
-local function shield(p,class,weapon,damage,killer)
-  local parts={}
-  if turret_share(p,class) then
-    parts[#parts+1]=string.format('%s are %d of %d seen turrets',weapon,p.turrets[class],p.exposure)
-  end
-  if kill_share(p,damage) then
-    -- The share holds, so the kills name at least one of the recent losses.
-    parts[#parts+1]=string.format('%s killed %d of %d recent losses',killer,math.max(1,rounded(p.kills[damage])),
-      rounded(p.deaths))
-  end
-  return table.concat(parts,' and ')
-end
-
-local reasons={
-  shore=function() return 'water seen' end,
-  ['siege-line']=function(p)
-    local parts=seen_turrets(p)
-    if p.walls then parts[#parts+1]='walls' end
-    return listing(parts)..' seen'
-  end,
-  flood=function(p) return (seen_turrets(p)[1] or 'no turrets')..' seen and no recent losses' end,
-  ['laser-shield']=function(p) return shield(p,'laser','lasers','laser','lasers') end,
-  ['fire-shield']=function(p) return shield(p,'flame','flamethrowers','fire','fire') end,
-}
-
-local function label(preset,p)
-  if preset.id==NESTS then return "Nests' mix: the base's own spawn by evolution" end
-  return preset.name..': '..reasons[preset.id](p)..' at the '..p.heading..' approach'
 end
 
 -- The unit of each role's fielded tier, looked up once per role.
@@ -235,28 +199,18 @@ local function fieldable(preset,tier_of)
   return false
 end
 
--- The composition menu of the base for its next wave, at the front of its
--- default target: the options in rank order, the default option's id and
--- that front (the target's sector, nil without a witnessed target), from one
--- reading of the base's targets. A base without a witnessed target, or with
--- no preset the swarm may field, is offered the nests' mix alone.
-function composition.options(s,base,tick)
+-- The composition of the base's next clutch and the front it is chosen for (the
+-- target's sector), from one reading of the base's targets. A base without a witnessed
+-- target takes the nests' mix for no front.
+function composition.choose(s,base,tick)
   local home=bases.get(s,base)
   local target=home and targets.candidates(s,base,tick)[1]
-  local picture=target and composition.approach(s,home,target,targets.seen(s,base),tick)
-  local ranked=picture and composition.ranked(s,base,target.sector,picture,tick) or {NESTS}
-  local options,others,tier_of={},0,nil
-  for _,id in ipairs(ranked) do
-    local preset=composition.PRESETS[order[id]]
-    local offer=id==NESTS
-    if not offer and others<MENU then
-      tier_of=tier_of or fielded_tiers()
-      offer=fieldable(preset,tier_of)
-      if offer then others=others+1 end
-    end
-    if offer then options[#options+1]={id='mix:'..base..':'..id,preset=id,label=label(preset,picture)} end
+  if not target then return NESTS end
+  local picture=composition.approach(s,home,target,targets.seen(s,base),tick)
+  local tier_of=fielded_tiers()
+  for _,id in ipairs(composition.ranked(s,base,target.sector,picture,tick)) do
+    if id==NESTS or fieldable(composition.PRESETS[order[id]],tier_of) then return id,target.sector end
   end
-  return options,options[1].id,target and target.sector
 end
 
 -- The mix a clutch of the preset hatches now for brood.start_assault:

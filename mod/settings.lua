@@ -12,10 +12,6 @@ data:extend{
     default_value = 'nauvis', allowed_values = {'nauvis'}, order = 'a-c'
   },
   {
-    type = 'bool-setting', name = 'fed-map-admin-profiles', setting_type = 'runtime-global',
-    default_value = false, order = 'a-d'
-  },
-  {
     type = 'string-setting', name = 'fed-difficulty', setting_type = 'runtime-global',
     default_value = 'medium', allowed_values = {'easy', 'medium', 'hard', 'nightmare'}, order = 'b-a'
   },
@@ -38,14 +34,6 @@ data:extend{
   {
     type = 'bool-setting', name = 'fed-experience', setting_type = 'runtime-global',
     default_value = true, order = 'b-d'
-  },
-  {
-    type = 'string-setting', name = 'fed-brain-profile', setting_type = 'runtime-global',
-    default_value = 'off', order = 'b-f'
-  },
-  {
-    type = 'bool-setting', name = 'fed-brain-images', setting_type = 'runtime-global',
-    default_value = false, order = 'b-g'
   },
   {
     type='int-setting', name='fed-host-port', setting_type='runtime-global',

@@ -40,15 +40,15 @@ function colonies.garrison(n)
   return e and e.role=="brood" and 2 or 0
 end
 
-local function candidate(e,job,label,p,limit,minimum,other)
+local function candidate(e,job,p,limit,minimum,other)
   local x,y=math.floor(p.x),math.floor(p.y)
   local key=other and other.id or (x..":"..y)
-  return {id="colony:"..e.id..":"..job..":"..key,nest=e.nest,kind="colony",job=job,label=label,
+  return {id="colony:"..e.id..":"..job..":"..key,nest=e.nest,kind="colony",job=job,
     destination=sites.copy(p),limit=limit,min_count=minimum,other=other and other.id}
 end
 
-local function add(list,e,job,label,p,limit,minimum,other)
-  list[#list+1]=candidate(e,job,label,p,limit,minimum,other)
+local function add(list,e,job,p,limit,minimum,other)
+  list[#list+1]=candidate(e,job,p,limit,minimum,other)
 end
 
 local function due(mother,child,tick)
@@ -167,46 +167,46 @@ function colonies.propose(s,n,tick,rules)
           and not (partner and sites.usable(partner.nest) and tick<e.supplier_until) then
         local nearby=nearby_supplier(e,tick)
         if nearby then
-          add(list,e,"seek-supply","Send one messenger to the observed neighboring nest for a supply convoy",nearby.nest.position,1,1,nearby)
+          add(list,e,"seek-supply",nearby.nest.position,1,1,nearby)
         end
       end
       if e.failed>=2 and not e.evacuated and parent and sites.usable(parent.nest) then
-        add(list,e,"evacuate","Withdraw the isolated garrison to its parent",parent.nest.position,3,1,parent)
+        add(list,e,"evacuate",parent.nest.position,3,1,parent)
       end
     end
     if colonies.raid_allowed(n,tick) then
       local b=supply_target(st,e,tick)
-      if b then add(list,e,"supply","Bring a living convoy to the daughter nest",b.nest.position,2,1,b) end
+      if b then add(list,e,"supply",b.nest.position,2,1,b) end
       local t=e.threat
       if not rules.defense_only and t and t.count>=3 and tick-t.tick<=3600 and not (e.worm and e.worm.valid) and tick>=(e.build_ready or 0) then
         local worm=fair_worm(n)
         if worm then
-          add(list,e,"fortify","Build a warned "..worm.." on the side under fire",{x=p.x+t.x*12,y=p.y+t.y*12},3,2)
+          add(list,e,"fortify",{x=p.x+t.x*12,y=p.y+t.y*12},3,2)
           list[#list].worm=worm
         end
       end
       if not rules.defense_only and tick>=(st.settle_ready or 0) then
         local target=next_clearing(e,tick)
-        if target then add(list,e,"settle","Recheck and occupy the abandoned mine clearing",target,4,3) end
+        if target then add(list,e,"settle",target,4,3) end
       end
     end
   end
   if e.stressed then
-    add(list,e,"guard","Deploy a watch while local pollution remains high",{x=p.x,y=p.y+9},3,1)
+    add(list,e,"guard",{x=p.x,y=p.y+9},3,1)
   end
   if colonies.raid_allowed(n,tick) and (e.parent or #e.children>0 or e.stressed)
       and tick>=(e.role_ready or 3600) then
-    if e.role~="brood" then add(list,e,"brood","Regroup reservists at the brood nest",{x=p.x+6,y=p.y},2,1) end
-    if e.role~="lookout" then add(list,e,"lookout","Send a listening patrol to observe the frontier",{x=p.x-26,y=p.y},1,1) end
-    if e.role~="rally" then add(list,e,"rally","Assemble free recruits at the mustering ground",{x=p.x,y=p.y-16},4,2) end
+    if e.role~="brood" then add(list,e,"brood",{x=p.x+6,y=p.y},2,1) end
+    if e.role~="lookout" then add(list,e,"lookout",{x=p.x-26,y=p.y},1,1) end
+    if e.role~="rally" then add(list,e,"rally",{x=p.x,y=p.y-16},4,2) end
   end
   return list
 end
 
 function colonies.valid(spec,tick,rules)
   if not spec or not spec.nest or not rules or rules.front_gate or (rules.recruit_limit or 0)<spec.min_count then return false end
-  -- Validate the actual offer that Liquid received. Another daughter may
-  -- now occupy the family's bounded scheduling window.
+  -- A supply is checked for its own daughter: the family's bounded scheduling
+  -- window may have moved on to another one.
   if spec.job=="supply" then
     local e=data(spec.nest)
     local b=e and sites.state().sites[spec.other]
@@ -301,51 +301,13 @@ local function travel_home(m,e,tick)
   travel(m,m.p)
 end
 
--- Laya chooses only after an observed loss or injury while en route. A delayed
--- choice cannot overrule arrival, an expired convoy or another owner's order.
-local function reconsider(m,e,units,tick)
-  local link=storage.fed_link
-  if not link or not link.roles or link.roles.tactic~="ready" or m.phase~="out" then return false end
-  local job=m.spec.job
-  if job~="supply" and job~="lookout" and job~="settle" then return false end
-  local wounded=0
-  for _,unit in ipairs(units) do
-    if unit.get_health_ratio and unit.get_health_ratio()<0.5 then wounded=wounded+1 end
-  end
-  local losses=m.cost-#units
-  local key="colony-"..m.id
-  if losses==0 and wounded==0 then
-    if m.casualties then
-      bridge.cancel("tactic",key)
-      m.casualties,m.casualty_answered=nil,nil
-    end
-    return false
-  end
-  local choice,generation=bridge.take("tactic",key,tick)
-  -- A save from an older mod can still contain an outstanding order with the former IDs.
-  local retreat=choice=="retreat" or choice=="return-home"
-  local signature=losses.."/"..wounded
-  if signature==m.casualties and generation==m.generation and (retreat or choice=="continue" or choice=="continue-trip") then
-    bridge.applied("tactic")
-    m.casualty_answered=true
-    if retreat then travel_home(m,e,tick);return true end
-  end
-  if signature~=m.casualties or (not m.casualty_answered and tick>=(m.casualty_retry or 0)) then
-    bridge.cancel("tactic",key)
-    m.generation=(m.generation or 0)+1
-    local fit=#units-wounded
-    local condition
-    if fit==0 then condition="No fit carriers remain. Further exposure risks losing the entire convoy."
-    elseif fit>wounded then condition="Most survivors are fit to finish the mission."
-    else condition="The convoy is weakened. Finishing the mission could cost the remaining carriers." end
-    local situation=string.format("%s trip. %d of %d recruits remain, %d severely wounded. %s",job,#units,m.cost,wounded,condition)
-    local options={{id="continue",label="Continue the mission when healthy enough to deliver."},
-      {id="retreat",label="Retreat home when the carriers are too badly wounded."}}
-    m.casualty_retry=tick+120
-    m.casualties,m.casualty_answered=signature,false
-    bridge.request("tactic",key,m.generation,tick,75,situation,options,m.sector)
-  end
-  return false
+-- A convoy on its way goes on with its losses and turns home when none of its
+-- carriers is left at half health or more.
+local convoys={supply=true,lookout=true,settle=true}
+local function spent(m,units)
+  if m.phase~="out" or not convoys[m.spec.job] then return false end
+  for _,u in ipairs(units) do if u.get_health_ratio()>=0.5 then return false end end
+  return true
 end
 
 local function crossing(m,u,tick)
@@ -437,10 +399,9 @@ local function finish(m,e,tick,success,can_release)
   if m.spec.job=="seek-supply" and not success and e then defer_partner(e,m.spec.other,tick) end
   if e then e.mission=nil;e.ready=tick+120 end
   if storage.fed_link then
-    bridge.cancel("tactic","colony-"..m.id)
     local outcome=not can_release and "aborted" or (success and "success" or "failure")
-    bridge.record(m.sector,outcome,tick,string.format("Colony %s. %d recruits committed. %s.",
-      m.spec.job,m.cost,success and "Physical objective confirmed" or "Objective not confirmed"),nil,m.legacy_profile,m.id,m.spec.job)
+    bridge.finished(m.id,m.spec.job,m.sector,outcome,tick,string.format("%d recruits committed. %s.",
+      m.cost,success and "Physical objective confirmed" or "Objective not confirmed"))
   end
   st.missions[m.id]=nil
   st.claims[m.id]=nil
@@ -467,7 +428,7 @@ local function progress(m,e,tick)
   end
   if (job=="supply" or job=="seek-supply" or job=="evacuate") and crossing(m,units[1],tick) then return end
   local at=present(m,units)
-  if #at<m.spec.min_count and reconsider(m,e,units,tick) then return end
+  if #at<m.spec.min_count and spent(m,units) then travel_home(m,e,tick) return end
   if m.phase=="home" then
     if #at>0 then
       for _,u in ipairs(at) do
