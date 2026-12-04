@@ -401,7 +401,8 @@ local function queued(wave,tick)
 end
 
 -- The wave's steps are done: it goes on to the next target around it, out of a breach
--- as well, or in through the open hole it stands at, or walks home. While other waves look it stops and fights back.
+-- as well, or in through the open hole it stands at, or walks home. While other waves
+-- look it stops and fights back.
 onward=function(wave,tick)
   local wait=queued(wave,tick)
   if wait then
@@ -885,9 +886,9 @@ local function waits(wave,tick,rules)
   return decisions.hold(storage.fed_combat,wave,tick)
 end
 
--- The wave's current order completed: a release falls due, the march takes
--- its next step, the wait at its base or a hold is renewed until the wave goes, the next leg of a
--- walk follows, the walk home ends, or the wave arrives where it walked to.
+-- The wave's current order completed: a release falls due, the march takes its next
+-- step, the wait at its base or a hold is renewed until the wave goes, the next leg of
+-- a walk follows, the walk home ends, or the wave arrives where it walked to.
 local function proceed(wave,tick)
   if wave.release_due then return waves.release(wave,wave.release_due) end
   if wave.march then return march(wave,wave_trail.step(storage.fed_combat,wave,tick),tick) end

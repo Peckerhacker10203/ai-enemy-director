@@ -351,8 +351,9 @@ do
 end
 print('PASS a call gives its orders in portions, the nearest waves first')
 
--- A Director clutch, a wave walking home, a wave due for release and one whose group is gone are not called. An entry whose spot the
--- witness's base book shows rebuilt calls nobody.
+-- A Director clutch, a wave walking home, a wave due for release and one whose
+-- group is gone are not called. An entry whose spot the witness's base book
+-- shows rebuilt calls nobody.
 do
   reset()
   local w=wave_at(0,0,3,base.id)
@@ -374,7 +375,7 @@ do
   waves.field(60,rules())
   assert(not v.breach and not near.breach,'an entry the base saw rebuilt called waves')
 end
-print('PASS clutches, reserves, waves going back or home are not called; a rebuilt breach calls nobody')
+print('PASS clutches and waves that go home, are due for release or lost their group are not called; a rebuilt breach calls nobody')
 
 -- T17 M7: a Director clutch called to the staging point of a wave the breach
 -- takes goes to the breach with it, as that wave's part:

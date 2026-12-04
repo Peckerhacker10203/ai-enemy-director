@@ -19,11 +19,11 @@
 --   first, each wave at most once per 1,800 ticks. They get their orders 4 in a
 --   slot of 15 ticks, so that no slot carries a large call alone. A Director clutch
 --   on its way to its base's wave is not called; it goes with its wave when that
---   one is (waves). A wave in focus fire (5.2.14) is not called either: it has a step ahead that attacks a turret still
---   standing. Nor is a wave that was sent and stands before an open hole of its
---   own, more than 24 tiles from the new one: it goes on through that. A called
---   wave learns only the breach point and the seen turrets the witness held
---   within 24 tiles of it.
+--   one is (waves). A wave in focus fire (5.2.14) is not called either: it has
+--   a step ahead that attacks a turret still standing. Nor is a wave that was
+--   sent and stands before an open hole of its own, more than 24 tiles from the
+--   new one: it goes on through that. A called wave learns only the breach
+--   point and the seen turrets the witness held within 24 tiles of it.
 -- * Widen and push. One called wave per neighbouring seen turret attacks
 --   the area at that turret (radius 12, by_damage); the waves beyond the
 --   assigned turrets go through. A wave widens in its own order: first the turret
@@ -55,36 +55,35 @@
 --   A seen turret leaves a gap uncovered only from about where a wave stages for it, so a
 --   staging point often lies behind the gap: the walk there counts like a plan until the
 --   wave has arrived. One that holds was sent through none.
--- * The witness takes its move as its entry is processed: push with at least
---   half its dispatch slots and 2 slots per seen turret around the hole, else
---   widen toward the side with fewer seen turrets, among the sides that have any
---   (ties to the left); with no seen turret on either side it pushes. A witness in focus fire takes no move:
---   the fall of a turret of its set, or of a wall on the way to it, is part of
---   its plan (ruling T37-1).
+-- * The witness takes its move as its entry is processed: push with at least half
+--   its dispatch slots and 2 slots per seen turret around the hole, else widen
+--   toward the side with fewer seen turrets, among the sides that have any (ties to
+--   the left); with no seen turret on either side it pushes. A witness in focus
+--   fire takes no move: the fall of a turret of its set, or of a wall on the way to
+--   it, is part of its plan (ruling T37-1).
 -- * A wave that is inside as its order ends widens no more: it pushes, and goes on
 --   (ruling T37-11).
--- * Open. A queue entry is open for 3,600 ticks. A breach the base book holds (delivered by survivors) counts
---   as a weak point for 36,000 ticks (ruling T37-13), from the last time a wave came
---   in through it alive, or until a unit sees a wall or gate in it again
---   (intelligence.note_closed). Either closes once a turret is seen
---   standing at the breach spot (within 3 tiles: a turret rebuilt there)
---   after the breach, as the deciding base's book shows it. A turret the
---   witness saw standing at the spot when the breach opened (beside the
---   dead wall) does not close it.
+-- * Open. A queue entry is open for 3,600 ticks. A breach the base book holds
+--   (delivered by survivors) counts as a weak point for 36,000 ticks (ruling
+--   T37-13), from the last time a wave came in through it alive, or until a unit
+--   sees a wall or gate in it again (intelligence.note_closed). Either closes once
+--   a turret is seen standing at the breach spot (within 3 tiles: a turret rebuilt
+--   there) after the breach, as the deciding base's book shows it. A turret the
+--   witness saw standing at the spot when the breach opened (beside the dead wall)
+--   does not close it.
 -- * A trap of the base (ruling T37-12) is no weak point, and no wave is called there.
 -- * The call radius comes from the wave rules' difficulty, for the call
 --   and for the default order alike.
 --
--- Shapes: storage.fed_breaches = {queue={entry}, called={[base id]=tick}, next_id, processed=
--- tick, calls={entry=id, waves={id}}: the call under way and the waves that wait for their
--- order, nil when none}; entry = {id, position, tick, type, dead=unit number of what fell,
--- wave=witness id, base,
--- turrets={sighting}, near={[turret id]=true}, assigned={[turret id]=true}, called=tick}; a filed breach is {position,
--- tick, type, near}; wave.breach = {entry=id, point, from, type, near,
--- done={[turret id]=true}, pushed, own=true for the witness};
--- wave.breach_sector is the sector of the breach it was called to, none once it
--- pushes at its own goal (wave_notes); an order is
--- {kind="widen"|"push", position, through=the hole it walks to first}.
+-- Shapes: storage.fed_breaches = {queue={entry}, called={[base id]=tick}, next_id,
+-- processed=tick, calls={entry=id, waves={id}}: the call under way and the waves that
+-- wait for their order, nil when none}; entry = {id, position, tick, type, dead=unit
+-- number of what fell, wave=witness id, base, turrets={sighting}, near={[turret
+-- id]=true}, assigned={[turret id]=true}, called=tick}; a filed breach is {position,
+-- tick, type, near}; wave.breach = {entry=id, point, from, type, near, done={[turret
+-- id]=true}, pushed, own=true for the witness}; wave.breach_sector is the sector of the
+-- breach it was called to, none once it pushes at its own goal (wave_notes); an order
+-- is {kind="widen"|"push", position, through=the hole it walks to first}.
 local notes=require('campaign.wave_notes')
 local exposure=require('field.walk_exposure')
 local crossing=require('field.line_crossing')

@@ -321,11 +321,11 @@ end
 
 -- Where a wave goes on once its steps are done (5.2.14 point 5, rulings T37-10 and
 -- T37-11, WS-1): it looks around, and the cards and turrets it knows within 64 tiles,
--- seen within 36,000 ticks, are its next targets in the razing order, the turrets after the
--- buildings (target_order.further chooses). It takes the way there like a peripheral strike; with a low chance it does not
--- stop for the turrets. Each is its goal once, but with nothing else left it goes again
--- for what it sees and gave up without headway. Returns a plan option (orders.take), or
--- nil when nothing is left.
+-- seen within 36,000 ticks, are its next targets in the razing order, the turrets after
+-- the buildings (target_order.further chooses). It takes the way there like a
+-- peripheral strike; with a low chance it does not stop for the turrets. Each is its
+-- goal once, but with nothing else left it goes again for what it sees and gave up
+-- without headway. Returns a plan option (orders.take), or nil when nothing is left.
 function orders.further(s,wave,tick)
   local own=notes.of(wave)
   if own.scanned~=tick then notes.observe(s,wave,tick) end
@@ -439,14 +439,14 @@ function orders.take_over(wave)
   wave.steps[wave.step]={type='compound',commands=commands,plan=true}
 end
 
--- A re-plan (5.2.14 point 6) of a wave on an attack plan, whatever its
--- kind: it takes its own corridor worked out again as it counts the turrets
--- now. Returns the focus steps that replace its plan from the given step
--- on, or nil when no standing turret joined the corridor's set: then the
--- plan stands. With a low chance it stands too for a wave that is inside or went on to a
--- further target: it goes on for what it can destroy (ruling T37-11). In place of the compound dispatch (a direct strike, or a
--- breach without a set) the wave first walks to the corridor's staging
--- point unless that lies behind it.
+-- A re-plan (5.2.14 point 6) of a wave on an attack plan, whatever its kind: it
+-- takes its own corridor worked out again as it counts the turrets now. Returns
+-- the focus steps that replace its plan from the given step on, or nil when no
+-- standing turret joined the corridor's set: then the plan stands. With a low
+-- chance it stands too for a wave that is inside or went on to a further
+-- target: it goes on for what it can destroy (ruling T37-11). In place of the
+-- compound dispatch (a direct strike, or a breach without a set) the wave first
+-- walks to the corridor's staging point unless that lies behind it.
 function orders.replan(s,wave,step,tick)
   local known={}
   for _,t in ipairs(wave.corridor.set) do known[t.id]=true end
