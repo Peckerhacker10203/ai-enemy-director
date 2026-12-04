@@ -5,6 +5,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import model_link
 from model_link import ModelLink
@@ -119,6 +120,28 @@ class LinkTests(unittest.TestCase):
                 self.assertEqual((record['host'], record['faults']), (dict(sent=3), []))
                 self.assertEqual(record['ready']['tick'] % 60, 0)
                 self.assertIn('listening', self.log.read_text())
+
+    def test_answers_are_read_however_the_console_bytes_are_cut(self):
+        def command(packet):
+            body = struct.pack('<ii', 7, 2) + b'/enemy-director-input ' + json.dumps(packet).encode() + bytes(2)
+            return struct.pack('<i', len(body)) + body
+        for cut in (1, 5, 1000):
+            link = self.link(console=True)
+            for request in ('s:1', 's:2'):
+                link.sent(dict(kind='observe', request=request, tick=5, options=[GO, OTHER]))
+            stream = b''.join(command(dict(kind='choice', request=request, option=OTHER['id'])) for request in ('s:1', 's:2'))
+            for start in range(0, len(stream), cut):
+                link.read_console(stream[start:start+cut])
+            self.assertEqual([question['choice'] for question in link.asked.values()], [OTHER['id']]*2)
+
+    def test_the_ports_of_a_real_installation_are_never_taken(self):
+        given = [mock.Mock(**{'getsockname.return_value': (GAME, port)}) for port in (61344, 61345, 50000)]
+        with mock.patch.object(model_link.socket, 'socket', side_effect=given):
+            self.assertIs(model_link.bound(socket.SOCK_DGRAM), given[2])
+        self.assertTrue(given[0].close.called and given[1].close.called and not given[2].close.called)
+
+    def test_percentiles_are_the_nearest_rank(self):
+        self.assertEqual([model_link.percentile([4, 1, 3, 2], share) for share in (.5, .95, 0)], [2, 4, 1])
 
     def test_a_game_without_a_question(self):
         with self.link() as link:
