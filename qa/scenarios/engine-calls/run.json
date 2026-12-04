@@ -7,6 +7,8 @@
   {"name":"walled","inMod":true},
   {"name":"holds","inMod":true},
   {"name":"moves","inMod":true},
+  {"name":"lake","inMod":true},
+  {"name":"island","inMod":true},
   {"name":"joined","inMod":true},
   {"name":"ends","inMod":true}
 ]

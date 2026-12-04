@@ -10,6 +10,8 @@
 --   walled  a wave whose turret stands behind walls that take it long to tear down
 --   holds   a wave below its target size that holds in sight of a turret
 --   moves   a holding wave that a new turret reaches
+--   lake    a trail march with a lake between the wave and the end of its leg
+--   island  the same with water all around, and a turret on the other shore
 --   joined  a Director clutch that joins its base's next wave, over the unit limit
 --   ends    waves whose group something else destroys, and one that dies
 --
@@ -959,6 +961,96 @@ function moves.update(q,tick)
   expect(q,turret.valid,'the wave fought the turret')
   finish(q)
 end
+
+-- lake, island --------------------------------------------------------------
+
+-- A wave without a target marches toward rising pollution. A leg's end is
+-- checked for ground alone, so it may lie across water. Round a lake the wave
+-- walks; off an island no walk leads, so the leg fails for good and the march
+-- ends at the turret the wave saw on the other shore, which it cannot reach
+-- either. Both waves come home whole.
+local WET={
+  lake=function(x,y) return x>=36 and x<48 and math.abs(y)<40 end,
+  island=function(x,y) return x>=-48 and x<48 and math.abs(y)<44 and not (x>=-36 and x<36 and math.abs(y)<32) end,
+}
+local PLUME=300
+
+-- The pollution rises toward the east as far as 144 tiles out.
+local function plume(q)
+  for x=48,144,32 do
+    for y=-80,80,32 do
+      local p=at(q.o,x,y)
+      local rest=x-q.s.get_pollution(p)
+      if rest>0 then q.s.pollute(p,rest) end
+    end
+  end
+end
+
+local function shore(name)
+  local row={limit=20000}
+  variants[name]=row
+
+  function row.setup(q)
+    q.o={x=4000,y=4000}
+    q.s=prepare(q.o,-64,-96,224,96)
+    local tiles={}
+    for x=-64,63 do
+      for y=-64,63 do
+        if WET[name](x,y) then tiles[#tiles+1]={name='water',position=at(q.o,x,y)} end
+      end
+    end
+    q.s.set_tiles(tiles)
+    game.map_settings.pollution.enemy_attack_pollution_consumption_modifier=1000
+    local nest=build(q.s,'biter-spawner',q.o,'enemy')
+    engagements.on_spawned{entity=nest,tick=game.tick}
+    if name=='island' then build(q.s,'gun-turret',at(q.o,52,10)) end
+    plume(q)
+    q.m.results,q.m.phases,q.m.east={},{},0
+    q.wave=adopted(q,'medium-biter',6,game.tick)
+    q.units=q.wave.group.members
+    expect(q,q.wave.march,'the wave does not march')
+    local leg=q.wave.steps[1].destination
+    q.m.leg={x=round(leg.x-q.o.x),y=round(leg.y-q.o.y)}
+    expect(q,q.m.leg.x>48 and q.m.leg.y==0,'the leg ends at '..q.m.leg.x..','..q.m.leg.y..', not across the water')
+  end
+
+  function row.completed(q,event)
+    if q.wave and event.unit_number==q.wave.id then
+      local result=result_names[event.result]
+      q.m.results[result]=(q.m.results[result] or 0)+1
+    end
+  end
+
+  function row.update(q,tick)
+    if tick%PLUME==0 then plume(q) end
+    local wave,phases=q.wave,q.m.phases
+    if phases[#phases]~=wave.phase then phases[#phases+1]=wave.phase end
+    local living=0
+    for _,u in ipairs(q.units) do
+      if u.valid then
+        living=living+1
+        q.m.east=math.max(q.m.east,round(u.position.x-q.o.x))
+      end
+    end
+    if waves.state().records[wave.id] then return end
+    q.m.ended,q.m.living,q.m.released=tick-q.start,living,waves.status().released
+    expect(q,wave.phase=='done','the wave ended as '..wave.phase)
+    expect(q,living==#q.units,living..' of '..#q.units..' units live')
+    for _,u in ipairs(q.units) do
+      local p=u.valid and at(q.o,0,0)
+      expect(q,p and (u.position.x-p.x)^2+(u.position.y-p.y)^2<=32^2,'a unit is not at home')
+    end
+    if name=='lake' then
+      expect(q,q.m.east>48 and not q.m.results.fail,'the wave did not walk round the lake')
+    else
+      expect(q,(q.m.results.fail or 0)>=3,'the leg across the water did not fail')
+      expect(q,wave.target.goal and wave.target.goal.x==q.o.x+52,'the march did not end at the turret')
+    end
+    finish(q)
+  end
+end
+shore('lake')
+shore('island')
 
 -- joined --------------------------------------------------------------------
 
