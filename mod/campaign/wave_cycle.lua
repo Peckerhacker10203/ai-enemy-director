@@ -188,8 +188,9 @@ end
 -- nests can have while nobody of the base is out. Where those fighters leave no room
 -- they are the clutch. A clutch is the slot gap between the last wave's slots and
 -- the target size, at least half the target size, as far as the bank pays. Its
--- composition is asked once, when it can be bought. One of which nothing hatches all
--- the same is dropped.
+-- composition is asked once, when it can be bought. One that cannot hatch, as where
+-- the whole bank is less than the price of a unit, gives way to the nests' mix, and
+-- where that cannot hatch either the order stays owed without a place in the line.
 local function proceed(s,base_id,row,purchase,tick,rules)
   row.owed=purchase
   if rules.defense_only then
@@ -237,12 +238,17 @@ local function proceed(s,base_id,row,purchase,tick,rules)
     row.owed,row.order=nil,purchase
     return
   end
-  row.owed,row.waits=nil,nil
-  if buy(base_id,nests,math.max(target-purchase.last,half),mix,nursery,by,tick,rules) then
-    row.clutch={preset=purchase.chosen,front=purchase.front,bought=purchase.tick,buyer=purchase.buyer}
-    state().bought=state().bought+1
-    funnel.count('clutches_bought',1)
+  row.waits=nil
+  local gap=math.max(target-purchase.last,half)
+  local preset,front=purchase.chosen,purchase.front
+  if not buy(base_id,nests,gap,mix,nursery,by,tick,rules) then
+    if not (mix and buy(base_id,nests,gap,nil,nursery,by,tick,rules)) then return end
+    preset,front=NESTS,nil
   end
+  row.owed=nil
+  row.clutch={preset=preset,front=front,bought=purchase.tick,buyer=purchase.buyer}
+  state().bought=state().bought+1
+  funnel.count('clutches_bought',1)
 end
 
 -- The wave's base orders the next cycle's clutch; while its clutch is called the

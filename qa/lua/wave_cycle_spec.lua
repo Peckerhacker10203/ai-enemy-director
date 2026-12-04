@@ -1264,6 +1264,56 @@ do
 end
 print('PASS the base that has waited longest for the bank buys first')
 
+-- A full bank that cannot pay one unit of the composition, here 6 credits of a young
+-- colony for units of 10, pays the nests' mix. Where it cannot pay that either the
+-- order stays owed, without another question and without a place in the line.
+do
+  local prices=prototypes.mod_data['fed-roles'].data.units
+  local start=settings.global['fed-wave-start'].value
+  local old={}
+  local function price(name,n)
+    old[name]=old[name] or prices[name].price
+    prices[name].price=n
+  end
+  local function opening(n)
+    settings.global['fed-wave-start'].value=n
+    map_rules.accept_change('fed-wave-start')
+  end
+  opening(0)
+  price('fed-swarm-biter-1',10)
+  price('fed-runner-biter-1',10)
+  local function young()
+    reset{evolution=.9,credits=6}
+    storage.fed_director.maturity=0
+    assert(budget.cap(storage.fed_director,rules())==6)
+  end
+  young()
+  gathered(vanilla(5,0,5),0)
+  local clutch=row().clutch
+  assert(clutch and clutch.preset=='nests' and not clutch.front and eggs()==2 and asked==1 and not row().owed and not row().waits,
+    "a base that cannot pay its composition did not buy its nests' mix: "..eggs())
+  price('big-biter',10)
+  young()
+  local far,remove=another_nest(0,600)
+  local other=bases.of(s,far)
+  gathered(vanilla(5,0,5),0)
+  for tick=60,600,60 do minute(tick) end
+  assert(row().owed and not row().clutch and not row().waits and asked==1 and eggs()==0,'an order that the bank cannot pay was dropped or asked again')
+  price('big-biter',3)
+  gathered(vanilla(0,605,5),610)
+  assert(storage.fed_cycle.bases[other.id].clutch and asked==2,'an order that the bank cannot pay holds up the line')
+  -- The colony grew, and the bank pays the composition that was chosen.
+  storage.fed_director.maturity,storage.fed_director.credits=100,40
+  minute(660)
+  clutch=row().clutch
+  assert(clutch and clutch.preset=='flood' and clutch.front and clutch.bought==0 and eggs()==4 and asked==2 and not row().owed,
+    'the owed composition was not bought once the bank held its price: '..eggs())
+  remove()
+  for name,n in pairs(old) do prices[name].price=n end
+  opening(start)
+end
+print('PASS a bank that cannot pay the composition pays the mix of the nests')
+
 -- An order that finds no room at the nests is owed too (ruling T37-8), until they
 -- have room for half the target size, here 6 of 12, or for all they can ever hold.
 do
