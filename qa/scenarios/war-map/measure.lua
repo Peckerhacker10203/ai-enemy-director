@@ -87,7 +87,7 @@ function measure.new(s,q,tick,ticks)
   return {seed=s.map_gen_settings.seed,start=tick,ticks=ticks,mods=script.active_mods,sides=kinds,
     places=q.places,nests=q.nests,
     destroyed={total=0,class={},name={},place={}},value={total=0,class={}},other_deaths={},
-    inside={units=0,buildings=0,value=0,class={}},
+    inside={units=0,places={},buildings=0,value=0,class={}},
     hits={damage=0},aliens={lost=0,health=0,name={},by={},where={},nests=0,worms=0},
     groups={},member={},behind={},losses={},samples={}}
 end
@@ -140,16 +140,20 @@ end
 -- An enemy unit that bites or dies behind the line has broken through. A wave
 -- that a script divided counts as the one group it was.
 local function broken(q,r,unit,tick)
-  if not unit or not unit.valid or unit.type~='unit' or unit.force.name~='enemy' or r.behind[unit.unit_number] then return end
+  if not unit or not unit.valid or unit.type~='unit' or unit.force.name~='enemy' then return end
   local place=within(q,unit.position,LINE)
-  if not place then return end
-  r.behind[unit.unit_number]=true
-  local inside=r.inside
-  inside.units=inside.units+1
-  inside.first=inside.first or {tick=tick-r.start,place=place.name}
+  local last=r.behind[unit.unit_number]
+  if not place or last==place.name then return end
+  r.behind[unit.unit_number]=place.name
+  local inside,name=r.inside,place.name
+  if not last then inside.units=inside.units+1 end
+  inside.places[name]=inside.places[name] or tick-r.start
   local g=group_of(r,unit)
   g=g and (r.groups[g.part_of] or g)
-  if g then g.inside=g.inside or {tick=tick-r.start,at=where(q,unit.position)} end
+  if g then
+    g.inside=g.inside or {}
+    g.inside[name]=g.inside[name] or tick-r.start
+  end
 end
 
 local function damaged(q,r,event,attacked)

@@ -116,14 +116,14 @@ handlers[5]{entity=entity('laser-turret','electric-turret',player,0,40),force=en
 assert(r.inside.value==10 and r.inside.buildings==1 and r.inside.class.power==10,'the value within the wall')
 handlers[4]{entity=pipe,force=enemy,cause=two,final_damage_amount=1,tick=230}
 handlers[5]{entity=three,force=player,tick=240}
-assert(r.inside.units==1 and r.inside.first.tick==170 and r.inside.first.place=='main','the first unit behind the line breaks it')
+assert(r.inside.units==1 and r.inside.places.main==170,'the first unit behind the line breaks it')
 handlers[4]{entity=pipe,force=enemy,cause=one,final_damage_amount=1,tick=241}
 one.position={x=1000,y=1000}
 handlers[4]{entity=pipe,force=enemy,cause=one,final_damage_amount=1,tick=242}
 three.position={x=1000,y=1038}
 march(6,false,three)
 handlers[5]{entity=three,force=player,tick=250}
-assert(r.inside.units==3 and r.groups[4].inside.tick==170 and not r.groups[5].inside and r.groups[6].inside.tick==190,
+assert(r.inside.units==3 and r.groups[4].inside.main==170 and not r.groups[5].inside and r.groups[6].inside.main==190,
   'the groups behind the line')
 r.finished=true
 handlers[5]{entity=wall,force=enemy,cause=biter,tick=700}

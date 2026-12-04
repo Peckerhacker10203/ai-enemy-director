@@ -6,8 +6,8 @@ RESULTS is an output folder of qa/war_runs.py. The arms of a folder with a name 
 same arm of two versions of the mod can be compared. Two arms are paired by seed: both started from one save.
 Each pair is compared for every engine, and for all engines together when there are several.
 
-The breakthrough comes first: the runs in which an enemy unit fought behind the turrets of a place (the line is
-broken), how many groups did so, and the value of the buildings destroyed within a wall, turrets and walls not
+The breakthrough comes first: the runs in which an enemy unit fought behind the turrets of the main place (its line
+is broken), how many groups did so there and at any place, the outposts included, and the value of the buildings destroyed within a wall, turrets and walls not
 counted. These are compared by the mean difference of a run. The whole value of the player's buildings the enemy
 destroyed is compared as a logarithm: its gain is the ratio of the geometric means minus one. All bounds are the
 95 % interval of the mean difference (Student's t). Values are in solid raw resources. The spread is the
@@ -71,15 +71,16 @@ def runs_needed(gain, deviation, paired):
     return math.ceil((1 if paired else 2) * (z*deviation/math.log(1+gain))**2)
 
 
-def entries(run):
-    """The groups that got behind a line, in their order."""
-    return sorted(g['inside']['tick'] for g in run['groups'] if 'inside' in g)
+def entered(run, place=None):
+    """How many groups got behind the line of the place, or of any."""
+    return sum('inside' in g and (not place or place in g['inside']) for g in run['groups'])
 
 
-# What a run has of the breakthrough. A line nobody broke has no time.
+# What a run has of the breakthrough.
 BREAKTHROUGH = dict(
-    broken=lambda run: int('first' in run['inside']),
-    groups=lambda run: len(entries(run)),
+    broken=lambda run: int('main' in run['inside']['places']),
+    main=lambda run: entered(run, 'main'),
+    groups=entered,
     units=lambda run: run['inside']['units'],
     inside=lambda run: run['inside']['value'],
     production=lambda run: run['inside']['class'].get('production', 0),
@@ -94,13 +95,13 @@ def describe(rows):
     measured = logs(rows)
     firsts = [run['destroyed']['first'] for run in runs if run['destroyed'].get('first') is not None]
     lost = sum(run['aliens']['lost'] for run in runs)
-    breaks = [run['inside']['first']['tick'] for run in runs if 'first' in run['inside']]
+    breaks = [run['inside']['places']['main'] for run in runs if 'main' in run['inside']['places']]
     classes = Counter()
     for run in runs:
         classes.update(run['destroyed']['class'])
     return dict(runs=len(rows), **{name: fmean(map(of, runs)) for name, of in BREAKTHROUGH.items()},
         broken_at_median=median(breaks) if breaks else None,
-        later_groups=fmean(max(0, len(entries(run))-1) for run in runs), without_loss=sum(v < LEAST for v in values),
+        later_groups=fmean(max(0, entered(run, 'main')-1) for run in runs), without_loss=sum(v < LEAST for v in values),
         buildings=fmean(run['destroyed']['total'] for run in runs),
         classes={name: classes[name]/len(rows) for name in CLASSES},
         value=fmean(values), value_geometric=math.exp(fmean(measured)), value_median=median(values),
@@ -170,13 +171,13 @@ def text(result):
         m = p['more'][name]
         return (f"{factor*m['mean']:+,.{digits}f} ({factor*m['lower']:+,.{digits}f} to {factor*m['upper']:+,.{digits}f}), "
                 f"{m['better_in']}:{m['worse_in']}")
-    breaks = table(['Engine and arm', 'Runs', 'Line broken', 'Broken at (tick)', 'Groups inside', 'After the first', 'Units inside',
+    breaks = table(['Engine and arm', 'Runs', 'Main line broken', 'At tick', 'Groups inside there', 'After the first', 'Groups inside anywhere', 'Units inside',
                     'Value inside', 'Production', 'Power'],
-        [[name, a['runs'], f"{100*a['broken']:.0f} %", number(a['broken_at_median']), number(a['groups'], 2),
-          number(a['later_groups'], 2), number(a['units'], 1), number(a['inside']), number(a['production']), number(a['power'])]
+        [[name, a['runs'], f"{100*a['broken']:.0f} %", number(a['broken_at_median']), number(a['main'], 2),
+          number(a['later_groups'], 2), number(a['groups'], 2), number(a['units'], 1), number(a['inside']), number(a['production']), number(a['power'])]
          for name, a in result['arms'].items()])
-    deeper = table(['Pair', 'Seeds', 'Line broken (points)', 'Groups inside', 'Value inside', 'Production', 'Power'],
-        [[name, p['pairs'], more(p, 'broken', factor=100), more(p, 'groups', 2), more(p, 'inside'), more(p, 'production'), more(p, 'power')]
+    deeper = table(['Pair', 'Seeds', 'Main line broken (points)', 'Groups inside there', 'Groups inside anywhere', 'Value inside', 'Production', 'Power'],
+        [[name, p['pairs'], more(p, 'broken', factor=100), more(p, 'main', 2), more(p, 'groups', 2), more(p, 'inside'), more(p, 'production'), more(p, 'power')]
          for name, p in result['pairs'].items()])
     arms = table(['Engine and arm', 'Runs', 'Buildings', *CLASSES, 'Value (geometric mean)', 'Value (mean)', 'Least to most',
                   'Spread', 'First loss (tick)', 'Units lost', 'Units lost per 1,000 value'],

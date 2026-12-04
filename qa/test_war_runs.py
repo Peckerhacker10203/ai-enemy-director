@@ -13,12 +13,10 @@ import war_runs
 
 
 def row(seed, value, arm='base', inside=(), **changes):
-    """inside: the ticks at which a group got behind the line."""
-    run = dict(inside=dict(units=5*len(inside), value=100*len(inside), **{'class': {'power': 100*len(inside)} if inside else {}}),
-               groups=[dict(id=9)] + [dict(id=i, inside=dict(tick=tick)) for i, tick in enumerate(inside)], value=dict(total=value), destroyed=dict(total=3, first=900, **{'class': {'walls': 2, 'turrets': 1}}),
+    """inside: the ticks at which a group got behind the line of the main place."""
+    run = dict(inside=dict(units=5*len(inside), places=dict(main=min(inside)) if inside else {}, value=100*len(inside), **{'class': {'power': 100*len(inside)} if inside else {}}),
+               groups=[dict(id=9)] + [dict(id=i, inside=dict(main=tick)) for i, tick in enumerate(inside)], value=dict(total=value), destroyed=dict(total=3, first=900, **{'class': {'walls': 2, 'turrets': 1}}),
                aliens=dict(lost=50))
-    if inside:
-        run['inside']['first'] = dict(tick=min(inside), place='main')
     return dict(dict(engine='2.1.25', engine_sha256='e', scene_sha256='s', ticks=60000, start_world_sha256=f'w{seed}',
                      arm=arm, seed=seed, run=run), **changes)
 
@@ -53,10 +51,13 @@ class CompareTests(unittest.TestCase):
         arm = compare.describe(other.values())
         self.assertAlmostEqual(arm['broken'], 2/3)
         self.assertEqual((arm['broken_at_median'], arm['power'], arm['production']), (500, 400/3, 0))
-        self.assertAlmostEqual(arm['groups'], 4/3)
+        other[2]['run']['groups'].append(dict(id=9, inside=dict(coal=100)))
+        self.assertEqual(arm['main'], arm['groups'])
+        self.assertAlmostEqual(compare.describe(other.values())['groups'], 5/3)
+        self.assertAlmostEqual(arm['main'], 4/3)
         self.assertAlmostEqual(arm['later_groups'], 2/3)
         more = compare.compare(one, other)['more']
-        self.assertAlmostEqual(more['groups']['mean'], 1)
+        self.assertAlmostEqual(more['main']['mean'], 1)
         self.assertEqual((more['broken']['better_in'], more['broken']['worse_in']), (2, 1))
         self.assertLess(more['inside']['lower'], 0)
         self.assertGreater(more['inside']['upper'], 100)
