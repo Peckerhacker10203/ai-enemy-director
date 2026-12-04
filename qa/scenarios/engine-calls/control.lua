@@ -22,6 +22,7 @@
 --   trap    a gap with hidden guns that kills two waves, and the waves after them
 --   far     a trap near the nest and the target far behind it
 --   hole    a wall a wave opens, the next wave, and the one after it is closed
+--   behind  waves that stage behind a hole they walked through, one of them merged there
 --   held    a wave at a building that takes no harm, and the next wave
 --   joined  a Director clutch that joins its base's next wave, over the unit limit
 --   returned  a called clutch that loses its wave and waits at its nest again
@@ -1597,6 +1598,71 @@ function hole.update(q,tick)
     return finish(q)
   end
   hole_next(q)
+end
+
+-- behind --------------------------------------------------------------------
+
+-- The closed wall has a hole its base knows, and the target with one turret lies so far
+-- behind it that the waves stage behind the wall. One wave was lost at the hole. The next
+-- is inside as it leaves its staging point, and what it destroys counts for the hole. So it
+-- is for a small wave that holds there until a larger one comes, and goes on with it.
+local staged={limit=40000}
+variants.behind=staged
+
+local function staged_next(q)
+  local book=q.base.book
+  book.cards,book.defenses,book.traps,book.lost_ways={},{},nil,nil
+  book.breaches={{position=at(q.o,LINE+.5,.5),tick=game.tick,type='wall',near={}}}
+  traps.lose(book,book.breaches[1].position,0,5,game.tick)
+  -- The turret that the first wave killed calls nobody.
+  breach.state().queue={}
+  q.goal=card(q,248,0,1,1)
+  q.row={phases={}}
+  q.m.waves[#q.m.waves+1]=q.row
+  q.wave=adopted(q,'medium-biter',#q.m.waves==1 and 24 or 4,game.tick)
+end
+
+function staged.setup(q)
+  q.o,q.m.waves={x=4000,y=4000},{}
+  q.s=prepare(q.o,-64,-96,320,96)
+  local nest=build(q.s,'biter-spawner',q.o,'enemy')
+  engagements.on_spawned{entity=nest,tick=game.tick}
+  q.base=assert(bases.of(storage.fed_combat,nest),'the nest has no base')
+  for x=LINE,288 do
+    for _,y in ipairs{-40,40} do build(q.s,'stone-wall',at(q.o,x+.5,y+.5)) end
+  end
+  for y=-39,39 do
+    if math.abs(y)>2 then build(q.s,'stone-wall',at(q.o,LINE+.5,y+.5)) end
+    build(q.s,'stone-wall',at(q.o,288.5,y+.5))
+  end
+  q.walls=#walls_of(q)
+  staged_next(q)
+end
+
+function staged.update(q,tick)
+  local wave,row,book,n=q.wave,q.row,q.base.book,#q.m.waves
+  if row.phases[#row.phases]~=wave.phase then row.phases[#row.phases+1]=wave.phase end
+  if wave.phase=='holding' and not row.held then
+    row.held={tick=tick-q.start,x=round(wave.group.position.x-q.o.x),inside=wave.inside~=nil}
+    q.other=adopted(q,'medium-biter',20,tick)
+  end
+  if wave.phase=='merged' then q.wave,row.merged=q.other,tick-q.start return end
+  if wave.phase=='dispatched' and not row.left then
+    row.left={tick=tick-q.start,x=round(wave.group.position.x-q.o.x),slots=wave.slots,plan=wave.plan}
+    row.inside=wave.inside and {x=round(wave.inside.position.x-q.o.x),y=round(wave.inside.position.y-q.o.y),
+      beside=wave.inside.beside,slots=wave.inside.slots}
+  end
+  if waves.state().records[wave.id] then return end
+  row.ended,row.phase,row.razed=tick-q.start,wave.phase,not q.goal.valid
+  row.traps,row.lost_ways,row.fell=#(book.traps or {}),#(book.lost_ways or {}),q.walls-#walls_of(q)
+  expect(q,row.left and row.left.x>LINE+3,'wave '..n..' did not leave from behind the wall')
+  expect(q,row.inside and row.inside.x==LINE+.5 and row.inside.y==.5 and not row.inside.beside and row.inside.slots==row.left.slots,
+    'wave '..n..' is not inside by the hole as it leaves')
+  expect(q,n==1 or row.held and row.held.x>LINE+3 and not row.held.inside and row.merged,'the second wave did not merge where it held')
+  expect(q,row.razed and row.phase=='done','wave '..n..' ended as '..row.phase)
+  expect(q,wave.inside and wave.inside.razed and row.traps==0 and row.lost_ways==0,'what wave '..n..' destroyed does not count for the hole')
+  if n==2 then return finish(q) end
+  staged_next(q)
 end
 
 -- held ----------------------------------------------------------------------
