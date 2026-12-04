@@ -640,7 +640,8 @@ print('PASS without a winnable option the wave waits to merge while allowed, the
 -- The operation model launches a wave (5.2.4 go, 5.2.9) whose plan waits to
 -- merge: it holds while its reply may come, and the go answer sends it now
 -- at the sector chosen, not at a peripheral target (ruling T37-6). An answer
--- for the outpost brings it there, and it goes as it arrives.
+-- for the outpost brings it there, and it goes as it arrives: the base learned by then of
+-- turrets here that weigh more than its losses there.
 for _,turned in ipairs{false,true} do
   reset()
   storage.fed_link.roles.operation='ready'
@@ -650,6 +651,10 @@ for _,turned in ipairs{false,true} do
   local g=vanilla(5,0,12)
   local wave=gathered(g,0)
   gathered(vanilla(5,0,3),10)
+  -- What the base learns while they walk.
+  if turned then
+    for i=1,10 do table.insert(base.book.defenses,turret(61+i,'heavy-turret',190,i)) end
+  end
   arrive(g,300)
   local p=assert(storage.fed_link.pending['operation:wave:'..wave.id],'the wave that waits to merge was not asked')
   complete(g,330)

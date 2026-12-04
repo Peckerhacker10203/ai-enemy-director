@@ -339,8 +339,9 @@ local function gather(x,y,melee,ranged)
 end
 
 -- The map: two bases, and to the east of the first a factory behind a line of
--- three turrets, to the north one behind a single turret. The second base knows
--- a factory of its own.
+-- three turrets, to the north and to the west one each behind a single turret, so that a
+-- wave for one of these two has the other to choose. The second base knows a factory of its
+-- own.
 local function nest(x,y)
   local n=f.entity('unit-spawner','biter-spawner',x,y,f.enemy)
   n.prototype.result_units={{unit='small-biter',spawn_points={{evolution_factor=0,weight=1}}}}
@@ -351,8 +352,9 @@ local west,side,south=nest(0,0),nest(10,4),nest(0,600)
 local east=build('assembling-machine','assembling-machine-1',250,0,300)
 local north=build('assembling-machine','assembling-machine-1',0,-219,300)
 local far=build('assembling-machine','assembling-machine-1',200,600,30000)
-local guns={gun(236,-14),gun(234,0),gun(236,14),gun(0,-216),gun(190,594),gun(190,606)}
-for _,e in ipairs{east,north,far,guns[1],guns[2],guns[3],guns[4],guns[5],guns[6]} do built[#built+1]=e end
+local distant=build('assembling-machine','assembling-machine-1',-250,0,300)
+local guns={gun(236,-14),gun(234,0),gun(236,14),gun(0,-216),gun(190,594),gun(190,606),gun(-236,0)}
+for _,e in ipairs{east,north,far,distant,guns[1],guns[2],guns[3],guns[4],guns[5],guns[6],guns[7]} do built[#built+1]=e end
 
 load_mod()
 configure()
@@ -369,7 +371,7 @@ end
 local function sighting(e) return {id=e.unit_number,name=e.name,type=e.type,position=at(e.position.x,e.position.y),reach=18,seen=0} end
 local home=bases.book(storage.fed_combat,west)
 local other=bases.book(storage.fed_combat,south)
-home.cards,home.defenses={card(east),card(north)},{sighting(guns[1]),sighting(guns[2]),sighting(guns[3]),sighting(guns[4])}
+home.cards,home.defenses={card(east),card(north),card(distant)},{sighting(guns[1]),sighting(guns[2]),sighting(guns[3]),sighting(guns[4]),sighting(guns[7])}
 other.cards,other.defenses={card(far)},{sighting(guns[5]),sighting(guns[6])}
 storage.fed_director.credits,storage.fed_director.maturity,storage.fed_director.grace_until=30,100,0
 
