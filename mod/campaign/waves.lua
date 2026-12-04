@@ -765,10 +765,11 @@ local function proceed(wave,tick)
 end
 
 -- The order that failed for good was the wave's walk to its staging point or its
--- strike at its target: its sector is out of reach.
+-- strike at its target: its sector is out of reach. A called clutch walks to a wave,
+-- not to a target.
 local function cut_off(wave)
   local step,goal=wave.steps[wave.step],wave.target and wave.target.goal
-  if not (step and goal) then return false end
+  if wave.clutch or not (step and goal) then return false end
   if wave.phase=='staging' then return wave.steps[wave.step+1]==nil end
   local strike=step.commands and step.commands[#step.commands] or step
   return strike.type=='attack_area' and strike.destination.x==goal.x and strike.destination.y==goal.y

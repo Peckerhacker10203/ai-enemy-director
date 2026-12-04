@@ -169,6 +169,7 @@ local function reset(o)
   -- A mature colony: the bank's cap is the configured one.
   storage.fed_director.credits,storage.fed_director.grace_until,storage.fed_director.maturity=o.credits or 20,0,100
   base.book.cards,base.book.defenses,base.book.deaths=o.cards or {card(60,200,0)},o.defenses or {gun(1,180,0)},{}
+  base.book.unreachable=nil
   asked=0
   -- The cases take the default composition with the operation model off,
   -- unless they ask it (wave_questions_spec covers the questions).
@@ -905,7 +906,8 @@ end
 print('PASS a called clutch that is gone gets no order')
 
 -- A called clutch that cannot get to the staging point, or is released as stale,
--- returns to its nests and waits on: with no further wave it goes alone.
+-- returns to its nests and waits on: with no further wave it goes alone. Its wave
+-- stands there, so the sector of that wave is not out of reach.
 for _,case in ipairs{'fails','stale'} do
   reset()
   gathered(vanilla(5,0,5),0)
@@ -924,6 +926,7 @@ for _,case in ipairs{'fails','stale'} do
   waves.dissolve(wave,'disabled')
   while clutch.phase=='home' do arrive(clutch.group,game.tick+100) end
   assert(row().clutch==record and not waves.status().cycle.outcomes.done,case..': the clutch does not wait again')
+  assert(not base.book.unreachable,case..': a clutch that could not get to its wave put the sector of that out of reach')
   for t=60*math.ceil(game.tick/60),ready+10800,60 do minute(t) end
   assert(alone() and alone().slots==7,case..': the clutch did not go alone')
 end
@@ -1480,7 +1483,6 @@ print('PASS a base with one nest and no native group keeps attacking')
 -- the map's rules took the waves back. The second target can be reached all the time.
 for _,case in ipairs{'sent','killed at its nest','killed on its way','killed on its way home','no way','switched off'} do
   reset{cards={card(60,200,0),card(70,-200,0)},defenses={}}
-  base.book.unreachable=nil
   gathered(vanilla(5,0,5),0)
   local sent,over={},case=='sent'
   local function kill(list,tick)
