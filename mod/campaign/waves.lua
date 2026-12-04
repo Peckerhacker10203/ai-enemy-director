@@ -593,9 +593,9 @@ end
 -- The wave leaves its staging point for another, chosen by the same rule, and
 -- goes there without fighting. It stages for the target it came for, also when
 -- its plan strikes a peripheral one. What else of its base is on its way to the
--- old point for that sector comes to the new one. The hold runs on. False when there is no other
--- staging point. wave.restaged counts the times for this target; it is set once
--- the wave's staging point is one it was moved to.
+-- old point for that sector comes to the new one. The hold runs on. False when
+-- there is no other staging point. wave.restaged counts the times for this target;
+-- it is set once the wave's staging point is one it was moved to.
 local function restage(wave,tick)
   local old,struck=wave.staging,wave.target
   local target=wave.aim or struck

@@ -381,13 +381,13 @@ end
 
 -- A wave the operation model turned to another target (wave_decisions)
 -- turns there ('turned'). R90: a wave aims at its sector, not at one card.
--- While its base's book
--- holds its card the wave keeps it ('kept', with the book's current copy);
--- when the card left the book (the target was found missing) the wave turns
--- to the freshest current card of the same sector that is no lured one, else
--- to its base's first candidate for the wave's slots, which may be an outpost
--- ('turned'). Nil when neither exists. Only targets taken from the book are checked: a card
--- the wave found on its own trail is its own witness.
+-- While its base's book holds its card the wave keeps it ('kept', with the
+-- book's current copy); when the card left the book (the target was found
+-- missing) the wave turns to the freshest current card of the same sector that
+-- is no lured one, else to its base's first candidate for the wave's slots,
+-- which may be an outpost ('turned'). Nil when neither exists. Only targets
+-- taken from the book are checked: a card the wave found on its own trail is
+-- its own witness.
 function cycle.retarget(s,wave,tick)
   local turn=decisions.turn(wave)
   if turn then
