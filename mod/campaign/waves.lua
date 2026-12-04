@@ -281,7 +281,7 @@ local function end_chain(wave,reason)
 end
 
 -- The wave walks home in legs without fighting, so it leaves the fight it is
--- in and its notes arrive (ruling N-2), or is dissolved in place when no home
+-- in and its notes arrive (ruling N-2), or is dissolved in place when no home is
 -- in reach. A trail march, a breach or a chain ends either way. It goes round the traps
 -- and turrets it knows of (ruling T37-16, wave_orders.homeward), or straight. wave.left
 -- is what is left of its way at the last look or completed leg. A called clutch
