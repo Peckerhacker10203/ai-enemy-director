@@ -395,6 +395,13 @@ local function sent_at(q,target)
   return q.go==true or (q.choice~=nil and names(q.choice,target))
 end
 
+-- The operation model chose the wave's target: it sent the wave there at this tick, or
+-- turned it there.
+function decisions.chose(wave,tick)
+  local q=state().waves[wave.id]
+  return q~=nil and (q.turned==true or q.went==tick)
+end
+
 -- A wave the operation model sent at the target it came for leaves a peripheral
 -- strike or a wait to merge for the plan of a wave that goes there, with the
 -- turrets it knows now. Without a corridor it keeps what it has.

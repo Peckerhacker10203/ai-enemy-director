@@ -35,6 +35,12 @@
 -- 4. No witnessed target (no current card, or no base): the wave marches the
 --    pollution trail (wave_trail).
 --
+-- A wave that comes to its staging point or leaves it, and was not sent yet, takes its
+-- target anew when another one ahead of it in this order has become clearly weaker
+-- (targets.weaker): its own score is at least twice the other's and 3 more. So it needs
+-- as much news again to turn back. The target the operation model chose stays, and so
+-- does the one its plan strikes instead.
+--
 -- A target is {kind="breach"|"sector"|"trail"|"further", card=, sector=, goal=,
 -- score=, seen_turrets=, deaths=, last="lured"|"unreachable"|nil}; a breach
 -- target holds its queue entry's id in entry=, a further one is where a wave goes on
@@ -51,6 +57,8 @@ local deaths=require('campaign.death_memory')
 local breach=require('field.breach')
 local traps=require('field.traps')
 local targets={card_ticks=36000,unreachable_ticks=18000,death_weight=0.5,weak_point=2,outpost_gap=64,outpost_chain=32}
+-- The margin of a clearly weaker target.
+local WEAKER_TIMES,WEAKER_MORE=2,3
 
 local CARD_TICKS,DEATH_WEIGHT,WEAK_POINT=targets.card_ticks,targets.death_weight,targets.weak_point
 local OUTPOST_GAP,OUTPOST_CHAIN=targets.outpost_gap,targets.outpost_chain
@@ -188,11 +196,12 @@ local function open(loss,slots) return 2*loss<slots end
 -- The base's targets in the default order for a wave of the given slots:
 -- an outpost keeps first place while the decayed deaths in its sector, or the slots lost
 -- in the traps on the way, are fewer than half the slots. Without slots no wave
--- chooses, and the order is that of the sectors alone.
-function targets.candidates(s,base_id,tick,slots)
+-- chooses, and the order is that of the sectors alone. The seen turrets are the
+-- book's, or for a wave those it counts as standing.
+function targets.candidates(s,base_id,tick,slots,seen)
   local base=bases.get(s,base_id)
   if not base then return {} end
-  local turrets=standing(base.book)
+  local turrets=seen or standing(base.book)
   local rows={}
   for _,row in pairs(representatives(base,tick)) do
     score(s,base,row,turrets,tick)
@@ -206,6 +215,22 @@ function targets.candidates(s,base_id,tick,slots)
       seen_turrets=row.seen,deaths=row.dead,loss=row.loss,last=row.unreachable and 'unreachable' or row.lured and 'lured' or nil}
   end
   return list
+end
+
+-- The target that has become clearly weaker than the wave's own for the turrets the wave
+-- counts as standing: the first in the default order ahead of it by the margin. A weak
+-- point makes no sector weaker than an open one here.
+function targets.weaker(s,wave,tick,seen)
+  local ahead={}
+  for _,c in ipairs(targets.candidates(s,wave.base,tick,wave.slots,seen)) do
+    if c.sector==wave.target.sector then
+      for _,other in ipairs(ahead) do
+        if not other.last and c.score>=WEAKER_TIMES*math.max(other.score,0)+WEAKER_MORE then return other end
+      end
+      return
+    end
+    ahead[#ahead+1]=c
+  end
 end
 
 -- Commit (5.2.7): every candidate has recent deaths and scores above twice its
