@@ -1,0 +1,154 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Peckerhacker10203 <81530124+Peckerhacker10203@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 07:28:16 +0100
+Subject: [PATCH 2/3] model : refuse Dory files that would run wrongly
+
+- recurrent_kv_cache_mode = last_loop. The loops share one KV slot, so a token reads loop k of its own batch but the last loop of
+  every earlier batch. The same prompt then gives other logits with another split into batches (other --ubatch-size, a cached
+  prefix, one token at a time). There is no split that is right, so the mode is gone instead of depending on the split.
+- NextN layers. Their layer filter would replace the one that keeps the FFN layers out of the KV cache, and the layer counts of the
+  file would not fit the execution layers.
+- Head and RoPE sizes of the sliding window layers that differ from those of the other layers. Only the first layer was checked,
+  before the layer pattern was known.
+- KV cache scales (blk.N.attn_k.k_scale, blk.N.attn_v.v_scale). They are read by execution layer, the weights have the number of
+  their physical layer, so a scale would reach the wrong layer.
+- num_loops out of range: the message names the value.
+
+Also use set_src1() as the other models do.
+
+Origin: AI Enemy Director, https://github.com/Peckerhacker10203/ai-enemy-director-WIP-
+License: MIT, as llama.cpp
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/llama-model.cpp |  6 ++----
+ src/models/dory.cpp | 36 +++++++++++++++++++++++-------------
+ src/models/models.h |  2 --
+ 3 files changed, 25 insertions(+), 19 deletions(-)
+
+diff --git a/src/llama-model.cpp b/src/llama-model.cpp
+index 215897d647fd143bd856364a26b83f3c1194ce33..12f0029718ec86a8d92e4d2289c32b68f1698151 100644
+--- a/src/llama-model.cpp
++++ b/src/llama-model.cpp
+@@ -3539,10 +3539,8 @@ llama_memory_i * llama_model::create_memory(const llama_memory_params & params,
+                     llama_kv_cache::layer_share_cb share = nullptr;
+ 
+                     if (arch == LLM_ARCH_DORY) {
+-                        filter = [&](uint32_t il) {
+-                            const auto & dory = static_cast<const llama_model_dory &>(*this);
+-                            return hparams.n_head_kv(il) > 0 && dory.cache_layer[il] == (int) il;
+-                        };
++                        // a layer is either attention or FFN, the FFN layers have no KV
++                        filter = [&](uint32_t il) { return hparams.n_head_kv(il) > 0; };
+                     }
+ 
+                     if (arch == LLM_ARCH_GEMMA3N || arch == LLM_ARCH_GEMMA4) {
+diff --git a/src/models/dory.cpp b/src/models/dory.cpp
+index 41fa5f760183c4b3392e50a73dc6d93d1cd57149..5763428a33e54336af5718bced2051305790c844 100644
+--- a/src/models/dory.cpp
++++ b/src/models/dory.cpp
+@@ -7,9 +7,15 @@ void llama_model_dory::load_arch_hparams(llama_model_loader & ml) {
+     ml.get_key(LLM_KV_RECURRENT_LAYER_COUNT, n_recurrent);
+     ml.get_key(LLM_KV_OUTPUT_LAYER_COUNT, n_output);
+     ml.get_key(LLM_KV_NUM_LOOPS, n_loops);
+-    ml.get_key(LLM_KV_RECURRENT_KV_CACHE_MODE, recurrent_kv_cache_mode, false);
+-    if (recurrent_kv_cache_mode != "per_loop" && recurrent_kv_cache_mode != "last_loop") {
+-        throw std::runtime_error("Dory recurrent_kv_cache_mode must be per_loop or last_loop");
++    if (!n_loops || n_loops > 4) {
++        throw std::runtime_error(format("dory: num_loops must be 1 to 4, got %u", n_loops));
++    }
++    // last_loop shares one KV slot between the loops, so a token reads loop k of its own batch but the last loop of every earlier batch
++    // the logits then depend on how the prompt is split into batches
++    std::string kv_cache_mode = "per_loop";
++    ml.get_key(LLM_KV_RECURRENT_KV_CACHE_MODE, kv_cache_mode, false);
++    if (kv_cache_mode != "per_loop") {
++        throw std::runtime_error(format("dory: recurrent_kv_cache_mode '%s' is not supported, use per_loop", kv_cache_mode.c_str()));
+     }
+     ml.get_key(LLM_KV_LAYER_PATTERN, pattern);
+     uint32_t n_profile = 0;
+@@ -27,7 +33,7 @@ void llama_model_dory::load_arch_hparams(llama_model_loader & ml) {
+ 
+     const uint64_t n_physical = uint64_t(n_input) + n_recurrent + n_output;
+     const uint64_t n_virtual = uint64_t(n_input) + uint64_t(n_recurrent)*n_loops + n_output;
+-    if (!n_input || !n_recurrent || !n_output || !n_loops || n_loops > 4 ||
++    if (!n_input || !n_recurrent || !n_output || hparams.n_layer_nextn ||
+             n_virtual > LLAMA_MAX_LAYERS || n_physical != hparams.n_layer_all ||
+             pattern.size() != n_physical || profile.size() != n_physical ||
+             pattern.find_first_not_of("S*-") != std::string::npos ||
+@@ -41,7 +47,9 @@ void llama_model_dory::load_arch_hparams(llama_model_loader & ml) {
+     const auto nh = hparams.n_head(0);
+     const auto nk = hparams.n_head_kv(0);
+     if (!nh || !nk || nh % nk || !hparams.n_embd_head_k() ||
+-            hparams.n_embd_head_k() != hparams.n_embd_head_v() || hparams.n_rot() != hparams.n_embd_head_k()) {
++            hparams.n_embd_head_k() != hparams.n_embd_head_v() || hparams.n_rot() != hparams.n_embd_head_k() ||
++            hparams.n_embd_head_k_swa != hparams.n_embd_head_k_full || hparams.n_embd_head_v_swa != hparams.n_embd_head_v_full ||
++            hparams.n_rot_swa != hparams.n_rot_full) {
+         throw std::runtime_error("invalid Dory attention dimensions");
+     }
+     const auto nf = hparams.n_ff(0);
+@@ -69,19 +77,23 @@ void llama_model_dory::load_arch_hparams(llama_model_loader & ml) {
+     hparams.rope_freq_base_train_swa = theta_2;
+     for (uint32_t il = 0; il < n_virtual; ++il) {
+         const uint32_t p = physical[il];
+-        const bool recurrent = p >= n_input && p < n_input + n_recurrent;
+-        cache_layer.push_back(recurrent && recurrent_kv_cache_mode == "last_loop" ? p : il);
+         hparams.n_head_arr[il] = nh;
+         hparams.n_head_kv_arr[il] = pattern[p] == '-' ? 0 : nk;
+         hparams.n_ff_arr[il] = nf;
+         hparams.is_swa_impl[il] = pattern[p] == 'S';
+-        hparams.rope_pattern[il] = profile[p] != 0 && pattern[p] != '-';
++        hparams.rope_pattern[il] = pattern[p] != '-';
+     }
+     type = LLM_TYPE_UNKNOWN;
+ }
+ 
+-void llama_model_dory::load_arch_tensors(llama_model_loader &) {
++void llama_model_dory::load_arch_tensors(llama_model_loader & ml) {
+     LLAMA_LOAD_LOCALS;
++    // the KV cache scales are read by execution layer, but the weights have the number of their physical layer
++    for (int il = 0; il < n_layer; ++il) {
++        if (ml.get_weight(tn(LLM_TENSOR_ATTN_K, "k_scale", il).str().c_str()) || ml.get_weight(tn(LLM_TENSOR_ATTN_V, "v_scale", il).str().c_str())) {
++            throw std::runtime_error("dory: KV cache scales are not supported");
++        }
++    }
+     tok_embd = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight"), {n_embd, n_vocab}, 0);
+     output = create_tensor(tn(LLM_TENSOR_OUTPUT, "weight"), {n_embd, n_vocab}, 0);
+     logit_scale = create_tensor(tn(LLM_TENSOR_OUTPUT_SCALE, "weight"), {n_vocab}, 0);
+@@ -120,11 +132,10 @@ void llama_model_dory::load_arch_tensors(llama_model_loader &) {
+     for (const auto & l : layers) {
+         for (auto * w : {l.wq, l.wk, l.wv, l.wo, l.wqkv_gate, l.ffn_gate, l.ffn_up, l.ffn_down, output}) {
+             if (w && w->type == GGML_TYPE_F32) {
+-                prec_policy.prec_src1.emplace(w, GGML_PREC_F32);
++                prec_policy.set_src1(w, GGML_PREC_F32);
+             }
+         }
+     }
+-
+ }
+ 
+ llama_rope_params llama_model_dory::get_rope_params(const llama_cparams & cparams, int il) const {
+@@ -180,8 +191,7 @@ llama_model_dory::graph::graph(const llama_model_dory & model, const llm_graph_p
+             auto * gate = build_lora_mm(l.wqkv_gate, cur);
+             auto * sg = ggml_sqr(ctx0, ggml_scale(ctx0, f32(s.gate), sqrtf(model.gate_init) / model.init_std));
+             gate = ggml_sigmoid(ctx0, ggml_mul(ctx0, gate, sg));
+-            // Repeated writes replace only the current chunk; older tokens retain final-loop KV.
+-            cur = build_attn(attn, nullptr, nullptr, q, k, v, nullptr, nullptr, nullptr, 1.0f / sqrtf(hd), model.cache_layer[il]);
++            cur = build_attn(attn, nullptr, nullptr, q, k, v, nullptr, nullptr, nullptr, 1.0f / sqrtf(hd), il);
+             cur = norm(ggml_mul(ctx0, cur, gate));
+             cur = build_lora_mm(l.wo, cur);
+         }
+diff --git a/src/models/models.h b/src/models/models.h
+index a715a9d1495932f44d8fdbefe3dfb0d7c00898a2..7b43fadc388314fe3155e6812ea049c62a42b4ce 100644
+--- a/src/models/models.h
++++ b/src/models/models.h
+@@ -175,10 +175,8 @@ struct llama_model_dory : public llama_model_base {
+     float init_std = 0.0f, alpha_init = 0.0f, gate_init = 0.0f;
+     float theta_1 = 0.0f, theta_2 = 0.0f;
+     std::string pattern;
+-    std::string recurrent_kv_cache_mode = "per_loop";
+     std::vector<uint32_t> profile;
+     std::vector<int> physical;
+-    std::vector<int> cache_layer;
+     uint32_t n_layer_physical() const override { return n_input + n_recurrent + n_output; }
+     int layer_physical(int il) const override { return physical.at(il); }
+     uint32_t graph_nodes_per_tensor() const override { return 32*n_loops; }

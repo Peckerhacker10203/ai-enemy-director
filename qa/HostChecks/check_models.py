@@ -24,8 +24,7 @@ def run(args):
             target = reserved.getsockname()
         host = subprocess.Popen([*app_command(args.host), "--server", str(args.server.resolve()),
                                  "--weights", str(args.weights.resolve()), "--data", str(evidence.resolve()),
-                                 "--lease-seconds", "8", "--device", args.device, "--port", str(target[1]),
-                                 *(["--model-mode", "compact"] if args.model_mode=="compact" else [])])
+                                 "--lease-seconds", "8", "--device", args.device, "--port", str(target[1])])
         def send(kind, **fields):
             peer.sendto(json.dumps(dict(v=1, kind=kind, world="fixture", **fields), separators=(",", ":")).encode(), target)
 
@@ -56,9 +55,8 @@ def run(args):
                     break
                 time.sleep(0.25)
             else:
-                raise RuntimeError(f"Workers did not become ready. Evidence: {evidence}")
+                raise RuntimeError(f"The model did not become ready. Evidence: {evidence}")
             cold = time.monotonic() - started
-            assert status.get("modelMode","dual") == args.model_mode
             token = status["session"]
             cases = [
                 ("tactic", "A biter squad is assigned to attack the radar. A car is moving away "
@@ -100,14 +98,13 @@ def run(args):
             deadline = time.monotonic()+12
             while time.monotonic()<deadline:
                 log = (evidence / "host.log").read_text(encoding="utf-8")
-                if "tactic stopped" in log and (args.model_mode=="compact" or "operation stopped" in log):
+                if "d1 stopped" in log:
                     break
                 time.sleep(0.1)
             else:
-                raise AssertionError("Every owned process must exit after the last active map")
-            if args.model_mode=="compact":
-                assert log.count("tactic ready model=Laya-Q8_0.gguf")==1 and "operation ready model=" not in log and "operation stopped" not in log
-            result = dict(device=args.device, model_mode=args.model_mode, cold_ready_s=round(cold, 3), roles=results)
+                raise AssertionError("The model must exit after the last active map")
+            assert log.count("d1 ready model=d1-2B-Q4_K_M.gguf")==1 and log.count(" ready model=")==1
+            result = dict(device=args.device, cold_ready_s=round(cold, 3), roles=results)
             for key,path in (("host_sha256",args.host),("runtime_sha256",args.server)):
                 with path.open("rb") as source:
                     result[key]=hashlib.file_digest(source,"sha256").hexdigest()
@@ -124,7 +121,6 @@ if __name__ == "__main__":
     parser.add_argument("--server", required=True, type=Path)
     parser.add_argument("--weights", required=True, type=Path)
     parser.add_argument("--device", default="Vulkan0")
-    parser.add_argument("--model-mode", choices=("compact","dual"), default="dual")
     parser.add_argument("--load", action="store_true", help="run 1/8/32-request deadline and choice measurements")
     parser.add_argument("--output", type=Path, default=Path("out/host-checks"))
     run(parser.parse_args())

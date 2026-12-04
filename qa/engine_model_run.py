@@ -292,8 +292,6 @@ def run(folder, cfg, bundle, device, host_exe=None):
     try:
         host_cmd = [*app_command(host_exe), '--assets', str(bundle), '--device', device,
                     '--port', str(cfg['host_port']), '--data', str(folder/'host-data'), '--lease-seconds', '8']
-        if cfg.get('model_mode') == 'compact':
-            host_cmd.extend(['--model-mode', 'compact'])
         # The private console carries the 2.0 host's replies and a deferred profile switch on every series.
         if cfg['console_reply'] or cfg.get('activate_profile'):
             with socket.socket() as port:
@@ -356,9 +354,8 @@ def run(folder, cfg, bundle, device, host_exe=None):
             if checkpoint.testzip():
                 raise AssertionError('Final private proof save has a corrupt entry')
         info['save_sha256']=hashlib.sha256(save.read_bytes()).hexdigest()
-        workers = 1 if cfg.get('model_mode') == 'compact' else 2
-        if info.get('game_exit') != 0 or len(result['gpu']) < workers:
-            raise AssertionError(f'Clean engine exit or GPU confirmation for {workers} workers missing')
+        if info.get('game_exit') != 0 or not result['gpu']:
+            raise AssertionError('Clean engine exit or GPU confirmation of the model missing')
         if cfg.get('nest_defense') or cfg.get('neighbor_defense'):
             order, choice = raw['order'], raw['choice']
             if not (raw['alarms']>=2 and raw['hit']['group']==order['id'] and raw['hit']['damage']>0
@@ -404,8 +401,8 @@ if __name__=='__main__':
     parser.add_argument('--zip', type=Path, required=True)
     parser.add_argument('--stage-only', action='store_true')
     parser.add_argument('--large', action='store_true', help='Three separated native nest networks and real 60-animal fronts')
-    parser.add_argument('--nest-defense', action='store_true', help='Real Liquid choice and group damage after a repeated nest alarm')
-    parser.add_argument('--neighbor-defense', action='store_true', help='Real Liquid choice, payment and group damage from a neighboring garrison when the attacked nest has zero units')
+    parser.add_argument('--nest-defense', action='store_true', help='Real model choice and group damage after a repeated nest alarm')
+    parser.add_argument('--neighbor-defense', action='store_true', help='Real model choice, payment and group damage from a neighboring garrison when the attacked nest has zero units')
     parser.add_argument('--joint-order', action='store_true',
                         help='Require the three-front option in a real consumed model menu, accepting any free model choice')
     parser.add_argument('--require-joint-combat', action='store_true',
@@ -417,7 +414,6 @@ if __name__=='__main__':
     parser.add_argument('--host-exe', type=Path, help='Test the executable being shipped with an installed model cache')
     parser.add_argument('--installed-host', type=Path, default=ROOT/'out/Spieltest/Host',
                         help='Host installation containing active.json and the downloaded model bundle')
-    parser.add_argument('--model-mode', choices=('dual', 'compact'), default='dual')
     parser.add_argument('--normal-damage', action='store_true', help='Use normal combat damage and destructible targets')
     parser.add_argument('--brain-profile', help='Run a synthetic map against this explicitly selected host profile')
     parser.add_argument('--profiles-file', type=Path, help='Local host profile registry (references to Windows Credential Manager)')
@@ -440,7 +436,6 @@ if __name__=='__main__':
     cfg=stage(folder,args.zip.resolve(),exe.resolve(),args.large or joint,joint,brain_profile=args.brain_profile,
               neighbor_defense=args.neighbor_defense, normal_damage=args.normal_damage,
               defer_profile=bool(args.brain_profile), fortified=args.fortified_fronts)
-    cfg['model_mode'] = args.model_mode
     if args.brain_profile:
         selected = [p for p in json.loads(args.profiles_file.read_bytes()) if p.get('id') == args.brain_profile]
         if len(selected) != 1 or set(selected[0]) - {'id','baseUrl','model','vision','contextTokens','timeoutSeconds','credentialTarget'}:

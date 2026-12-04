@@ -83,14 +83,14 @@ def warm_host(process,port):
                 roles=response.get('roles',{})
                 if roles.get('tactic')==roles.get('operation')=='ready': return
             time.sleep(.1)
-    raise TimeoutError('Both local model roles must warm before the common arena opening')
+    raise TimeoutError('The local model must warm before the common arena opening')
 
 
 def host_timing(data):
     """Summarize only bounded role/result metadata for this isolated host run."""
     samples={}
     outcomes={}
-    pattern=re.compile(r'\bdecision metric session=[0-9a-f]+ mode=(?:dual|compact) backend=[a-z]+ '
+    pattern=re.compile(r'\bdecision metric session=[0-9a-f]+ backend=[a-z]+ '
         r'role=(operation|tactic|plan) result=([a-z-]+) ms=(\d+)$')
     for name in ('host.log.1','host.log'):
         path=data/name
@@ -112,7 +112,7 @@ def host_timing(data):
 
 
 def run(args,root):
-    model=args.mode in ('dual','compact','brain')
+    model=args.mode in ('model','brain')
     if model and not (args.assets and args.host):
         raise ValueError('Model arms require --host and --assets')
     brain=args.mode=='brain'
@@ -192,7 +192,7 @@ def run(args,root):
             stack.callback(key.unlink,missing_ok=True)
             cmd=[*app_command(binary),'--assets',str(args.assets.resolve(strict=True)),'--data',str(data),
                  '--device',args.device,'--port',str(cfg['host_port']),'--legacy-rcon-port',str(port),
-                 '--legacy-rcon-password-file',str(key),'--model-mode','compact' if args.mode=='compact' else 'dual']
+                 '--legacy-rcon-password-file',str(key)]
             log=stack.enter_context((root/'host-console.log').open('wb'))
             host=subprocess.Popen(cmd,stdout=log,stderr=log,stdin=subprocess.DEVNULL,
                                   creationflags=subprocess.CREATE_NO_WINDOW)
@@ -234,7 +234,7 @@ def run(args,root):
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--mode',required=True,nargs='+',choices=('vanilla','fixed','reference','compact','dual','brain'),
+    parser.add_argument('--mode',required=True,nargs='+',choices=('vanilla','fixed','reference','model','brain'),
         help='One arm or a sequential matched batch. Only one model host runs at a time.')
     parser.add_argument('--family',choices=FAMILIES,default='reference')
     parser.add_argument('--rotation',type=int,choices=ROTATIONS,default=0)
@@ -252,7 +252,7 @@ if __name__=='__main__':
     if len(set(modes))!=len(modes): parser.error('A matched batch requires unique policies')
     if bool(args.profiles)!=bool(args.alias) or args.alias and 'brain' not in modes:
         parser.error('An endpoint profile belongs to the brain arm')
-    if any(m in ('dual','compact','brain') for m in modes) and not (args.assets and args.host):
+    if any(m in ('model','brain') for m in modes) and not (args.assets and args.host):
         parser.error('The local model arms require --assets and --host')
     output=args.output_dir.resolve()/uuid4().hex[:12]
     output.mkdir(parents=True)

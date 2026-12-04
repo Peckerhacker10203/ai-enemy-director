@@ -8,8 +8,8 @@ using EnemyDirector.Brain;
 
 namespace EnemyDirector.Host;
 
-// The models are supplied, so checks can drive the bridge with a fake; clock times each question's stages.
-internal sealed class Bridge(Settings config, UdpClient socket, HostLog log, Func<IDecisionModels> loadModels, TimeProvider clock) : IAsyncDisposable
+// The model is supplied, so checks can drive the bridge with a fake; clock times each question's stages.
+internal sealed class Bridge(Settings config, UdpClient socket, HostLog log, Func<IDecisionModel> loadModel, TimeProvider clock) : IAsyncDisposable
 {
     private sealed class Session
     {
@@ -44,7 +44,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log, Fun
     private readonly Dictionary<(int Port, string World, string Boot), Challenge> challenges = [];
     private readonly object gate = new();
     private readonly LoopbackRcon? console = config.RconKey is null ? null : new(config.RconPort, config.RconKey, log);
-    private IDecisionModels? workers;
+    private IDecisionModel? model;
     private Task unloading = Task.CompletedTask;
     private readonly CancellationTokenSource shutdown = new();
     private bool slotMarked;
@@ -218,7 +218,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log, Fun
         active.SourcePort = source.Port;
         active.Seen = Environment.TickCount64;
         active.Tick = Math.Max(active.Tick, Num(p, "tick"));
-        if (workers == null && unloading.IsCompleted) workers = loadModels();
+        if (model == null && unloading.IsCompleted) model = loadModel();
         if (Flag(p, "probe") && !active.Probing && active.Seen - active.LastProbe >= 5000)
         {
             active.Probing = true;
@@ -236,13 +236,13 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log, Fun
     }
     private void ReplyStatus(Session active, string world, string? challenge = null)
     {
-        string tactic = workers?.Status("tactic") ?? "loading", operation = workers?.Status("operation") ?? "loading";
+        // One model answers both kinds of question. The game asks for the state of each.
+        string decisions = model?.Status ?? "loading";
         var brainService = active.Brain.IsCompletedSuccessfully ? active.Brain.Result : null;
         var brainStatus = brainService?.Status ?? (active.Brain.IsCompleted ? "unavailable" : "loading");
-        bool ready = tactic == "ready" || operation == "ready";
-        string status = tactic == "ready" && operation == "ready" ? "ready" :
-            tactic == "error" || operation == "error" || ready ? "degraded" : "loading";
-        if (status == "ready" && !slotMarked &&
+        bool ready = decisions == "ready";
+        string status = decisions == "error" ? "degraded" : decisions;
+        if (ready && !slotMarked &&
             config.Server.Equals(Path.Combine(config.Assets, "runtime", "llama-server.exe"), StringComparison.OrdinalIgnoreCase) &&
             config.Weights.Equals(Path.Combine(config.Assets, "weights"), StringComparison.OrdinalIgnoreCase))
         {
@@ -250,7 +250,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log, Fun
             _ = Task.Run(MarkInstalledSlot);
         }
         Send(active.Peer, active.ConsoleReply, new { v = 1, kind = ready ? "ready" : "loading", world, worldId = active.World, boot = active.Boot, session = active.Id,
-            status, challenge, modelMode = config.ModelMode, roles = new { tactic, operation, brain = brainStatus }, brainStatus, brainDetail = brainService?.LastDetail,
+            status, challenge, roles = new { tactic = decisions, operation = decisions, brain = brainStatus }, brainStatus, brainDetail = brainService?.LastDetail,
             profiles = (brainService?.Profiles ?? []).Where(x => x.Length <= 48).Take(8).ToArray() });
     }
     private void MarkInstalledSlot()
@@ -272,12 +272,11 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log, Fun
     {
         var d when d.StartsWith("cuda", StringComparison.Ordinal) => "cuda",
         var d when d.StartsWith("vulkan", StringComparison.Ordinal) => "vulkan",
-        var d when d.StartsWith("rocm", StringComparison.Ordinal) || d.StartsWith("hip", StringComparison.Ordinal) => "rocm",
         "none" or "cpu" => "cpu",
         _ => "unknown"
     };
     private void Metric(Session s, string role, string result, long ms) =>
-        log.Write($"decision metric session={s.DiagnosticId} mode={config.ModelMode} backend={metricBackend} role={role} result={result} ms={ms}");
+        log.Write($"decision metric session={s.DiagnosticId} backend={metricBackend} role={role} result={result} ms={ms}");
     private void Observe(Session s, JsonElement p, long arrived)
     {
         if (Id(p, "request") is not string request || Id(p, "role") is not ("operation" or "tactic" or "plan") ||
@@ -321,7 +320,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log, Fun
             Metric(s, role, "capacity", 0);
             return;
         }
-        if (role != "plan" && workers?.Status(role) != "ready")
+        if (role != "plan" && model?.Status != "ready")
         {
             Metric(s, role, "not-ready", 0);
             return;
@@ -336,16 +335,17 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log, Fun
         }
         if (s.Latest.Remove(key, out old)) Cancel(old);
         var cts = CancellationTokenSource.CreateLinkedTokenSource(s.End.Token);
-        cts.CancelAfter(TimeSpan.FromMilliseconds(Math.Clamp((expires - tick) * (1000.0 / 60), 25, role == "plan" ? 30_000 : 12_000)));
+        var window = TimeSpan.FromMilliseconds(Math.Clamp((expires - tick) * (1000.0 / 60), 25, role == "plan" ? 30_000 : 12_000));
+        cts.CancelAfter(window);
         var job = new Pending(request, (int)gen, tick, expires, p.GetRawText(), cts);
         s.Latest[key] = job;
         s.Jobs[role]++;
-        var resident = workers;
+        var resident = model;
         string sector = Id(p, "sector") ?? group;
         var packet = role == "plan" || (role == "operation" && s.Experience) ? p.Clone() : default;
         var token = cts.Token;
         var timer = Stopwatch.StartNew();
-        var stages = new DecisionStages(clock, arrived);
+        var stages = new DecisionStages(clock, arrived, window);
         _ = Task.Run(async () =>
         {
             string outcome = "invalid";
@@ -372,7 +372,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log, Fun
                         var history = FrontHistory.Read(packet,b.History,sector);
                         if (history.Length > 0) state += "\nPrevious observations: " + history[..Math.Min(480, history.Length)];
                     }
-                    choice = await resident!.ChooseAsync(role, state, options, stages, token);
+                    choice = await resident!.ChooseAsync(role == "tactic", state, options, stages, token);
                 }
                 lock (gate)
                 {
@@ -403,7 +403,7 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log, Fun
                     {
                         if (s.End.IsCancellationRequested) outcome = "closed";
                         else if (s.Latest.TryGetValue(key, out var newer) && !ReferenceEquals(newer, job)) outcome = "superseded";
-                        else if (expires <= s.Tick || token.IsCancellationRequested) outcome = "expired";
+                        else if (stages.Late || expires <= s.Tick || token.IsCancellationRequested) outcome = "expired";
                     }
                 }
                 Metric(s, role, outcome, timer.ElapsedMilliseconds);
@@ -472,11 +472,11 @@ internal sealed class Bridge(Settings config, UdpClient socket, HostLog log, Fun
     }
     private void Unload()
     {
-        if (workers == null) return;
-        var previous = workers;
-        workers = null;
+        if (model == null) return;
+        var previous = model;
+        model = null;
         unloading = Task.Run(async () => await previous.DisposeAsync());
-        log.Write("no active maps; unloading model processes");
+        log.Write("no active maps; unloading the model");
     }
     public async ValueTask DisposeAsync()
     {

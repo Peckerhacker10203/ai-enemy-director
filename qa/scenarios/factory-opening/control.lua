@@ -125,8 +125,8 @@ local function state(q,op,tick)
         assert(script.test_arg~='crossfire' and script.test_arg~='same-side' and
           script.test_arg~='partial' and script.test_arg~='hidden-detour','unsafe opening offered')
         if op==q.rear then
-          assert(q.operational=='reinforce' or q.operational=='split','second mission changed without a Liquid decision')
-          assert(script.test_arg~='split-rebuilt','sealed route offered to Laya')
+          assert(q.operational=='reinforce' or q.operational=='split','second mission changed without a model decision')
+          assert(script.test_arg~='split-rebuilt','sealed route offered to the model')
         end
         reply(link,'tactic',tostring(op.id),id,tick)
       end

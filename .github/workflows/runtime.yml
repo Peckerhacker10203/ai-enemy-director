@@ -1,0 +1,111 @@
+name: Runtime
+
+# Builds our llama.cpp for Windows, see runtime/README.md. The server job follows windows-cpu in .github/workflows/release.yml of llama.cpp.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runtime
+
+jobs:
+  # The program and the CPU backend, which every ZIP has.
+  server:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Fetch the source and the compiler
+        shell: bash
+        run: |
+          runtime/source.sh llama.cpp
+          runtime/download.sh llvm llvm
+          7z x -y -bso0 -bsp0 -ollvm llvm/LLVM-*.exe
+          grep '^LLAMA_' runtime/source.env >> "$GITHUB_ENV"
+      # Without HTTPS, web interface and the start of other programs: the host needs none of them.
+      # vcvarsall.bat puts its own folders first, so our compiler goes in front of them after it.
+      - name: Build
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\18\Enterprise\VC\Auxiliary\Build\vcvarsall.bat" x64 || exit /b 1
+          set "PATH=%CD%\llvm\bin;%PATH%"
+          where clang
+          clang --version || exit /b 1
+          cmake -S llama.cpp -B build -G "Ninja Multi-Config" ^
+            -DCMAKE_TOOLCHAIN_FILE=cmake/x64-windows-llvm.cmake ^
+            -DGGML_NATIVE=OFF ^
+            -DGGML_BACKEND_DL=ON ^
+            -DGGML_CPU_ALL_VARIANTS=ON ^
+            -DGGML_OPENMP=ON ^
+            -DGGML_OPENMP_FETCH=ON ^
+            -DLLAMA_BUILD_NUMBER=%LLAMA_TAG:~1% ^
+            -DLLAMA_BUILD_COMMIT=%LLAMA_COMMIT:~0,9%-dory ^
+            -DLLAMA_BUILD_TESTS=ON ^
+            -DLLAMA_BUILD_EXAMPLES=OFF ^
+            -DLLAMA_BUILD_APP=OFF ^
+            -DLLAMA_BUILD_UI=OFF ^
+            -DLLAMA_USE_PREBUILT_UI=OFF ^
+            -DLLAMA_OPENSSL=OFF ^
+            -DLLAMA_SUBPROCESS=OFF || exit /b 1
+          cmake --build build --config Release --target llama-server test-llama-archs || exit /b 1
+      - name: Check
+        shell: bash
+        working-directory: build/bin/Release
+        run: |
+          ./llama-server.exe --version
+          ./llama-server.exe --list-devices
+          ./test-llama-archs.exe -a dory
+      - name: Collect
+        shell: bash
+        run: |
+          mkdir server
+          cp build/bin/Release/llama-server.exe build/bin/Release/*.dll build/bin/Release/LICENSE-LLVM-OpenMP server
+          cp llama.cpp/LICENSE llama.cpp/licenses/LICENSE-* server
+          cp llama.cpp/vendor/cpp-httplib/LICENSE server/LICENSE-cpp-httplib
+          cp llama.cpp/vendor/hash/rotate-bits/LICENSE.md server/LICENSE-rotate-bits
+          cp llama.cpp/vendor/hash/sha256/LICENSE server/LICENSE-sha256
+          cp llama.cpp/vendor/hash/xxhash/LICENSE server/LICENSE-xxhash
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server
+          path: server
+          if-no-files-found: error
+          retention-days: 7
+
+  # Our server beside the graphics libraries of the official release.
+  package:
+    needs: server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # the identity that signs the attestation
+      attestations: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: server
+          path: server
+      - name: Package
+        run: |
+          . runtime/source.env
+          runtime/download.sh official official
+          python3 runtime/package.py "$RUNTIME" server official out
+          cat out/SHA256SUMS.txt
+      - uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d # v4.2.1
+        with:
+          subject-checksums: out/SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runtime
+          path: out
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

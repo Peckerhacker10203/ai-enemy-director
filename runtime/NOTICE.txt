@@ -1,0 +1,21 @@
+This is an unofficial build of llama.cpp (https://github.com/ggml-org/llama.cpp) made for AI Enemy Director.
+Please report its faults to https://github.com/Peckerhacker10203/ai-enemy-director-WIP-/issues, not to llama.cpp.
+
+ggml-vulkan.dll and ggml-cuda.dll are unchanged files of the official release b12973. A ZIP has one of them or none.
+
+libomp.dll is an unchanged file of LLVM 22.1.8.
+
+All other programs and libraries are built by us from the official source of b12973, commit
+59b716523f1ba73be12a9f0f51eb4c072b7fa523, with the patches in the folder runtime/patches of
+https://github.com/Peckerhacker10203/ai-enemy-director-WIP-. They add support for the model architecture "dory"
+(NVIDIA Nemotron-Labs Dory) and do not touch the source of the official libraries above:
+
+  0001  a part of https://github.com/ggml-org/llama.cpp/pull/30306 by Brian Chmiel, NVIDIA
+  0002, 0003  checks and tests by the AI Enemy Director contributors
+
+llama.cpp and the patches are under the MIT licence, see LICENSE:
+
+  Copyright (c) 2023-2026 The ggml authors
+  Patches: Copyright (c) 2026 their authors, as named above
+
+The programs contain further open source components. Their licences are in the other LICENSE files.

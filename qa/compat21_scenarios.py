@@ -19,7 +19,8 @@ from uuid import uuid4
 from zipfile import ZipFile
 
 from compat20_scenarios import (
-    ROOT, PRODUCT, client_package, digest, logged, mod_list, native_server, stage, stage_scenario_prototypes, write_json,
+    ROOT, PRODUCT, client_package, digest, logged, mod_list, native_server, stage, stage_scenario_modules,
+    stage_scenario_prototypes, write_json,
 )
 from engine_model_run import runtime_settings
 
@@ -64,6 +65,7 @@ def run_variant(engine, scratch, evidence, package, directory, variant, previous
             write_json(fixture / 'info.json', dict(name=qa_name, version='1.0.0', title='Gameplay QA',
                 author='QA', factorio_version='2.1', dependencies=['base', PRODUCT+' = '+package.stem.split('_')[-1]]))
             shutil.copyfile(directory / 'control.lua', fixture / 'control.lua')
+            stage_scenario_modules(directory, fixture)
         qa_name = stage_scenario_prototypes(directory, mods, qa_name, '2.1')
         knob = fixture / 'enemy-director-qa-phase.lua'
         knob.write_text('return false\n')

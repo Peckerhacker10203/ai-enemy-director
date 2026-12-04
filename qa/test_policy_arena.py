@@ -19,7 +19,7 @@ class ArenaTests(unittest.TestCase):
             seed=design['seed'],family=family,rotation=rotation,split=design['split'],endpoint='controlled' if mode=='brain' else 'off',
             arena=dict(opening=design['opening'],start=2400,duration=1500,credit_start=12,lost=4,
                 choices=[],damage={'open':50,'covered':10},opening_hp={'covered':100,'open':100}),**overrides)
-        if mode in ('dual','compact','brain'): row.update(host_sha256='c',device='test-device')
+        if mode in ('model','brain'): row.update(host_sha256='c',device='test-device')
         file=Path(self.root.name)/f'{family}-{rotation}-{mode}.json'
         file.write_text(json.dumps(row))
         return file
@@ -35,18 +35,18 @@ class ArenaTests(unittest.TestCase):
         self.assertEqual(mirror['roster'],[[x,-y] for x,y in normal['roster']])
 
     def test_host_latency_keeps_deadline_misses_out_of_success_percentiles(self):
-        prefix='decision metric session=01ab mode=dual backend=cuda role=tactic result='
+        prefix='decision metric session=01ab backend=cuda role=tactic result='
         (Path(self.root.name)/'host.log').write_text('\n'.join(prefix+x for x in ('sent ms=10','sent ms=30','expired ms=1500')))
         role=host_timing(Path(self.root.name))['tactic']
         self.assertEqual((role['sent_p50_ms'],role['sent_p95_ms'],role['outcomes']),(10,30,{'sent':2,'expired':1}))
 
     def test_no_radar_credit_for_factory_and_no_mismatched_reports(self):
         a=self.report('offset-factory',1,'vanilla')
-        b=self.report('offset-factory',1,'dual')
+        b=self.report('offset-factory',1,'model')
         d=compare([a,b])['rows'][0]
         self.assertEqual((d['exposed_hp'],d['guarded_hp'],d['radar_hp']),(50,10,0))
         with self.assertRaises(ValueError):
-            compare([a,self.report('offset-factory',0,'dual')])
+            compare([a,self.report('offset-factory',0,'model')])
         modified=json.loads(b.read_bytes())
         modified['arena']['opening']['covered_name']='radar'
         b.write_text(json.dumps(modified))
@@ -54,7 +54,7 @@ class ArenaTests(unittest.TestCase):
             compare([a,b])
 
     def test_paid_hits_preserve_zero_and_unknown(self):
-        legacy=self.report('offset-lab',2,'dual')
+        legacy=self.report('offset-lab',2,'model')
         self.assertIsNone(compare([legacy])['rows'][0]['paid_objective_hits'])
         run=json.loads(legacy.read_bytes())
         for hits in (0,7):
@@ -64,14 +64,14 @@ class ArenaTests(unittest.TestCase):
 
     def test_complete_holdout_and_all_required_pairs(self):
         all_files=[self.report(f,r,m) for f,val in FAMILIES.items() if val[0]=='holdout'
-            for r in ROTATIONS for m in ('vanilla','fixed','dual','compact','brain')]
+            for r in ROTATIONS for m in ('vanilla','fixed','model','brain')]
         result=held_out(all_files)
         self.assertEqual(len(result['pairs']),6)
-        self.assertEqual(len(result['paired_differences_from_dual']),4)
+        self.assertEqual(len(result['paired_differences_from_model']),3)
         with self.assertRaises(ValueError):
             held_out(all_files[:-1])
         with self.assertRaises(ValueError):
-            held_out(all_files+[self.report('reference',0,'dual')])
+            held_out(all_files+[self.report('reference',0,'model')])
 
 
 if __name__=='__main__':
