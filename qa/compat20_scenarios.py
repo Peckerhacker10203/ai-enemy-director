@@ -24,7 +24,7 @@ VERSION = '2.0.77'
 ARCHIVE_SHA256 = 'c4efc11529f74d37c96933e291e0db73fd9f5aa4738913d9301b24680b3e947f'
 PRODUCT = 'factorio-enemy-director'
 PLAYER_CASES = {'tech-progression', 'front-instruments', 'radar-car', 'settings', 'diagnostics', 'foot-search'}
-MAX_TICKS = {'front-instruments': 3500, 'radar-car': 5000, 'tech-progression': 11000, 'foot-search': 1500}
+MAX_TICKS = {'front-instruments': 3500, 'radar-car': 5000, 'tech-progression': 1500, 'foot-search': 1500}
 
 # Factorio 2.0 has no test_arg or finish_test. Keep every scenario assertion,
 # record a second native completion marker, and stop dispatch after the PASS.
