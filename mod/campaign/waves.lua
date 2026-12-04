@@ -691,9 +691,9 @@ end
 -- wave of the base holding there for the same sector, or a called clutch and a wave
 -- it serves whatever their sectors, merges with it: the smaller into the larger
 -- (ties into the older), and the donor's notes go to the host, which keeps the
--- earlier hold deadline. If a group turns invalid mid-merge, the other wave keeps
--- what it holds, its own notes included. The wave that stays takes the staging
--- decision, which replaces any hold it had.
+-- earlier hold deadline and counts as sent only when both were. If a group turns
+-- invalid mid-merge, the other wave keeps what it holds, its own notes included. The
+-- wave that stays takes the staging decision, which replaces any hold it had.
 local function arrive(wave,tick)
   local rules=rules_now(tick)
   if wave.arrival=='reserve' then wave.reserve,wave.hold_from,wave.target_slots,wave.breach_sector=true,tick,nil,nil end
@@ -707,7 +707,7 @@ local function arrive(wave,tick)
     orders.merge(host,donor,tick)
     if host.group.valid then
       if not donor.group.valid or next(donor.members)==nil then
-        host.hold_from=from
+        host.hold_from,host.sent=from,host.sent and donor.sent
         notes.absorb(storage.fed_combat,host,donor)
         take_mix(host,donor)
         donor.phase='merged'

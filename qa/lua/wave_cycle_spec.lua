@@ -1595,6 +1595,45 @@ do
 end
 print('PASS a clutch that ends before it was sent leaves an order owed')
 
+-- A wave that was not sent yet and a reserve that was make one that was not: it orders
+-- the next clutch as it goes, also to a breach, or owes it when it ends before. Two
+-- that were sent have ordered theirs.
+for _,ends in ipairs{'lost','lost in the larger one','called away','both sent'} do
+  reset()
+  local g=vanilla(5,0,5)
+  local wave=gathered(g,0)
+  arrive(g,100)
+  wave.sent,wave.dispatch_slots=true,5
+  require('campaign.wave_orders').regroup(wave)
+  waves.advance(wave,200)
+  arrive(g,300)
+  assert(wave.reserve)
+  local other=vanilla(5,0,ends=='lost in the larger one' and 6 or 3)
+  local second=gathered(other,310)
+  second.sent=ends=='both sent' or nil
+  -- The clutch went along with another wave.
+  row().clutch=nil
+  arrive(other,400)
+  if wave.phase=='merged' then g,wave=other,second end
+  assert(wave.phase=='holding' and wave.slots==(g==other and 11 or 8) and not wave.reserve)
+  if ends=='called away' then
+    storage.fed_director.credits=0
+    waves.entity_died{entity=f.entity('ammo-turret','gun-turret',10,0,f.player),cause=g.members[1],tick=410}
+    waves.field(420,rules())
+    assert(wave.phase=='breach')
+  else
+    for _,u in ipairs{table.unpack(g.members)} do
+      waves.entity_died{entity=u,tick=420}
+      u.valid=false
+    end
+    g.members={}
+    waves.poll(435,{})
+  end
+  storage.fed_breaches=nil
+  assert((row().owed~=nil)==(ends~='both sent'),ends..': a merged wave ordered no clutch, or one too many')
+end
+print('PASS a reserve that merged with a wave not sent yet orders its clutch')
+
 -- An order that is due while the clutch is called is owed until the clutch is gone,
 -- and is its clutch again when it comes back.
 for _,case in ipairs{'back','died'} do
