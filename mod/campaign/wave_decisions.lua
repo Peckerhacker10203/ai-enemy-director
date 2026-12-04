@@ -26,9 +26,10 @@
 --   staging point at or after its hold deadline, takes the default at
 --   once. An asked wave holds while its reply may come, until the window or
 --   its hold deadline ends. The default: hold only while such a wave is still on
---   its way, before the hold deadline (ruling WS-1). A go answer sends the wave now, also one whose plan waits
---   to merge; at another sector it turns there first (cycle.retarget takes
---   the turn) and goes once it stands at that sector's staging point; a turn
+--   its way, before the hold deadline (ruling WS-1). A go answer
+--   sends the wave now, also one whose plan waits to merge; at another
+--   sector it turns there first (cycle.retarget takes the turn) and goes
+--   once it stands at that sector's staging point; a turn
 --   that ends at another target (no staging point there, its card gone)
 --   leaves the wave to the default. Its word is binding (ruling T37-6): a wave
 --   it sent at the target it came for leaves a wait to merge or a peripheral

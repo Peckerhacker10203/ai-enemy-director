@@ -35,11 +35,9 @@
 --   stands: nobody waits at an open hole (ruling WS-1). The push is an attack_area
 --   at its own goal (a called wave only if that lies behind the line, and never a turret),
 --   else at the nearest card of its notes behind it, else 32 tiles inward along its
---   approach. The
---   approach runs from where the wave came from (a called wave: where the call
---   found it; the witness: its staging point, else where it gathered) through
---   the breach. After
---   the push it goes on with the targets around it like any wave
+--   approach. The approach runs from where the wave came from (a called wave: where
+--   the call found it; the witness: its staging point, else where it gathered) through
+--   the breach. After the push it goes on with the targets around it like any wave
 --   (wave_orders.further). Any wave that finds none and stands at an open hole goes 32
 --   tiles in through it before it goes home (breach.enter), whether it was called or not.
 --   A called wave whose straight way leads past the hole walks to the hole first.
