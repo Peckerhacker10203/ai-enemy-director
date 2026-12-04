@@ -27,18 +27,19 @@
 --   at most the slot gap between the base's last wave (the wave just adopted
 --   in the first cycle, the wave dispatched after that) and its target size,
 --   but never less than half the target size (ruling N-4: a base whose groups
---   are already large still adds the units it chose), within each nest's brood room, which always leaves the next scout clutch
---   its room (R85). It hatches through brood.start_assault at the base's
---   living member nests, nearest the buying wave's staging point first
---   (nearest the base anchor in the first cycle, whose wave has no staging
---   point yet at adoption), each part no larger than can hatch within one hold
---   window. The bank pays at purchase, so the clutches of all bases share one
---   account and no credit is spent twice. Only the units hatched for the
---   clutch belong to it: stocked units of the same name standing at the nest
---   at purchase stay out. The fighters inherited from a save from before the
---   wave Director (brood.inherit) are their base's first clutch, at whichever
---   of its nests they stand. One that missed it goes with the base's next
---   clutch or adopted wave that can take it.
+--   are already large still adds the units it chose), within each nest's brood
+--   room, which always leaves the next scout clutch its room (R85). It
+--   hatches through brood.start_assault at the base's living member nests,
+--   nearest the buying wave's staging point first (nearest the base anchor in
+--   the first cycle, whose wave has no staging point yet at adoption), each
+--   part no larger than can hatch within one hold window. The bank pays at
+--   purchase, so the clutches of all bases share one account and no credit is
+--   spent twice. Only the units hatched for the clutch belong to it: stocked
+--   units of the same name standing at the nest at purchase stay out. The
+--   fighters inherited from a save from before the wave Director
+--   (brood.inherit) are their base's first clutch, at whichever of its nests
+--   they stand. One that missed it goes with the base's next clutch or
+--   adopted wave that can take it.
 -- * Trials (5.5.5): the clutch keeps the front its composition was chosen
 --   for (the menu's front), and so does the wave that takes it (mix_front),
 --   unless that wave carries a front of its own.
@@ -52,13 +53,14 @@
 --   wave that bought it. It walks to the staging point of a staged wave of
 --   its base adopted in or after that tick (not the buyer, nor the half the
 --   buyer split off), or to its own, and holds there with renewed finite
---   stops until the base's next adopted wave joins it (waves.lua). A hatched clutch whose base knows no witnessed
---   target waits at its nests and joins the next adopted wave of its base,
---   whatever that wave's order. Its hold counts from its formation: with no
---   vanilla group of the base it goes alone, through the same dispatch as any
---   wave, after one hold window with the base's target size, and after three
---   below it (ruling N-6: native waves of a base come further apart than one
---   window, and a small clutch alone wastes what it cost).
+--   stops until the base's next adopted wave joins it (waves.lua). A hatched
+--   clutch whose base knows no witnessed target waits at its nests and joins
+--   the next adopted wave of its base, whatever that wave's order. Its hold
+--   counts from its formation: with no vanilla group of the base it goes
+--   alone, through the same dispatch as any wave, after one hold window with
+--   the base's target size, and after three below it (ruling N-6: native
+--   waves of a base come further apart than one window, and a small clutch
+--   alone wastes what it cost).
 -- * Kept from the 0.20 assaults: the sector retarget (R90) and the pause.
 --   Their start rule, card filter, card-window arithmetic, march estimate,
 --   gathering timers and cooldown are gone.
@@ -158,8 +160,8 @@ end
 -- The base buys the next cycle's clutch of the chosen preset for the
 -- purchase its cycle ordered ({buyer, from, last, front, tick}): the slot
 -- gap between the last wave's slots and the target size, at least half the
--- target size, as far as the bank pays. A base that left the registry, a map without a bank and the
--- budget's hold to defense buy nothing.
+-- target size, as far as the bank pays. A base that left the registry, a map
+-- without a bank and the budget's hold to defense buy nothing.
 local function buy(s,base_id,row,purchase,chosen,tick,rules)
   local base=bases.get(s,base_id)
   -- The bank as it stands after its due income and cap; a map without a
