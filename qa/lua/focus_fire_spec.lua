@@ -1723,6 +1723,21 @@ do
     move(g,{x=190,y=0})
     waves.poll(1195,{})
     assert(wave.inside and not wave.track,'a wave inside keeps a track')
+    -- Every wave that is out is followed in every slot, however many there are, and one
+    -- that is not has no track.
+    local all={}
+    for i=1,6 do
+      local h=vanilla(100,10*i,2)
+      all[i]=waves.register(h,base.id,2000)
+      all[i].phase,all[i].steps='dispatched',{{type='stop',ticks=600,distraction='none'}}
+    end
+    waves.poll(2010,{})
+    for i,w in ipairs(all) do
+      assert(w.track and #w.track==1,'wave '..i..' is not followed')
+      w.phase='home'
+    end
+    waves.poll(2025,{})
+    for i,w in ipairs(all) do assert(not w.track,'wave '..i..' on its way home has a track') end
   end
   assert(passes(200,0,known(170,0,-34999)) and not passes(200,0,known(170,0,-35000)),'a breach is known for 36,000 ticks')
   assert(not passes(200,0,function(wave)

@@ -11,9 +11,10 @@
 --   most 16 steps and never past the base; with none there is no direct
 --   staging point. A corridor search makes at most 1 + 16 + 2 position
 --   searches (staging.searches).
--- * Traps (ruling T37-12): the staging point lies before the traps of the base that
---   the line enters, unless one reaches its anchor. A walk that enters one carries the
---   slots lost there as exposure.
+-- * Traps (ruling T37-12): the staging point lies 12 tiles before the traps of the base
+--   that the line enters, or as many as there are up to its anchor; one that reaches the
+--   anchor moves none. A walk that enters one carries the slots lost there as exposure;
+--   the one to a flank begins at the direct staging point, where the wave holds.
 -- * Flanks: the point of the line outside every seen reach + 12 rotated 60 degrees
 --   around the goal to the left and to the right of a unit facing the goal from it (map
 --   y points south), made standable the same way. Where the line enters a trap, the
@@ -68,11 +69,16 @@ local function line(anchor,goal)
   end
 end
 
--- The traps of the base that do not reach its anchor.
+-- The traps of the base that do not reach its anchor, each with the 12 tiles a wave
+-- stages before it, or as many as the line's last tile before the anchor is away.
 local function ahead(base)
   local list={}
   for _,c in ipairs(traps.circles(base.book)) do
-    if dist2(c.position,base.anchor)>c.reach^2 then list[#list+1]=c end
+    local d=math.sqrt(dist2(c.position,base.anchor))-1
+    if d>c.reach then
+      c.reach=math.min(d,c.reach+STAND_OFF)
+      list[#list+1]=c
+    end
   end
   return list
 end
@@ -114,20 +120,26 @@ local function outside(circles,p)
   return true
 end
 
+-- The slots lost in traps on the walk by the point to the goal, and its tiles in them. The
+-- wave walks from the base, or on from where it holds.
+local function walked(base,holds,p,goal)
+  return traps.exposure(base.book,holds and {base.anchor,holds,p,goal} or {base.anchor,p,goal})
+end
+
 -- The point beside the goal, the degrees round it, for the stand-offs from the nearer to
 -- the farther, with the fewest slots lost in traps and, given the turrets that fire on the
--- way, the fewest of those.
-local function beside(base,goal,degrees,near,far,seen,fire)
+-- way, the fewest of those; then with the fewest tiles in traps.
+local function beside(base,goal,degrees,near,far,seen,holds,fire)
   local _,at=line(base.anchor,goal)
   local circles=traps.circles(base.book)
-  local best,least
+  local best,least,fewest
   for d=near,far,STEP_BACK do
     local p=rotate(goal,at(d),degrees)
     if clear(seen,p) and outside(circles,p) then
-      local path={base.anchor,p,goal}
-      local lost=traps.exposure(base.book,path)+#trail.near_walk(fire or {},path,0)
-      if not best or lost<least then best,least=p,lost end
-      if lost==0 then break end
+      local lost,trapped=walked(base,holds,p,goal)
+      lost=lost+#trail.near_walk(fire or {},{base.anchor,p,goal},0)
+      if not best or lost<least or lost==least and trapped<fewest then best,least,fewest=p,lost,trapped end
+      if lost==0 and trapped==0 then break end
     end
   end
   return best or rotate(goal,at(far),degrees)
@@ -139,10 +151,10 @@ function staging.exposure(base,path,seen)
   return trail.exposure(seen,path)+lost,trapped
 end
 
-local function corridor(base,point,goal,seen)
+local function corridor(base,point,goal,seen,holds)
   local path={base.anchor,point,goal}
-  local exposed,trapped=staging.exposure(base,path,seen)
-  return {staging=point,path=path,exposure=exposed,trapped=trapped}
+  local lost,trapped=walked(base,holds,point,goal)
+  return {staging=point,path=path,exposure=trail.exposure(seen,path)+lost,trapped=trapped}
 end
 
 -- True when the one corridor is less exposed than the other.
@@ -166,9 +178,9 @@ function staging.corridors(s,base_id,goal,unit_name,seen)
   if not far then return result end
   if point then result.direct=corridor(base,point,goal,seen) end
   for _,side in ipairs{{'left',FLANK},{'right',-FLANK}} do
-    local q=standable(unit_name,beside(base,goal,side[2],near,far,seen),seen)
+    local q=standable(unit_name,beside(base,goal,side[2],near,far,seen,point),seen)
     if q then
-      local c=corridor(base,q,goal,seen)
+      local c=corridor(base,q,goal,seen,point)
       if not result.direct or staging.safer(c,result.direct) then result[side[1]]=c end
     end
   end
@@ -179,15 +191,14 @@ end
 -- way, the less exposed of the two flanks (ties to the left), or nil: the straight way is
 -- free, or no flank is less exposed. Two position searches at most.
 function staging.around(base,from,unit_name,seen)
-  local best={path={base.anchor,from}}
-  best.exposure,best.trapped=staging.exposure(base,best.path,seen)
+  local best={exposure=(staging.exposure(base,{base.anchor,from},seen))}
   if best.exposure==0 then return end
   local length=line(base.anchor,from)
   for _,degrees in ipairs{FLANK,-FLANK} do
-    local p=beside(base,from,degrees,STEP_BACK,length,seen,seen)
+    local p=beside(base,from,degrees,STEP_BACK,length,seen,nil,seen)
     local q=standable(unit_name,p,seen)
     local c=q and corridor(base,q,from,seen)
-    if c and staging.safer(c,best) then best=c end
+    if c and c.exposure<best.exposure then best=c end
   end
   return best.staging and best
 end

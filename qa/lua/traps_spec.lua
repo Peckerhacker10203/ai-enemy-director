@@ -201,10 +201,11 @@ do
   book.traps,book.breaches=nil,{hole(50,4),hole(100,60)}
   notes.of(wave).closed=nil
   -- Beside its way, farther than the hole is wide and 6 tiles, it is led through none.
-  for _,row in ipairs{{hole(50,6),50},{hole(50,7)},{hole(50,-7)},{gap(50,21),50},{gap(50,22)}} do
+  for _,row in ipairs{{hole(50,6),50},{hole(50,7)},{hole(50,-7)},{gap(50,21),50},{gap(50,22)},
+    {hole(96,0),96},{hole(97,0)}} do
     book.breaches,book.weak_points=row[1].type and {row[1]},not row[1].type and {row[1]} or nil
     local p=breach.led(s,wave,{{x=0,y=0},{x=100,y=0}},10)
-    assert((p and p.x)==row[2],'the way past '..row[1].position.y..' leads through it or not')
+    assert((p and p.x)==row[2],'the way past '..row[1].position.x..','..row[1].position.y..' leads through it or not')
   end
   book.weak_points,book.breaches=nil,{hole(50,4),hole(100,60)}
   assert(breach.led(s,wave,{{x=0,y=0},{x=100,y=0},{x=100,y=200}},10).y==60)
@@ -259,6 +260,7 @@ do
     move(g,wave.staging.x,0)
     complete(g,tick+300)
     if wave.phase~='dispatched' then complete(g,tick+3700) end
+    assert(#wave.track==1 and wave.track[1].x==g.position.x and wave.track[1].y==g.position.y,'its track does not begin where it left')
     assert(wave.way and wave.way.position.y==4,'the wave has no way through its gap')
     return g,wave
   end
@@ -305,13 +307,13 @@ print('PASS the second wave lost on its way through a gap makes it a trap')
 -- Survivors: their wave came in through the hole, lost half its slots and destroyed
 -- nothing behind it. The base learns it with the notes, once.
 do
-  local function came_back(lost,razed,phase,dispatched)
+  local function came_back(lost,razed,phase,dispatched,beside)
     reset()
     local g=group(500,0,8)
     local wave=waves.register(g,base.id,0)
     wave.phase,wave.dispatch_slots,wave.sent,wave.staging=phase or 'home',dispatched,true,{x=100,y=0}
     wave.steps={{type='stop',ticks=600,distraction='none'}}
-    wave.inside={position={x=300,y=0},tick=100,slots=8,razed=razed}
+    wave.inside={position={x=300,y=0},tick=100,slots=8,razed=razed,beside=beside}
     wave.way={position={x=300,y=0},slots=8}
     die(g,lost,200)
     assert(not book.traps,'the base knows of a trap before its wave is back')
@@ -337,6 +339,8 @@ do
   assert(notes.deliver(s,marched,350) and at(book.traps)=='300,0:5','the slots it came in with do not count')
   came_back(4,true)
   assert(not book.traps,'a wave that destroyed a building came out of a trap')
+  came_back(4,nil,nil,nil,true)
+  assert(not book.traps,'a wave that came in through no hole known made one a trap')
   for _,phase in ipairs{'dispatched','breach'} do
     came_back(4,nil,phase)
     assert(not book.traps,'a wave still fighting told of a trap')
@@ -361,12 +365,12 @@ print('PASS survivors make a hole a trap')
 -- is no evidence for a trap, however it ends; and its hole begins anew: no wave lost there
 -- before it counts. One whose base heard nothing is lost as any other.
 do
-  local function fights(tick,razed,tells)
+  local function fights(tick,razed,tells,beside)
     local g=group(80,0,8)
     local wave=waves.register(g,base.id,tick)
     wave.phase,wave.dispatch_slots,wave.sent,wave.staging='dispatched',8,true,{x=30,y=0}
     wave.steps={{type='stop',ticks=600,distraction='none'}}
-    wave.inside,wave.way={position={x=60,y=0},tick=tick,slots=8,razed=razed},{position={x=60,y=0},slots=8}
+    wave.inside,wave.way={position={x=60,y=0},tick=tick,slots=8,razed=razed,beside=beside},{position={x=60,y=0},slots=8}
     if not tells then move(g,5000,0) end
     notes.deliver(s,wave,tick+50)
     die(g,8,tick+90)
@@ -384,6 +388,11 @@ do
   assert(not book.traps and at(book.lost_ways)=='60,0:8','the losses before and after a success: '..at(book.traps))
   fights(4000,true)
   assert(at(book.traps)=='60,0:16','a wave nobody heard of is no loss: '..at(book.traps)..' / '..at(book.lost_ways))
+  -- What it destroyed after it came in beside the hole speaks neither for nor against it.
+  reset()
+  fights(1000)
+  fights(2000,true,true,true)
+  assert(not book.traps and at(book.lost_ways)=='60,0:8','a wave beside the hole counts for it: '..at(book.traps)..' / '..at(book.lost_ways))
   -- A trap stays for a wave that still fights behind it, and ends once it comes back.
   reset()
   traps.file(book,{x=60,y=0},5,50)
@@ -394,7 +403,10 @@ do
   assert(notes.deliver(s,wave,200) and #book.traps==1,'a wave behind a trap ended it')
   assert(not notes.deliver(s,wave,215),'the wave tells of it twice')
   wave.phase='home'
-  assert(notes.deliver(s,wave,300) and #book.traps==0,'the wave came back out of the trap and it stays')
+  wave.inside.beside=true
+  assert(notes.deliver(s,wave,300) and #book.traps==1,'a wave that came in beside the trap ended it')
+  wave.inside.beside,wave.inside.told=nil,nil
+  assert(notes.deliver(s,wave,315) and #book.traps==0,'the wave came back out of the trap and it stays')
 end
 print('PASS a wave known to have destroyed something behind a hole is no evidence for a trap')
 
@@ -521,7 +533,7 @@ do
   reset{goal}
   traps.file(book,{x=140,y=0},5,0)
   staging,wave=plan()
-  assert(staging==116,'the wave stages at '..staging..', not before the trap')
+  assert(staging==104,'the wave stages at '..staging..', not before the trap')
   local by={}
   for _,c in ipairs(wave.planned.corridors) do by[c.kind]=c end
   assert(by.direct.exposure==5 and by.left.exposure==0 and by.right.exposure==0,'the exposure of the ways')
@@ -542,7 +554,7 @@ do
   reset{goal}
   traps.file(book,{x=180,y=0},5,0)
   staging,wave=plan()
-  assert(staging==156 and wave.corridor.kind~='direct','close behind a trap the wave takes '..wave.corridor.kind)
+  assert(staging==144 and wave.corridor.kind~='direct','close behind a trap the wave takes '..wave.corridor.kind)
   assert(wave.corridor.exposure==5)
   -- Without a direct way the flank with the fewest steps in it, here the right one.
   local find=f.map.find_non_colliding_position
@@ -556,6 +568,13 @@ do
     assert(c.staging.y*y<0,'the flank through more of the trap: '..c.staging.x..','..c.staging.y)
   end
   f.map.find_non_colliding_position=find
+  -- One close to the base holds the wave as far off as it can, before the base.
+  for _,row in ipairs{{60,24},{37,1},{30,1}} do
+    reset{goal}
+    traps.file(book,{x=row[1],y=0},5,0)
+    staging=plan()
+    assert(staging==row[2],'before a trap at '..row[1]..' the wave stages at '..staging)
+  end
   -- A trap at the base itself moves no staging point.
   reset{goal}
   traps.file(book,{x=10,y=0},5,0)
@@ -639,28 +658,30 @@ do
     local step=wave.steps[wave.step]
     assert(step.type=='compound' and wave.corridor.kind~='direct' and wave.corridor.trapped==0,x..': the wave goes through the trap')
     g.state=defines.group_state.moving
-    local walked,tick,pace=0,wave.completed,speed/2*15
+    local walked,tick,pace,nearest=0,wave.completed,speed/2*15,math.huge
     for _,c in ipairs(step.commands) do
       while (g.position.x-c.destination.x)^2+(g.position.y-c.destination.y)^2>64 do
         local p,q=g.position,c.destination
         local d=math.sqrt((q.x-p.x)^2+(q.y-p.y)^2)
         move(g,p.x+(q.x-p.x)*pace/d,p.y+(q.y-p.y)*pace/d)
         walked,tick=walked+pace,tick+15
+        nearest=math.min(nearest,(g.position.x-60)^2+g.position.y^2)
         game.tick=tick
         waves.poll(tick,{})
         assert(wave.phase=='dispatched' and wave.steps[wave.step]==step,
           x..' at '..speed..': after '..walked..' tiles the wave is '..wave.phase..' at '..p.x..','..p.y)
       end
     end
+    assert(nearest>=24^2,x..': the wave walks through the trap, '..math.sqrt(nearest)..' tiles from it')
     return walked/straight,wave
   end
-  for _,x in ipairs{250,300,350} do
+  for _,x in ipairs{200,250,300,350} do
     local far,wave=walks(x,.2)
-    assert(far<1.5,x..': the way round is '..far..' times the straight one')
+    assert(far<1.6,x..': the way round is '..far..' times the straight one')
     -- It is given up once it stands for longer than its walk may take.
     local step=wave.steps[wave.step]
     local from=wave.completed+wave.patience
-    assert((wave.patience>3600)==(x>250) and wave.patience<=18000)
+    assert((wave.patience>3600)==(x>200) and wave.patience<=18000)
     waves.poll(from-1,{})
     assert(wave.steps[wave.step]==step)
     waves.poll(from,{})
