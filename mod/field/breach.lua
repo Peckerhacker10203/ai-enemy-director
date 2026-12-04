@@ -489,6 +489,14 @@ function breach.join(wave,entry,tick)
   return aim(wave,entry)
 end
 
+-- The place of the wave's last strike. The attacks on what it left standing (ruling
+-- T37-9) name none.
+function breach.struck(wave)
+  for i=#wave.steps,1,-1 do
+    if wave.steps[i].destination then return wave.steps[i].destination end
+  end
+end
+
 -- The wave's next order after its breach order ended, as its members see it
 -- now: a hold renewed while the breach is young, the first standing turret
 -- of its widen order it has not attacked, a hold while turrets it attacked
@@ -501,7 +509,7 @@ function breach.next(s,wave,tick)
     if b.razed then return end
     b.razed=true
     if notes.of(wave).scanned~=tick then notes.observe(s,wave,tick) end
-    return {kind='raze',position=wave.steps[#wave.steps].destination}
+    return {kind='raze',position=breach.struck(wave)}
   end
   local young=tick-b.tick<OPEN
   if b.holding then
@@ -522,13 +530,13 @@ function breach.next(s,wave,tick)
 end
 
 -- The wave is in focus fire: out at its target with a step ahead that attacks
--- a turret still standing. What falls just now (dead) stands until its death is
--- reported.
+-- a turret still standing, not a building it razes. What falls just now (dead)
+-- stands until its death is reported.
 local function suppresses(wave,dead)
   if wave.phase~='dispatched' then return false end
   for i=wave.step,#wave.steps do
     local step=wave.steps[i]
-    if step.type=='attack' and step.target_id~=dead and seen_turret.find(step.target_id,step) then return true end
+    if step.type=='attack' and not step.raze and step.target_id~=dead and seen_turret.find(step.target_id,step) then return true end
   end
   return false
 end

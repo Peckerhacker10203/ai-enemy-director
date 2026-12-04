@@ -23,6 +23,11 @@
 --   attack plan of any kind, at most once per 120 ticks: once it covers the
 --   wave's corridor, focus steps on that corridor replace the rest of the
 --   plan, a direct strike's compound order included.
+-- * Razing (5.2.6, ruling T37-9): a strike the engine reports as completed is
+--   done once its targets are gone. The wave attacks each one still standing in its
+--   sight itself, one after another, and the poll watches these attacks as it does a
+--   focus fire, without the repair abort: one that repair keeps up with ends by the
+--   stale rule, and a stale strike or attack goes on without more of them.
 -- * Attack chain (5.6, wave_chain): a wave that leaves with melee and ranged
 --   members has a support group that follows its front. wave.members and
 --   wave.slots count both groups. The wave's orders go to the front; the
@@ -187,11 +192,13 @@ local function order_key(step)
   return nil,step.target_id
 end
 
--- An attack step makes its turret the wave's focus, watched from the tick.
+-- An attack step makes its turret or building the wave's focus, watched from the
+-- tick.
 local function give(wave,step,tick)
   wave.waiting=nil
   wave.command_point,wave.target_id=order_key(step)
-  wave.focus=step.type=='attack' and {id=step.target_id,name=step.name,position=step.position,surface=step.surface,tick=tick} or nil
+  wave.focus=step.type=='attack' and {id=step.target_id,name=step.name,position=step.position,surface=step.surface,tick=tick,
+    distraction=step.distraction,raze=step.raze} or nil
   orders.issue(wave,step)
 end
 
@@ -251,8 +258,8 @@ end
 -- there; a hold is a stop of 600 ticks where the wave stands.
 local function breach_steps(wave,order)
   if order.kind=='hold' then return {{type='stop',ticks=orders.hold_ticks,distraction='by_enemy'}} end
-  if order.kind=='push' then return orders.strike(wave,order.position,orders.attack_radius,'by_enemy') end
-  return orders.strike(wave,order.position,breach.widen_radius,'by_damage')
+  if order.kind=='push' then return orders.strike(wave,orders.strike_at(order.position)) end
+  return orders.strike(wave,{type='attack_area',destination=order.position,radius=breach.widen_radius,distraction='by_damage'})
 end
 
 -- Gives the wave its current step; an attack on a turret that no longer
@@ -362,7 +369,7 @@ end
 -- stage on.
 local function attack(wave,target,tick)
   wave.target,wave.phase,wave.dispatch_slots=target,'dispatched',wave.slots
-  wave.steps,wave.step={{type='attack_area',destination=target.goal,radius=orders.attack_radius,distraction='by_enemy'}},1
+  wave.steps,wave.step={orders.strike_at(target.goal)},1
   leave(wave,tick)
 end
 
@@ -764,6 +771,13 @@ local function proceed(wave,tick)
   next_step(wave,tick)
 end
 
+-- The wave's strike completed: the attacks on what it left standing come next.
+local function strike_on(wave)
+  local step=wave.steps[wave.step]
+  if not step then return end
+  for i,attack in ipairs(orders.left_standing(storage.fed_combat,wave,step)) do table.insert(wave.steps,wave.step+i,attack) end
+end
+
 -- The order that failed for good was the wave's walk to its staging point or its
 -- strike at its target: its sector is out of reach. A called clutch walks to a wave,
 -- not to a target.
@@ -838,7 +852,9 @@ function waves.on_command_completed(event)
   if current then
     if wave.waiting then recover(wave,event.tick) else waves.advance(wave,event.tick) end
   elseif wave.waiting and not wave.release_due then recover(wave,event.tick)
-  elseif event.result==defines.behavior_result.success then proceed(wave,event.tick)
+  elseif event.result==defines.behavior_result.success then
+    strike_on(wave)
+    proceed(wave,event.tick)
   else failed(wave,event.tick) end
   return true
 end
@@ -1117,8 +1133,9 @@ end
 -- The focus watch, every 15-tick slot: the focused turret gone gives the
 -- next step; while the group attacks its target, a chain's support group
 -- joins the attack; and a turret that members hit and whose health has not
--- fallen over 300 ticks aborts the suppression. The 300 ticks start with the
--- first hit, and again after a lull of 200. Returns the follow steps given.
+-- fallen over 300 ticks aborts the suppression, not the razing of a building. The
+-- 300 ticks start with the first hit, and again after a lull of 200. Returns the
+-- follow steps given.
 local function watch(wave,tick)
   local focus=wave.focus
   local e=seen_turret.find(focus.id,focus)
@@ -1131,6 +1148,7 @@ local function watch(wave,tick)
     chain.follow(waves.state(),wave,tick)
     followed=1
   end
+  if focus.raze then return followed end
   if not focus.hit or tick-focus.hit>LULL_TICKS then focus.health=nil
   elseif not focus.health or e.health<focus.health then
     focus.health,focus.tick,focus.dealt=e.health,tick,0

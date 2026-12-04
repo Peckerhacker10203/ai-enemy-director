@@ -1102,3 +1102,193 @@ do
   assert(table_size(a.notes.unreachable)==32 and not a.notes.unreachable['nauvis/1,0'] and a.notes.unreachable['nauvis/33,0'].seen==33)
 end
 print('PASS a sector a wave could not walk to comes last for the next waves of its base')
+
+-- T37-9: the engine ends an attack_area once the members struck once, whatever still
+-- stands. The wave then attacks each target within the strike's 16 tiles that a member
+-- sees standing, with an attack on the building itself: the one at its goal first,
+-- then in the razing order. The same goes for each razing step.
+do
+  local place=f.entity
+  -- A card of a building that stands in this world.
+  local function standing(x,y,rank,name)
+    name=name or 'assembling-machine-1'
+    prototypes.entity[name]=prototypes.entity[name] or {}
+    local e=place('assembling-machine',name,x,y,f.player)
+    return card(e.unit_number,x,y,rank,e.name),e
+  end
+  -- The wave strikes the cards directly; it is on its compound order.
+  local function striking(cards,count,defenses)
+    reset()
+    storage.fed_breaches=nil
+    book(cards,defenses or {})
+    local g=vanilla(5,0,count or 12)
+    local wave=gathered(g,0)
+    arrive(g,300)
+    assert(wave.plan=='direct' and wave.phase=='dispatched' and g.command.type==defines.command.compound,'the wave does not strike directly')
+    return g,wave
+  end
+  local function razes(g,wave,e,what)
+    local c=g.command
+    assert(c and c.type==defines.command.attack and c.target==e and c.distraction==defines.distraction.by_enemy,
+      what..' is not attacked: '..ahead(wave))
+  end
+  -- The objective at 200,0, two cards beside it, one that fell in the strike, one
+  -- that only the wave's own notes hold, and one 30 tiles off, which is razed next.
+  local goal,assembler=standing(200,0,3)
+  local pole_card,pole=standing(205,6,1,'small-electric-pole')
+  local chest_card,chest=standing(196,-5,1,'iron-chest')
+  local fallen,ruin=standing(204,-8,2)
+  local own_card,belt=standing(190,0,9,'transport-belt')
+  local far_card,far=standing(230,0,1)
+  local far_side=standing(230,14,0)
+  local g,wave=striking({goal,pole_card,chest_card,fallen,far_card,far_side})
+  assert(ahead(wave)=='compound; attack_area 230,0','the plan is '..ahead(wave))
+  notes.of(wave).cards={own_card}
+  -- The objective left the book on the way; a turret beside it is no target.
+  table.remove(base.book.cards,1)
+  notes.of(wave).defenses={turret(46,'gun-turret',209,0)}
+  place('ammo-turret','gun-turret',209,0,f.player).unit_number=46
+  f.bury(ruin)
+  arrive(g,900)
+  razes(g,wave,assembler,'the objective')
+  assert(wave.phase=='dispatched' and ahead(wave)==string.format('attack %d; attack %d; attack %d; attack %d; attack_area 230,0',
+    goal.id,own_card.id,chest_card.id,pole_card.id),'after the strike the wave goes on with '..ahead(wave))
+  -- It counts as no turret: repair or a standstill does not abort it, and its wave is
+  -- open to the call of a breach.
+  for tick=915,1515,30 do
+    waves.hit{cause=g.members[1],entity=assembler,final_damage_amount=5,tick=tick}
+    waves.poll(tick,{})
+  end
+  razes(g,wave,assembler,'the repaired objective')
+  assert(wave.phase=='dispatched' and not next(notes.of(wave).repair),'the wave gave up a building it could not kill in 300 ticks')
+  assert(require('field.breach').callable(wave,{},1515),'a wave that razes is not open to the call of a breach')
+  -- The next one follows from the completion or the poll; one that fell is skipped.
+  f.bury(assembler)
+  f.bury(chest)
+  waves.poll(1530,{})
+  razes(g,wave,belt,'a target of its own notes')
+  f.bury(belt)
+  complete(g,1600)
+  razes(g,wave,pole,'a target of the book')
+  f.bury(pole)
+  complete(g,1700)
+  assert(g.command.type==defines.command.attack_area and g.command.destination.x==230,'the razing did not go on: '..ahead(wave))
+  arrive(g,1800)
+  razes(g,wave,far,'the target of the razing step')
+  f.bury(far)
+  complete(g,1900)
+  assert(g.command.type==defines.command.attack and g.command.target.unit_number==far_side.id,'the razing step left a target')
+  f.bury(g.command.target)
+  complete(g,2000)
+  assert(wave.phase=='home','the wave did not go home with nothing left')
+
+  -- Only what a member sees: the group may end its strike short of it. One building
+  -- beside the strike's area is none of its targets.
+  local near_card,near=standing(190,0,1)
+  local goal_card,objective=standing(200,0,3)
+  local beyond=standing(212,0,1)
+  local outside=standing(200,17,1)
+  g,wave=striking({near_card,goal_card,beyond,outside})
+  move(g,{x=172,y=0})
+  complete(g,900)
+  assert(ahead(wave)==string.format('attack %d; attack %d; attack_area 200,17',goal_card.id,near_card.id),
+    'the wave razes what it cannot see: '..ahead(wave))
+
+  -- Nor does it raze the buildings of a force that keeps a cease fire by then.
+  g,wave=striking({near_card,goal_card})
+  near.force={name='neighbour'}
+  local cease=f.enemy.get_cease_fire
+  f.enemy.get_cease_fire=function(force) return force==near.force end
+  arrive(g,900)
+  assert(ahead(wave)=='attack '..goal_card.id,'the wave razes under a cease fire: '..ahead(wave))
+  f.enemy.get_cease_fire,near.force=cease,f.player
+  g,wave=striking({near_card,goal_card,beyond,outside})
+  move(g,{x=172,y=0})
+  complete(g,900)
+
+  -- A target out of reach is given up after its retries, and an attack without an end
+  -- by the stale rule; a stale strike goes on as well, with no more attacks.
+  for tick=1000,1300,60 do
+    if g.command.target~=objective and g.command.type~=defines.command.stop then break end
+    complete(g,tick,g.command.type==defines.command.attack and 'fail' or 'success')
+  end
+  razes(g,wave,near,'the next target after one out of reach')
+  g.state=defines.group_state.attacking_target
+  for passed=0,17940,60 do waves.poll(wave.completed+passed,{}) end
+  razes(g,wave,near,'a target in a long fight')
+  waves.poll(wave.completed+18000,{})
+  assert(g.command.type==defines.command.attack_area and g.command.destination.y==17,'an attack without an end went on: '..ahead(wave))
+  g,wave=striking({near_card,goal_card,beyond,outside})
+  move(g,{x=200,y=0})
+  waves.poll(wave.completed+3600,{})
+  assert(ahead(wave)=='attack_area 200,17','a stale strike was followed by '..ahead(wave))
+
+  -- A turret newly seen while the wave razes gets the same answer as in the strike:
+  -- it dies first, then the wave strikes again. Half the wave lost is a retreat.
+  g,wave=striking({goal_card,near_card})
+  arrive(g,900)
+  razes(g,wave,objective,'the objective')
+  sightings[wave.id]={turret(40,'light-turret',205,10,240)}
+  waves.poll(1020,{})
+  assert(ahead(wave)=='attack 40; attack_area 200,0' and g.command.target==live[40] and g.command.distraction==defines.distraction.none,
+    'a turret seen while the wave razes does not re-plan it: '..ahead(wave))
+  live[40].valid=false
+  complete(g,1100)
+  arrive(g,1200)
+  razes(g,wave,objective,'the objective after the turret')
+  for i=1,6 do
+    local u=g.members[1]
+    u.valid=false
+    table.remove(g.members,1)
+    waves.entity_died{entity=setmetatable({commandable={parent_group=g}},{__index=u}),tick=1210+i}
+  end
+  waves.poll(1230,{})
+  assert(wave.phase=='regrouping','a wave that lost half its slots razes on')
+
+  -- The other strikes: after a suppression, at a breach and in the razing after it.
+  -- A widening and a weak point name a place on the way, not a target.
+  local breach=require('field.breach')
+  g,wave=striking({goal_card,near_card},12)
+  breach.state().queue[1]={id=1,position={x=170,y=0},tick=900,type='wall',wave=0,base=base.id,turrets={turret(44,'gun-turret',188,10)},
+    near={},waves=0,assigned={}}
+  move(g,{x=160,y=0})
+  waves.field(960,{difficulty='medium'})
+  assert(wave.phase=='breach' and g.command.radius==breach.widen_radius,'the wave was not called')
+  wave.notes.defenses[1].destroyed=1000
+  arrive(g,1000)
+  assert(g.command.type==defines.command.attack_area and g.command.radius==16 and g.command.destination.x==200,
+    'the widening was followed by '..ahead(wave))
+  arrive(g,1100)
+  razes(g,wave,objective,'the target of a push')
+  base.book.cards[3]=outside
+  f.bury(objective)
+  complete(g,1200)
+  razes(g,wave,near,'the second target of a push')
+  f.bury(near)
+  complete(g,1300)
+  assert(wave.phase=='breach' and ahead(wave)=='attack_area 200,17','the razing after the push is '..ahead(wave))
+  arrive(g,1400)
+  assert(g.command.type==defines.command.attack and g.command.target.unit_number==outside.id,'the razing after a push left its target')
+  assert(not wave.steps[wave.step].plan,'a re-plan would lead back to the corridor')
+
+  -- A wave without a base that ends its march at a turret kills it.
+  reset()
+  book({},{})
+  g=vanilla(5,0,8)
+  wave=waves.register(g,nil,0)
+  local gun=turret(45,'gun-turret',100,0)
+  notes.of(wave).defenses={gun}
+  local gun_entity=place('ammo-turret','gun-turret',100,0,f.player)
+  gun.id=gun_entity.unit_number
+  wave.march={trail={},deadline=0}
+  wave.target={kind='trail'}
+  local trail=require('campaign.wave_trail')
+  local step=trail.step
+  trail.step=function() return {target={kind='trail',sector=contacts.sector(gun.position),goal={x=100,y=0}}} end
+  g.command=nil
+  complete(g,10)
+  trail.step=step
+  arrive(g,600)
+  razes(g,wave,gun_entity,'the turret at the end of a march')
+end
+print('PASS a strike is done when its targets are gone')

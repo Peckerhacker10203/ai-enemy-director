@@ -753,6 +753,26 @@ do
 end
 print('PASS in a focus step the support group makes the same attack as the front')
 
+-- So it does when the front razes what its strike left standing (ruling T37-9), with
+-- the same distraction.
+do
+  local wave,g,support=marching()
+  prototypes.entity['assembling-machine-1']=prototypes.entity['assembling-machine-1'] or {}
+  local e=f.entity('assembling-machine','assembling-machine-1',200,0,f.player)
+  base.book.cards[1].id=e.unit_number
+  move(g,200)
+  g.state=G.attacking_target
+  complete(g,400)
+  assert(g.command.type==C.attack and g.command.target==e,'the front does not raze its target')
+  waves.poll(405,{})
+  local c=support.command
+  assert(c.type==C.attack and c.target==e and c.distraction==D.by_enemy,'the support group does not raze with the front')
+  f.bury(e)
+  complete(g,500)
+  assert(wave.phase=='home' and not wave.support)
+end
+print('PASS the support group razes a building with the front')
+
 -- The next focused turret: the support group's attack goes over to it.
 do
   local wave,g,support=marching(true)
@@ -1231,6 +1251,7 @@ do
   -- Behind the hole the way goes on to the push point, also at an angle.
   assert(wave.breach.pushed)
   wave.steps[#wave.steps].destination={x=226,y=30}
+  wave.steps[#wave.steps+1]={type='attack',target_id=1,distraction='by_enemy',raze=true}
   move(g,226,30)
   field(780)
   assert(at(support.command,217.2,23.4),'the follow point leaves the way through the hole')

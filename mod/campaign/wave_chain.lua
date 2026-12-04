@@ -78,7 +78,7 @@ local function units_in(wave,group) return roster.among(wave,{group}) end
 -- it gathered at.
 local function approach(wave)
   if wave.breach then
-    return {wave.breach.from,wave.breach.point,wave.breach.pushed and wave.steps[#wave.steps].destination or nil}
+    return {wave.breach.from,wave.breach.point,wave.breach.pushed and breach.struck(wave) or nil}
   end
   local points={wave.staging or wave.origin}
   if wave.corridor then
@@ -230,7 +230,8 @@ local function following(wave)
   local focus=wave.focus
   if focus then
     local running=support.step and support.step.target_id==focus.id
-    local attack={type='attack',target_id=focus.id,name=focus.name,position=focus.position,surface=focus.surface,distraction='none'}
+    local attack={type='attack',target_id=focus.id,name=focus.name,position=focus.position,surface=focus.surface,
+      distraction=focus.distraction or 'none'}
     if (running or (fights and not opens)) and not orders.gone(attack) then return attack end
   end
   local d=stand_off(ranged)
