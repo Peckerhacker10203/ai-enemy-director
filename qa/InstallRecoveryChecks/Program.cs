@@ -64,36 +64,9 @@ static class Program
             await ShortcutLaunch(scratch,false);
             await ShortcutLaunch(scratch,true);
             await StalledDownload(scratch);
-            CredentialGate(scratch);
-            Console.WriteLine("PASS managed payload pins and repair, legacy slot migration and rollback, engine update with retired backend, updates from two models and from Laya alone, cleaning of old bundles and downloads, broken download, full disk, verified launch paths, portable setup copies, receipt recovery, device rebinding, stalled HTTP and resumed downloads, credential migration gate.");
+            Console.WriteLine("PASS managed payload pins and repair, legacy slot migration and rollback, engine update with retired backend, updates from two models and from Laya alone, cleaning of old bundles and downloads, broken download, full disk, verified launch paths, portable setup copies, receipt recovery, device rebinding, stalled HTTP and resumed downloads.");
         }
         finally { Directory.Delete(scratch,true); }
-    }
-    // Setup migrates saved Mother Brain keys only while every kept host, including the rollback
-    // slot, declares the product Credential Manager prefix. The fixture assembly declares it.
-    static void CredentialGate(string temp)
-    {
-        var kit=new Installation(Path.Combine(temp,"credential gate"));
-        string Slot(string name,string? assembly)
-        {
-            var dir=Directory.CreateDirectory(Path.Combine(kit.Root,"bundles",name)).FullName;
-            if (assembly!=null) File.Copy(assembly,Path.Combine(dir,"EnemyDirector.Host.dll"));
-            else File.WriteAllText(Path.Combine(dir,"EnemyDirector.Host.exe"),"legacy host fixture");
-            return "bundles/"+name;
-        }
-        string renamed=Path.Combine(AppContext.BaseDirectory,"InstallRecoveryChecks.dll");
-        string preRename=Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!,"System.Runtime.dll");
-        string current=Slot("renamed",renamed), replacement=Slot("renamed-again",renamed), old=Slot("pre-rename",preRename), single=Slot("single-file",null);
-        bool Gate(string active,string? previous)
-        {
-            File.WriteAllText(Path.Combine(kit.Root,"active.json"),JsonSerializer.Serialize(new InstallationState(new(active,"cpu","cpu"),previous==null ? null : new(previous,"cpu","cpu"))));
-            return kit.KeptHostsAcceptProductCredentials();
-        }
-        Check(!kit.KeptHostsAcceptProductCredentials(),"an installation without a host never migrates keys");
-        Check(Installation.AcceptsProductCredentials(Path.Combine(kit.Root,current)) && !Installation.AcceptsProductCredentials(Path.Combine(kit.Root,old)) &&
-            !Installation.AcceptsProductCredentials(Path.Combine(kit.Root,single)),"only a host that declares the product prefix accepts migrated keys");
-        Check(!Gate(current,old) && !Gate(old,current) && !Gate(current,single),"a kept pre-rename host, current or rollback, holds the migration back");
-        Check(Gate(current,null) && Gate(current,replacement),"once the rollback slot holds a renamed host the migration proceeds");
     }
     static async Task ShortcutLaunch(string temp,bool nativeUdp)
     {
@@ -120,8 +93,7 @@ static class Program
         if (nativeUdp) UpdateChecks.Works(kit,relative);
         var pid=Path.Combine(kit.Data,"fixture.pid");
         if (nativeUdp) kit.RememberLaunch(false,61344,"2.1",Path.Combine(temp,"fresh 2.1 mods"));
-        int prepared=0;
-        var first=kit.StartHost(beforeLaunch:()=>prepared++);
+        var first=kit.StartHost();
         Check(SpinWait.SpinUntil(()=>File.Exists(pid),TimeSpan.FromSeconds(15)),"managed fixture started");
         var readiness=File.ReadAllLines(pid);
         using var process=System.Diagnostics.Process.GetProcessById(int.Parse(readiness[0]));
@@ -135,15 +107,13 @@ static class Program
             Check(readiness[3]==(mode ?? "none"),"only a slot with a recorded Laya mode passes it to its host");
             Check(Directory.Exists(older)!=nativeUdp,"a launch removes older bundles once the active one has worked");
             string mods=Path.Combine(temp,"custom mod profile");
-            kit.StartHost(modDirectory:mods,beforeLaunch:()=>prepared++);
-            var next=new Installation(kit.Root).StartHost(beforeLaunch:()=>prepared++);
-            Check(prepared==1,"profiles are prepared before a host launch and never under a running host");
+            kit.StartHost(modDirectory:mods);
+            var next=new Installation(kit.Root).StartHost();
             Check(next.ModDirectory==mods && next.Config==first.Config &&
                 !process.HasExited && Installation.SteamStart("steam.exe",next.ModDirectory,next.Config).ArgumentList.Contains(mods),
                 "shortcut reuses the selected Steam mod directory and host without restarting its process");
             kit.RememberLaunch(nativeUdp,61344,nativeUdp ? "2.0" : "2.1",mods);
-            var switched=new Installation(kit.Root).StartHost(beforeLaunch:()=>prepared++);
-            Check(prepared==2,"a replacement host launch prepares its profiles again");
+            var switched=new Installation(kit.Root).StartHost();
             Check(process.WaitForExit(15000) && (switched.Config!=null)==nativeUdp &&
                 SpinWait.SpinUntil(()=>File.ReadAllLines(pid)[2]==(nativeUdp ? "rcon" : "udp"),TimeSpan.FromSeconds(15)),
                 "after switching series the shortcut replaces the previous host with the selected transport");

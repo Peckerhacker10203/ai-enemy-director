@@ -39,7 +39,6 @@ internal static class Program
                     --play       Start the host and Factorio through Steam. Options:
                                  --mod-directory PATH, --factorio-series 2.0|2.1, --legacy-rcon
                     --stop-host  Stop this installation's host and its workers.
-                    --profiles   Manage optional Mother Brain profiles and world memory.
                     --support    Save host diagnostics. Requires --output FILE.
                     --rollback   Restore the previous verified host installation.
                     --check-rollback  Check the explicitly restored slot (exit 3 if unavailable).
@@ -86,7 +85,7 @@ internal static class Program
             var install = new Installation(root);
             if (accept && decline) throw new ArgumentException("Choose either acceptance or decline.");
             if (decline) { Console.Error.WriteLine("Setup stopped at the user's request."); return 2; }
-            if (verb is "--review-project-notice" or "--check-project-notice" or "--install" or "--rollback" or "--start-host" or "--play" or "--remember-launch" or "--profiles" or "--support")
+            if (verb is "--review-project-notice" or "--check-project-notice" or "--install" or "--rollback" or "--start-host" or "--play" or "--remember-launch" or "--support")
             {
                 if (accept) ProjectNotice.Acknowledge(install.Data);
                 if (!ProjectNotice.Acknowledged(install.Data))
@@ -107,7 +106,6 @@ internal static class Program
             int Success() { if (journal!=null) HostSupport.Record(journal,action!,"completed"); return 0; }
             switch (verb)
             {
-                case "--profiles": ApplicationConfiguration.Initialize(); ProfileEditor.ShowFor(null!,install.Data); return 0;
                 case "--support":
                     if(output==null) throw new ArgumentException("--support requires --output FILE.");
                     File.WriteAllText(output, HostSupport.Export(install)); return 0;
@@ -117,10 +115,10 @@ internal static class Program
                     if (series==null || modDirectory==null) throw new ArgumentException("Select the game series and mod directory.");
                     install.RememberLaunch(legacy!.Value,hostPort ?? 61344,series,modDirectory);
                     return Success();
-                case "--start-host": install.StartHost(legacy,hostPort,series,modDirectory,()=>MigrateCredentials(install)); return Success();
+                case "--start-host": install.StartHost(legacy,hostPort,series,modDirectory); return Success();
                 case "--stop-host": Console.WriteLine(install.StopHost() ? "Stopped the model host." : "The model host is already stopped."); return Success();
                 case "--play":
-                    var game=install.StartHost(legacy,series==null ? null : 61344,series,modDirectory,()=>MigrateCredentials(install));
+                    var game=install.StartHost(legacy,series==null ? null : 61344,series,modDirectory);
                     Installation.LaunchSteam(game.ModDirectory,game.Config); return Success();
                 case "--probe":
                 case "--install":
@@ -162,8 +160,4 @@ internal static class Program
             return 1;
         }
     }
-
-    static void MigrateCredentials(Installation install) =>
-        ProfileFile.MigrateOnStart(install.Data,new WindowsProfileVault(),install.KeptHostsAcceptProductCredentials,
-            (operation,result,failure)=>HostSupport.Record(install.Data,operation,result,failure));
 }

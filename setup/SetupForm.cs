@@ -41,9 +41,8 @@ internal sealed class SetupForm : Form
             bool stopped=await Task.Run(install.StopHost,token);
             status.Text=stopped?"Stopped the model host and its model.":"The model host is already stopped.";
         });
-        var profiles=new Button{Text="Manage Mother Brain profiles…",AutoSize=true};
         var rollback=new Button{Text="Restore previous package",AutoSize=true};
-        var tools=new FlowLayoutPanel{AutoSize=true}; tools.Controls.Add(profiles);tools.Controls.Add(rollback); Add(tools);
+        var tools=new FlowLayoutPanel{AutoSize=true}; tools.Controls.Add(rollback); Add(tools);
         var support=new Button{Text="Save host diagnostics…",AutoSize=true};
         tools.Controls.Add(support);
         support.Click+=(_,_)=>{
@@ -53,7 +52,6 @@ internal sealed class SetupForm : Form
             catch(Exception e){status.Text=e.Message;}
         };
         Add(driver);
-        profiles.Click+=(_,_)=>ProfileEditor.ShowFor(this,install.Data);
         rollback.Click+=async (_,_)=>await Work("rollback",async token=>{
             var slot=await install.RollbackAsync(token);
             status.Text="Restored backend: "+slot.Backend;

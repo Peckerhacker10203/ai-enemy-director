@@ -78,7 +78,7 @@ jobs:
           $checks = @(Get-ChildItem qa -Recurse -Filter *.csproj |
             Where-Object { Select-String -Path $_.FullName -Pattern '<OutputType>Exe</OutputType>' -Quiet } |
             Sort-Object FullName)
-          foreach ($name in @('BrainChecks','ReflectionChecks','ProfileChecks','SetupChecks','InstallRecoveryChecks','Watchdog','BridgeChecks')) {
+          foreach ($name in @('SetupChecks','InstallRecoveryChecks','Watchdog','BridgeChecks')) {
             if ($checks.BaseName -notcontains $name) { throw "Check project $name is missing." }
           }
           foreach ($check in $checks) {

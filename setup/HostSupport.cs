@@ -6,9 +6,9 @@ namespace EnemyDirector.Setup;
 public static class HostSupport
 {
     private static readonly object Gate = new();
-    private static readonly Regex SetupEntry = new(@"^\d{4}-\d\d-\d\dT[0-9:.]+\+00:00 (install|rollback|probe|start-host|stop-host|play|driver|credential-migration) (started|completed|failed|canceled)( [A-Za-z]{1,64})?$");
-    private static readonly Regex Choice = new(@"^choice role=(operation|tactic|plan) latency_ms=(\d{1,8})$");
-    private static readonly Regex Metric = new(@"^decision metric session=([a-f0-9]{1,12}) (?:mode=(?:dual|compact) )?backend=(cpu|cuda|vulkan|rocm|unknown) role=(operation|tactic|plan) result=(sent|capacity|not-ready|closed|superseded|expired|invalid|unavailable) ms=([0-9]{1,8})\z");
+    private static readonly Regex SetupEntry = new(@"^\d{4}-\d\d-\d\dT[0-9:.]+\+00:00 (install|rollback|probe|start-host|stop-host|play|driver) (started|completed|failed|canceled)( [A-Za-z]{1,64})?$");
+    private static readonly Regex Choice = new(@"^choice role=(operation|tactic) latency_ms=(\d{1,8})$");
+    private static readonly Regex Metric = new(@"^decision metric session=([a-f0-9]{1,12}) (?:mode=(?:dual|compact) )?backend=(cpu|cuda|vulkan|rocm|unknown) role=(operation|tactic) result=(sent|capacity|not-ready|closed|superseded|expired|invalid|unavailable) ms=([0-9]{1,8})\z");
     private sealed class RoleSample
     {
         public readonly Dictionary<string,int> Outcomes = [];
@@ -28,8 +28,7 @@ public static class HostSupport
     }
     // d1 serves both kinds of question. The hosts before it named each model after its kind.
     private static readonly Regex Worker = new(@"^(operation|tactic|d1) (?:health=)?(ready|stopped|error)\b");
-    private static readonly Regex Failure = new(@"^decision unavailable role=(operation|tactic|plan)\b");
-    private static readonly Regex BrainCall = new(@"^brain call=(plan|probe|review) result=(ready|http-[1-5][0-9]{2}|response-malformed|response-too-large|choice-not-offered|response-truncated|response-refused|network-error|credentials-unavailable|timeout|invalid-request|busy|canceled|stale-front)\z");
+    private static readonly Regex Failure = new(@"^decision unavailable role=(operation|tactic)\b");
 
     public static void Record(string data, string operation, string result, Exception? failure = null)
     {
@@ -50,10 +49,9 @@ public static class HostSupport
 
     public static string Export(Installation install)
     {
-        var delays = new Dictionary<string,List<int>> { ["operation"]=[], ["tactic"]=[], ["plan"]=[] };
+        var delays = new Dictionary<string,List<int>> { ["operation"]=[], ["tactic"]=[] };
         var errors = delays.Keys.ToDictionary(k=>k,_=>0);
         var states = delays.Keys.ToDictionary(k=>k,_=>"unknown");
-        var brainCalls = new Dictionary<string,Dictionary<string,int>>();
         var sessions = new Dictionary<(string Id,string Backend),Dictionary<string,RoleSample>>();
         var order = new Queue<(string Id,string Backend)>();
         foreach (string line in Lines(install.Data,"host.log"))
@@ -94,18 +92,6 @@ public static class HostSupport
             }
             m=Failure.Match(message);
             if (m.Success) errors[m.Groups[1].Value]++;
-            m=BrainCall.Match(message);
-            if (m.Success)
-            {
-                string kind=m.Groups[1].Value, result=m.Groups[2].Value;
-                if (!brainCalls.TryGetValue(kind,out var counts)) brainCalls.Add(kind,counts=[]);
-                counts[result]=counts.GetValueOrDefault(result)+1;
-                if (kind!="review")
-                {
-                    states["plan"]=result;
-                    if (result is not ("ready" or "canceled" or "stale-front")) errors["plan"]++;
-                }
-            }
         }
         var decisions = delays.ToDictionary(k=>k.Key,k=>
         {
@@ -125,7 +111,7 @@ public static class HostSupport
             schema=3, time_utc=DateTimeOffset.UtcNow, runtime=Catalog.Build, backend,
             roles=states.ToDictionary(k=>k.Key,k=>new { state=k.Value,errors=errors[k.Key] }),
             decisions, decision_sessions=order.Select(k=>new { backend=k.Backend,
-                roles=sessions[k].ToDictionary(r=>r.Key,r=>r.Value.Summary()) }), brain_calls=brainCalls, setup=Lines(install.Data,"setup.log").Where(line=>SetupEntry.IsMatch(line)).TakeLast(24)
+                roles=sessions[k].ToDictionary(r=>r.Key,r=>r.Value.Summary()) }), setup=Lines(install.Data,"setup.log").Where(line=>SetupEntry.IsMatch(line)).TakeLast(24)
         },new JsonSerializerOptions { WriteIndented=true });
     }
 
