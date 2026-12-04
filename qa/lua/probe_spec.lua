@@ -286,7 +286,7 @@ do
   local w=scene()
   w.book.cards={w.card(60,point(200),9000)}
   w.lost(EAST,9300)
-  w.s.nests[1].recon_turn=1
+  w.s.recon_turn=1
   local request=bridge.request
   bridge.request=function(role) error('the '..role..' model was asked about a mission') end
   local id,count,class=ask(w,9330)

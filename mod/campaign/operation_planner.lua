@@ -150,17 +150,27 @@ function planner.scout_nursery(tick)
   return scout_nursery(engagements.state(),tick)
 end
 
--- The turn of a place of the window's drafts, from 1.
-local function turn(window,place)
-  if not window then return 1 end
-  window[place]=(window[place] or 0)+1
-  return window[place]
+-- The turn of a place of the drafts of a window, or of the whole map, from 1.
+local function turn(of,place)
+  if not of then return 1 end
+  of[place]=(of[place] or 0)+1
+  return of[place]
+end
+
+-- The candidate of the list that has the turn of the place, nil for an empty list. An empty
+-- list takes no turn.
+local function pick(list,of,place)
+  if #list>0 then return list[(turn(of,place)-1)%#list+1] end
 end
 
 -- The missions the bases could start now, in the order they are tried: one for
 -- reconnaissance, then up to three places with building. Reconnaissance takes its turns
 -- over the drafts in which it is open and has a candidate: its slot opens once in 30
 -- drafts, so a turn in every draft would come to the same candidate again and again.
+-- The turn is one for the whole map: between two slots the window of nests moves on, so
+-- a turn of its own for each window would take the first candidate of a window nobody
+-- has drafted before, and on a map of many nests the probes, which stand last, would
+-- never leave.
 local function draft(s,offer,tick)
   local recon,trails,probes,building={},{},{},{}
   local memo=intelligence.draft_memo()
@@ -225,7 +235,7 @@ local function draft(s,offer,tick)
   local scouting=#trails>0 and trails or recon
   for _,spec in ipairs(probes) do scouting[#scouting+1]=spec end
   local list={}
-  if #scouting>0 then list[1]=scouting[(turn(window,'recon_turn')-1)%#scouting+1] end
+  list[1]=pick(scouting,s,'recon_turn')
   for pass=0,math.min(#building,3-#list)-1 do list[#list+1]=building[(round+pass-1)%#building+1] end
   return list
 end

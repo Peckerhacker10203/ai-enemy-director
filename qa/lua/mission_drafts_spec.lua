@@ -142,6 +142,52 @@ do
 end
 print('PASS each reconnaissance trip leaves once before any leaves twice')
 
+-- The turn is one for the whole map, not one per nest window: the slot opens once in 30
+-- drafts, and between two slots the windows move on, so on a map of many nests a turn
+-- per window never left the first candidate and the probes, which stand last, never went.
+-- With 100 and with 512 nests the first probe leaves within 12 slots, the length of one
+-- window's candidates (four nests with a scout, a search and a probe each).
+for _,count in ipairs{100,512} do
+  local w=scene()
+  for i=2,count do
+    local nest=w.f.entity('unit-spawner','biter-spawner',(i%25)*70,math.floor(i/25)*70,w.f.enemy)
+    combat.on_spawned{spawner=nest}
+  end
+  assert(#w.s.nests==count,'the nests are not registered')
+  local propose,take=intel.propose,brood.take_scout
+  intel.propose=function(_,n)
+    local list={}
+    for _,kind in ipairs{'scout','search','probe'} do
+      list[#list+1]={source='intel',nest=n,kind=kind,position={x=32,y=0},id=kind..':'..n.unit_number,limit=1}
+    end
+    return list
+  end
+  brood.take_scout=function() return {} end
+  held.colony,held.scout,held.search,held.probe=true,true,true,true
+  local first,tick
+  tick=630
+  for slot=1,12 do
+    w.launch(w.offer(tick,0,2),tick)
+    if tried[1]:find('^probe:') then first=first or slot end
+    for i=1,29 do
+      local closed=w.offer(tick+60*i,0,0)
+      closed.recon_open=false
+      w.launch(closed,tick+60*i)
+    end
+    tick=tick+1800
+  end
+  intel.propose,brood.take_scout=propose,take
+  assert(first,count..' nests: no probe left in 12 slots')
+end
+-- A save of the per-window turns goes on without them: the migration clears them.
+do
+  local w=scene()
+  w.s.nests[1].recon_turn=7
+  combat.migrate(w.s)
+  assert(w.s.nests[1].recon_turn==nil,'the turn of a nest window stays in the registry')
+end
+print('PASS the reconnaissance turn is one for the whole map')
+
 -- The building places rotate: of more jobs than places each is tried in its turn.
 do
   local w=scene()
