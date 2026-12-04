@@ -200,6 +200,9 @@ def installed(bundle, client, cache, report, download_d1, factorio, other=None, 
                 assert notice("--decline-project-notice").returncode == 2 and not host.exists()
                 assert subprocess.run([*experimental_host, "--data", host/"data"], capture_output=True,
                                       timeout=10).returncode == 2 and not host.exists()
+                retired = subprocess.run([*experimental_host, "--data", host/"data", "--model-mode", "compact"],
+                                         capture_output=True, timeout=10)
+                assert retired.returncode == 1 and b"--model-mode is gone" in retired.stderr and not host.exists()
                 for entrypoint in (setup, experimental_host):
                     shown = subprocess.check_output([*entrypoint, "--show-project-notice"], timeout=20)
                     assert shown.decode("utf-8-sig").split() == (files/"Host-notice.txt").read_text(encoding="utf-8").split()
