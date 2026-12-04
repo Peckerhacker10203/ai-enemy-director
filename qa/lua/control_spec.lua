@@ -241,6 +241,21 @@ do
   assert(seen==event,'a hit on a unit did not reach the waves')
   wave_notes.hit=hit
 end
+-- A native patrol under turret fire keeps its order, and no model is asked
+-- (spec 5.9.3).
+do
+  local gun={unit_number=301,valid=true,type='ammo-turret',name='gun-turret',surface=surface,force=player.force,health=400,
+    destructible=true,position={x=14,y=0},prototype={name='gun-turret',type='ammo-turret',attack_parameters={range=18}}}
+  local patrol=units[12]
+  local before,own=#wire,patrol.commandable.parent_group
+  patrol.commandable.parent_group,patrol.health=nil,9
+  surface.entity_prototype_collides=function() return false end
+  handlers.on_entity_damaged{tick=game.tick,entity=patrol,cause=gun,final_damage_amount=5,final_health=4}
+  step(game.tick+30)
+  for i=before+1,#wire do assert(wire[i][1].role~='tactic','a native patrol under fire asked a model') end
+  patrol.commandable.parent_group,patrol.health=own,nil
+  surface.entity_prototype_collides=nil
+end
 -- Every hit on anything else reaches the waves' focus watch.
 do
   local waves=require('campaign.waves')

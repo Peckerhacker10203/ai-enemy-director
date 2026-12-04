@@ -25,7 +25,6 @@ local watch = require("interface.front_watch")
 local recruitment = require("field.recruitment")
 local battle = require("field.battle")
 local retry = require("field.command_retry")
-local turret_reaction = require("field.turret_reaction")
 local ordered = require("field.ordered")
 local work = require("campaign.work_phases")
 local decisions = require("campaign.wave_decisions")
@@ -163,7 +162,6 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
   storage.fed_generation = storage.fed_generation + 1
   if event.setting == "fed-reference-mode" then
     waves.switch(map_rules.get())
-    turret_reaction.suspend()
     brood.suspend()
     missions.suspend(storage.fed_combat,game.tick)
     colonies.suspend()
@@ -221,7 +219,6 @@ script.on_event(defines.events.on_entity_damaged, function(event)
   local s=storage.fed_combat
   if not o.reference then
     engagements.battle_damage(event)
-    turret_reaction.hit(event)
     colonies.on_damage(event)
   end
   if event.entity.type == "unit-spawner" then
@@ -307,7 +304,6 @@ local function update(event)
   local commanding=waves.switch(options)
   if not options or not options.enabled or options.recruitment~="free-units" or game.simulation then return end
   local state = storage.fed_director
-  if not options.reference then turret_reaction.update(event.tick,options) end
   if phase==1 and not options.reference then
     local all=colonies.active_groups()
     local s=storage.fed_combat
@@ -453,7 +449,6 @@ remote.add_interface("factorio-enemy-director", {
     result.scent_origins = #state.scent
     result.pacing = budget.phase(state, budget.rules(result), game.tick)
     result.combat = engagements.status()
-    result.turret_reaction = turret_reaction.status()
     result.colonies=colonies.status()
     result.brood=brood.status(nil,nil,game.tick)
     result.waves=waves.status()

@@ -34,11 +34,8 @@ assert(device('railgun-turret','ammo-turret',40).class=='railgun' and device('te
 script.active_mods={base='2.1.25'}
 assert(device('railgun-turret','ammo-turret',40).class=='ammo-emplacement','a railgun class without Space Age')
 script.active_mods=combat_mods
-local placed={name='gun-turret',type='ammo-turret',position={x=0,y=0},direction=0,
-  prototype={name='gun-turret',type='ammo-turret',attack_parameters={range=18}}}
-assert(not weapons.covers(placed,{x=0,y=-20}),'a normal gun reaches beyond its range')
-placed.quality={range_multiplier=1.3}
-assert(weapons.covers(placed,{x=0,y=-20}),'the quality range multiplier was lost')
+assert(not weapons.arc(gun,{x=0,y=0},0,{x=0,y=-20}),'a normal gun reaches beyond its range')
+assert(weapons.arc(gun,{x=0,y=0},0,{x=0,y=-20},1.3),'the quality range multiplier was lost')
 print('PASS only vanilla weapon classes, with the generic reading')
 
 -- The profile signature still isolates memory across any mod change.

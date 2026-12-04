@@ -90,7 +90,7 @@ local report=require('interface.support_report')
 local viewer={index=2,admin=false,print=function() end}
 report.export(viewer)
 assert(exported.decision_counts.operation.applied==3 and exported.host.brain_status=='ready')
-for _,field in ipairs{'counts','economy','brood','campaign_orders','colonies','recent_decisions','turret_reaction'} do
+for _,field in ipairs{'counts','economy','brood','campaign_orders','colonies','recent_decisions'} do
   assert(not exported[field],field..' disclosed to ordinary player')
 end
 assert(not exported.host.private_field)

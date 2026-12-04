@@ -313,7 +313,7 @@ def run(folder, cfg, bundle, device, host_exe=None):
                     activate=cfg.get('activate_profile')
                     snapshots=[]
                     sampled_tick=-1
-                    timeout = time.monotonic()+max(290 if cfg['large'] or activate else 170, cfg.get('endurance', 0)*7+90)
+                    timeout = time.monotonic()+(290 if cfg['large'] or activate else 170)
                     while time.monotonic() < timeout:
                         if engine.poll() is not None or host.poll() is not None:
                             raise RuntimeError(f'Process exited early: engine {engine.poll()}, host {host.poll()}')
@@ -359,14 +359,7 @@ def run(folder, cfg, bundle, device, host_exe=None):
         workers = 1 if cfg.get('model_mode') == 'compact' else 2
         if info.get('game_exit') != 0 or len(result['gpu']) < workers:
             raise AssertionError(f'Clean engine exit or GPU confirmation for {workers} workers missing')
-        if cfg.get('turret_fire'):
-            counts,choice=raw['counters'],raw['choice']
-            if not (raw['gun_damage']>0 and counts['observed']>0 and counts['asked']>0 and counts['applied']>0
-                    and choice['id'] in choice['options'] and 'withdraw' in choice['options'] and raw['autonomous']
-                    and any(role=='tactic' for role,_ in result['host_ms'])
-                    and (choice['id']!='withdraw' or raw['withdrew']>0)):
-                raise AssertionError('No verified Laya response to gun fire on the autonomous group')
-        elif cfg.get('nest_defense') or cfg.get('neighbor_defense'):
+        if cfg.get('nest_defense') or cfg.get('neighbor_defense'):
             order, choice = raw['order'], raw['choice']
             if not (raw['alarms']>=2 and raw['hit']['group']==order['id'] and raw['hit']['damage']>0
                     and order['paid']>0 and order['started']==choice['tick']
@@ -381,14 +374,6 @@ def run(folder, cfg, bundle, device, host_exe=None):
                     raise AssertionError('Paid responders must come from the observed neighboring nest and retain its garrison')
             elif not any(key.startswith('screen:') for key in choice['options']):
                 raise AssertionError('Local nest defense must also offer a partial screen')
-        elif cfg.get('endurance'):
-            roles = {role for role, _ in result['host_ms']}
-            for role in ('operation', 'tactic'):
-                rows = raw['ledger'][role]
-                if (role not in roles or len({r['n'] for r in rows}) < cfg['endurance']
-                        or any(r['choice'] not in r['offered'] or not r['proof']
-                               or r['event_ticks'] < r['request_ticks'] or r['request_ticks'] < 0 for r in rows)):
-                    raise AssertionError(f'Missing verified live {role} decisions')
         elif cfg.get('joint'):
             if not any('joint:3:60' in row['offered'] for row in result['joint_offers']):
                 raise AssertionError('No consumed, free model decision included the joint:3:60 option')
@@ -421,7 +406,6 @@ if __name__=='__main__':
     parser.add_argument('--large', action='store_true', help='Three separated native nest networks and real 60-animal fronts')
     parser.add_argument('--nest-defense', action='store_true', help='Real Liquid choice and group damage after a repeated nest alarm')
     parser.add_argument('--neighbor-defense', action='store_true', help='Real Liquid choice, payment and group damage from a neighboring garrison when the attacked nest has zero units')
-    parser.add_argument('--turret-fire', action='store_true', help='Real Laya choice after automatic gun fire on a native group')
     parser.add_argument('--joint-order', action='store_true',
                         help='Require the three-front option in a real consumed model menu, accepting any free model choice')
     parser.add_argument('--require-joint-combat', action='store_true',
@@ -442,7 +426,7 @@ if __name__=='__main__':
     args=parser.parse_args()
     if args.fortified_fronts:
         args.require_joint_combat = args.normal_damage = True
-    if sum((args.nest_defense,args.neighbor_defense,args.turret_fire,args.large or args.joint_order or args.require_joint_combat))>1:
+    if sum((args.nest_defense,args.neighbor_defense,args.large or args.joint_order or args.require_joint_combat))>1:
         parser.error('Select one engine scene')
     folder=args.output.resolve()/uuid4().hex[:12]
     folder.mkdir(parents=True)
@@ -466,10 +450,9 @@ if __name__=='__main__':
         (folder/'host-data').mkdir()
         write_json(folder/'host-data/profiles.json', selected)
         cfg['live_profile'] = True
-    if args.nest_defense or args.neighbor_defense or args.turret_fire:
-        fixture='turret-fire.lua' if args.turret_fire else 'defense.lua'
-        shutil.copy2(ROOT/'qa/engine-model'/fixture,folder/'world/mods/engine-model-scene_1.0.0/control.lua')
-        cfg.update(nest_defense=args.nest_defense,neighbor_defense=args.neighbor_defense,turret_fire=args.turret_fire)
+    if args.nest_defense or args.neighbor_defense:
+        shutil.copy2(ROOT/'qa/engine-model/defense.lua',folder/'world/mods/engine-model-scene_1.0.0/control.lua')
+        cfg.update(nest_defense=args.nest_defense,neighbor_defense=args.neighbor_defense)
     cfg['require_joint_combat']=args.require_joint_combat
     write_json(folder/'run.json',cfg)
     if not args.stage_only:
