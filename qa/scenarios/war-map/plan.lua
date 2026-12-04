@@ -180,6 +180,10 @@ plan.STOCK={['gun-turret']=20,['laser-turret']=20,['stone-wall']=400,['big-elect
 -- The pond of the offshore pump.
 plan.POND={{-40,-26},{-35,-19}}
 
+-- The seed of the plan's generator. The engine gives close seeds the same numbers,
+-- and all below 342 the same, so neighbouring map seeds are spread far apart.
+function plan.seed(map_seed) return map_seed*2654435761%4294967296 end
+
 function plan.draw(random)
   local kinds={}
   for i,kind in ipairs(shuffled(random,{'heavy','firm','firm','light'})) do kinds[plan.ORDER[i]]=kind end

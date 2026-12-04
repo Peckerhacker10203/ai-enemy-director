@@ -2,9 +2,10 @@
 package.path='qa/scenarios/war-map/?.lua;'..package.path
 local plan=require('plan')
 
--- A generator as the engine's: random(n) and random(a,b).
-local function generator(seed)
-  local state=seed
+-- A generator as the engine's: random(n) and random(a,b), alike for close seeds.
+local function generator(map_seed)
+  local state=plan.seed(map_seed)
+  state=state-state%342
   return function(a,b)
     state=(state*1103515245+12345)%2147483648
     local low,high=b and a or 1,b or a
@@ -38,7 +39,8 @@ for seed=1,200 do
   assert(#drawn.nests==4,'four enemy bases')
   for _,nest in ipairs(drawn.nests) do
     local far=math.sqrt(nest.x^2+nest.y^2)
-    assert(far>=168 and far<=201,'a base at '..far..' tiles')
+    -- 170 to 200 tiles, and both coordinates are rounded down.
+    assert(far>=168 and far<=202,'a base at '..far..' tiles')
   end
 end
 local different=0
