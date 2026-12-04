@@ -423,9 +423,10 @@ local function game_of(before)
       w.steps={{type='stop',ticks=600,distraction='none'},{type='go_to',destination={x=-90,y=0},radius=8,distraction='none'}}
       require('campaign.waves').advance(w,0)
     else w.phase,w.sent,w.dispatch_slots,g.state='dispatched',true,1,defines.group_state.attacking_target end
+    -- The breach does not call this one.
+    if i==4 then w.redirected=0 end
   end
-  require('field.breach').state().queue[1]={id=1,position={x=100,y=0},tick=0,type='stone-wall',wave=6,turrets={},near={},waves=0,
-    assigned={}}
+  require('field.breach').state().queue[1]={id=1,position={x=100,y=0},tick=0,type='stone-wall',wave=6,turrets={},near={},assigned={}}
   for tick=15,600,15 do
     if before then before(tick) end
     run(tick)

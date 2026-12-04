@@ -264,8 +264,8 @@ do
 end
 print('PASS the queue holds 16 entries, processes one per 60 ticks, and a base calls once per 600 ticks')
 
--- A wave is redirected at most once per 1,800 ticks, and an entry redirects
--- at most 4 waves, the nearest first.
+-- A wave is redirected at most once per 1,800 ticks, and an entry calls all of them
+-- (ruling WS-1), the nearest first.
 do
   reset()
   local w1=wave_at(0,0,3,base.id)
@@ -285,12 +285,11 @@ do
   local w=wave_at(0,0,3,base.id)
   local list={}
   for i=1,6 do list[i]=wave_at(-20*i,0,2,base.id) end
-  local entry=kill(turret(5,0),0,w.group.members[1])
-  waves.field(60,rules())
-  for i=1,6 do assert((list[i].phase=='breach')==(i<=4),'wave '..i..' broke the 4-wave limit, nearest first') end
-  assert(entry.waves==4)
+  kill(turret(5,0),0,w.group.members[1])
+  for i,row in ipairs(breach.update(s,60,rules())) do assert(row.wave==(i==1 and w or list[i-1]),'the nearest wave is not called first') end
+  for i=1,6 do assert(list[i].breach,'wave '..i..' was not called to the hole') end
 end
-print('PASS a wave is redirected once per 1,800 ticks and an entry redirects at most 4 waves, nearest first')
+print('PASS a wave is redirected once per 1,800 ticks and an entry calls all in reach, nearest first')
 
 -- A Director clutch, a wave walking home, a wave due for release and one whose group is gone are not called. An entry whose spot the
 -- witness's base book shows rebuilt calls nobody.
@@ -304,10 +303,9 @@ do
   due.release_due='bound'
   local lost=wave_at(-20,0,2,base.id)
   lost.group.valid=false
-  local entry=kill(turret(5,0),0,w.group.members[1])
+  kill(turret(5,0),0,w.group.members[1])
   waves.field(60,rules())
   for _,other in ipairs{clutch,homing,due,lost} do assert(not other.breach,other.phase..' wave was called') end
-  assert(entry.waves==0)
   reset()
   local v=wave_at(0,0,3,base.id)
   local near=wave_at(-10,0,2,base.id)
@@ -324,8 +322,7 @@ print('PASS clutches, reserves, waves going back or home are not called; a rebui
 -- the base's next cycle once. A clutch with another staging point or on its way
 -- back to its nests, the
 -- clutch the wave itself bought, one whose wave left the staging point
--- before, one whose group is gone, and one beyond the 4 waves of the entry
--- stay as they are.
+-- before, and one whose group is gone stay as they are.
 do
   local decisions=require('campaign.wave_decisions')
   -- Only a base with credits asks its composition (wave_cycle): the question
@@ -345,7 +342,6 @@ do
     clutch.clutch,clutch.target={bought=0,buyer=o.buyer and w.id or 0},w.target
     storage.fed_cycle={bases={[base.id]={wave=clutch.id}},bought=0,alone=0,ended={},outcomes={}}
     local entry=kill(turret(5,0),0,witness.group.members[1])
-    entry.waves=o.waves or 0
     if o.gone then g.valid=false end
     waves.field(60,budget.rules{difficulty='medium'})
     assert(w.phase=='breach' and w.breach.entry==entry.id,'the wave was not called')
@@ -356,24 +352,23 @@ do
     assert(clutch.phase=='breach' and clutch.breach and clutch.breach.entry==entry.id and clutch.sent and clutch.dispatch_slots==4,
       'the clutch was left behind')
     -- No turret is seen at the breach: the clutch pushes 32 tiles through it.
-    assert(entry.waves==2 and attack(g,16,'by_enemy',37,0),'the clutch has no breach order')
+    assert(attack(g,16,'by_enemy',37,0),'the clutch has no breach order')
     assert(clutch.clutch==nil and storage.fed_cycle.alone==0,'the clutch went as a clutch alone')
     assert(asked==(o.sent and 0 or 1),'the base started '..asked..' cycles')
   end
-  for _,o in ipairs{{staging={x=-100,y=0}},{phase='home'},{buyer=true},{out=true},{gone=true},{waves=3}} do
-    local clutch,_,entry=scene(o)
+  for _,o in ipairs{{staging={x=-100,y=0}},{phase='home'},{buyer=true},{out=true},{gone=true}} do
+    local clutch=scene(o)
     assert(clutch.phase==(o.phase or 'staging') and not clutch.breach and clutch.clutch,'a clutch that does not wait for the wave went with it')
-    assert(entry.waves==(o.waves or 0)+1)
   end
   decisions.composition,storage.fed_director=composition,nil
 end
 print('PASS a clutch waiting for a wave the breach takes goes there with it')
 
 -- Widen and push: one called wave per neighbouring seen turret, nearest the
--- breach first, gets attack_area at it (radius 12, by_damage); a wave beyond
--- them gets attack_area at the breach (12, by_damage) and waits. A wave
--- attacks each turret it still sees standing within 24 tiles; only once none
--- stands does it push: attack_area (16, by_enemy) at its goal behind the
+-- breach first, gets attack_area at it (radius 12, by_damage); the waves beyond
+-- them go through. A wave
+-- attacks each turret it still sees standing within 24 tiles once, then it
+-- pushes: attack_area (16, by_enemy) at its goal behind the
 -- line, else at the nearest card of its notes behind it, else 32 tiles
 -- inward along its approach. After the push it walks home.
 do
@@ -389,10 +384,7 @@ do
   waves.field(120,rules())
   assert(attack(ag,12,'by_damage',10,8),'the nearest wave did not widen at the nearest neighbouring turret')
   assert(attack(bg,12,'by_damage',10,-15),'the next wave did not widen at the next neighbouring turret')
-  assert(attack(cg,12,'by_damage',10,0),'a wave beyond the neighbouring turrets did not wait at the breach')
-  -- The third wave does not push while both neighbours stand.
-  complete(cg,300)
-  assert(c.phase=='breach' and attack(cg,12,'by_damage',10,8),'a wave pushed while the neighbouring turrets stood')
+  assert(c.phase=='breach' and attack(cg,16,'by_enemy',25,3),'a wave beyond the neighbouring turrets did not go through')
   -- A still sees the second turret standing: it widens there too.
   gone[n1.unit_number]=true
   complete(ag,400)
@@ -402,13 +394,9 @@ do
   assert(attack(ag,16,'by_enemy',60,0),'the wave did not push to its goal behind the line')
   complete(bg,710)
   assert(attack(bg,16,'by_enemy',42,0),'a wave without a card behind the line did not push 32 tiles inward')
-  complete(cg,720)
-  assert(attack(cg,16,'by_enemy',25,3),'a wave did not push to the nearest card behind the line once both turrets fell')
   complete(ag,900)
   assert(a.phase~='breach' and not a.breach,'the wave did not end its breach after the push')
-  -- Each turret is attacked once: a wave that attacked every turret it still
-  -- sees standing holds in finite stops while the breach is young, and
-  -- walks home once it is old; it never pushes past a standing turret.
+  -- Each turret is attacked once: then the wave goes through, whatever still stands.
   gone={}
   storage.fed_breaches=nil
   local d,dg=wave_at(-30,40,3,base.id)
@@ -419,11 +407,7 @@ do
   waves.field(4060,rules())
   assert(attack(dg,12,'by_damage',10,45))
   complete(dg,4300)
-  assert(dg.command.type==defines.command.stop and dg.command.ticks_to_wait==600,'a wave pushed past a standing turret')
-  complete(dg,4900)
-  assert(d.phase=='breach' and dg.command.type==defines.command.stop,'the hold at the breach was not renewed')
-  complete(dg,7600)
-  assert(d.phase~='breach' and not d.breach,'a wave held at a breach older than 3,600 ticks')
+  assert(d.phase=='breach' and d.breach.pushed and attack(dg,16,'by_enemy',42,40),'a wave held at an open hole')
   -- A wave the call finds on the breach has no approach: it pushes there.
   reset()
   local x=wave_at(0,0,3,base.id)
@@ -518,15 +502,16 @@ do
   gone[n.unit_number]=true
   complete(g,400)
   assert(attack(g,16,'by_enemy',5,2),'a witness that widened does not push at its own goal')
-  -- Outside it holds at the turret it attacked and that still stands. One that is inside
+  -- Outside it goes for the next turret at the hole first. One that is inside
   -- widens no more (ruling T37-11).
   for _,inside in ipairs{false,true} do
     w,g=witness{target=goal,staging={x=-20,y=0},dispatch_slots=12}
+    saw(w,{turret(10,-15)})
     waves.field(120,rules())
     w.inside=inside and {position={x=10,y=0},tick=300,slots=5} or nil
     complete(g,400)
-    if inside then assert(attack(g,16,'by_enemy',5,2) and w.breach.pushed,'a wave that is inside holds at the hole')
-    else assert(g.command.type==defines.command.stop,'a wave outside gave up its breach') end
+    if inside then assert(attack(g,16,'by_enemy',5,2) and w.breach.pushed,'a wave that is inside widens on')
+    else assert(attack(g,12,'by_damage',10,-15),'a wave outside left a turret at the hole') end
   end
   w,g=witness{target={kind='trail'},staging={x=-20,y=0}}
   waves.field(120,rules())
@@ -716,9 +701,8 @@ end
 print('PASS a delivered breach is a weak point for 36,000 ticks or until a turret stands there again')
 
 -- Step 1 of the default order: a wave adopted within the call radius of an
--- open queue entry joins the breach at once, as a dispatch. An entry with 4
--- waves, one beyond the call radius, one whose spot the base's book shows
--- rebuilt, and a Director clutch do not take it.
+-- open queue entry joins the breach at once, as a dispatch. An entry beyond the
+-- call radius and one whose spot the base's book shows rebuilt do not take it.
 do
   reset()
   base.book.cards={{id=60,name='assembling-machine-1',position={x=200,y=0},seen=0,purpose_rank=1}}
@@ -733,7 +717,7 @@ do
   local joined=waves.state().records[g.unique_id]
   assert(joined.target.kind=='breach' and joined.target.entry==entry.id and joined.phase=='breach',
     'a wave adopted in reach of a breach did not join it')
-  assert(attack(g,12,'by_damage',-140,8) and entry.waves==1 and joined.sent and joined.dispatch_slots==3,
+  assert(attack(g,12,'by_damage',-140,8) and joined.sent and joined.dispatch_slots==3,
     'the joining wave did not widen as a dispatch')
   assert(storage.fed_funnel.waves_dispatched==dispatched+1)
   local probe={base=base.id,group={position={x=-190,y=0}}}
@@ -748,8 +732,6 @@ do
   base.book.defenses[1].unconfirmed=200
   assert(targets.choose(s,probe,300,rules()).kind=='breach','a turret a scout found gone kept the breach closed')
   base.book.defenses={}
-  entry.waves=4
-  assert(targets.choose(s,probe,300,rules()).kind=='sector','an entry took a fifth wave')
 end
 print('PASS a breach in reach is step 1 of the default order')
 
@@ -776,7 +758,7 @@ do
   for key,value in pairs(h.breach) do
     assert(type(value)=='table' or second.breach[key]==value,'the split half lost the breach field '..key)
   end
-  local held={entry=3,point={x=1,y=2},from={x=3,y=4},tick=50,done={[7]=true},pushed=true,own=true}
+  local held={entry=3,point={x=1,y=2},from={x=3,y=4},done={[7]=true},pushed=true,own=true}
   local copied=breach.copy(held)
   for key,value in pairs(held) do
     if type(value)=='table' then

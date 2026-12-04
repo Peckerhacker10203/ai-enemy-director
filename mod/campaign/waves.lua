@@ -295,12 +295,10 @@ local function home_blocked(wave,tick)
   waves.dissolve(wave,'home_unreachable')
 end
 
--- A breach order (5.2.6): a widen is attack_area at the seen turret and a
--- wait attack_area at the breach (radius 12, by_damage), a push
--- attack_area at its point (16, by_enemy), each at the end of the walk
--- there; a hold is a stop of 600 ticks where the wave stands.
+-- A breach order (5.2.6): a widen is attack_area at the seen turret (radius 12,
+-- by_damage), a push attack_area at its point (16, by_enemy), each at the end of the
+-- walk there.
 local function breach_steps(wave,order)
-  if order.kind=='hold' then return {{type='stop',ticks=orders.hold_ticks,distraction='by_enemy'}} end
   if order.kind=='push' then return orders.strike(wave,orders.strike_at(order.position)) end
   return orders.strike(wave,{type='attack_area',destination=order.position,radius=breach.widen_radius,distraction='by_damage'})
 end
@@ -622,10 +620,10 @@ end
 -- The wave takes a breach order (5.2.6) in place of its own: a wave not
 -- sent yet (on its way to or holding at its staging point, or just adopted)
 -- leaves with it as its dispatch. The clutch called to its staging point goes to
--- the breach with it as its part, while the entry takes another wave.
+-- the breach with it as its part.
 local function to_breach(wave,order,tick,rules)
   local entry=breach.entry(wave.breach.entry)
-  local clutch=STAYING[wave.phase] and entry.waves<breach.waves_per_entry and clutch_for(wave)
+  local clutch=STAYING[wave.phase] and clutch_for(wave)
   if clutch then clutch.clutch=nil end
   take_breach(wave,order)
   if wave.sent then leave(wave,tick) else launch(wave,tick,rules) end
