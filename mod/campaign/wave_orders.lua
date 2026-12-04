@@ -418,9 +418,11 @@ end
 -- way there from the staging point it held at.
 local function past_staging(wave,corridor)
   local p,path=wave.group.position,corridor.path
-  local way=breach.walk_dist2(p,wave.staging,corridor.staging)
+  local to=corridor.staging
+  local way,past=breach.walk_dist2(p,wave.staging,to),false
   for i=2,#path-1 do
-    if breach.walk_dist2(p,path[i],path[i+1])<=way then return true end
+    past=past or path[i].x==to.x and path[i].y==to.y
+    if past and breach.walk_dist2(p,path[i],path[i+1])<=way then return true end
   end
   return false
 end

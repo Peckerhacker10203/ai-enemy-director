@@ -558,6 +558,24 @@ do
   local e=by.direct.estimate
   assert(math.abs(e.time_under_fire-384)<1e-6 and e.win==3/8 and e.band=='medium','the walk through the trap: '..e.time_under_fire..' '..e.win)
   assert(trail.exposure({},by.direct.path)==0)
+  -- The flank's path leads by where the wave holds: a group that takes over on the way to
+  -- the flank goes there first, one past it does not.
+  assert(wave.steps[2].type=='compound' and #wave.steps[2].commands==2 and wave.corridor.path[2].x==staging)
+  local flank,at_goal=wave.corridor.staging,{x=200,y=0}
+  local function left(a,b,way)
+    local taken={group={position={x=(a.x+b.x)/2,y=(a.y+b.y)/2}},steps={wave.steps[2]},step=1,staging={x=staging,y=0},corridor=way}
+    orders.take_over(taken)
+    return #taken.steps[1].commands
+  end
+  assert(left({x=staging,y=0},flank,wave.corridor)==2 and left(flank,at_goal,wave.corridor)==1,'a group that takes over skips its flank')
+  local aside,hole,near={x=100,y=100},{x=200,y=100},{x=112,y=20}
+  assert(left(near,near,{staging=aside,path={{x=0,y=0},aside,hole,near}})==1,'a group behind the hole goes back to the flank')
+  -- So a trap beside the way from the base to the flank, which the wave does not go, is none
+  -- on it.
+  traps.file(book,{x=100,y=50},7,10)
+  for _,c in ipairs(order.corridors(s,{base=base.id,group=wave.group,members=wave.members,slots=8,target=wave.target},320)) do by[c.kind..'2']=c end
+  assert(by.right2 and by.right2.exposure==0 and by.right2.estimate.win==1 and by.direct2.exposure==5,'a trap beside the way bars the flank')
+  table.remove(book.traps,1)
   -- More than the wave has: nothing survives, never less.
   traps.file(book,{x=140,y=0},500,10)
   assert(order.refresh(s,wave,by.direct,320).estimate.win==0,'the chance fell below nothing')
