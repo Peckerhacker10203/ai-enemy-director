@@ -36,7 +36,8 @@
 --   sees it, else the prototype's maximum at the quality it was seen with)
 --   over the wave's DPS less the repair rate for the turret's class, in ticks
 --   rounded up: the higher of the base's (book.repair) and the wave's own,
---   filed in its notes and not delivered yet, 0 when never observed. A turret
+--   filed in its notes and not delivered yet, 0 when never observed or not for
+--   36,000 ticks. A turret
 --   whose repair reaches the DPS is unkillable: it has no time to kill, and
 --   the estimate says killable=false and holds no time under fire, damage
 --   taken or cost, so no infinite number ever reaches storage. Focus order
@@ -48,8 +49,8 @@
 -- * Time under fire: the corridor path's length inside seen reach at the
 --   wave's group pace, plus the time to kill of the set.
 -- * Damage taken: each seen turret fires at its class's observed rate
---   (book.fire, damage per second before its victims' resistances, once
---   the base has one), else at the prior from its prototype's attack with
+--   (book.fire, damage per second before its victims' resistances, while
+--   the base has one of the last 36,000 ticks), else at the prior from its prototype's attack with
 --   the first ammunition of its category by name. It fires while the walk
 --   is inside its own reach, and on, while it covers the corridor, until it
 --   dies in focus order (a turret outside the set until the set is dead).
@@ -380,10 +381,11 @@ local function raw(hits)
   return total
 end
 
--- The rate the book or notes hold for the class in the field, or nil.
-local function rate(held,field,class)
+-- The rate the book or notes hold for the class in the field, or nil: none, or
+-- one that expired (ruling T37-5).
+local function rate(held,field,class,tick)
   local row=held[field] and held[field][class]
-  return row and row.rate
+  return row and tick-row.tick<=bases.memory_ticks and row.rate or nil
 end
 
 -- The turret's health as seen: the entity's while a member sees it, else
@@ -488,7 +490,7 @@ end
 -- The ticks the wave needs to kill each turret of the set by its id, none for
 -- one that repair keeps up: its health as seen over the members' damage less
 -- the repair observed. Second whether it can kill them all.
-local function times_to_kill(s,wave,members,set)
+local function times_to_kill(s,wave,members,set,tick)
   local base=bases.get(s,wave.base)
   local book,own=base and base.book or {},wave.notes or {}
   local attacks_of=attacks(members)
@@ -498,7 +500,7 @@ local function times_to_kill(s,wave,members,set)
     if proto then
       local dps=dps_of(attacks_of,proto)
       local class=weapons.profile(proto,t.name,t.type).class
-      local repair=math.max(rate(book,'repair',class) or 0,rate(own,'repair',class) or 0)
+      local repair=math.max(rate(book,'repair',class,tick) or 0,rate(own,'repair',class,tick) or 0)
       if dps>repair then ttk[t.id]=math.ceil(health(t,proto,members)/(dps-repair)*60) else killable=false end
     else ttk[t.id]=0 end
   end
@@ -533,7 +535,7 @@ function order.estimate(s,wave,corridor,set,tick,unfocused)
   local seen=order.seen(s,wave)
   local members=roster.units(wave)
   local protection=corridor.protection or {}
-  local ttk,killable=times_to_kill(s,wave,members,set)
+  local ttk,killable=times_to_kill(s,wave,members,set,tick)
   local focus={}
   for i,t in ipairs(in_focus_order(set,ttk,protection)) do focus[i]=t.id end
   local hopeless={ttk=ttk,focus=focus,killable=false,win=0,band='low',destroyed_value=0}
@@ -560,7 +562,7 @@ function order.estimate(s,wave,corridor,set,tick,unfocused)
       local a=turret_attack(t.name,proto)
       local hits=a and a.hits or {}
       local fire=walk(exposure.length({t},corridor.path))+(dies[t.id] or (covered(t,list)>0 and killing or 0))
-      local observed=rate(book,'fire',weapons.profile(proto,t.name,t.type).class)
+      local observed=rate(book,'fire',weapons.profile(proto,t.name,t.type).class,tick)
       if fire>0 and not observed and not (a and a.prior_known) then prior_known=false end
       local per_second=observed or (a and a.cooldown>0 and raw(hits)*60/a.cooldown or 0)
       if per_second>0 and fire>0 then
@@ -634,7 +636,7 @@ function order.weakest(s,wave,tick)
   end
   if not set[1] then return end
   local base=bases.get(s,wave.base)
-  local ttk=times_to_kill(s,wave,roster.units(wave),set)
+  local ttk=times_to_kill(s,wave,roster.units(wave),set,tick)
   return in_focus_order(set,ttk,order.protection(set,base and current(base.book,tick) or {},{}))[1]
 end
 

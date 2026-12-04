@@ -212,6 +212,16 @@ do
   assert(order.estimate(s,wave,corridor,{t},0).ttk[950]==960,'a lower rate of the book replaced the wave\'s own')
   book.repair={gun={rate=28,tick=0}}
   assert(order.estimate(s,wave,corridor,{t},0).ttk[950]==1440,'a lower rate of the wave replaced the book\'s')
+  -- A rate nobody observed for 36,000 ticks has expired (ruling T37-5).
+  assert(order.estimate(s,wave,corridor,{t},36000).ttk[950]==1440,'a rate expired too early')
+  assert(order.estimate(s,wave,corridor,{t},36001).ttk[950]==600,'an old repair rate still counts')
+  wave.notes.repair.gun.tick=1
+  assert(order.estimate(s,wave,corridor,{t},36001).ttk[950]==960,'an old rate of the book hid the newer one of the wave')
+  local laser=gun(951,-30,0,7.5)
+  laser.name,laser.type='laser-turret','electric-turret'
+  local class=require('compat.weapons').profile(prototypes.entity['laser-turret'],laser.name,laser.type).class
+  wave.notes={defenses={t,laser},repair={[class]={rate=1e4,tick=0}}}
+  assert(order.weakest(s,wave,36000).id==950 and order.weakest(s,wave,36001).id==951,'the weakest turret ignores the age of a repair rate')
   wave.notes=nil
   -- The health as seen while a member sees the turret, else the prototype's.
   book.repair=nil
@@ -285,6 +295,11 @@ do
     assert(near(e.win,row[2]) and e.band==row[3],'observed rate '..row[1]..' gave win '..e.win..' '..e.band)
   end
   assert(e.destroyed_value==0,'a low band expects to raze something')
+  -- An old fire rate gives way to the prior.
+  e=order.estimate(s,wave,corridor,{t},36000)
+  assert(near(e.win,.2),'a fire rate expired too early')
+  e=order.estimate(s,wave,corridor,{t},36001)
+  assert(near(e.win,.8),'an old fire rate still counts')
   -- Members that resist the turrets' damage type hold out longer: halved
   -- physical damage doubles their effective health, 400 damage kills 2.
   book.fire={gun={rate=80,tick=0}}
