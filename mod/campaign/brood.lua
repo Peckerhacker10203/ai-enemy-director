@@ -244,7 +244,7 @@ function brood.take_heirs(base_id)
   local list={}
   for _,id in ipairs(ordered.keys(s and s.stock or {})) do
     local record=s.stock[id]
-    if record.inherited and record.home.valid and recruitment.eligible(record.unit,record.home) then
+    if record.inherited and not record.homing and record.home.valid and recruitment.eligible(record.unit,record.home) then
       local base=base_of(record)
       if base and base.id==base_id then
         record.inherited=nil

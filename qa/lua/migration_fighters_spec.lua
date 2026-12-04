@@ -181,6 +181,24 @@ equal(row.clutch,nil,'the hatched clutch')
 assert(not wave.funded and wave.mix=='nests' and not wave.mix_front,'a wave took a survivor, or the mix of a clutch that died')
 print('PASS a fighter whose tier is unlocked later joins the next wave of its base')
 
+-- A walk home that just ended, 40 tiles short, is walked again: the fighter is
+-- not home, so no wave takes it from there, and its walk goes on.
+start()
+local walker=stocked('fed-tank-biter-4',13,4,save.east)
+save.load()
+play(15)
+walker.position=save.at(60,4)
+require('campaign.brood').release(walker,game.tick)
+local homing=assert(save.stock[walker.unit_number].homing,'the fighter does not walk home')
+walker.commandable.command=nil
+save.handlers.on_ai_command_completed{unit_number=walker.unit_number,result=defines.behavior_result.fail,was_distracted=false,tick=game.tick}
+save.fielded['tank-4']=true
+adopt()
+equal(wave_of(walker),nil,'the wave of a fighter that is not home')
+equal(save.stock[walker.unit_number].homing,homing,'the walk home of a fighter after a wave was adopted')
+assert(save.stock[walker.unit_number].inherited,'a fighter that no wave took lost its mark')
+print('PASS a fighter whose walk home just ended joins no wave from there')
+
 -- A runner that escorts a trip whose party the engine took apart stays with
 -- its trip, and one in a native group with its group.
 start()
