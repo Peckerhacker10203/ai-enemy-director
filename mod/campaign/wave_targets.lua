@@ -100,7 +100,7 @@ local function within_gap(list,p)
   return false
 end
 
--- The outpost flag against the given seen turrets.
+-- The outpost flag against the given seen turrets, which may lie outside the book.
 local function outpost(book,card,tick,turrets)
   if not current(card,tick) then return false end
   local list,member=cluster(book.cards or {},card)
@@ -109,8 +109,10 @@ local function outpost(book,card,tick,turrets)
   end
   -- Every defense sighting counts here, destroyed or standing, so the
   -- coverage below only matters for turrets reaching beyond 64 tiles.
-  for _,d in ipairs(book.defenses or {}) do
-    if within_gap(list,d.position) then return false end
+  for _,held in ipairs{book.defenses or {},turrets} do
+    for _,d in ipairs(held) do
+      if within_gap(list,d.position) then return false end
+    end
   end
   for _,c in ipairs(list) do
     if trail.in_reach(turrets,c.position) then return false end
@@ -121,7 +123,8 @@ end
 -- A new weaker outpost (5.2.8): the card is current, every card of its
 -- outpost lies more than 64 tiles from every card outside the outpost and
 -- every defense sighting of the book, and no seen turret covers any of them.
-function targets.outpost(book,card,tick) return outpost(book,card,tick,standing(book)) end
+-- The seen turrets are the book's, or for a wave those it counts as standing.
+function targets.outpost(book,card,tick,seen) return outpost(book,card,tick,seen or standing(book)) end
 
 -- The order of the sectors: those out of reach last, before them the lured
 -- cards, then lower score, higher purpose rank, nearer goal, lower card id. Rows

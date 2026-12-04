@@ -542,6 +542,43 @@ do
 end
 print('PASS the sector the operation model chose is binding')
 
+-- The wave's menu counts the turrets the wave itself saw, which its base was not
+-- told of yet, at its own target and at the alternatives. A card near one is no
+-- outpost, and an outpost chosen is none any more once the wave sees one there.
+do
+  local function menu(seen)
+    reset{operation='ready',tactic='off'}
+    book({card(60,200,0,3),card(70,0,300,1,'radar')},{})
+    base.book.deaths[contacts.sector{x=0,y=300}]={count=5,tick=0,by_type={}}
+    local g=vanilla(5,0,14)
+    local wave=gathered(g,0)
+    notes.of(wave).defenses=seen
+    wave.restaged=2
+    arrive(g,300)
+    local options=sent('wave',wave).options
+    return wave,options[1].label,options[2].id..' '..options[2].label
+  end
+  local far='wave:%d:%s Attack the %s with %s, 5 recent losses, 14 slots now'
+  local wave,own,other=menu({})
+  equal(own,'Attack the outpost with no seen turrets, no recent losses, 14 slots now','the label of an outpost')
+  equal(other,far:format(wave.id,'outpost:70','outpost','no seen turrets'),'the label of another outpost')
+  wave,own,other=menu({turret(101,'gun-turret',190,0),turret(102,'gun-turret',210,5)})
+  equal(own,'Attack the sector with 2 seen gun turrets, no recent losses, 14 slots now','the label of a defended sector')
+  equal(other,far:format(wave.id,'outpost:70','outpost','no seen turrets'),'the label far from the turrets')
+  wave,own,other=menu({turret(101,'gun-turret',0,290)})
+  equal(own,'Attack the outpost with no seen turrets, no recent losses, 14 slots now','the label of the open target')
+  equal(other,far:format(wave.id,'go:'..contacts.sector{x=0,y=300},'sector','1 seen gun turret'),'the label of a defended alternative')
+  -- 40 tiles off, out of reach of the card and of the walk there.
+  wave,own,other=menu({turret(101,'gun-turret',40,310)})
+  equal(other,far:format(wave.id,'go:'..contacts.sector{x=0,y=300},'sector','no seen turrets'),'the label 40 tiles from a turret')
+  wave=menu({})
+  notes.of(wave).defenses={turret(101,'gun-turret',0,290)}
+  reply('wave',wave,'wave:'..wave.id..':outpost:70',310)
+  decide(360)
+  assert(wave.phase~='staging' and wave.target.card.id==60,'the wave turned to an outpost it saw defended')
+end
+print('PASS the wave question counts the turrets the wave saw')
+
 -- The operation model's word while the plan question is open. A wave it sent
 -- is asked about the target it was sent at. When the model comes on only while
 -- a wave below its target size has its plan question open, the wave waits for

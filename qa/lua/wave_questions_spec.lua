@@ -589,11 +589,13 @@ do
   world()
   local w=wave(955,30)
   w.target={kind='trail',sector=EAST,goal={x=200,y=0}}
+  base.book.cards,base.book.defenses={base.book.cards[2]},{}
+  w.notes={defenses={gun(8,200,0),gun(9,190,-10)}}
   decisions.at_staging(s,w,tick)
   assert(link.pending['operation:wave:955'],'the wave at a turret was not asked')
   local packet=sent('wave:955')
   equal(packet.options[1].id,'wave:955:go:'..EAST,'the default of the wave at a turret')
-  assert(packet.options[1].label:find('Attack the sector',1,true),'the turret is named an outpost: '..packet.options[1].label)
+  equal(packet.options[1].label,'Attack the sector with 2 seen gun turrets, no recent losses, 30 slots now','the label at a turret')
 end
 print('PASS a wave whose march ended at a turret is asked too')
 

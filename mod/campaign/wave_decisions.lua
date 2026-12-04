@@ -235,11 +235,11 @@ local function losses(n)
   return n..' recent loss'..(n==1 and '' or 'es')
 end
 
--- "Attack the sector with 3 seen gun turrets, 12 recent losses, 34 slots now".
-local function attack(s,wave,noun,sector,tick)
-  local picture=composition.picture(s,wave.base,sector,tick)
-  return string.format('Attack the %s with %s, %s, %d slots now',noun,
-    picture and composition.seen(picture) or 'no seen turrets',losses(picture and picture.deaths or 0),wave.slots)
+-- "Attack the sector with 3 seen gun turrets, 12 recent losses, 34 slots now",
+-- for a target of the base and the turrets the wave counts as standing.
+local function attack(s,wave,base,noun,target,seen,tick)
+  local picture=composition.approach(s,base,target,seen,tick)
+  return string.format('Attack the %s with %s, %s, %d slots now',noun,composition.seen(picture),losses(picture.deaths),wave.slots)
 end
 
 -- The wave's menu and its default option's id. A menu without a choice
@@ -250,25 +250,26 @@ local function wave_options(s,wave,tick)
   local base=bases.get(s,wave.base)
   local options={{id=key..'go:'..own.sector}}
   if base then
+    local seen=order.seen(s,wave)
     local other,outpost
     for _,c in ipairs(targets.candidates(s,wave.base,tick,wave.slots)) do
       if c.sector~=own.sector and not c.last then
-        if targets.outpost(base.book,c.card,tick) then outpost=outpost or c
+        if targets.outpost(base.book,c.card,tick,seen) then outpost=outpost or c
         else other=other or c end
       end
     end
-    if other then options[#options+1]={id=key..'go:'..other.sector,label=attack(s,wave,'sector',other.sector,tick)} end
+    if other then options[#options+1]={id=key..'go:'..other.sector,label=attack(s,wave,base,'sector',other,seen,tick)} end
     if outpost then
-      options[#options+1]={id=key..'outpost:'..outpost.card.id,label=attack(s,wave,'outpost',outpost.sector,tick)}
+      options[#options+1]={id=key..'outpost:'..outpost.card.id,label=attack(s,wave,base,'outpost',outpost,seen,tick)}
     end
     if incoming(wave) then
       options[#options+1]={id=key..'hold',
         label=string.format('Hold for the wave of this base on its way here: %d s left',math.floor((wave.hold_deadline-tick)/60))}
     end
-  end
-  if #options>1 then
-    local outpost=own.card and targets.outpost(base.book,own.card,tick)
-    options[1].label=attack(s,wave,outpost and 'outpost' or 'sector',own.sector,tick)
+    if #options>1 then
+      local open=own.card and targets.outpost(base.book,own.card,tick,seen)
+      options[1].label=attack(s,wave,base,open and 'outpost' or 'sector',own,seen,tick)
+    end
   end
   return options,options[1].id
 end
@@ -380,7 +381,7 @@ local function follow(s,wave,q,tick)
   if not base then return end
   for _,c in ipairs(targets.candidates(s,wave.base,tick,wave.slots)) do
     if not c.last and (sector and c.sector==sector
-        or card and tostring(c.card.id)==card and targets.outpost(base.book,c.card,tick)) then
+        or card and tostring(c.card.id)==card and targets.outpost(base.book,c.card,tick,order.seen(s,wave))) then
       q.turn=c
       return false
     end

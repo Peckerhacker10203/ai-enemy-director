@@ -81,11 +81,13 @@ local function walled(card)
   return walls~=nil and tonumber(walls)>0
 end
 
-local function draw(s,base,home,target,tick)
+-- The base's picture of the approach to the target, with the turrets given as
+-- seen standing.
+function composition.approach(s,home,target,turrets,tick)
   local sector,path=target.sector,{home.anchor,target.goal}
   local p={heading=heading(home.anchor,target.goal),turrets={},exposure=0,walls=false,water=false,
-    deaths=deaths.count(s,base,sector,tick),kills=deaths.by_type(s,base,sector,tick)}
-  for _,d in ipairs(targets.seen(s,base)) do
+    deaths=deaths.count(s,home.id,sector,tick),kills=deaths.by_type(s,home.id,sector,tick)}
+  for _,d in ipairs(turrets) do
     if trail.exposure({d},path)==1 then
       local class=class_of(d)
       p.turrets[class]=(p.turrets[class] or 0)+1
@@ -106,7 +108,7 @@ function composition.picture(s,base,sector,tick)
   local home=bases.get(s,base)
   if not home then return end
   for _,target in ipairs(targets.candidates(s,base,tick)) do
-    if target.sector==sector then return draw(s,base,home,target,tick) end
+    if target.sector==sector then return composition.approach(s,home,target,targets.seen(s,base),tick) end
   end
 end
 
@@ -248,7 +250,7 @@ end
 function composition.options(s,base,tick)
   local home=bases.get(s,base)
   local target=home and targets.candidates(s,base,tick)[1]
-  local picture=target and draw(s,base,home,target,tick)
+  local picture=target and composition.approach(s,home,target,targets.seen(s,base),tick)
   local ranked=picture and composition.ranked(s,base,target.sector,picture,tick) or {NESTS}
   local options,others,tier_of={},0,nil
   for _,id in ipairs(ranked) do
