@@ -3,6 +3,9 @@ name: Runtime
 # Builds our llama.cpp for Windows, see runtime/README.md. The server job follows windows-cpu in .github/workflows/release.yml of llama.cpp.
 on:
   workflow_dispatch:
+  # Only on this branch: GitHub offers the start by hand once the file is on main. This trigger does not go there.
+  push:
+    branches: [phase2/runtime]
 
 permissions:
   contents: read
