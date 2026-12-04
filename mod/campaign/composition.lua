@@ -29,11 +29,10 @@
 --   labelled with its witnessed reason. A preset can be fielded while one of
 --   its roles has a fielded tier. Ids are mix:<base>:<preset>; the default is
 --   the first option. Its front is the sector of the base's default target.
--- * A role's fielded tier is its highest tier the swarm may hatch now: a
---   Director role unit while the fairness rule fields its role-tier
---   (tech.allowed: the evolution unlock, tier 5 only on Nightmare, a counter
---   for every hostile force), a vanilla unit (the normal spitter's tiers 1-4)
---   once the evolution unlocks it, as nests hatch it.
+-- * A role's fielded tier is its highest tier that the fairness rule fields now
+--   (tech.allowed: the evolution unlock, tier 5 only on Nightmare, a counter for
+--   every hostile force). It holds for the normal spitter's vanilla tiers as for
+--   the Director's own units; only the nests' mix hatches vanilla units as nests do.
 -- * The clutch (5.5.4): the preset's share roles at their fielded tiers,
 --   weighted by share; a role without a fielded tier drops out and the
 --   others keep their shares among themselves. A preset none of whose roles
@@ -211,20 +210,14 @@ end
 
 -- The unit of each role's fielded tier, looked up once per role.
 local function fielded_tiers()
-  local enemy=game.forces.enemy
-  local allowed=tech.allowed(enemy)
-  local evolution=enemy.get_evolution_factor(game.surfaces.nauvis)
+  local allowed=tech.allowed(game.forces.enemy)
   local found={}
   return function(role)
     if found[role]==nil then
       found[role]=false
       for tier=5,1,-1 do
-        local name,row=units.tier(role,tier)
-        local branch=name and units.branch(name)
-        local fielded
-        if branch then fielded=allowed[branch]==true else fielded=row~=nil and evolution>=row.evolution end
-        if fielded then
-          found[role]=name
+        if allowed[role..'-'..tier] then
+          found[role]=units.tier(role,tier)
           break
         end
       end

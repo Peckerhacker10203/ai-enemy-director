@@ -227,13 +227,14 @@ function catalog.build(raw)
     end
   end
   add({'wire','generation'},{'power'})
-  -- Every Director role unit that fights needs a human counter. Scouts deal
-  -- no damage; vanilla units hatch as in the base game.
+  -- Every unit that fights in a Director clutch needs a human counter, the normal
+  -- spitter's vanilla tiers too. Scouts deal no damage, and the vanilla biter is in
+  -- no clutch but the nests' mix, which hatches as in the base game.
   local units,roles=require('campaign.brood_units'),require('campaign.roles')
   for _,role in ipairs(roles.ROLES) do
     for tier=1,5 do
-      local name=role~='scout' and roles.name(role,tier)
-      local target=name and units.own(name) and (raw.unit or {})[name]
+      local name=role~='scout' and role~='biter' and roles.name(role,tier)
+      local target=name and (raw.unit or {})[name]
       if target then compile_counters(raw,name,target,graph,add,building) end
     end
   end

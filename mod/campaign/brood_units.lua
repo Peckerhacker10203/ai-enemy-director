@@ -20,20 +20,25 @@ function units.own(name) return name:sub(1,4)=="fed-" end
 
 -- The Director's role units come only from the fed-roles mod-data. It is read
 -- once per prototype set: LuaModData.data copies the table on every read, and
--- prototypes never change while a map runs. The sorted list of their names
--- and the unit of each role-tier are built with it.
-local source,catalog,names,tiers
+-- prototypes never change while a map runs. The sorted list of their names,
+-- the role-tiers a clutch may hatch and the unit of each role-tier are built
+-- with it.
+local source,catalog,names,fighting,tiers
 local function rows()
   if source~=prototypes then
-    source,catalog,names,tiers=prototypes,prototypes.mod_data["fed-roles"].data.units,{},{}
+    source,catalog,names,fighting,tiers=prototypes,prototypes.mod_data["fed-roles"].data.units,{},{},{}
     for name,row in pairs(catalog) do
       if units.own(name) then names[#names+1]=name end
       if row.role and row.tier then
         tiers[row.role]=tiers[row.role] or {}
         tiers[row.role][row.tier]=name
+        if row.role~="scout" and row.role~="biter" then
+          fighting[#fighting+1]={name=name,key=row.role.."-"..row.tier,row=row}
+        end
       end
     end
     table.sort(names)
+    table.sort(fighting,function(a,b) return a.name<b.name end)
   end
   return catalog
 end
@@ -49,6 +54,15 @@ end
 function units.names()
   rows()
   return names
+end
+
+-- The role-tiers that need a human counter before a Director clutch hatches
+-- them, {name, key="<role>-<tier>", row} by unit name: the Director's own units
+-- that fight, and the normal spitter's vanilla tiers. Every caller shares the
+-- list and only reads it.
+function units.fighting()
+  rows()
+  return fighting
 end
 
 -- The unit of the role's tier and its fed-roles row: a Director role unit,

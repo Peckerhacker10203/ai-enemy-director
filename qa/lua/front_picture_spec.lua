@@ -12,12 +12,9 @@ prototypes=dofile('qa/lua/roles_fixture.lua').install(prototypes)
 -- every fighting role unless a case says otherwise. role_fairness_spec runs
 -- tech.allowed on a built supply graph.
 local allowed={}
-for _,role in ipairs{'tank','runner','swarm','artillery','mirror','ceramic'} do allowed[role..'-1']=true end
+for _,role in ipairs{'tank','runner','swarm','artillery','spitter','mirror','ceramic'} do allowed[role..'-1']=true end
 local every_role=allowed
 package.loaded['campaign.brood_technology']={allowed=function() return allowed end}
--- Vanilla tiers (the normal spitter's 1-4) need only their evolution unlock.
-local evolution=0
-f.enemy.get_evolution_factor=function() return evolution end
 local composition=require('campaign.composition')
 local decisions=require('campaign.wave_decisions')
 local trials=require('campaign.brood_trials')
@@ -247,29 +244,21 @@ do
   assert(decisions.composition(s,3,100)=='nests')
   allowed={['runner-1']=true}
   assert(ids(composition.options(s,3,100))=='mix:3:flood,mix:3:nests','one fieldable role did not offer Flood')
-  -- A preset without a fieldable role leaves its place to the next one. No
-  -- role unit is fair: the normal spitter's vanilla tier 1, unlocked at
-  -- evolution 0, alone serves Shore and the siege line; both shields wait.
+  -- A preset without a fieldable role leaves its place to the next one: the normal
+  -- spitter alone serves Shore and the siege line, and both shields wait.
   front{walls=true,defenses={laser(1,100),flame(2,150)},water={[SECTOR]={seen=40}}}
-  allowed={}
+  allowed={['spitter-1']=true}
   assert(ids(composition.options(s,3,100))=='mix:3:shore,mix:3:siege-line,mix:3:nests',
     ids(composition.options(s,3,100)))
   -- With tank tier 1 fair, the shields field their tanks.
-  allowed={['tank-1']=true}
+  allowed={['spitter-1']=true,['tank-1']=true}
   assert(ids(composition.options(s,3,100))=='mix:3:shore,mix:3:siege-line,mix:3:laser-shield,mix:3:nests',
     ids(composition.options(s,3,100)))
-  -- Without the normal spitter in the catalog, Shore has no fieldable role
-  -- (artillery is not fair) and leaves its place to the fire shield.
-  -- brood_units indexes the catalog once per prototypes table, as
-  -- prototypes never change while a map runs; a new table stands for the
-  -- changed catalog, and another for the restored one.
-  local spitter=prototypes.mod_data['fed-roles'].data.units['small-spitter']
-  prototypes.mod_data['fed-roles'].data.units['small-spitter']=nil
-  prototypes={entity=prototypes.entity,mod_data=prototypes.mod_data}
+  -- Without the normal spitter Shore has no fieldable role (artillery is not fair) and
+  -- leaves its place to the fire shield.
+  allowed={['tank-1']=true}
   assert(ids(composition.options(s,3,100))=='mix:3:siege-line,mix:3:laser-shield,mix:3:fire-shield,mix:3:nests',
     ids(composition.options(s,3,100)))
-  prototypes.mod_data['fed-roles'].data.units['small-spitter']=spitter
-  prototypes={entity=prototypes.entity,mod_data=prototypes.mod_data}
   allowed=every_role
 end
 print('PASS the menu offers only presets the swarm may field now, the nests\' mix always')
