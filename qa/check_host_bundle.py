@@ -84,7 +84,9 @@ def check_contents(bundle):
 
 
 def wait_models(port):
-    hello = dict(v=1, kind="hello", world="handoff-qa", boot="b:1:1", tick=1, open=True)
+    # A 0.20 host answers only a hello with the last three fields, a later one ignores them.
+    hello = dict(v=1, kind="hello", world="handoff-qa", boot="b:1:1", tick=1, open=True,
+                 checkpoint="root", brain="default", experience=True)
     deadline = time.monotonic() + 120
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as peer:
         peer.bind(("127.0.0.1", 0))
@@ -157,7 +159,8 @@ def installed(bundle, client, cache, report, download_d1, factorio, other=None, 
         def invoke(*args, kit=files, version=None):
             options = ["-ModVerzeichnis", mods, "-HostVerzeichnis", host, *args]
             if "-OhneSpiel" in args:
-                if backend:
+                # The previous release may not know the backend; it picks its own.
+                if backend and kit == files:
                     options.extend(["-Backend", backend])
                 options.extend(["-HostPort", str(port)])
                 series = json.loads(manifest_for(kit).read_bytes())["factorioSeries"]
