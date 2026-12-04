@@ -510,7 +510,10 @@ function engagements.suspend()
       finish(s,op,game.tick,"mode changed")
       if groups.owned(op) then op.group.destroy() end
     end
+    -- Other stores keep the ids of the bases, so none is issued twice.
+    local next_base=s.next_base
     storage.fed_combat = nil
+    engagements.state().next_base=next_base
   end
 end
 

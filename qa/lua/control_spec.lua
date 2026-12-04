@@ -375,6 +375,22 @@ do
 end
 print('PASS a front booking refused after launch is counted by its class')
 
+-- A base id is never issued twice, also when reference mode began a new registry:
+-- other stores keep the ids.
+do
+  setup()
+  handlers.on_entity_spawned{tick=1,spawner=nest}
+  local bases=require('field.bases')
+  local first=bases.of(storage.fed_combat,nest).id
+  for _,on in ipairs{true,false} do
+    settings.global['fed-reference-mode'].value=on
+    handlers.on_runtime_mod_setting_changed{setting='fed-reference-mode',player_index=1}
+  end
+  handlers.on_entity_spawned{tick=1,spawner=nest}
+  assert(bases.of(storage.fed_combat,nest).id>first,'the id of a base was issued again')
+end
+print('PASS a base id is issued once')
+
 -- Commanded waves through the real event wiring: the wave layer answers a
 -- wave's completion before the party retry, and reference mode (in the
 -- setting event) or peaceful mode (at the next 15-tick slot) dissolves every
