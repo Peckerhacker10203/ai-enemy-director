@@ -30,6 +30,11 @@ local function take(tick)
   local s=game.surfaces.nauvis
   -- Turrets would kill members while the group is watched; this is no fight.
   for _,turret in ipairs(s.find_entities_filtered{type='ammo-turret'}) do turret.destroy() end
+  -- A former group that gathers on goes at the boilers, the smoke the new groups
+  -- form from, as the engine means it to; two turrets by them see it off.
+  for _,y in ipairs{4010,4020} do
+    s.create_entity{name='gun-turret',position={4030,y},force='player'}.insert{name='firearm-magazine',count=200}
+  end
   local q={start=tick,groups={},ids={},formed={},judged=0,survivors=0}
   local units=s.find_entities_filtered{force='enemy',type='unit'}
   table.sort(units,function(a,b) return a.unit_number<b.unit_number end)
@@ -109,8 +114,16 @@ local function trace(q,tick)
     if group and group.state==defines.group_state.gathering then gathering=gathering+1 end
     if not group then idle=idle+1 end
   end
+  local former={}
+  for _,id in ipairs(q.ids) do
+    local row=q.groups[id]
+    if not row.judged and row.handle.valid then
+      former[#former+1]={id=id,command=command_of(row.handle),state=state_names[row.handle.state],members=#row.handle.members,
+        x=math.floor(row.handle.position.x),y=math.floor(row.handle.position.y)}
+    end
+  end
   local boilers=game.surfaces.nauvis.find_entities_filtered{name='boiler'}
-  note('trace',{tick=tick-q.start,gathering_units=gathering,idle_units=idle,boilers=#boilers,
+  note('trace',{tick=tick-q.start,former=former,gathering_units=gathering,idle_units=idle,boilers=#boilers,
     pollution=boilers[1] and boilers[1].surface.get_pollution(boilers[1].position)})
 end
 
@@ -162,7 +175,9 @@ script.on_nth_tick(15,function(event)
     if not row.judged then
       if not row.handle.valid and not row.gone and not row.completed then row.gone=tick end
       local last=row.completed or row.gone
-      if last and tick>=last+WINDOW then judge(q,row,tick) else pending=pending+1 end
+      -- A group that still runs an order has not completed its last.
+      local running=row.handle.valid and command_of(row.handle)~='none'
+      if last and tick>=last+WINDOW and not running then judge(q,row,tick) else pending=pending+1 end
     end
   end
   if pending==0 and #q.formed>0 then

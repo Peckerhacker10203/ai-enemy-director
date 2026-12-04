@@ -1,7 +1,7 @@
 -- The mod is removed from a running game (design 5.10.2, item 15). This is the
 -- part that runs with the mod: nests in the smoke of boilers form engine
 -- groups, which the Director takes over as waves, and a base knows a target.
--- The three variants wait for one state each: a wave inside the wall of a
+-- Each variant waits for one state: a wave inside the wall of a
 -- walled target, a wave on its way to a far one, a wave gathering at home. The
 -- game is saved in that tick, and removed.lua loads the save without the mod.
 local checkpoint=require('enemy-director-qa-phase')
@@ -134,7 +134,7 @@ local function trace(q,tick)
     rows[#rows+1]={id=id,base=wave.base,phase=wave.phase,inside=wave.inside~=nil,state=g.valid and state_names[g.state] or 'invalid',
       command=cmd and command_names[cmd.type],members=g.valid and #g.members or 0,
       x=g.valid and round(g.position.x-4000),y=g.valid and round(g.position.y-4000),script=g.valid and g.is_script_driven,
-      support=wave.chain and wave.chain.group and wave.chain.group.valid or nil}
+      support=wave.support and wave.support.group.valid or nil}
   end
   local gathering=0
   for _,u in ipairs(game.surfaces.nauvis.find_entities_filtered{force='enemy',type='unit'}) do
