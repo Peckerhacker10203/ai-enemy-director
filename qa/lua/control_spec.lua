@@ -458,7 +458,8 @@ print('PASS commanded waves are answered in their completion event and dissolved
 
 -- The budget's pause reaches the Director clutches through the real 15-tick
 -- wiring: in every phase 0 the cycle knows whether the budget holds to defense
--- (the grace period).
+-- (the grace period). Under peaceful mode it is not updated at all, so no clutch goes
+-- alone then (ruling WS-6).
 do
   setup()
   local cycle=require('campaign.wave_cycle')
@@ -472,9 +473,13 @@ do
   step(120)
   storage.fed_director.grace_until=game.tick
   step(180)
+  surface.peaceful_mode=true
+  step(240)
+  surface.peaceful_mode=false
+  step(300)
   cycle.update=update
   local got=table.concat(paused,', ')
-  assert(got=='60 true, 120 true, 180 false','the cycle ran at '..got)
+  assert(got=='60 true, 120 true, 180 false, 300 false','the cycle ran at '..got)
 end
 print('PASS the budget pause reaches the clutches through the real wiring')
 
