@@ -847,6 +847,19 @@ for _,case in ipairs{'staging','march','merging'} do
   bases.migrate(s)
   base=bases.of(s,home)
 end
+-- While its base stands it walks home when no corridor is left.
+do
+  reset()
+  book({card(37,200,0)})
+  local decisions=require('campaign.wave_decisions')
+  local at_staging,released=decisions.at_staging,waves.state().released.no_staging or 0
+  decisions.at_staging=function() return {} end
+  local g=vanilla(5,0,30)
+  local wave=gathered(g,0)
+  arrive(g,900)
+  assert(wave.phase=='home' and waves.state().released.no_staging==released+1,'a wave without a corridor attacks while its base stands')
+  decisions.at_staging=at_staging
+end
 print('PASS a wave whose base fell attacks its target')
 
 -- Difficulty lowered while holding (Review Focus 1): Hard to Easy at tick
