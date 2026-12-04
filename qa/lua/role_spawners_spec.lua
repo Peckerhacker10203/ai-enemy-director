@@ -58,7 +58,7 @@ for step=0,100 do EVOLUTIONS[#EVOLUTIONS+1]=step/100 end
 local VANILLA=fixture("2.1").raw["unit-spawner"]
 local SPAWNERS={["biter-spawner"]="biter",["spitter-spawner"]="spitter"}
 
-for _,setting in ipairs{"default","reduced","off"} do
+for _,setting in ipairs{"on","reduced","off"} do
   for _,hatching in ipairs{"map-default","easy","medium","hard","nightmare"} do
     local case=setting.."/"..hatching
     local raw=table.deepcopy(VANILLA)
@@ -135,7 +135,7 @@ end
 
 -- Written-out weights (design 5.3.4) on the vanilla curves.
 local raw=table.deepcopy(VANILLA)
-role_spawners.apply(raw,"default","nightmare")
+role_spawners.apply(raw,"on","nightmare")
 local biters,spitters=raw["biter-spawner"],raw["spitter-spawner"]
 near(at(biters,"small-biter",0),0.3*0.45,"small biters keep 45 %")
 near(at(biters,"fed-swarm-biter-1",0),0.3*0.30,"swarm tier 1 at evolution 0")
@@ -173,8 +173,8 @@ for name,spawner in pairs(VANILLA) do
   named[name]={type="unit-spawner",name=name,result_units=units}
 end
 local plain=table.deepcopy(VANILLA)
-role_spawners.apply(named,"default","nightmare")
-role_spawners.apply(plain,"default","nightmare")
+role_spawners.apply(named,"on","nightmare")
+role_spawners.apply(plain,"on","nightmare")
 for name in pairs(SPAWNERS) do
   same(#named[name].result_units,#plain[name].result_units,"named keys: "..name.." entries")
   for index,entry in ipairs(plain[name].result_units) do
@@ -188,7 +188,7 @@ end
 local lone={["biter-spawner"]=table.deepcopy(VANILLA["biter-spawner"])}
 table.remove(lone["biter-spawner"].result_units,2)
 local lone_before=table.deepcopy(lone)
-role_spawners.apply(lone,"default","nightmare")
+role_spawners.apply(lone,"on","nightmare")
 same(lone["spitter-spawner"],nil,"no spitter spawner appears")
 same(find(lone["biter-spawner"],"fed-swarm-biter-2"),nil,"no tier-2 roles without the medium-biter entry")
 for _,evolution in ipairs(EVOLUTIONS) do
@@ -217,7 +217,7 @@ for _,shape in ipairs(SHAPES) do
   local custom=table.deepcopy(VANILLA)
   custom["biter-spawner"].result_units[4]={"behemoth-biter",shape.curve}
   local before=table.deepcopy(custom)
-  role_spawners.apply(custom,"default","nightmare")
+  role_spawners.apply(custom,"on","nightmare")
   local spawner,what=custom["biter-spawner"],shape.name
   for _,entry in ipairs(spawner.result_units) do
     for _,point in ipairs(points(entry)) do assert(point[2]>=0,what..": "..unit_of(entry).." has a negative weight") end
@@ -249,11 +249,11 @@ do
   data={extend=function(_,list) for _,prototype in ipairs(list) do found[prototype.name]=prototype end end}
   dofile("mod/settings.lua")
   data=nil
-  local setting=assert(found["fed-native-roles"],"no fed-native-roles setting")
-  same(setting.type,"string-setting","fed-native-roles type")
-  same(setting.setting_type,"startup","fed-native-roles stage")
-  same(setting.default_value,"off","fed-native-roles default")
-  same(table.concat(setting.allowed_values,","),"default,reduced,off","fed-native-roles values")
+  local setting=assert(found["fed-role-units"],"no fed-role-units setting")
+  same(setting.type,"string-setting","fed-role-units type")
+  same(setting.setting_type,"startup","fed-role-units stage")
+  same(setting.default_value,"off","fed-role-units default")
+  same(table.concat(setting.allowed_values,","),"on,reduced,off","fed-role-units values")
   local locale,section={},nil
   for line in io.lines("mod/locale/en/waves.cfg") do
     local header=line:match("^%[(.+)%]$")
@@ -263,27 +263,27 @@ do
       locale[section][key]=value
     end
   end
-  assert(locale["mod-setting-name"]["fed-native-roles"],"no setting name")
-  assert(locale["mod-setting-description"]["fed-native-roles"],"no setting description")
+  assert(locale["mod-setting-name"]["fed-role-units"],"no setting name")
+  assert(locale["mod-setting-description"]["fed-role-units"],"no setting description")
   for _,value in ipairs(setting.allowed_values) do
-    assert(locale["string-mod-setting"]["fed-native-roles-"..value],"no label for "..value)
+    assert(locale["string-mod-setting"]["fed-role-units-"..value],"no label for "..value)
   end
-  -- A fresh game has vanilla nests (ruling WS-4), and the texts say so.
-  assert(locale["mod-setting-description"]["fed-native-roles"]:find("^Off, the initial value, leaves"),
-    "the description does not open with the vanilla nests")
-  assert(locale["string-mod-setting"]["fed-native-roles-default"]~="Default","a value that is not the default is labelled so")
-  assert(locale["mod-setting-description"]["fed-native-hatching"]:find("Nightmare%-tier role units from evolution 0.95 if role units in native nests are on",1),
+  -- A fresh game has vanilla fighters (rulings WS-4, ROLE-1), and the texts say so.
+  assert(locale["mod-setting-description"]["fed-role-units"]:find("^Off, the initial value, leaves"),
+    "the description does not open with the vanilla fighters")
+  assert(locale["string-mod-setting"]["fed-role-units-on"]~="Default","a value that is not the default is labelled so")
+  assert(locale["mod-setting-description"]["fed-native-hatching"]:find("Nightmare%-tier role units from evolution 0.95 if role units are on",1),
     "the hatching description names the Nightmare-tier nest units and their condition")
 end
-print("PASS fed-native-roles setting")
+print("PASS fed-role-units setting")
 
 -- The data stage: every unit a spawner names is built, on both engines and
 -- for every setting.
 for _,engine in ipairs{"2.0","2.1"} do
-  for _,setting in ipairs{"default","reduced","off"} do
+  for _,setting in ipairs{"on","reduced","off"} do
     for _,hatching in ipairs{"map-default","nightmare"} do
       local data_raw=fixture(engine).raw
-      settings.startup["fed-native-roles"]={value=setting}
+      settings.startup["fed-role-units"]={value=setting}
       settings.startup["fed-native-hatching"]={value=hatching}
       dofile("mod/data.lua")
       dofile("mod/data-final-fixes.lua")

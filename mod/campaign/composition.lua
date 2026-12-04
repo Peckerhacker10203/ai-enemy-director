@@ -32,6 +32,8 @@
 --   (tech.allowed: the evolution unlock, tier 5 only on Nightmare, a counter for
 --   every hostile force). It holds for the normal spitter's vanilla tiers as for
 --   the Director's own units; only the nests' mix hatches vanilla units as nests do.
+--   With the startup setting fed-role-units off no role has a fielded tier: every clutch
+--   hatches the nests' mix.
 -- * The clutch (5.5.4): the preset's share roles at their fielded tiers,
 --   weighted by share; a role without a fielded tier drops out and the
 --   others keep their shares among themselves. A preset none of whose roles
@@ -176,7 +178,7 @@ end
 
 -- The unit of each role's fielded tier, looked up once per role.
 local function fielded_tiers()
-  local allowed=tech.allowed(game.forces.enemy)
+  local allowed=settings.startup['fed-role-units'].value~='off' and tech.allowed(game.forces.enemy) or {}
   local found={}
   return function(role)
     if found[role]==nil then
