@@ -147,23 +147,35 @@ end
 print('PASS a base holds its 32 newest traps')
 
 -- The wave keeps the gap or breach the base sent it through: on the corridor of its plan,
--- or the breach it was called to; none on its way to the staging point.
+-- the breach it was called to, or on the walk to a staging point behind it; none while it
+-- holds.
 do
   local function way(wave) return wave.way and string.format('%d,%d:%g',wave.way.position.x,wave.way.position.y,wave.way.slots) end
   reset{card(200,0)}
-  book.weak_points={gap(100,10),gap(100,-60),{id='t',position={x=90,y=0},span=0,seen=0}}
-  book.breaches={hole(195,0)}
+  book.weak_points={gap(100,-60),{id='t',position={x=90,y=0},span=0,seen=0}}
+  book.breaches={hole(100,7),hole(195,0)}
   local g=group(5,0,8)
   local wave=gathered(g,0)
   assert(wave.staging.x==200 and wave.phase=='staging','without a seen turret the wave walks to its target')
-  assert(not wave.way,'on its way to the staging point it was sent through '..tostring(way(wave)))
-  -- Lost there, or while it holds, it proves nothing (review 6).
-  die(g,4,100)
+  assert(way(wave)=='195,0:8','the walk to the staging point leads through '..tostring(way(wave)))
+  -- Lost while it holds, it proves nothing, nor on a walk that leads through no hole.
   move(g,wave.staging.x,0)
   complete(g,300)
-  assert(wave.phase=='holding')
-  die(g,4,400)
-  assert(not book.lost_ways,'a wave that was never sent is lost in '..at(book.lost_ways))
+  assert(wave.phase=='holding' and not wave.way)
+  die(g,8,400)
+  assert(not book.lost_ways,'a wave that held is lost in '..at(book.lost_ways))
+  book.breaches={hole(100,7)}
+  g=group(5,0,8)
+  wave=gathered(g,500)
+  assert(wave.phase=='staging' and not wave.way,'a hole beside its walk')
+  die(g,8,600)
+  assert(not book.lost_ways)
+  -- Lost on the way through one, it does.
+  book.breaches={hole(100,6)}
+  g=group(5,0,8)
+  wave=gathered(g,700)
+  die(g,8,800)
+  assert(at(book.lost_ways)=='100,6:8','the wave is lost in '..at(book.lost_ways))
   -- A hole before which it stages is none it is led through.
   reset{card(200,0)}
   book.defenses={gun(50,200,0)}

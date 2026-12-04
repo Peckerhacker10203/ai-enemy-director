@@ -432,6 +432,13 @@ onward=function(wave,tick)
   leave(wave,tick)
 end
 
+-- The way its base sends the wave (wave.way): the hole it knows that the walk along the
+-- points leads through, or none.
+local function send_through(wave,points,tick)
+  local p=breach.led(storage.fed_combat,wave,points,tick)
+  wave.way=p and {position=p}
+end
+
 -- The wave leaves with what it has on its current steps and counts as
 -- dispatched: a wave too large for one group splits (wave_orders), the second
 -- group 60 ticks behind on the same steps and the same breach. The base's next cycle
@@ -443,8 +450,7 @@ local function launch(wave,tick,rules)
   elseif wave.corridor and not wave.breach then
     local points={wave.group.position}
     for i=2,#wave.corridor.path do points[i]=wave.corridor.path[i] end
-    local p=breach.led(storage.fed_combat,wave,points,tick)
-    wave.way=p and {position=p}
+    send_through(wave,points,tick)
   end
   local second=orders.split(wave,tick,waves.register,waves.slots)
   if second then
@@ -649,11 +655,13 @@ end
 -- gives way to the next candidate. With no standable staging point for any of
 -- three targets the wave is released.
 local function stage(wave,target,tick,rules)
-  wave.target,wave.aim,wave.march,wave.first_casualty,wave.restaged,wave.way=target,nil,nil,nil,nil,nil
+  wave.target,wave.aim,wave.march,wave.first_casualty,wave.restaged=target,nil,nil,nil,nil
   local other=fellow(wave,STAGED)
   if other then wave.target,wave.staging=stages_for(other),other.staging
   else wave.staging=own_staging(wave,target,tick) end
   if not wave.staging then return waves.release(wave,'no_staging') end
+  send_through(wave,{wave.group.position,wave.staging},tick)
+  if wave.way then wave.way.slots=wave.slots end
   wave.hold_from=wave.adopted
   refresh(wave,rules,evolution())
   wave.phase,wave.arrival='staging','staging'
@@ -806,9 +814,9 @@ end
 local function arrive(wave,tick)
   local rules=rules_now(tick)
   if wave.arrival=='reserve' then
-    wave.reserve,wave.hold_from,wave.target_slots,wave.breach_sector,wave.way=true,tick,nil,nil,nil
+    wave.reserve,wave.hold_from,wave.target_slots,wave.breach_sector=true,tick,nil,nil
   end
-  wave.arrival=nil
+  wave.arrival,wave.way=nil,nil
   local other=fellow(wave,HOLDING,MERGE_NEAR)
   local stays=wave
   if other then

@@ -51,7 +51,9 @@
 -- * The way (ruling T37-12). wave.way={position, slots} is the hole its base last sent
 --   the wave through and with what: the one its plan leads through (breach.led), or the
 --   breach it was called to. A wave that does not come back leaves its base that alone.
---   One lost on its way to its staging point or while it holds was sent through none.
+--   A seen turret leaves a gap uncovered only from about where a wave stages for it, so a
+--   staging point often lies behind the gap: the walk there counts like a plan until the
+--   wave has arrived. One that holds was sent through none.
 -- * The witness takes its move, one of breach:widen-left,
 --   breach:widen-right, breach:push or breach:hold (a hold renews its finite
 --   stops while the breach is younger than 3,600 ticks). The field model is
