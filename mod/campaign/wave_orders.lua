@@ -234,7 +234,7 @@ end
 local function take_back(wave,rows)
   for i=#wave.aside,1,-1 do
     for _,row in ipairs(rows) do
-      if row.held and wave.aside[i].held and means(wave.aside[i],row.card) then
+      if means(wave.aside[i],row.card) then
         table.remove(wave.aside,i)
         break
       end

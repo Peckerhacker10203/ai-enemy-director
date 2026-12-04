@@ -898,7 +898,8 @@ function order.further(s,wave,rows,inside,tick)
     else way.protection,way.set,way.estimate={},{},{ttk={},focus={},killable=false,win=0,band='low',destroyed_value=0} end
     return {target=row.target,held=row.held,corridor=way}
   end
-  -- The turret that covers one way often covers the next.
+  -- The turret that covers one way often covers the next, and one whose reach holds the
+  -- target covers its way: both are the quickest no.
   local last
   local function open_way(row)
     local way=straight(wave,row.target)
