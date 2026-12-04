@@ -232,11 +232,10 @@ end
 -- The wave walks home in legs without fighting, so it leaves the fight it is
 -- in and its notes arrive (ruling N-2), or is dissolved in place when no home
 -- is in reach. A trail march, a breach or a chain ends either way. wave.left
--- is the distance to its home at the last look or completed leg. A clutch that
--- no wave takes any more keeps it on its way back (clutch), to wait at its nests
--- again; any other wave is a clutch no longer.
-local function walk_home(wave,tick,clutch)
-  wave.march,wave.breach,wave.clutch=nil,nil,clutch
+-- is the distance to its home at the last look or completed leg. A called clutch
+-- stays one on its way back, whatever sent it, and waits at its nests again.
+local function walk_home(wave,tick)
+  wave.march,wave.breach=nil,nil
   end_chain(wave,'home')
   local tile=home_tile(wave)
   if not tile then return waves.dissolve(wave,'home_unreachable') end
@@ -492,7 +491,7 @@ local function follow(clutch,tick,stands)
   end
   local wave=host(clutch.base,clutch.clutch,roster.units(clutch),tick)
   if wave then return call(clutch,wave,tick) end
-  walk_home(clutch,tick,clutch.clutch)
+  walk_home(clutch,tick)
 end
 
 -- The clutch called to the wave's staging point.

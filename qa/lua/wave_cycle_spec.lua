@@ -891,18 +891,30 @@ for _,case in ipairs{'died','taken apart'} do
 end
 print('PASS a called clutch that is gone gets no order')
 
--- A called clutch that cannot get to the staging point is no clutch any more: it
--- goes home as a released wave does, and its fighters join the next wave.
-do
+-- A called clutch that cannot get to the staging point, or is released as stale,
+-- returns to its nests and waits on: with no further wave it goes alone.
+for _,case in ipairs{'fails','stale'} do
   reset()
   gathered(vanilla(5,0,5),0)
-  local clutch=called()
-  waves.release(clutch,'stale')
-  assert(clutch.phase=='home' and not cycle.called(base.id))
+  local clutch,wave=called()
+  local record,ready,tick=clutch.clutch,clutch.clutch.ready,game.tick
+  if case=='stale' then waves.release(clutch,'stale') else
+    while clutch.phase=='staging' do
+      tick=tick+60
+      if clutch.waiting then complete(clutch.group,tick) else
+        clutch.group.command,game.tick=nil,tick
+        waves.on_command_completed{unit_number=clutch.id,result=defines.behavior_result.fail,tick=tick}
+      end
+    end
+  end
+  assert(clutch.phase=='home' and cycle.called(base.id)==clutch,case..': the clutch does not return to its nests')
+  waves.dissolve(wave,'disabled')
   while clutch.phase=='home' do arrive(clutch.group,game.tick+100) end
-  assert(not row().clutch and waves.status().cycle.outcomes.done==1,'a released clutch waits again')
+  assert(row().clutch==record and not waves.status().cycle.outcomes.done,case..': the clutch does not wait again')
+  for t=60*math.ceil(game.tick/60),ready+10800,60 do minute(t) end
+  assert(alone() and alone().slots==7,case..': the clutch did not go alone')
 end
-print('PASS a released clutch is none any more')
+print('PASS a called clutch that cannot get to its wave waits at its nests again')
 
 -- A clutch of which nobody lives is none any more, though its base's scouts live.
 -- One that is in a fight when its wait ends goes after it. The fighters of a
