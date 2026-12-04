@@ -929,6 +929,54 @@ for _,case in ipairs{'fails','stale'} do
 end
 print('PASS a called clutch that cannot get to its wave waits at its nests again')
 
+-- One whose group cannot get home either stays the clutch of its base: its units walk
+-- home singly, the next wave takes them once all are there, and nothing is bought
+-- meanwhile. A map that takes the waves back still takes it apart.
+for _,case in ipairs{'fails','stale','switched off'} do
+  reset()
+  gathered(vanilla(5,0,5),0)
+  local clutch,wave=called()
+  local record,cg,tick=clutch.clutch,clutch.group,game.tick
+  local unreachable=waves.state().released.home_unreachable or 0
+  waves.dissolve(wave,'disabled')
+  minute(tick+60)
+  assert(clutch.phase=='home')
+  move(cg,{x=100,y=0})
+  if case=='switched off' then
+    waves.dissolve_all('disabled')
+    assert(not row().clutch and waves.status().cycle.outcomes.dissolved==3,'a switched-off map kept a called clutch')
+  else
+    if case=='stale' then
+      clutch.left=0
+      waves.poll(tick+60+3615,{})
+    else
+      for at=tick+120,tick+1200,60 do
+        if clutch.phase~='home' then break end
+        if clutch.waiting then complete(cg,at) else
+          cg.command,game.tick=nil,at
+          waves.on_command_completed{unit_number=clutch.id,result=defines.behavior_result.fail,tick=at}
+        end
+      end
+    end
+    assert(not cg.valid and row().clutch==record and not waves.status().cycle.outcomes.done and waves.status().cycle.outcomes.dissolved==1,
+      case..': the clutch that could not get home is none any more')
+    assert(waves.state().released.home_unreachable==unreachable+1,case)
+    tick=60*math.ceil(game.tick/60)
+    minute(tick)
+    local early=gathered(vanilla(5,0,3),tick+10)
+    assert(early.slots==3,case..': a wave took a clutch that is on its way')
+    waves.dissolve(early,'disabled')
+    for _,u in ipairs(hatchlings()) do
+      local c=u.commandable.command
+      assert(c.type==defines.command.go_to_location,case..': a unit of the clutch does not walk home')
+      u.position={x=c.destination.x,y=c.destination.y}
+    end
+    minute(tick+60)
+    assert(asked==1 and gathered(vanilla(5,0,3),tick+70).slots==10,case..': the next wave did not take the clutch')
+  end
+end
+print('PASS a called clutch whose group cannot get home walks home singly and stays the clutch')
+
 -- A clutch of which nobody lives is none any more, though its base's scouts live.
 -- One that is in a fight when its wait ends goes after it. The fighters of a
 -- clutch whose base left the registry go with a later wave.

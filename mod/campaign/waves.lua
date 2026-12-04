@@ -922,14 +922,18 @@ end
 -- (done), and a switch of the map rules ends it without a verdict.
 local DISSOLVED={small='destroyed',home_unreachable='done'}
 
--- Dissolve in place: the wave's groups are unlinked where they stand.
+-- Dissolve in place: the wave's groups are unlinked where they stand. A called
+-- clutch whose group cannot get home stays the clutch of its base; its units go
+-- there singly.
 function waves.dissolve(wave,reason)
   count(reason)
   chain.finish(waves.state(),wave,'dissolved')
-  cycle.on_outcome(storage.fed_combat,wave,DISSOLVED[reason] or 'dissolved',game.tick)
+  local returning=wave.clutch and reason=='home_unreachable' and roster.units(wave)
+  if not returning then cycle.on_outcome(storage.fed_combat,wave,DISSOLVED[reason] or 'dissolved',game.tick) end
   wave.phase='released'
   remove(wave)
   if wave.group.valid then wave.group.destroy() end
+  if returning then cycle.on_returned(wave,returning,game.tick) end
 end
 
 function waves.release(wave,reason)
