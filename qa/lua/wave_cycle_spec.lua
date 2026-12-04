@@ -836,6 +836,38 @@ for _,case in ipairs{'leaves','arrives late','moves','turns','another','gone'} d
 end
 print('PASS a called clutch follows its wave, or returns to its nests without one')
 
+-- They also meet when the wave comes to a point beside the clutch for another sector,
+-- whichever stands there first: the wave turned, or it is another wave of the base.
+-- The two go for the wave's target.
+for _,case in ipairs{'turned, clutch first','turned, wave first','another'} do
+  for _,size in ipairs{2,9} do
+    reset()
+    gathered(vanilla(5,0,5),0)
+    local clutch,wave=called{size=size,walks=case=='another'}
+    local tick=game.tick
+    local point={x=clutch.staging.x,y=clutch.staging.y}
+    if case=='another' then arrive(clutch.group,tick+10) end
+    base.book.cards={card(61,200,-5)}
+    if case=='another' then
+      waves.dissolve(wave,'disabled')
+      wave=gathered(vanilla(5,0,size),tick+20)
+    else
+      wave.hold_deadline=tick
+      complete(wave.group,tick+10)
+    end
+    assert(wave.phase=='staging' and wave.target.card.id==61 and wave.target.sector~=clutch.target.sector
+      and (wave.staging.x-point.x)^2+(wave.staging.y-point.y)^2<=16^2,case..': the wave does not come for a neighbouring sector')
+    if case=='turned, wave first' then arrive(wave.group,tick+20) end
+    if case~='another' then arrive(clutch.group,tick+30) end
+    if case~='turned, wave first' then arrive(wave.group,tick+40) end
+    local host,donor=wave,clutch
+    if size<7 then host,donor=clutch,wave end
+    assert(donor.phase=='merged' and not host.clutch and host.slots==7+size,case..': the wave and the clutch beside it did not merge')
+    assert(host.target.card.id==61,case..': the merged wave does not go for the target of the wave')
+  end
+end
+print('PASS a clutch and a wave that stand side by side merge whatever their sectors')
+
 -- A called clutch that died, or whose group the engine took apart, waits for its
 -- check.
 for _,case in ipairs{'died','taken apart'} do

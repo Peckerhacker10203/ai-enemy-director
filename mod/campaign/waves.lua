@@ -402,16 +402,17 @@ local function joins(a,b)
 end
 
 -- Another wave of the base in one of the phases with a staging point for
--- the same target sector, for a called clutch whatever its sector (the lowest
--- unique_id); with near, only one whose staging point lies within that many
--- tiles of the wave's. A wave whose group the engine took apart keeps its record
--- until the next check and is none.
+-- the same target sector (the lowest unique_id); with near, only one whose staging
+-- point lies within that many tiles of the wave's. A called clutch has any sector:
+-- it looks for a wave whatever the sector, and a wave meets one near its point. A
+-- wave whose group the engine took apart keeps its record until the next check and
+-- is none.
 local function fellow(wave,phases,near)
   local s=waves.state()
   for _,id in ipairs(ordered.keys(s.records)) do
     local other=s.records[id]
     if other~=wave and other.group.valid and other.base==wave.base and other.staging and phases[other.phase]
-        and other.target and (wave.clutch or other.target.sector==wave.target.sector) and joins(wave,other)
+        and other.target and (wave.clutch or near and other.clutch or other.target.sector==wave.target.sector) and joins(wave,other)
         and (not near or (other.staging.x-wave.staging.x)^2+(other.staging.y-wave.staging.y)^2<=near^2) then
       return other
     end
@@ -668,19 +669,21 @@ end
 -- purchase's outcome, so a donor's front goes with its mix to a host without
 -- one. When both carry a front the host keeps its own, and the donor's
 -- purchase ends without a trial: the merged wave's result cannot be
--- separated. A host that was a clutch is none any more, and takes the size of any
--- wave.
+-- separated. A host that was a clutch is none any more: it takes the target of the
+-- wave, and the size of any wave.
 local function take_mix(host,donor)
   if donor.mix_front and not host.mix_front then host.mix,host.mix_front=donor.mix,donor.mix_front end
+  if host.clutch then host.target=stages_for(donor) end
   host.clutch,host.waited=nil,nil
 end
 
 -- Arrived at the staging point, or back at it to regroup as a reserve. A
--- wave of the base holding there for the same sector, for a called clutch any wave
--- it serves, merges with it: the smaller into the larger (ties into the older), and the
--- donor's notes go to the host, which keeps the earlier hold deadline. If a group turns invalid
--- mid-merge, the other wave keeps what it holds, its own notes included. The
--- wave that stays takes the staging decision, which replaces any hold it had.
+-- wave of the base holding there for the same sector, or a called clutch and a wave
+-- it serves whatever their sectors, merges with it: the smaller into the larger
+-- (ties into the older), and the donor's notes go to the host, which keeps the
+-- earlier hold deadline. If a group turns invalid mid-merge, the other wave keeps
+-- what it holds, its own notes included. The wave that stays takes the staging
+-- decision, which replaces any hold it had.
 local function arrive(wave,tick)
   local rules=rules_now(tick)
   if wave.arrival=='reserve' then wave.reserve,wave.hold_from,wave.target_slots=true,tick,nil end
