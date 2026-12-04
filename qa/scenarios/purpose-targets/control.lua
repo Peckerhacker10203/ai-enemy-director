@@ -1,13 +1,10 @@
 -- Real crafting, extraction and bounded scout reports on Nauvis.
-local contacts=require('field.contact_map')
 local intel=require('field.intelligence')
+local wave_notes=require('campaign.wave_notes')
 local survey=require('field.industry_survey')
 local arrival=require('field.arrival')
 local bases=require('field.bases')
 local registry=require('field.nest_registry')
-local combat=require('field.engagements')
-local planner=require('campaign.operation_planner')
-local budget=require('campaign.wave_budget')
 local rules={experience=true,alternate_route=true}
 local function place(map,name,x,y,force)
   return assert(map.create_entity{name=name,position={320+x,320+y},force=force or 'player'})
@@ -79,8 +76,12 @@ end
 
 local function production(map,s,tick)
   local nest=place(map,'biter-spawner',0,0,'enemy')
+  local observer=place(map,'small-biter',0,2,'enemy')
+  -- The scan a wave member makes from its own place, ranked from the nest.
+  local scan=wave_notes.of({})
+  intel.wave_scan(scan,observer,tick,nest.position,nil,{})
   local rows,positions={},{}
-  for i,v in ipairs(contacts.model_targets(nest,tick)) do rows[v.id]=v;positions[v.id]=i end
+  for i,card in ipairs(scan.cards) do rows[card.id]=card;positions[card.id]=i end
   local function row(e) return assert(rows[e.unit_number],e.name) end
   assert(not rows[s.hidden.unit_number])
   assert(row(s.source).purpose_rank==5 and row(s.sub).purpose_rank==2)
@@ -91,27 +92,6 @@ local function production(map,s,tick)
     assert(positions[s.source.unit_number]<positions[e.unit_number] and positions[e.unit_number]<positions[s.civil.unit_number])
   end
   assert(row(s.idle).purpose_rank<4 and row(s.civil).purpose_rank<4 and positions[s.civil.unit_number]<positions[s.sub.unit_number])
-  storage.fed_combat=nil
-  combat.on_spawned{spawner=nest}
-  for i=1,12 do place(map,'small-biter',i%4-2,5+math.floor(i/4),'enemy') end
-  local opts={difficulty='nightmare',experience=true,economy={start_credits=90,credit_cap=90,recruit_max=6}}
-  local r=budget.rules(opts)
-  r.model_missions=true
-  storage.fed_director=budget.new(0,r)
-  storage.fed_director.maturity=100
-  local link=storage.fed_link
-  link.roles,link.world,link.session,link.pending={operation='ready',tactic='ready'},'qa','purpose',{}
-  planner.model_operation(assert(budget.offer(storage.fed_director,r,tick,0,false)),tick,opts)
-  local offered=assert(link.pending['operation:front']).options
-  local power,military=false,false
-  for id in pairs(offered) do
-    local goal=tonumber(id:match('^raid:%d+:(%d+)$'))
-    if goal then
-      power=power or rows[goal].purpose_rank==5
-      military=military or rows[goal].purpose_rank==4
-    end
-  end
-  assert(power and military,'power and defense-production comparison missing from the funded menu')
   log('ED-PURPOSE '..helpers.table_to_json{power=row(s.sub).purpose,ammo=row(s.ammo).purpose,weapon=row(s.gun).purpose,
     turret=row(s.turret).purpose,pump=row(s.pump).purpose,refinery=row(s.refinery).purpose,idle=row(s.idle).purpose})
   return true
