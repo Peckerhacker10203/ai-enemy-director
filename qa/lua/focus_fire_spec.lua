@@ -771,6 +771,32 @@ do
 end
 print('PASS the peripheral strike is the default when no option wins and no wave comes')
 
+-- A wave that holds on a peripheral strike stages again for the target it came
+-- for (ruling N-3). Without another staging point it goes with the strike.
+for _,ground in ipairs{true,false} do
+  reset()
+  local far=card(70,0,300,1,'radar')
+  book({card(60,200,0,3),far},{turret(61,'heavy-turret',190,0)})
+  base.book.deaths[contacts.sector(far.position)]={count=20,tick=0,by_type={}}
+  local g=vanilla(5,0,8)
+  local wave=gathered(g,0)
+  arrive(g,300)
+  local from=wave.staging
+  assert(wave.phase=='holding' and wave.plan=='peripheral' and wave.target.card.id==70,'the wave does not hold on the strike')
+  base.book.defenses[2]=turret(62,'gun-turret',from.x,from.y+10)
+  local find=f.map.find_non_colliding_position
+  if not ground then f.map.find_non_colliding_position=function() end end
+  waves.decide(360,{difficulty='medium'})
+  f.map.find_non_colliding_position=find
+  if ground then
+    assert(wave.phase=='staging' and wave.target.card.id==60 and wave.staging.y==0 and wave.staging.x<from.x and wave.restaged==1,
+      'the wave does not stage again for the target it came for: '..wave.target.card.id)
+  else
+    assert(wave.phase=='dispatched' and wave.target.card.id==70,'the wave did not go with the strike')
+  end
+end
+print('PASS a wave on a peripheral strike stages again for its own target')
+
 -- The peripheral target (point 4): of at most three other candidates, the
 -- first whose objective no seen turret covers, before one the wave would
 -- only beat; with no uncovered one, the first it beats with at least a

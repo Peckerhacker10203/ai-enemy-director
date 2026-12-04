@@ -285,6 +285,7 @@ do
     if w~=wave then second=w end
   end
   assert(wave.phase=='dispatched' and second and second.target==wave.target,'the 160-slot wave did not split')
+  assert(second.aim==wave.target,'the second group does not know the target the wave came for')
   assert(wave.slots==80 and second.slots==80 and wave.dispatch_slots==80 and second.dispatch_slots==80)
   assert(second.mix=='nests' and second.mix==wave.mix,'the second group does not carry the mix of the wave')
   assert(g.command.type==defines.command.compound)

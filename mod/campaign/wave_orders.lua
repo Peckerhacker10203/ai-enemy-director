@@ -358,6 +358,7 @@ function orders.split(wave,tick,register,slots)
   end
   local second=register(group,wave.base,tick)
   second.target,second.staging,second.corridor,second.hold_from=wave.target,wave.staging,wave.corridor,wave.hold_from
+  second.aim=wave.aim
   second.plan,wave.planned=wave.plan,nil
   second.phase='dispatched'
   second.steps,second.step={{type='stop',ticks=orders.split_delay,distraction='by_enemy'}},1

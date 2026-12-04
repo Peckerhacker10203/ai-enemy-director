@@ -569,14 +569,16 @@ local function start(wave,tick,rules)
 end
 
 -- The wave leaves its staging point for another, chosen by the same rule, and
--- goes there without fighting. What else of its base is on its way to the old
--- point comes to the new one. The hold runs on. False when there is no other
+-- goes there without fighting. It stages for the target it came for, also when
+-- its plan strikes a peripheral one. What else of its base is on its way to the
+-- old point comes to the new one. The hold runs on. False when there is no other
 -- staging point.
 local function restage(wave,tick)
-  local old,target=wave.staging,wave.target
+  local old,struck=wave.staging,wave.target
+  local target=wave.aim or struck
   local point=own_staging(wave,target,tick)
   if not point then
-    wave.target=target
+    wave.target=struck
     return false
   end
   local kept=wave.target==target
@@ -623,6 +625,7 @@ end
 local function at_staging(wave,tick,rules)
   local rest=wave.clutch and (rules.defense_only or tick<wave.hold_deadline)
   if not rest and not on_target(wave,tick) then return end
+  wave.aim=wave.target
   local d=decisions.at_staging(storage.fed_combat,wave,tick,base_slots(rules),rules.defense_only)
   if not d.staged then return waves.release(wave,'no_staging') end
   if d.hold then return stay(wave,tick,rules,true) end
