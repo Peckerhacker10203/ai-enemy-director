@@ -233,6 +233,23 @@ do
 end
 print('PASS at most four options with their witnessed reasons; the top-ranked preset is the default')
 
+-- The shield that fits most of the seen turrets goes before the siege line (5.5.3); trials
+-- still go first, and without a siege line the table order holds.
+do
+  local function order(turrets,walls) front{defenses=turrets,walls=walls} return ranked() end
+  assert(order{laser(1,45),laser(2,70),gun(3,95)}=='laser-shield,siege-line,nests',ranked())
+  assert(order{flame(1,45),flame(2,70),gun(3,95)}=='fire-shield,siege-line,nests',ranked())
+  assert(order{laser(1,45),laser(2,70),gun(3,95),gun(4,120)}=='siege-line,laser-shield,nests','half of the turrets put the shield first: '..ranked())
+  assert(order({laser(1,45)},true)=='laser-shield,siege-line,flood,nests',ranked())
+  assert(order{laser(1,45)}=='flood,laser-shield,nests','the shield went before the flood: '..ranked())
+  front{defenses={laser(1,45),laser(2,70),laser(3,95)},water={[SECTOR]={seen=40}}}
+  assert(ranked()=='shore,laser-shield,siege-line,nests','the shield went before the shore: '..ranked())
+  front{defenses={laser(1,45),laser(2,70),laser(3,95)}}
+  assert(composition.record(s,3,SECTOR,'siege-line','success',100))
+  assert(ranked()=='siege-line,laser-shield,nests','a trial no longer goes first: '..ranked())
+end
+print('PASS the shield that fits most of the seen turrets goes before the siege line')
+
 -- The menu offers a preset only while the swarm may field one of its roles
 -- now (a fair role-tier its evolution unlocks); the nests' mix always.
 do
@@ -281,7 +298,7 @@ print('PASS without a witnessed front only the nests\' mix is offered')
 -- second-ranked one first until it fails twice or a wave succeeds.
 do
   local now=1000
-  local turrets={gun(1,45),gun(2,70),laser(3,95),laser(4,120),laser(5,145),laser(6,170)}
+  local turrets={gun(1,45),gun(2,70),gun(3,95),laser(4,120),laser(5,145),laser(6,170)}
   front{walls=true,defenses=turrets}
   assert(ranked(now)=='siege-line,laser-shield,nests',ranked(now))
   assert(composition.record(s,3,SECTOR,'siege-line','failure',100))
@@ -311,7 +328,7 @@ print('PASS two failures in a row move the top preset behind the next until it f
 -- The outcomes and the rotation are the composition rule of 5.5.5, not
 -- learning from past experience: they hold with that setting off too.
 do
-  local turrets={gun(1,45),gun(2,70),laser(3,95),laser(4,120),laser(5,145),laser(6,170)}
+  local turrets={gun(1,45),gun(2,70),gun(3,95),laser(4,120),laser(5,145),laser(6,170)}
   front{walls=true,defenses=turrets}
   settings.global['fed-experience'].value=false
   assert(composition.record(s,3,SECTOR,'siege-line','failure',100))

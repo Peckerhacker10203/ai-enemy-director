@@ -21,7 +21,8 @@
 --   decayed count reaches 0.5: one death stays recent for one half-life.
 -- * Ranking (5.5.3, 5.5.5): every two consecutive failures of a preset at
 --   the front move it one round back; within a round, more recent successes
---   at the front go first, then the table order. Two failures of the top
+--   at the front go first, then the table order, in which the shield that fits
+--   more than half of the seen turrets goes before the siege line. Two failures of the top
 --   preset so put the second first until it fails twice too or a wave
 --   succeeds, which ends every run (brood_trials).
 -- * The menu: the three best-ranked offered presets besides the nests' mix
@@ -136,6 +137,15 @@ function composition.offered(picture)
   return list
 end
 
+local SHIELDS={['laser-shield']='laser',['fire-shield']='flame'}
+
+-- The preset's place in the table order for the picture.
+local function place(id,p)
+  local class=SHIELDS[id]
+  if class and conditions['siege-line'](p) and 2*(p.turrets[class] or 0)>p.exposure then return order['siege-line']-.5 end
+  return order[id]
+end
+
 -- The offered presets in rank order.
 function composition.ranked(s,base,front,picture,tick)
   local e=trials.evidence(base,front,tick)
@@ -145,7 +155,7 @@ function composition.ranked(s,base,front,picture,tick)
     if round(a)~=round(b) then return round(a)<round(b) end
     local x,y=e.successes[a] or 0,e.successes[b] or 0
     if x~=y then return x>y end
-    return order[a]<order[b]
+    return place(a,picture)<place(b,picture)
   end)
   return list
 end
