@@ -124,7 +124,7 @@ public sealed class Installation(string root)
         if (state == null) return null;
         var choices = new[]{state.Current,state.Previous}.OfType<Slot>().Distinct().OrderByDescending(Confirmed);
         foreach (var choice in choices)
-            if (await ValidSlotAsync(Child(Root,choice.Directory),null,token,Catalog.Files(choice.Backend,choice.ModelMode))) return choice;
+            if (await ValidSlotAsync(Child(Root,choice.Directory),null,token,Catalog.Models(choice.ModelMode))) return choice;
         return null;
     }
 
@@ -259,7 +259,7 @@ public sealed class Installation(string root)
     {
         using var fileLock = Lock();
         var state = Read() ?? throw new IOException("No package has been activated yet.");
-        if (state.Previous is not { } previous || !await ValidSlotAsync(Child(Root,previous.Directory), null, token,Catalog.Files(previous.Backend, previous.ModelMode)))
+        if (state.Previous is not { } previous || !await ValidSlotAsync(Child(Root,previous.Directory), null, token,Catalog.Models(previous.ModelMode)))
             throw new IOException("No verified previous package is available.");
         Save(StatePath, new InstallationState(state.Previous, state.Current, RolledBack:true));
         return state.Previous;
@@ -268,7 +268,7 @@ public sealed class Installation(string root)
     public async Task<bool> VerifiedRollbackAsync(CancellationToken token)
     {
         var state=Read();
-        return state is { RolledBack:true } && await ValidSlotAsync(Child(Root,state.Current.Directory),null,token,Catalog.Files(state.Current.Backend,state.Current.ModelMode));
+        return state is { RolledBack:true } && await ValidSlotAsync(Child(Root,state.Current.Directory),null,token,Catalog.Models(state.Current.ModelMode));
     }
 
     public bool StopHost() => EnemyDirector.Shared.HostControl.RequestStop(Data);
@@ -359,7 +359,7 @@ public sealed class Installation(string root)
         string dir = Child(Root, slot.Directory);
         if (slot.ModelMode == "compact")
         {
-            var expected = Catalog.Files(slot.Backend, "compact").Single(a => a.Name.EndsWith(".gguf", StringComparison.OrdinalIgnoreCase));
+            var expected = Catalog.Models("compact").Single();
             var weights = Path.Combine(dir, "weights");
             var installed = new FileInfo(Path.Combine(weights, expected.Name));
             if (!installed.Exists || installed.Length != expected.Size || File.Exists(Path.Combine(weights, "d1-2B-Q4_K_M.gguf")))

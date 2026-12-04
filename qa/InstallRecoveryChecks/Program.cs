@@ -58,11 +58,12 @@ static class Program
                 "private secret can only be read by the installing Windows user");
             PreferredSeries(scratch);
             await Install(scratch);
+            await RetiredBackend(scratch);
             await ShortcutLaunch(scratch,false);
             await ShortcutLaunch(scratch,true);
             await StalledDownload(scratch);
             CredentialGate(scratch);
-            Console.WriteLine("PASS managed payload pins and repair, legacy slot migration and rollback, verified launch paths, portable setup copies, receipt recovery, device rebinding, stalled HTTP and resumed downloads, credential migration gate.");
+            Console.WriteLine("PASS managed payload pins and repair, legacy slot migration and rollback, engine update with retired backend, verified launch paths, portable setup copies, receipt recovery, device rebinding, stalled HTTP and resumed downloads, credential migration gate.");
         }
         finally { Directory.Delete(scratch,true); }
     }
@@ -321,6 +322,56 @@ static class Program
         kit.UpdateShortcutAt(false,false,shortcuts,source);
         dynamic desktop=shell.CreateShortcut(Path.Combine(shortcuts,"Factorio with Enemy Director.lnk"));
         Check(((string)desktop.Arguments).Contains("EnemyDirector.Setup.dll\" --play --root"),"desktop launch uses the installed setup DLL");
+    }
+    // A release that moves to the next CUDA package no longer knows the backend of the slot it replaces.
+    static async Task RetiredBackend(string temp)
+    {
+        string source=Directory.CreateDirectory(Path.Combine(temp,"engine update")).FullName;
+        var kit=new Installation(Path.Combine(temp,"engine update kit"));
+        string host=Path.Combine(source,"EnemyDirector.Host.dll");
+        File.WriteAllText(host,"abc");
+        File.WriteAllText(Path.Combine(source,"EnemyDirector.Host.deps.json"),"deps fixture");
+        File.WriteAllText(Path.Combine(source,"EnemyDirector.Host.runtimeconfig.json"),"runtimeconfig fixture");
+        string[] models=["d1-2B-Q4_K_M.gguf","Laya-Q8_0.gguf"];
+        foreach (string name in models) File.WriteAllText(Path.Combine(source,name),"weights "+name);
+        string archive=Path.Combine(source,"runtime.zip");
+        async Task Release(string backend,string runtime)
+        {
+            File.Delete(archive);
+            using (var zip=ZipFile.Open(archive,ZipArchiveMode.Create))
+            using (var writer=new StreamWriter(zip.CreateEntry("llama-server.exe").Open())) writer.Write(runtime);
+            Catalog.OnlyBackend=backend;
+            Catalog.Assets=[..Catalog.Assets.Where(a=>a.Name.EndsWith(".gguf")),
+                new("runtime.zip","https://fixture.invalid/",await ArtifactCache.HashAsync(archive,default),new FileInfo(archive).Length)];
+        }
+        List<Asset> weights=[];
+        foreach (string name in models)
+        {
+            string path=Path.Combine(source,name);
+            weights.Add(new(name,"https://fixture.invalid/",await ArtifactCache.HashAsync(path,default),new FileInfo(path).Length));
+        }
+        Catalog.Assets=weights.ToArray();
+        await Release("cuda-old","old runtime");
+        var old=await kit.InstallAsync("cuda-old",[],host,source,true,null,default);
+        // From here the weights exist only in the installation. Offline mode fails if setup asks for them again.
+        foreach (string name in models) File.Delete(Path.Combine(source,name));
+        await Release("cuda-new","new runtime");
+        Hardware.BrokenBackend="cuda-new";
+        try { await kit.InstallAsync("cuda-new",[],host,source,true,null,default); throw new Exception("activated a runtime that does not start"); }
+        catch (BackendUnavailable) { }
+        Check(kit.Read()!.Current==old && Directory.GetDirectories(Path.Combine(kit.Root,"bundles")).Length==1,
+            "a new runtime that does not start leaves the old slot active and no partial bundle");
+        Hardware.BrokenBackend=null;
+        var updated=await kit.InstallAsync("cuda-new",[],host,source,true,null,default);
+        string bundle=Path.Combine(kit.Root,updated.Directory);
+        Check(updated.Backend=="cuda-new" && File.ReadAllText(Path.Combine(bundle,"runtime","llama-server.exe"))=="new runtime" &&
+            models.All(name=>File.ReadAllText(Path.Combine(bundle,"weights",name))=="weights "+name),
+            "engine update replaces the runtime and keeps the installed weights");
+        Check(kit.Read()!.Previous==old,"engine update keeps the slot of the retired backend for rollback");
+        Check(await kit.RollbackAsync(default)==old && await kit.VerifiedRollbackAsync(default),"rollback restores the slot of the retired backend");
+        Check(await kit.InstallAsync("cuda-new",[],host,source,true,null,default) is {Backend:"cuda-new"} && kit.Read()!.Previous==old,
+            "repair after the rollback returns to the present runtime");
+        Catalog.OnlyBackend=null;
     }
     static async Task StalledDownload(string temp)
     {
