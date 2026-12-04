@@ -679,31 +679,13 @@ local function march(wave,result,tick)
   attack(wave,result.target,tick)
 end
 
--- The target that has become clearly weaker than the wave's own (targets.weaker) and has
--- a staging point, or nil. It stays at one the operation model or its plan chose.
-local function weaker(wave,tick)
-  local s,own=storage.fed_combat,wave.target
-  if not own or (wave.aim and wave.aim~=own) or decisions.chose(wave,tick) then return end
-  local other=targets.weaker(s,wave,tick,order.seen(s,wave))
-  if not other then return end
-  wave.target=other
-  local corridor=orders.approach(s,wave)
-  wave.target=own
-  return corridor and corridor.staging and other or nil
-end
-
 -- R90 (cycle.retarget): a wave whose card left its base's book turns to
--- another card and walks to that target's staging point, and so does one for which
--- another target has become clearly weaker; with no witnessed target left it
--- marches the pollution trail. True when the wave keeps its target.
+-- another card and walks to that target's staging point; with no witnessed
+-- target left it marches the pollution trail. True when the wave keeps its
+-- target.
 on_target=function(wave,tick)
   local turn=cycle.retarget(storage.fed_combat,wave,tick)
-  if turn=='kept' then
-    local other=weaker(wave,tick)
-    if not other then return true end
-    decisions.leave(wave)
-    wave.target,turn=other,'turned'
-  end
+  if turn=='kept' then return true end
   if turn=='turned' then stage(wave,wave.target,tick,rules_now(tick))
   else
     wave.target={kind='trail'}
