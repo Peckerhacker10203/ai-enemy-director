@@ -845,6 +845,30 @@ do
 end
 print('PASS the default is the highest destroyed value with at least a medium win chance')
 
+-- At the same value a high win chance goes before a medium one, whatever the time under
+-- fire; at the same chance the shorter time decides.
+do
+  reset()
+  book({card(90,200,0,3)},{})
+  local wave=gathered(vanilla(5,0,12),0)
+  local corridors=order.corridors
+  local function chosen(approach,weak)
+    order.corridors=function()
+      return {{kind='direct',set={},estimate=approach},{kind='weak',set={},section='180,60',estimate=weak}}
+    end
+    local _,default=order.options(s,wave,100)
+    order.corridors=corridors
+    return default.kind
+  end
+  local function way(band,time,value) return {band=band,time_under_fire=time,destroyed_value=value or 6} end
+  assert(chosen(way('medium',60),way('high',900))=='breach','the medium chance on the approach went first')
+  assert(chosen(way('high',900),way('medium',60))=='direct','the medium chance through the gap went first')
+  assert(chosen(way('high',900),way('high',60))=='breach' and chosen(way('medium',60),way('medium',900))=='direct',
+    'at the same chance the longer time under fire went first')
+  assert(chosen(way('medium',60,8),way('high',900))=='direct','the lower value went first')
+end
+print('PASS at the same value a high win chance goes before a medium one')
+
 -- A corridor through a filed weak point that no seen turret covers is one
 -- compound order through the weak point to the goal (5.2.5), then the
 -- razing.

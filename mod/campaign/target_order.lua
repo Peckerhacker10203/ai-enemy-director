@@ -104,7 +104,8 @@
 --   readings shape the default. The destroyed value counts the targets at
 --   the objective, the same for every way to it, so among a target's
 --   options with a medium or high win chance it never differs, and the
---   default is the one with the least time under fire. The direct strike
+--   default is the one with the best chance, and of those the one with the
+--   least time under fire. The direct strike
 --   has the same time under fire as the suppression on its approach: it
 --   kills the same set in the same time, only unfocused, so it takes more
 --   damage, and a tie goes to the suppression, the first option.
@@ -943,17 +944,21 @@ local function option(kind,corridor,e)
   return {kind=kind,corridor=corridor,estimate=e,time_under_fire=e.time_under_fire,destroyed_value=e.destroyed_value,band=e.band}
 end
 
--- The default (point 7): the highest expected destroyed value among the
--- options with a medium or high win chance (ties to less time under fire,
--- then their order); else wait and merge while it is offered. nil when
--- neither.
+-- Of two options with a medium or high win chance the one with the higher expected
+-- destroyed value, then the high chance, then less time under fire.
+local function better(a,b)
+  if a.destroyed_value~=b.destroyed_value then return a.destroyed_value>b.destroyed_value end
+  if a.band~=b.band then return BANDS[a.band]<BANDS[b.band] end
+  return a.time_under_fire<b.time_under_fire
+end
+
+-- The default (point 7): the best of the options with a medium or high win
+-- chance (ties in their order); else wait and merge while it is offered. nil
+-- when neither.
 local function default(options)
   local best
   for _,o in ipairs(options) do
-    if o.band=='medium' or o.band=='high' then
-      if not best or o.destroyed_value>best.destroyed_value
-          or (o.destroyed_value==best.destroyed_value and o.time_under_fire<best.time_under_fire) then best=o end
-    end
+    if (o.band=='medium' or o.band=='high') and (not best or better(o,best)) then best=o end
   end
   if best then return best end
   for _,o in ipairs(options) do
