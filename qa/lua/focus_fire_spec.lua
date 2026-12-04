@@ -1335,7 +1335,7 @@ local function sent(cards,defenses,count)
   local turrets=live
   reset()
   live=turrets
-  storage.fed_breaches=nil
+  storage.fed_breaches,waves.state().looked=nil,nil
   sights={}
   book(cards,defenses)
   local g=vanilla(5,0,count or 12)
@@ -1522,7 +1522,76 @@ do
   g.members={}
   assert(not orders.further(s,wave,nil,900),'a wave without a member chose a target')
 
-  -- At most 8 places are estimated, a target within 16 tiles of one shares its chance.
+  -- One wave looks in a tick. The others stop, in order of their ids a tick apart, with an
+  -- order each; one whose turn has come goes before those with a higher id, for 60 ticks.
+  local pairs_of,cards_of={},{}
+  for i=1,4 do
+    cards_of[2*i-1],cards_of[2*i]=built(200,40*i,9),built(230,40*i,5)
+  end
+  g,wave=sent(cards_of)
+  pairs_of[1]={g=g,wave=wave}
+  for i=2,4 do
+    local other=vanilla(5,0,12)
+    pairs_of[i]={g=other,wave=waves.register(other,base.id,0)}
+  end
+  for i,row in ipairs(pairs_of) do
+    move(row.g,{x=200,y=40*i})
+    row.wave.phase,row.wave.sent,row.wave.staging,row.wave.dispatch_slots='dispatched',true,{x=100,y=0},12
+    row.wave.steps,row.wave.step,row.wave.target={{type='stop',ticks=60,distraction='none'}},1,nil
+  end
+  local function waits(i,ticks,until_tick)
+    local row=pairs_of[i]
+    assert(row.g.command.type==defines.command.stop and row.g.command.ticks_to_wait==ticks and row.wave.turn==until_tick
+      and row.g.command.distraction==defines.distraction.by_enemy,'wave '..i..' waits '..tostring(row.g.command.ticks_to_wait)..' until '..tostring(row.wave.turn))
+  end
+  local function looked(i) return pairs_of[i].wave.target~=nil and not pairs_of[i].wave.turn end
+  complete(pairs_of[3].g,1000)
+  complete(pairs_of[4].g,1000)
+  complete(pairs_of[1].g,1000)
+  complete(pairs_of[2].g,1000)
+  assert(looked(3) and pairs_of[3].wave.phase=='dispatched','the first that is done does not look')
+  waits(4,1,1001)
+  waits(1,1,1001)
+  waits(2,2,1002)
+  complete(pairs_of[4].g,1001)
+  waits(4,3,1004)
+  complete(pairs_of[1].g,1001)
+  assert(looked(1) and not looked(2))
+  -- Its stop may end late: the next one's turn is not lost, and it does not wait for ever.
+  complete(pairs_of[4].g,1010)
+  waits(4,2,1012)
+  complete(pairs_of[4].g,1062)
+  assert(looked(4),'a wave waits for one that does not come')
+  complete(pairs_of[2].g,1062)
+  waits(2,1,1063)
+  -- What else it is ordered ends its turn; its release comes first.
+  pairs_of[2].wave.release_due='bound'
+  complete(pairs_of[2].g,1063)
+  assert(pairs_of[2].wave.phase=='home' and not pairs_of[2].wave.turn)
+
+  -- A way that more than 48 turrets can fire on is not weighed: its chance is low.
+  do
+    local goal,near=built(200,0,9),built(230,0,5)
+    for count=48,49 do
+      g,wave=sent{goal}
+      local guns={}
+      for i=1,count do guns[i]=turret(900+i,'frail-turret',230,i/8) end
+      base.book.cards,base.book.defenses={near},guns
+      wave.inside={position={x=170,y=0},tick=300,slots=12}
+      sights={near}
+      move(g,{x=200,y=0})
+      wave.steps,wave.step={},1
+      local n,refresh=0,order.refresh
+      order.refresh=function(...) n=n+1 return refresh(...) end
+      waves.advance(wave,900+count)
+      order.refresh=refresh
+      assert(wave.target.card==near and (n>0)==(count==48) and (#wave.corridor.set>0)==(count==48),count..' turrets: '..ahead(wave))
+      if count==49 then assert(ahead(wave)=='attack_area 230,0' and wave.corridor.estimate.band=='low') end
+      sights={}
+    end
+  end
+
+  -- At most 6 places are estimated, a target within 16 tiles of one shares its chance.
   local cards,guns={},{}
   for i=0,9 do
     local angle=i*math.pi/5
@@ -1532,7 +1601,7 @@ do
     guns[#guns+1]=turret(80+i,'heavy-turret',x,y+1)
   end
   local refresh=order.refresh
-  for places,estimates in pairs{[3]=3,[10]=8} do
+  for places,estimates in pairs{[3]=3,[10]=6} do
     goal=built(200,0,9)
     g,wave=sent({goal},{})
     base.book.cards,base.book.defenses={goal},guns

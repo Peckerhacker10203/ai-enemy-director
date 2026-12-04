@@ -45,6 +45,16 @@ function exposure.length(turrets,path)
   return total
 end
 
+-- The same for one turret.
+function exposure.within(t,path)
+  local total=0
+  for i=1,#path-1 do
+    local from,to=inside(t,path[i],path[i+1])
+    if from then total=total+(to-from)*dist(path[i],path[i+1]) end
+  end
+  return total
+end
+
 -- How far along the path the walk first enters the turret's reach; nil when
 -- it never does.
 function exposure.entry(t,path)

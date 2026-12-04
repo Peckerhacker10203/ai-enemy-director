@@ -235,6 +235,37 @@ end
 function trail.covered(defenses,p) return covers(defenses,p,weak_margin) end
 -- A point lies within a seen turret's reach.
 function trail.in_reach(turrets,p) return covers(turrets,p,0) end
+-- The squared distance below which a point lies within the one turret's reach.
+function trail.reach2(turret) return cover_radius(turret,0)^2-slack end
+-- The seen turrets whose reach comes within the margin of a straight walk along the path,
+-- in their order; with a limit nil once there are more than so many. A wave that looks
+-- around asks this for every turret and target, so the distance is worked out in place.
+function trail.near_walk(turrets,path,margin,limit)
+  local legs,list={},{}
+  for i=1,#path-1 do
+    local a,b=path[i],path[i+1]
+    local dx,dy=b.x-a.x,b.y-a.y
+    local square=dx*dx+dy*dy
+    -- A leg without a length is the start of the next.
+    if square>0 or i==#path-1 then legs[#legs+1]={x=a.x,y=a.y,dx=dx,dy=dy,square=square} end
+  end
+  for _,turret in ipairs(turrets) do
+    local p=turret.position
+    local x,y,reach=p.x,p.y,(turret.reach+margin)^2
+    for _,leg in ipairs(legs) do
+      local ox,oy,dx,dy,square=x-leg.x,y-leg.y,leg.dx,leg.dy,leg.square
+      local f=ox*dx+oy*dy
+      if f>=square then ox,oy=ox-dx,oy-dy
+      elseif f>0 then ox,oy=ox-dx*f/square,oy-dy*f/square end
+      if ox*ox+oy*oy<reach then
+        list[#list+1]=turret
+        if limit and #list>limit then return end
+        break
+      end
+    end
+  end
+  return list
+end
 -- The seen turrets whose reach a straight walk along the path enters.
 function trail.exposure(turrets,path)
   local count=0

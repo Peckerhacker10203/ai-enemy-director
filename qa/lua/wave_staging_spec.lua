@@ -824,6 +824,7 @@ print('PASS an island goal releases the wave, never onto water')
 -- march, and at its deadline when its plan waits to merge.
 for _,case in ipairs{'staging','march','merging'} do
   reset()
+  waves.state().looked=nil
   book(case=='march' and {} or {card(37,200,0)})
   local trail=require('campaign.wave_trail')
   local begin,step=trail.begin,trail.step

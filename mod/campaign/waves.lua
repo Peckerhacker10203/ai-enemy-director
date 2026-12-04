@@ -39,7 +39,8 @@
 -- * Going on (5.2.14 point 5, rulings T37-10 and T37-11): once the steps of a wave
 --   that was sent are done it looks around and takes its next target from where it
 --   stands (wave_orders.further), until nothing is left it can take; then it walks
---   home. From the moment it stands behind a hole of a defense line it is inside
+--   home. One wave looks around in a tick; the others wait for their turn in a short
+--   stop, the lowest unique_id first. From the moment it stands behind a hole of a defense line it is inside
 --   (wave.inside, breach.passed): it no longer regroups, a turret that repair keeps up
 --   with ends only that attack, and no breach calls it away.
 -- * Attack chain (5.6, wave_chain): a wave that leaves with melee and ranged
@@ -106,6 +107,8 @@ local REPAIR_TICKS,LULL_TICKS=300,200
 -- No headway (wave.siege): over 1,200 ticks of a fight nothing fell to a new lowest
 -- health. At most 64 damaged things are kept.
 local SIEGE_TICKS,SIEGE_LOWS=1200,64
+-- A wave whose turn to look around has come holds up the others for at most 60 ticks.
+local TURN_TICKS=60
 -- A wave that loses its group twice within 600 ticks goes on no more.
 local REFORM_TICKS=600
 -- Re-plan (5.2.14 point 6) at most once per 120 ticks.
@@ -224,7 +227,7 @@ end
 -- An attack step makes its turret or building the wave's focus, watched from the
 -- tick.
 local function give(wave,step,tick)
-  wave.waiting,wave.patience=nil,patience(wave,step)
+  wave.waiting,wave.turn,wave.patience=nil,nil,patience(wave,step)
   wave.command_point,wave.target_id=order_key(step)
   wave.focus=step.type=='attack' and {id=step.target_id,name=step.name,position=step.position,surface=step.surface,tick=tick,
     distraction=step.distraction,raze=step.raze} or nil
@@ -388,10 +391,30 @@ inside=function(wave,tick)
   return wave.inside~=nil
 end
 
+-- The ticks the wave waits until it may look around, nil when it is its turn: no wave
+-- looked in this tick, and none with a lower unique_id has waited for it (wave.turn, the
+-- tick its stop ends) for less than 60 ticks. Each wave it waits for takes a tick.
+local function queued(wave,tick)
+  local s,before,due=waves.state(),0,false
+  for id,other in pairs(s.records) do
+    if id<wave.id and other.turn and tick-other.turn<TURN_TICKS then before,due=before+1,due or other.turn<=tick end
+  end
+  if s.looked==tick or due then return before+1 end
+  s.looked=tick
+end
+
 -- The wave's steps are done: it goes on to the next target around it, out of a breach
 -- as well, or walks home. The target it came for stays the one it stages for
--- (wave.aim), and the first casualty counts anew for its regroup.
+-- (wave.aim), and the first casualty counts anew for its regroup. While other waves look
+-- it stops and fights back.
 onward=function(wave,tick)
+  local wait=queued(wave,tick)
+  if wait then
+    wave.steps,wave.step={{type='stop',ticks=wait,distraction='by_enemy'}},1
+    waves.advance(wave,tick)
+    wave.turn=tick+wait
+    return
+  end
   local option=orders.further(storage.fed_combat,wave,inside(wave,tick),tick)
   if not option then return walk_home(wave,tick) end
   wave.phase,wave.breach,wave.breach_sector,wave.first_casualty='dispatched',nil,nil,nil

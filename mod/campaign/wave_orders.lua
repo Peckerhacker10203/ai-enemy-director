@@ -191,11 +191,13 @@ end
 
 local function means(row,card) return row.id==card.id or row.position and dist(row.position,card.position)<=ATTACK_RADIUS end
 
+-- Whether the wave has set the card aside, and whether only for lack of headway.
 local function aside(wave,card)
+  local any,held=false,true
   for _,row in ipairs(wave.aside or {}) do
-    if means(row,card) then return true end
+    if means(row,card) then any,held=true,held and row.held end
   end
-  return false
+  return any,any and held
 end
 
 -- The strike or the razing the step stands for has failed for good, is stale or makes no
@@ -211,35 +213,38 @@ function orders.give_up(wave,step,held)
   end
 end
 
--- What the wave gave up without headway and sees now is a target again. True when there
--- was any.
-local function take_back(wave,tick)
-  local kept,any={},false
-  for _,row in ipairs(wave.aside or {}) do
-    local back=false
-    for _,card in ipairs(row.held and notes.of(wave).cards or {}) do
-      back=back or card.seen==tick and means(row,card)
-    end
-    if back then any=true else kept[#kept+1]=row end
-  end
-  wave.aside=kept
-  return any
-end
-
--- The cards a wave knows, once each: those in its own notes, then those in its
--- base's book, less those it saw missing and those it has set aside.
-local function known_cards(s,wave)
-  local base,own=bases.get(s,wave.base),wave.notes or {}
-  local list,known={},{}
-  for _,cards in ipairs{own.cards or {},base and base.book.cards or {}} do
-    for _,card in ipairs(cards) do
-      if not (known[card.id] or own.missing and own.missing[card.id] or aside(wave,card)) then
-        known[card.id]=true
-        list[#list+1]=card
+-- What the wave gave up without headway among the rows {card=, held=} is a target again.
+local function take_back(wave,rows)
+  for i=#wave.aside,1,-1 do
+    for _,row in ipairs(rows) do
+      if row.held and wave.aside[i].held and means(wave.aside[i],row.card) then
+        table.remove(wave.aside,i)
+        break
       end
     end
   end
-  return list
+end
+
+-- The cards a wave knows, once each: those in its own notes, then those in its
+-- base's book, less those it saw missing and those it has set aside. With a tick those
+-- it sees then and gave up only for lack of headway are in the list too; second their
+-- ids.
+local function known_cards(s,wave,tick)
+  local base,own=bases.get(s,wave.base),wave.notes or {}
+  local list,known,again={},{},{}
+  for _,cards in ipairs{own.cards or {},base and base.book.cards or {}} do
+    for _,card in ipairs(cards) do
+      if not (known[card.id] or own.missing and own.missing[card.id]) then
+        local out,held=aside(wave,card)
+        if not out or held and card.seen==tick then
+          known[card.id]=true
+          again[card.id]=out or nil
+          list[#list+1]=card
+        end
+      end
+    end
+  end
+  return list,again
 end
 
 -- The order in which a wave razes: the rows {card=, d=} at its goal first, then by
@@ -308,17 +313,17 @@ function orders.further(s,wave,inside,tick)
   -- Without a member nobody looked.
   if own.scanned~=tick then return end
   local from,rows=wave.group.position,{}
-  for _,card in ipairs(known_cards(s,wave)) do
+  local cards,again=known_cards(s,wave,inside and tick)
+  for _,card in ipairs(cards) do
     local d=dist(card.position,from)
-    if d<=RAZE_NEAR and card.seen<=tick and tick-card.seen<=targets.card_ticks then rows[#rows+1]={card=card,d=d} end
+    if d<=RAZE_NEAR and card.seen<=tick and tick-card.seen<=targets.card_ticks then
+      rows[#rows+1]={card=card,d=d,held=again[card.id],seen=card.seen==tick,target={kind='further',card=card,
+        sector=contacts.sector(card.position),goal={x=card.position.x,y=card.position.y}}}
+    end
   end
-  for i,row in ipairs(in_raze_order(rows)) do
-    local card=row.card
-    rows[i]={seen=card.seen==tick,target={kind='further',card=card,sector=contacts.sector(card.position),
-      goal={x=card.position.x,y=card.position.y}}}
-  end
-  local option=order.further(s,wave,rows,inside,tick)
-  if not option then return inside and take_back(wave,tick) and orders.further(s,wave,inside,tick) or nil end
+  local option=order.further(s,wave,in_raze_order(rows),inside,tick)
+  if not option then return end
+  if option.held then take_back(wave,rows) end
   option.kind='peripheral'
   if option.corridor.estimate.band=='low' then option.steps={planned(option.target.goal)}
   else option.steps=orders.plan_steps(wave,option) end
