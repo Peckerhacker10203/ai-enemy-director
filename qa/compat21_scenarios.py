@@ -20,7 +20,7 @@ from zipfile import ZipFile
 
 from compat20_scenarios import (
     ROOT, PRODUCT, client_package, digest, logged, mod_list, native_server, stage, stage_scenario_modules,
-    previous_zip, stage_scenario_prototypes, write_json,
+    previous_zip, stage_scenario_prototypes, write_json, install_observer,
 )
 from engine_model_run import runtime_settings
 
@@ -71,8 +71,9 @@ def run_variant(engine, scratch, evidence, package, directory, variant, previous
         knob.write_text('return false\n')
         space_age = bool(variant.get('spaceAge'))
         mod_list(mods, qa=qa_name, active=not variant.get('createWithoutMod'), dlc=space_age)
-        if variant.get('runtimeGlobalSettings'):
-            (mods/'mod-settings.dat').write_bytes(runtime_settings(VERSION, variant['runtimeGlobalSettings']))
+        if variant.get('runtimeGlobalSettings') or variant.get('startupSettings'):
+            (mods/'mod-settings.dat').write_bytes(runtime_settings(VERSION, variant.get('runtimeGlobalSettings', {}),
+                variant.get('startupSettings')))
         save = world / 'saves' / 'initial.zip'
         logged([*command, '--create', save, '--map-gen-seed', '104729'], logs/'create.log')
         if variant.get('createWithoutMod'):
@@ -98,6 +99,10 @@ def run_variant(engine, scratch, evidence, package, directory, variant, previous
                     fixture = install_in_mod(mods, directory, package)
                     knob = fixture / 'enemy-director-qa-phase.lua'
                     knob.write_text('return false\n')
+                if variant.get('removesProduct') and index + 2 == len(phases):
+                    shutil.rmtree(fixture)
+                    shutil.copyfile(directory / 'removed.lua', install_observer(mods, '2.1'))
+                    mod_list(mods, qa=PRODUCT + '-qa', dlc=space_age)
         if (world/'script-output').is_dir():
             shutil.copytree(world/'script-output', logs/'write-data/script-output')
         return dict(case=directory.name, variant=name, phases=results)
