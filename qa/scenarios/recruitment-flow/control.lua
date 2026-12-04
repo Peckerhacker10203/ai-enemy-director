@@ -20,7 +20,7 @@ script.on_event(defines.events.on_tick,function(event)
     surface.set_tiles(tiles)
     surface.peaceful_mode=false
     local nest=assert(surface.create_entity{name="biter-spawner",position={314,320},force="enemy",raise_built=true})
-    local goal=assert(surface.create_entity{name="radar",position={338,320},force="player",raise_built=true})
+    local attacker=assert(surface.create_entity{name="radar",position={326,320},force="player",raise_built=true})
     for i=1,8 do
       assert(surface.create_entity{name="small-biter",position={314+i,325},force="enemy"})
     end
@@ -28,7 +28,8 @@ script.on_event(defines.events.on_tick,function(event)
     rules.recruit_limit,rules.model_missions=4,true
     storage.fed_director.credits=16
     local state=combat.state()
-    local id,n=combat.launch(state,rules,tick,nest,goal,"objective",true)
+    -- Only the defense of a nest still recruits its free units for a fight.
+    local id,n=combat.defend(state,rules,tick,nest,attacker,true)
     assert(id and n==4 and budget.book(storage.fed_director,id,n,tick,rules))
     q={id=id,started=tick}
     storage.recruit_check=q
