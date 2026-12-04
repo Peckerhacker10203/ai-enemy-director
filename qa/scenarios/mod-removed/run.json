@@ -1,0 +1,8 @@
+[
+  {"name":"inside","inMod":true,"phases":["inside","removed"],"removesProduct":true,"ticks":30000,"seconds":900,
+    "runtimeGlobalSettings":{"fed-difficulty":"easy"}},
+  {"name":"way","inMod":true,"phases":["way","removed"],"removesProduct":true,"ticks":30000,"seconds":900,
+    "runtimeGlobalSettings":{"fed-difficulty":"easy"}},
+  {"name":"gathering","inMod":true,"phases":["gathering","removed"],"removesProduct":true,"ticks":30000,"seconds":900,
+    "runtimeGlobalSettings":{"fed-difficulty":"easy"}}
+]
