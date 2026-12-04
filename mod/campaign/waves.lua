@@ -602,11 +602,13 @@ local function restage(wave,tick)
 end
 
 -- The wave holds on, unless a turret it has learned of reaches its staging
--- point (ruling N-3): then it stages again, at most twice for its target, and
--- after that it goes. A lone clutch in the budget's pause stays. With renew its
--- stop is given again.
+-- point (ruling N-3) or the place where it stands, which after a march lies on
+-- the turret's side of the point: then it stages again, at most twice for its
+-- target, and after that it goes. A lone clutch in the budget's pause stays. With
+-- renew its stop is given again.
 local function stay(wave,tick,rules,renew)
-  if trail.in_reach(order.seen(storage.fed_combat,wave),wave.staging) then
+  local seen=order.seen(storage.fed_combat,wave)
+  if trail.in_reach(seen,wave.staging) or trail.in_reach(seen,wave.group.position) then
     if (wave.restaged or 0)<RESTAGES and restage(wave,tick) then return end
     if not paused(wave,tick,rules) then
       decisions.leave(wave)

@@ -456,6 +456,38 @@ do
 end
 print('PASS a wave under a turret it learned of stages again, at most twice, then goes')
 
+-- A wave comes to its staging point from a march on the turret's side, and the
+-- engine ends its walk short of it. Where it stands in reach of a turret it
+-- falls back to the point without fighting, its centre all the way.
+do
+  reset()
+  book({card(38,200,0)},{gun(1,180,0)})
+  local g=vanilla(5,0,3)
+  local wave=gathered(g,0)
+  move(g,{x=165,y=0})
+  complete(g,100)
+  local c=g.command
+  assert(wave.phase=='staging' and wave.staging.x==150 and c.distraction==defines.distraction.none and c.destination.x<150,
+    'the wave holds in reach of the turret')
+  arrive(g,200)
+  assert(wave.phase=='holding' and wave.staging.x==150 and wave.hold_deadline==3600)
+  -- Outside the reach it stays where its walk ended.
+  g=vanilla(5,0,3)
+  reset()
+  book({card(38,200,0)},{gun(1,180,0)})
+  wave=gathered(g,0)
+  move(g,{x=161,y=0})
+  complete(g,100)
+  assert(wave.phase=='holding','a wave out of reach fell back')
+  -- A turret that reaches the point moves it, though it stands short of the point
+  -- and out of reach.
+  move(g,{x=130,y=0})
+  base.book.defenses[2]=gun(2,150,17)
+  waves.decide(160,rules())
+  assert(wave.phase=='staging' and wave.staging.x<150,'the wave holds on at a point under a turret')
+end
+print('PASS a wave that stands in reach of a turret before its staging point falls back to it')
+
 -- Regroup: half the dispatch slots lost within 1,200 ticks of the first
 -- casualty sends the wave back to its staging point without fighting; it
 -- holds there as a reserve and, with nobody holding there by its deadline,
