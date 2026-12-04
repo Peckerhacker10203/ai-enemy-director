@@ -115,14 +115,15 @@ end
 
 -- The walk home to the tile without fighting, round the traps of the base and the
 -- turrets the wave knows of (wave_staging.around): the legs to the flank are marked
--- around. Straight where there is no such way, and without a search when told so.
+-- around, and its centre comes all the way there, or it turns for home too near to what
+-- it goes round. Straight where there is no such way, and without a search when told so.
 function orders.homeward(s,wave,tile,straight)
   local base=not straight and bases.get(s,wave.base)
   local name=base and order.largest(wave)
   local p=wave.group.position
   local way=name and staging.around(base,{x=p.x,y=p.y},name,order.seen(s,wave))
   if not way then return orders.walk(wave,tile,'none') end
-  local steps=orders.walk(wave,way.staging,'none')
+  local steps=orders.withdraw(wave,way.staging)
   for _,step in ipairs(steps) do step.around=true end
   for _,step in ipairs(orders.walk(wave,tile,'none',way.staging)) do steps[#steps+1]=step end
   return steps

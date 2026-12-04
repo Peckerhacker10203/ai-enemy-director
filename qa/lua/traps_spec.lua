@@ -979,10 +979,11 @@ print('PASS a trap far before the goal makes no attack that cannot arrive')
 -- search, else straight.
 do
   local staging=require('campaign.wave_staging')
-  local around,searches=staging.around,0
+  local around,searches,flank=staging.around,0,nil
   staging.around=function(...)
     searches=searches+1
-    return around(...)
+    flank=around(...)
+    return flank
   end
   local function out(setup)
     reset()
@@ -1028,6 +1029,17 @@ do
     move(g,p.x,p.y)
     complete(g,3000)
     assert(wave.phase=='done' and not g.valid)
+  end
+  -- The engine ends a walk short of its destination, the farther the more members: the
+  -- centre stands at the flank as the wave turns for home, not before it.
+  g,wave=out(trap)
+  do
+    local p,q=g.position,wave.steps[1].destination
+    local length=math.sqrt((q.x-p.x)^2+(q.y-p.y)^2)
+    local k=(length-8-1.4*math.sqrt(#g.members))/length
+    local x,y=p.x+(q.x-p.x)*k,p.y+(q.y-p.y)*k
+    local off=math.sqrt((x-flank.staging.x)^2+(y-flank.staging.y)^2)
+    assert(off<.01,'the wave turns for home '..off..' tiles off the flank')
   end
   -- A slow wave walks both sides in several legs, each on its own line.
   g,wave=out(function(w)
