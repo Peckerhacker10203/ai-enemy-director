@@ -19,7 +19,8 @@ script.register_on_object_destroyed=function(object) return object.unique_id end
 -- The data stage's prior of the laser turret (turret_priors): 10 laser
 -- per beam shot times its damage modifier 2, every 40 ticks.
 prototypes.mod_data={['fed-turret-priors']={data={turrets={['laser-turret']={hits={{amount=20,type='laser'}},cooldown=40,
-  category='laser'},['partial-turret']={hits={{amount=20,type='laser'}},cooldown=40,uncertain=true}}}}}
+  category='laser'},['partial-turret']={hits={{amount=20,type='laser'}},cooldown=40,uncertain=true}}}},
+  ['fed-roles']={data={units={['medium-biter']={role='melee',slots=3}}}}}
 -- The player force's research bonuses for turrets and ammunition.
 local bonuses={turret={},ammo={}}
 f.player.get_turret_attack_modifier=function(name) return bonuses.turret[name] or 0 end
@@ -315,6 +316,16 @@ do
   e=order.estimate(s,wave,corridor,{t},0)
   assert(near(e.win,.6),'the strongest members absorbed the damage first: '..e.win)
   for _,u in ipairs(wave.group.members) do u.health=100 end
+  -- Of two that last as long the lower unit number falls first, in whatever order they came.
+  local lower,higher=units(1)[1],units(1,'medium-biter')[1]
+  assert(lower.unit_number<higher.unit_number and lower.health==higher.health)
+  for _,list in ipairs{{lower,higher},{higher,lower}} do
+    book.fire={gun={rate=0,tick=0}}
+    wave=wave_of(list)
+    book.fire.gun.rate=150/(order.estimate(s,wave,corridor,{t},0).time_under_fire/60)
+    local win=order.estimate(s,wave,corridor,{t},0).win
+    assert(near(win,3/4),'the higher unit number falls first: '..win)
+  end
 end
 print('PASS win bands at 0.6 and 0.3, the prior replaced by the observed rate')
 
@@ -522,6 +533,13 @@ print('PASS a turret whose damage lies deeper than the walk reads has an unknown
 do
   local edge=panel(1,math.sqrt(18*18-5e-7),0)
   assert(order.protection({gun(1,0,0,18)},{edge},{},nil)[1]==0,'a target on the reach edge counted as covered')
+  -- A walk without a length is the place itself, a leg without one none of its own.
+  local trail=require('field.trail')
+  local p,q={x=0,y=0},{x=100,y=0}
+  for x,reached in pairs{[17]=true,[19]=false} do
+    assert((#trail.near_walk({gun(1,-x,0,18)},{p,p},0)==1)==reached and (#trail.near_walk({gun(1,-x,0,18)},{p,p,q},0)==1)==reached,
+      'a gun '..x..' tiles from where the walk stands')
+  end
 end
 print('PASS coverage keeps the boundary of trail.in_reach')
 

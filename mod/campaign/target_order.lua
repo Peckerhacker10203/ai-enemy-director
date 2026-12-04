@@ -445,12 +445,9 @@ local function way_of(view,corridor,limit)
   if way then return way end
   local seen=trail.near_walk(view.seen,corridor.path,AREA,limit)
   if not seen then return end
-  way={seen=seen,covered={},open=true}
+  way={seen=seen,covered={}}
   local points=samples(corridor)
-  for _,t in ipairs(seen) do
-    way.covered[t.id]=covered(t,points)
-    way.open=way.open and way.covered[t.id]==0
-  end
+  for _,t in ipairs(seen) do way.covered[t.id]=covered(t,points) end
   view.ways[corridor.path]=way
   return way
 end
@@ -458,7 +455,7 @@ end
 -- The protection values against the one corridor (order.protection).
 local function protection_of(view,way,objective)
   local values,twice={},among(view.cards,objective)
-  for _,t in ipairs(way.open and {} or way.seen) do
+  for _,t in ipairs(way.seen) do
     view.worth[t.id]=view.worth[t.id] or worth(t,view.cards)
     values[t.id]=view.worth[t.id]+worth(t,twice)
   end

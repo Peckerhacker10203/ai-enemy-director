@@ -649,7 +649,15 @@ do
   -- a way leaves it free.
   book.traps=nil
   book.defenses={gun(80,140,65)}
+  local refresh=order.refresh
+  order.refresh=function(...)
+    local way=refresh(...)
+    way.estimate.band='high'
+    return way
+  end
+  assert(order.further(s,wave,{rows()[1]},nil,10).target.card==near)
   assert(order.further(s,wave,rows(),nil,10).target.card==far,'the covered way comes first')
+  order.refresh=refresh
   book.defenses={gun(80,157.7,57.7)}
   assert(order.further(s,wave,rows(),nil,10).target.card==near,'a turret that reaches no way covers one')
   book.defenses=nil
@@ -775,6 +783,7 @@ do
     assert(length>205 and length<400,'the way round is '..length)
     -- Its legs end at home, where the base hears of what the wave saw.
     local p,tile=wave.steps[1].destination,wave.steps[2].destination
+    p={x=p.x+6,y=p.y}
     move(g,p.x,p.y)
     complete(g,1500)
     assert(wave.step==2 and math.abs(wave.left-math.sqrt((p.x-tile.x)^2+(p.y-tile.y)^2))<1e-6)
@@ -783,6 +792,12 @@ do
     complete(g,3000)
     assert(wave.phase=='done' and not g.valid)
   end
+  -- A slow wave walks both sides in several legs, each on its own line.
+  g,wave=out(function(w)
+    trap()
+    for _,u in ipairs(w.group.members) do u.prototype.speed=.05 end
+  end)
+  assert(#wave.steps>3 and exposed(wave)==0 and wave.left<400,#wave.steps..' legs of '..wave.left..' tiles lead through the trap')
   -- Blocked, it goes straight from where it stands, without another search; then it ends.
   g,wave=out(trap)
   fails(g,200)
