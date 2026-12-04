@@ -723,6 +723,46 @@ do
 end
 print('PASS a clutch walks to the next wave of its base in any sector')
 
+-- So it is when the wave stages at the very point where the clutch holds, for a
+-- target in another sector: the clutch takes the wave's target there, and they
+-- merge as the wave arrives, whichever is the larger. A turret that reaches the
+-- point before that moves both for the wave's target, and the base's first wave,
+-- which holds there as well, for its own.
+for _,case in ipairs{'larger','smaller','moved'} do
+  reset()
+  local clutch,ready,first=waiting()
+  base.book.cards={card(67,190,0)}
+  local g=vanilla(5,0,case=='smaller' and 3 or 9)
+  local wave=gathered(g,ready+120)
+  local host,donor=wave,clutch
+  if case=='smaller' then host,donor=clutch,wave end
+  assert(wave.staging.x==150 and clutch.staging.x==150 and first.staging.x==150,case..': the waves do not share a staging point')
+  assert(wave.target.card.id==67 and clutch.target.card.id==67,case..': the clutch kept a target of its own')
+  arrive(clutch.group,ready+180)
+  assert(clutch.phase=='holding',case..': the clutch does not hold for the wave')
+  if case=='moved' then
+    base.book.defenses[2]=gun(2,150,10)
+    minute(ready+240)
+    assert(first.phase=='staging' and first.staging.x<150 and first.target.card.id==60,'the first wave did not stage again for its target')
+    assert(clutch.phase=='staging' and clutch.staging.x<150 and clutch.target.card.id==67,'the clutch did not stage again for the wave')
+    assert(wave.staging.x==clutch.staging.x and wave.target.card.id==67,'the wave does not come along for its own target')
+    arrive(clutch.group,ready+300)
+  end
+  arrive(g,ready+360)
+  assert(donor.phase=='merged' and host.slots==(case=='smaller' and 10 or 16) and not host.clutch,case..': the clutch and the wave did not merge')
+  assert(waves.status().cycle.alone==0,case..': the clutch went alone')
+end
+-- A clutch that holds at another point for the wave's own sector is called, too.
+do
+  reset()
+  local clutch,ready,first=waiting()
+  clutch.staging={x=100,y=0}
+  local wave=gathered(vanilla(5,0,3),ready+120)
+  assert(wave.staging.x==first.staging.x and clutch.phase=='staging' and clutch.staging.x==wave.staging.x,
+    'the clutch was not called to the wave of its own sector')
+end
+print('PASS a clutch merges with the next wave of its base that comes to its own staging point for another sector')
+
 -- Fix round 1 (I1, the 0.20 pause): while the budget holds to defense (the
 -- grace period, or the pause after a heavy attack of its own) no clutch is
 -- bought and no ready clutch goes alone; the clutch waits and goes once the

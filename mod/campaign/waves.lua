@@ -463,10 +463,11 @@ end
 -- (5.2.11); the clutch joins the wave, never the other way round. A clutch
 -- walks to a staged wave of its base adopted in or after the tick it was
 -- bought (not its buyer). A wave that stages while its base's clutch waits
--- keeps its own target and calls the clutch to its staging point.
+-- keeps its own target and calls the clutch to its staging point, also one that
+-- waits at that very point for another sector.
 local function summon(wave,tick)
   local clutch=clutch_for(wave)
-  if not clutch or shares_staging(clutch,wave) then return end
+  if not clutch or (shares_staging(clutch,wave) and clutch.target.sector==wave.target.sector) then return end
   decisions.leave(clutch)
   clutch.target,clutch.staging,clutch.restaged=wave.target,wave.staging,nil
   clutch.phase,clutch.arrival='staging','staging'
@@ -571,7 +572,7 @@ end
 -- The wave leaves its staging point for another, chosen by the same rule, and
 -- goes there without fighting. It stages for the target it came for, also when
 -- its plan strikes a peripheral one. What else of its base is on its way to the
--- old point comes to the new one. The hold runs on. False when there is no other
+-- old point for that sector comes to the new one. The hold runs on. False when there is no other
 -- staging point. wave.restaged counts the times for this target; it is set once
 -- the wave's staging point is one it was moved to.
 local function restage(wave,tick)
@@ -587,7 +588,7 @@ local function restage(wave,tick)
   for _,id in ipairs(ordered.keys(s.records)) do
     local other=s.records[id]
     if other~=wave and other.group.valid and other.base==wave.base and COMING[other.phase]
-        and other.staging.x==old.x and other.staging.y==old.y then
+        and other.staging.x==old.x and other.staging.y==old.y and other.target.sector==target.sector then
       if not kept then decisions.leave(other) end
       other.target,other.staging,other.restaged=wave.target,point,other.restaged or 0
       other.steps,other.step=other.arrival=='reserve' and orders.withdraw(other,point) or orders.walk(other,point,'by_damage'),1
