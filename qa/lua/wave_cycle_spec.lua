@@ -857,13 +857,16 @@ for _,case in ipairs{'turned, clutch first','turned, wave first','another'} do
     end
     assert(wave.phase=='staging' and wave.target.card.id==61 and wave.target.sector~=clutch.target.sector
       and (wave.staging.x-point.x)^2+(wave.staging.y-point.y)^2<=16^2,case..': the wave does not come for a neighbouring sector')
+    -- Both sectors are known again, so neither turns by itself.
+    base.book.cards[2]=card(60,200,0)
     if case=='turned, wave first' then arrive(wave.group,tick+20) end
     if case~='another' then arrive(clutch.group,tick+30) end
     if case~='turned, wave first' then arrive(wave.group,tick+40) end
     local host,donor=wave,clutch
     if size<7 then host,donor=clutch,wave end
     assert(donor.phase=='merged' and not host.clutch and host.slots==7+size,case..': the wave and the clutch beside it did not merge')
-    assert(host.target.card.id==61,case..': the merged wave does not go for the target of the wave')
+    assert(host.target.card.id==61 and host.phase==(size<7 and 'holding' or 'dispatched'),
+      case..': the merged wave does not go on for the target of the wave')
   end
 end
 print('PASS a clutch and a wave that stand side by side merge whatever their sectors')
@@ -1112,6 +1115,24 @@ do
   credits(12)
   minute(120)
   assert(eggs()==12,'a base waits for more than the bank can hold')
+  -- Half of 23 slots are 12.
+  reset{credits=0,evolution=.3}
+  gathered(vanilla(5,0,40),0)
+  credits(11)
+  minute(60)
+  assert(asked==0)
+  -- The income that is due counts, also for a new order.
+  local function due_income(tick)
+    game.tick=tick
+    storage.fed_director.income_tick=tick-1800
+  end
+  due_income(120)
+  cycle.update(s,120,rules())
+  assert(eggs()==12,'the base does not see the income of the bank')
+  reset{credits=0}
+  due_income(0)
+  gathered(vanilla(5,0,5),0)
+  assert(eggs()>0 and not row().owed,'a new order does not see the income of the bank')
   -- A base without room for a clutch is not held back by the bank: it owes nothing.
   reset()
   brood.update(0,rules(),home)

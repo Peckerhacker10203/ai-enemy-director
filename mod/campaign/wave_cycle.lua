@@ -360,7 +360,7 @@ end
 function cycle.update(s,tick,rules)
   local root=storage.fed_cycle
   if not root then return end
-  local next_paid=not rules.defense_only and paid_next(s,tick,rules)
+  local next_paid=paid_next(s,tick,rules)
   for _,id in ipairs(ordered.keys(root.bases)) do
     local row=root.bases[id]
     if not bases.get(s,id) then
