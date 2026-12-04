@@ -1,6 +1,8 @@
 # The local model runtime
 
-AI Enemy Director runs its local models with `llama-server` of [llama.cpp](https://github.com/ggml-org/llama.cpp). The official builds cannot load NVIDIA's Nemotron-Labs Dory yet. This folder builds the official source with support for it. Other models run on the same code as in the official build.
+**Version 0.30 does not use this build.** Its one model, Liquid d1-2B, runs on the official release of llama.cpp, and setup downloads that. This folder keeps the recipe for tests with NVIDIA's Nemotron-Labs Dory. No release file comes from here.
+
+AI Enemy Director runs its local model with `llama-server` of [llama.cpp](https://github.com/ggml-org/llama.cpp). The official builds cannot load NVIDIA's Nemotron-Labs Dory yet. This folder builds the official source with support for it. Other models run on the same code as in the official build.
 
 The build has only what the Windows host needs: `llama-server` without the web interface, without HTTPS and without the functions that start other programs.
 
