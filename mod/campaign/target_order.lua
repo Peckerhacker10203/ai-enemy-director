@@ -827,7 +827,8 @@ end
 --   staging point it would merge at (coming), while the hold deadline is
 --   ahead and the wave does not go now (leaving); no estimate;
 -- * plan:<wave>:peripheral: only as the default, when no option has a
---   medium or high win chance and merging is not offered: a strike at the
+--   medium or high win chance, merging is not offered and the operation model
+--   did not send the wave at its target (sent; ruling T37-6): a strike at the
 --   peripheral target (order.peripheral);
 -- * with none of these the default is the option with the best win
 --   chance (ties in menu order): a wave never stops attacking (5.2.7).
@@ -836,7 +837,7 @@ end
 -- unkillable estimate has no time under fire. The steps come from the
 -- bound steps(s, wave, option, tick). No corridor leads to the target: no
 -- options and no default.
-function order.options(s,wave,tick,leaving)
+function order.options(s,wave,tick,leaving,sent)
   local list=order.corridors(s,wave,tick)
   local approach,weak
   for _,c in ipairs(list) do
@@ -858,7 +859,7 @@ function order.options(s,wave,tick,leaving)
   end
   local chosen=default(options)
   if not chosen then
-    local strike=order.peripheral(s,wave,tick)
+    local strike=not sent and order.peripheral(s,wave,tick)
     if strike then
       local card=strike.target.card
       chosen=option(wave,'peripheral',nil,string.format('Strike the %s at %d,%d',spoken(card.name),

@@ -709,8 +709,8 @@ print('PASS without a winnable option the wave waits to merge while allowed, the
 
 -- The operation model launches a wave (5.2.4 go, 5.2.9) whose plan waits to
 -- merge: it holds while its reply may come, and the go answer sends it now
--- with the default plan of a wave that goes, here the peripheral strike. An
--- answer for the outpost brings it there, and it goes as it arrives.
+-- at the sector chosen, not at a peripheral target (ruling T37-6). An answer
+-- for the outpost brings it there, and it goes as it arrives.
 for _,turned in ipairs{false,true} do
   reset()
   storage.fed_link.roles.operation='ready'
@@ -732,7 +732,8 @@ for _,turned in ipairs{false,true} do
     assert(wave.phase=='staging' and wave.target.card.id==70,'the wave that waits to merge did not turn: '..wave.phase)
     arrive(g,600)
   end
-  assert(wave.phase=='dispatched' and not wave.merging and wave.target.card.id==70 and wave.plan==(turned and 'direct' or 'peripheral'),
+  assert(wave.phase=='dispatched' and not wave.merging and wave.target.card.id==(turned and 70 or 60)
+    and wave.plan==(turned and 'direct' or 'suppress'),
     'the go answer did not send the wave that waits to merge: '..wave.phase..' '..tostring(wave.plan))
   storage.fed_link.roles.operation='off'
 end

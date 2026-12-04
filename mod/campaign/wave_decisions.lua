@@ -54,7 +54,10 @@
 --   what the wave knows as it is asked, about the target the wave came for,
 --   also when its default strikes a peripheral one; a wave the operation
 --   model sent is not offered to wait and merge, and one it sent at the
---   peripheral target itself has no plan to choose. The wave holds while its
+--   peripheral target itself has no plan to choose. Its word is binding
+--   (ruling T37-6): the default of a wave it sent at the target it came for is
+--   no peripheral strike but the option with the best win chance, whether its
+--   plan question is asked or not. The wave holds while its
 --   reply may come, until the window or its hold deadline ends. An answer is
 --   taken only while it fits: the option is still offered, and its way meets
 --   no turret its label did not count; else the wave stays on its default,
@@ -415,29 +418,41 @@ end
 
 -- The plan menu of the target the wave came for, as it knows the turrets
 -- now, and its default; empty when no corridor leads there any more.
-local function plan_menu(s,wave,q,tick)
-  local target=wave.target
-  wave.target=q.aim
+local function plan_menu(s,wave,q,aim,tick)
+  local target,sent=wave.target,sent_at(q,aim)
+  wave.target=aim
   order.renew(s,wave)
-  local options,default=order.options(s,wave,tick,sent_at(q,q.aim))
+  local options,default=order.options(s,wave,tick,sent,sent)
   wave.target=target
   return options,default
 end
 
--- The wave holds on the option of its plan menu.
-local function take(wave,q,option)
-  wave.target=q.aim
+-- The wave holds on the option of its plan menu for the target.
+local function take(wave,aim,option)
+  wave.target=aim
   orders.hold(wave,orders.take(wave,option))
+end
+
+-- A wave the operation model sent at the target it came for leaves a peripheral
+-- strike or a wait to merge for the default plan there. Without a corridor it
+-- keeps what it has.
+local function bind(s,wave,q,tick)
+  local aim=wave.merging and wave.target or wave.plan=='peripheral' and q.aim
+  if not (aim and sent_at(q,aim)) then return end
+  local options,default=plan_menu(s,wave,q,aim,tick)
+  for _,o in ipairs(options) do
+    if o.id==default then take(wave,aim,o) end
+  end
 end
 
 -- Asks the wave's plan question. The wave takes the default plan of the
 -- menu it is asked. Without a corridor, a choice or a host that takes the
 -- question, the wave's default decides.
 local function ask_plan(s,wave,q,tick)
-  local options,default=plan_menu(s,wave,q,tick)
+  local options,default=plan_menu(s,wave,q,q.aim,tick)
   local menu={}
   for _,o in ipairs(options) do
-    if o.id==default then take(wave,q,o)
+    if o.id==default then take(wave,q.aim,o)
     else
       menu[o.id]={}
       for _,t in ipairs(o.corridor and o.corridor.set or {}) do menu[o.id][t.id]=true end
@@ -484,10 +499,10 @@ end
 local function take_plan(s,wave,q,choice,tick)
   local known=q.menu[choice]
   if not known then return end
-  for _,o in ipairs(plan_menu(s,wave,q,tick)) do
+  for _,o in ipairs(plan_menu(s,wave,q,q.aim,tick)) do
     local fits=o.id==choice
     for _,t in ipairs(o.corridor and o.corridor.set or {}) do fits=fits and known[t.id]==true end
-    if fits then return take(wave,q,o) end
+    if fits then return take(wave,q.aim,o) end
   end
 end
 
@@ -520,6 +535,7 @@ function decisions.hold(s,wave,tick,least)
   ask_waiting(s,tick)
   local q=state().waves[wave.id]
   local hold=q and decide(s,wave,q,tick)
+  if hold==false then bind(s,wave,q,tick) end
   local default=hold==nil
   if default then
     hold=by_default(wave,tick)

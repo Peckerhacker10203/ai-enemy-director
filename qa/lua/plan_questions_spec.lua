@@ -395,8 +395,7 @@ do
   decide(960)
   assert(wave.phase=='dispatched' and wave.plan=='direct','the turned wave did not go')
   -- The turned wave is sent too: no wait to merge with a wave on its way
-  -- there, and a default that strikes a peripheral target leaves it the menu
-  -- about the sector it was sent to.
+  -- there, and no peripheral strike, also where it wins nothing.
   for _,name in ipairs{'gun-turret','heavy-turret'} do
     reset{operation='ready'}
     outpost()
@@ -412,9 +411,10 @@ do
     local mate=gathered(vanilla(5,0,3),400)
     mate.target,mate.staging=wave.target,wave.staging
     arrive(g,900)
-    assert((wave.plan=='peripheral')==(name=='heavy-turret'),name..': the turned wave\'s default '..wave.plan)
+    assert(wave.plan=='suppress' and wave.target.card.id==60,name..': the turned wave\'s default '..wave.plan)
     local menu=assert(open('plan',wave),name..': the turned wave was not asked').options
-    assert(menu[plan(wave,'suppress')] and not menu[plan(wave,'merge')],name..': the menu of a wave sent elsewhere')
+    assert(menu[plan(wave,'suppress')] and not menu[plan(wave,'merge')] and not menu[plan(wave,'peripheral')],
+      name..': the menu of a wave sent elsewhere')
   end
   -- A wave that still waits for a place in the operation role's capacity has
   -- no fixed target either; with room, both waves arriving in one tick are
@@ -481,9 +481,69 @@ do
 end
 print('PASS the menu is about the target the wave came for')
 
+-- The sector the operation model chose is binding (ruling T37-6): the default
+-- of a wave it sent is no peripheral strike, whatever decides its plan.
+do
+  local function go(wave,x,y) reply('wave',wave,'wave:'..wave.id..':go:'..contacts.sector{x=x,y=y},310) end
+  -- The default struck the peripheral target before the answer came: below B
+  -- slots, with the tactic model off, and as the plan question times out.
+  for name,row in pairs{small={8,'ready'},off={12,'off'},late={12,'ready'}} do
+    reset{operation='ready',tactic=row[2]}
+    local far=card(70,0,300,1,'radar')
+    book({card(60,200,0,3),far},{turret(61,'heavy-turret',190,0)})
+    base.book.deaths[contacts.sector(far.position)]={count=20,tick=0,by_type={}}
+    local g=vanilla(5,0,row[1])
+    local wave=gathered(g,0)
+    arrive(g,300)
+    assert(wave.phase=='holding' and wave.plan=='peripheral' and wave.target.card.id==70,name..': the default is not the peripheral strike')
+    go(wave,200,0)
+    decide(360)
+    if name=='late' then
+      assert(open('plan',wave) and not open('plan',wave).options[plan(wave,'peripheral')],name..': the menu of a sent wave')
+      decide(481)
+    end
+    assert(wave.phase=='dispatched' and wave.plan=='suppress' and wave.target.card.id==60,
+      name..': the sent wave attacks card '..wave.target.card.id..' by '..wave.plan)
+  end
+  -- A wave that turned to a sector it cannot win does not go back.
+  reset{operation='ready'}
+  book({card(60,200,0,3),card(70,0,300,1,'radar')},{turret(61,'heavy-turret',0,290)})
+  local g=vanilla(5,0,8)
+  local wave=gathered(g,0)
+  arrive(g,300)
+  go(wave,0,300)
+  decide(360)
+  assert(wave.phase=='staging' and wave.target.card.id==70,'the wave did not turn')
+  arrive(g,900)
+  assert(wave.phase=='dispatched' and wave.plan~='peripheral' and wave.target.card.id==70,'the turned wave went back to card '..wave.target.card.id)
+  -- A wave that waits to merge, by its default or by its plan's answer.
+  for _,how in ipairs{'default','answer'} do
+    reset{operation=how=='default' and 'ready' or 'off',tactic=how=='default' and 'off' or 'ready'}
+    local far=card(70,0,300,1,'radar')
+    book({card(60,200,0,3),far},{turret(61,'heavy-turret',190,0)})
+    base.book.deaths[contacts.sector(far.position)]={count=20,tick=0,by_type={}}
+    evolution=.5
+    g=vanilla(5,0,12)
+    wave=gathered(g,0)
+    gathered(vanilla(5,0,3),10)
+    arrive(g,300)
+    if how=='answer' then
+      link.roles.operation='ready'
+      reply('plan',wave,plan(wave,'merge'),305)
+      decide(306)
+    end
+    assert(wave.phase=='holding' and wave.plan=='merge' and open('wave',wave),how..': the wave does not wait to merge')
+    go(wave,200,0)
+    decide(360)
+    if open('plan',wave) then decide(481) end
+    assert(wave.phase=='dispatched' and wave.plan=='suppress' and wave.target.card.id==60,
+      how..': the sent wave attacks card '..wave.target.card.id..' by '..wave.plan)
+  end
+end
+print('PASS the sector the operation model chose is binding')
+
 -- The operation model's word while the plan question is open. A wave it sent
--- whose default strikes a peripheral target is asked about the target it was
--- sent at, and does not turn back to it. When the model comes on only while
+-- is asked about the target it was sent at. When the model comes on only while
 -- a wave below its target size has its plan question open, the wave waits for
 -- that reply too, and an answer for another sector brings it there, where it
 -- is asked anew.
@@ -499,9 +559,9 @@ do
   assert(wave.plan=='merge' and wave.target.card.id==60,'the default is not to wait and merge: '..wave.plan)
   reply('wave',wave,'wave:'..wave.id..':go:'..contacts.sector{x=200,y=0},310)
   decide(360)
-  assert(open('plan',wave) and wave.plan=='peripheral' and wave.target.card.id==70,'the sent wave\'s default: '..wave.plan)
+  assert(open('plan',wave) and wave.plan=='suppress' and wave.target.card.id==60,'the sent wave\'s default: '..wave.plan)
   decide(420)
-  assert(wave.phase=='holding' and open('plan',wave),'the wave turned while its plan question was open')
+  assert(wave.phase=='holding' and open('plan',wave),'the wave left while its plan question was open')
   reply('plan',wave,plan(wave,'direct'),430)
   decide(480)
   assert(wave.phase=='dispatched' and wave.plan=='direct' and wave.target.card.id==60,'the wave did not attack where it was sent')
