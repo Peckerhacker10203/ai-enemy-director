@@ -63,7 +63,12 @@ internal static class DecisionQueueChecks
         // graphics card would silence the model for every short window that follows.
         queue = new DecisionQueue(clock);
         await Infer(5_000);
-        Expect(!await queue.EnterAsync(true, Question(2_000), default), "right after a slow inference");
+        await Infer(5_000);
+        var early = Question(2_000);
+        Expect(await Soon(queue.EnterAsync(true, early, default)), "two slow inferences are no slow spell");
+        queue.Release(early);
+        await Infer(5_000);
+        Expect(!await queue.EnterAsync(true, Question(2_000), default), "right after three slow inferences");
         clock.Advance(30_001);
         Expect(await Soon(queue.EnterAsync(true, Question(2_000), default)), "a slow spell is forgotten after 30 seconds");
     }

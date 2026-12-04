@@ -2,7 +2,8 @@ namespace EnemyDirector.Host;
 
 // One inference at a time. Urgent questions go first, but at most three of them pass a slow one that waits.
 // A question is not asked when even the fastest recent inference would end after its window: its answer would come
-// too late, and the questions behind it would wait for nothing.
+// too late, and the questions behind it would wait for nothing. Fewer than three inferences say nothing, because the
+// first one of a new prompt size can take seconds.
 internal sealed class DecisionQueue(TimeProvider clock)
 {
     sealed record Waiting(DecisionStages Question, TaskCompletionSource<bool> Turn);
@@ -65,7 +66,7 @@ internal sealed class DecisionQueue(TimeProvider clock)
     bool TooLate(DecisionStages question)
     {
         while (recent.TryPeek(out var oldest) && clock.GetElapsedTime(oldest.At) > Remembered) recent.Dequeue();
-        question.Late = recent.Count > 0 && question.Left <= recent.Min(i => i.Took);
+        question.Late = recent.Count >= 3 && question.Left <= recent.Min(i => i.Took);
         return question.Late;
     }
 }
