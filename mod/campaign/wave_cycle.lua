@@ -16,10 +16,12 @@
 --   still meets it.
 -- * The 0.20 pause: while the budget holds to defense (rules.defense_only:
 --   the grace period and the rest after a heavy attack) no clutch is bought
---   and no ready clutch goes alone; it waits and may go once the pause ends. The
---   hits of the units the Director bought start that rest
---   (cycle.strikes), whatever wave they go with. Native units start none, else a
---   map with many of them would never leave it.
+--   and no ready clutch goes alone; it waits and may go once the pause ends. A
+--   clutch that could not be bought is owed (ruling N-9): the base asks its
+--   composition and buys when the pause ends, unless its next dispatch comes
+--   first. It owes the last one ordered and no more. The hits of the units the
+--   Director bought start that rest (cycle.strikes), whatever wave they go with.
+--   Native units start none, else a map with many of them would never leave it.
 -- * The clutch: the chosen composition's units (composition.clutch: the
 --   preset's roles at their fielded tiers, by share; the nests' own spawn for
 --   the nests' mix), as many as the main bank pays at their fed-roles prices,
@@ -135,14 +137,19 @@ end
 -- The base buys the next cycle's clutch of the chosen preset for the
 -- purchase its cycle ordered ({buyer, from, last, front, tick}): the slot
 -- gap between the last wave's slots and the target size, at least half the
--- target size, as far as the bank pays. A base that left the registry, a map
--- without a bank and the budget's hold to defense buy nothing.
+-- target size, as far as the bank pays. A base that left the registry and a map
+-- without a bank buy nothing; a pause that began since the order leaves the clutch
+-- owed.
 local function buy(s,base_id,row,purchase,chosen,tick,rules)
   local base=bases.get(s,base_id)
   -- The bank as it stands after its due income and cap; a map without a
   -- bank pays nothing, as brood spending does.
   local director=storage.fed_director
-  if not base or not director or rules.defense_only then return end
+  if not base or not director then return end
+  if rules.defense_only then
+    row.owed=purchase
+    return
+  end
   local services=wave_services()
   local root=state()
   local mix=composition.clutch(chosen)
@@ -178,23 +185,30 @@ local function buy(s,base_id,row,purchase,chosen,tick,rules)
   end
 end
 
--- The wave's base orders the next cycle's clutch: it asks its composition
--- and buys once the answer or the default decides, or buys the default at
--- once when nothing was asked. A wave whose base left the registry starts
--- no cycle; while the budget holds to defense, or on a map without a bank,
--- the base neither asks nor buys.
+-- The base asks the composition of the purchase's clutch and buys it once the
+-- answer or the default decides, or buys the default at once when nothing was
+-- asked.
+local function ask(s,base_id,row,purchase,tick,rules)
+  row.owed=nil
+  local chosen
+  chosen,purchase.front=decisions.composition(s,base_id,tick)
+  if chosen then return buy(s,base_id,row,purchase,chosen,tick,rules) end
+  row.order=purchase
+end
+
+-- The wave's base orders the next cycle's clutch, or owes it while the budget
+-- holds to defense. A wave whose base left the registry starts no cycle; on a
+-- map without a bank the base neither asks nor buys.
 local function order(s,wave,tick,rules,last)
   local base=bases.get(s,wave.base)
-  if not base or rules.defense_only then return end
+  if not base then return end
   local root=state()
   local row=root.bases[wave.base] or {}
   root.bases[wave.base]=row
   if not storage.fed_director then return end
   local purchase={buyer=wave.id,from=point(wave.staging or base.anchor),last=last,tick=tick}
-  local chosen
-  chosen,purchase.front=decisions.composition(s,wave.base,tick)
-  if chosen then return buy(s,wave.base,row,purchase,chosen,tick,rules) end
-  row.order=purchase
+  if rules.defense_only then row.owed=purchase
+  else ask(s,wave.base,row,purchase,tick,rules) end
 end
 
 -- The base's clutch has hatched: past its due tick with no egg left, and none
@@ -300,10 +314,10 @@ function cycle.strikes(unit,target)
 end
 
 -- Every 60 ticks, after the brood hatched: a base whose composition is
--- decided (answered, or past its window) buys its clutch, and a ready clutch
--- is called by a wave or goes alone. A base that
--- left the registry ends its cycle and its question; its stocked units stay
--- at their nests.
+-- decided (answered, or past its window) buys its clutch, one that owes a clutch
+-- asks for it when the pause is over, and a ready clutch is called by a wave or
+-- goes alone. A base that left the registry ends its cycle and its question; its
+-- stocked units stay at their nests.
 function cycle.update(s,tick,rules)
   local root=storage.fed_cycle
   if not root then return end
@@ -319,6 +333,8 @@ function cycle.update(s,tick,rules)
         row.order=nil
         buy(s,id,row,purchase,chosen,tick,rules)
       end
+    elseif row.owed then
+      if not rules.defense_only then ask(s,id,row,row.owed,tick,rules) end
     elseif ready(row,id,tick) then send(s,id,row,tick,rules) end
   end
 end

@@ -888,12 +888,6 @@ print('PASS a clutch without a living fighter is none any more, and one in a fig
 -- pause ends.
 do
   reset()
-  storage.fed_director.grace_until=1000
-  gathered(vanilla(5,0,5),0)
-  assert(eggs()==0 and asked==0 and not storage.fed_cycle.bases[base.id],'a clutch was bought in the grace period')
-  gathered(vanilla(5,0,3),1100)
-  assert(eggs()==9 and asked==1,'the first wave after the pause did not start the cycle')
-  reset()
   local ag=vanilla(5,0,5)
   local a=gathered(ag,0)
   arrive(ag,100)
@@ -905,7 +899,99 @@ do
   minute(ready+12240)
   assert(alone(),'the clutch did not go once the pause ended')
 end
-print('PASS no clutch is bought and none goes alone while the budget holds to defense')
+print('PASS no clutch goes alone while the budget holds to defense')
+
+-- The owed clutch (ruling N-9): a base that could not buy in that pause asks its
+-- composition and buys once the pause ends, for the last wave that ordered it, and
+-- once only.
+do
+  -- The first wave, adopted in the grace period and still at its staging point.
+  reset()
+  storage.fed_director.grace_until=1000
+  local ag=vanilla(5,0,5)
+  local a=gathered(ag,0)
+  arrive(ag,100)
+  for tick=120,960,60 do minute(tick) end
+  assert(eggs()==0 and asked==0 and storage.fed_director.credits==20,'a clutch was bought in the grace period')
+  minute(1020)
+  assert(eggs()==7 and asked==1 and storage.fed_cycle.bought==1,'the owed clutch was not bought once the pause ended')
+  for tick=1080,1200,60 do minute(tick) end
+  assert(asked==1 and storage.fed_cycle.bought==1 and storage.fed_director.credits==13,'the owed clutch was bought again')
+  -- Its buyer is the wave that ordered it, so it serves the next one.
+  assert(row().clutch.buyer==a.id and row().clutch.bought==0,'the owed clutch lost its purchase')
+  -- Two dispatches in one pause owe one clutch, the last one's: 12 - 5 slots, not
+  -- 12 - 3. The target is near, so the clutch gets to a wave in time.
+  reset{cards={card(60,100,0)},defenses={gun(1,90,0)}}
+  storage.fed_director.grace_until=8000
+  local bg=vanilla(5,0,3)
+  local b=gathered(bg,0)
+  arrive(bg,100)
+  minute(3600)
+  local cg=vanilla(5,0,5)
+  local c=gathered(cg,3700)
+  arrive(cg,3800)
+  minute(7320)
+  assert(b.phase=='dispatched' and c.phase=='dispatched' and asked==0,'the pause held a wave back or asked')
+  -- The next wave gathers in the pause too: it takes nothing, and the clutch may
+  -- still serve it.
+  local dg=vanilla(5,0,3)
+  local d=gathered(dg,7900)
+  arrive(dg,7980)
+  assert(d.slots==3 and d.mix=='nests')
+  minute(8040)
+  assert(asked==1 and eggs()==7 and row().clutch.buyer==c.id and row().clutch.bought==7320,
+    'the owed clutches were added up, or the wrong one was bought: '..eggs())
+  assert(called{wave=d}==clutch_waves()[1] and clutch_waves()[1],'the owed clutch does not serve the wave adopted since')
+  -- The base's next dispatch comes first, before a minute has passed: it buys its own
+  -- clutch and nothing stays owed.
+  reset()
+  storage.fed_director.grace_until=3650
+  local eg=vanilla(5,0,3)
+  gathered(eg,0)
+  arrive(eg,100)
+  minute(3600)
+  local fg=vanilla(5,0,14)
+  local e=gathered(fg,3640)
+  arrive(fg,3655)
+  assert(e.phase=='dispatched' and asked==1 and eggs()==6,'the next dispatch did not buy its own clutch')
+  minute(3660)
+  assert(asked==1 and storage.fed_cycle.bought==1,'the dispatch left a clutch owed beside its own')
+  -- A dispatch that meets the base's clutch leaves nothing owed.
+  reset()
+  local hg=vanilla(5,0,5)
+  local h=gathered(hg,0)
+  arrive(hg,100)
+  local ready=hatch()
+  storage.fed_director.grace_until=4000
+  for tick=ready+60,3660,60 do minute(tick) end
+  assert(h.phase=='dispatched' and row().clutch,'the clutch did not wait')
+  local ig=vanilla(5,0,3)
+  assert(gathered(ig,3700).slots==10)
+  minute(4020)
+  assert(asked==1 and storage.fed_cycle.bought==1,'a dispatch beside a waiting clutch left one owed')
+  -- The pause begins while the reply may still come: the answer buys nothing, and
+  -- the base asks again when the pause ends.
+  reset{model=true}
+  gathered(vanilla(5,0,5),0)
+  storage.fed_director.grace_until=600
+  answer('mix:'..base.id,'mix:'..base.id..':nests',40)
+  for tick=60,540,60 do minute(tick) end
+  assert(asked==1 and eggs()==0 and not storage.fed_link.pending['operation:mix:'..base.id],'an answer bought in the pause')
+  minute(600)
+  assert(asked==2 and storage.fed_link.pending['operation:mix:'..base.id] and eggs()==0,'the base did not ask again after the pause')
+  answer('mix:'..base.id,'mix:'..base.id..':nests',610)
+  minute(660)
+  assert(eggs()==7 and row().clutch.preset=='nests' and storage.fed_cycle.bought==1,'the answer after the pause was not bought')
+  -- A base that is gone when the pause ends buys nothing.
+  reset()
+  storage.fed_director.grace_until=1000
+  gathered(vanilla(5,0,5),0)
+  s.bases[base.id]=nil
+  minute(1020)
+  s.bases[base.id]=base
+  assert(not row() and asked==0,'a base that left keeps its owed clutch')
+end
+print('PASS a clutch that the pause held back is owed and bought once when the pause ends')
 
 -- Fix round 1 (M1): a ready clutch whose base knows no target joins the next
 -- adopted wave of its base whatever its order, here a pollution-trail
