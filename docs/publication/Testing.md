@@ -83,11 +83,11 @@ python qa/lua/test_replicas.py
 The scenes in [`qa/scenarios`](../../qa/scenarios) build a small situation on a real Nauvis map and run it in Wube's headless engines, 2.0.77 and 2.1.25. A fixture answers in place of the Windows host where a scene needs one. A scene passes only when every assertion holds.
 
 ```sh
-python3 qa/compat21_scenarios.py --headless-archive factorio-headless_linux_2.1.25.tar.xz --package factorio-enemy-director_0.30.21.zip --previous-package factorio-enemy-director_0.11.21.zip --case scout-loop
-python3 qa/compat20_scenarios.py --engine factorio-headless_linux_2.0.77.tar.xz --package factorio-enemy-director_0.30.20.zip --previous-package factorio-enemy-director_0.11.20.zip --case scout-loop
+python3 qa/compat21_scenarios.py --headless-archive factorio-headless_linux_2.1.25.tar.xz --package factorio-enemy-director_0.30.21.zip --previous-package factorio-enemy-director_0.20.21.zip --previous-package factorio-enemy-director_0.11.21.zip
+python3 qa/compat20_scenarios.py --engine factorio-headless_linux_2.0.77.tar.xz --package factorio-enemy-director_0.30.20.zip --previous-package factorio-enemy-director_0.20.20.zip --previous-package factorio-enemy-director_0.11.20.zip
 ```
 
-Leave `--case` out to run all scenes. `scout-loop` needs `--previous-package`, because one of its variants writes a save with the 0.11 release of the same edition and loads it with the new one.
+Add `--case scout-loop` to run one scene. The two `--previous-package` files are older releases of the same edition: `migration-030` writes a save with 0.20 and `scout-loop` one with 0.11, and the new version loads it.
 
 <details>
 <summary>Examples</summary>
@@ -99,7 +99,8 @@ Leave `--case` out to run all scenes. `scout-loop` needs `--previous-package`, b
 | `scout-loop` | A scout follows the trail, searches a line, finds a gap of 30 tiles, goes round a new turret on its way home and reports. |
 | `nest`, `wounded-escort` | Groups defend a nest and bring the wounded home. |
 | `target-choice`, `purpose-targets` | Which building a group attacks first. |
-| `brood-nursery`, `brood-counter` | Clutches hatch, and only when your force has a counter. |
+| `tech-progression`, `roles` | Role units hatch only when they are on, and only when your force can build a turret against them. |
+| `migration-030`, `mod-removed` | A 0.20 save goes on in 0.30, and a save goes on without the mod. |
 | `pacing`, `settings`, `live-difficulty` | The settings do what they say, also during play. |
 
 </details>
