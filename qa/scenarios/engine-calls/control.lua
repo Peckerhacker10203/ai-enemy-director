@@ -914,6 +914,7 @@ function holds.update(q,tick)
   q.m.held,q.m.phase=tick-q.holding,wave.phase
   expect(q,wave.phase=='dispatched' and tick>=wave.hold_deadline,'the wave held '..q.m.held..' ticks and is '..wave.phase)
   expect(q,q.m.lost==0,q.m.lost..' units died while the wave held')
+  expect(q,q.m.fights==0,'the wave fought for '..q.m.fights..' ticks while it held')
   finish(q)
 end
 
