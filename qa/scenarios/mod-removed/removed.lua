@@ -3,7 +3,8 @@
 -- this reads what the removal left. Every enemy unit that stands in a group at
 -- the first tick is a former member of a commanded group. Within 600 ticks of
 -- its group's last order completing, each that lives must be idle and in no
--- stuck group, and new vanilla groups must gather from smoke. A member the engine
+-- stuck group, and vanilla groups, a former one that was still gathering or a new
+-- one from smoke, must finish gathering. A member the engine
 -- removed meanwhile is no finding: units whose command fails (a closed wall
 -- before the target) are destroyed by the engine, with no death.
 local NAME='mod-removed'
@@ -30,11 +31,6 @@ local function take(tick)
   local s=game.surfaces.nauvis
   -- Turrets would kill members while the group is watched; this is no fight.
   for _,turret in ipairs(s.find_entities_filtered{type='ammo-turret'}) do turret.destroy() end
-  -- A former group that gathers on goes at the boilers, the smoke the new groups
-  -- form from, as the engine means it to; two turrets by them see it off.
-  for _,y in ipairs{4010,4020} do
-    s.create_entity{name='gun-turret',position={4030,y},force='player'}.insert{name='firearm-magazine',count=200}
-  end
   local q={start=tick,groups={},ids={},formed={},judged=0,survivors=0}
   local units=s.find_entities_filtered{force='enemy',type='unit'}
   table.sort(units,function(a,b) return a.unit_number<b.unit_number end)
@@ -151,8 +147,9 @@ end)
 script.on_event(defines.events.on_unit_group_finished_gathering,function(event)
   local q=storage.qa_mod_removed
   local group=event.group
-  if q and not q.groups[group.unique_id] then
-    q.formed[#q.formed+1]={id=group.unique_id,tick=event.tick-q.start,script=group.is_script_driven,members=#group.members}
+  if q then
+    q.formed[#q.formed+1]={id=group.unique_id,former=q.groups[group.unique_id]~=nil,tick=event.tick-q.start,
+      script=group.is_script_driven,members=#group.members}
   end
 end)
 
