@@ -133,7 +133,8 @@ def installed(bundle, client, cache, report, download_d1, factorio, other=None, 
         probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
-    with tempfile.TemporaryDirectory(prefix="Isolierter Spieltest ", dir=report) as temp:
+    # Windows allows llama.cpp paths of 259 characters, and a bundle takes about 100 of them, so this name is short. It needs a space.
+    with tempfile.TemporaryDirectory(prefix="Spieltest ", dir=report) as temp:
         root = Path(temp)
         files = root / "Ausgepackt"
         host = root / "Modelle"
@@ -192,7 +193,7 @@ def installed(bundle, client, cache, report, download_d1, factorio, other=None, 
             if managed:
                 setup = [dotnet, files / "EnemyDirector.Setup.dll"]
                 experimental_host = [dotnet, files / "EnemyDirector.Host.dll"]
-                receipt = host / "data/acknowledged-host-notice.sha256"
+                receipt = host / "data/acknowledged-host-notices.txt"
                 def notice(*args):
                     return subprocess.run([*setup, "--check-project-notice", "--root", host, *args],
                                           capture_output=True, timeout=20)
@@ -240,7 +241,7 @@ def installed(bundle, client, cache, report, download_d1, factorio, other=None, 
                                            "model":"fixture","contextTokens":8192,"timeoutSeconds":8,"vision":False}]).encode()
                     profile_path.write_bytes(profile)
                 assert notice("--accept-project-notice").returncode == 0
-                assert receipt.read_text() == digest(files/"Host-notice.txt")
+                assert digest(files/"Host-notice.txt") in receipt.read_text().splitlines()
                 stamp = receipt.stat().st_mtime_ns
                 assert notice().returncode == 0 and receipt.stat().st_mtime_ns == stamp
                 receipt.write_text("0"*64)
@@ -393,6 +394,15 @@ def installed(bundle, client, cache, report, download_d1, factorio, other=None, 
         finally:
             if (host / "active.json").exists():
                 invoke("-Aktion", "Stoppen")
+        # Windows can hold the libraries of a stopped model for a moment.
+        deadline = time.monotonic() + 15
+        while host.exists():
+            try:
+                shutil.rmtree(host)
+            except PermissionError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(.2)
         mode = "fresh isolated install with d1 HTTPS download" if download_d1 else "fresh isolated install from pinned offline imports"
         game = engine_load(factorio, root, mods, client, report / "factorio-load.log") if factorio else None
         return dict(mode=mode, backend=first["Backend"], factorio_mod=game,
