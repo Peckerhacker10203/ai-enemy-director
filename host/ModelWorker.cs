@@ -71,7 +71,8 @@ internal sealed record ModelServer(HttpClient Http, WorkerWatchdog Watchdog);
 // starts the process on a random loopback port with a random key, warms it up, watches it and starts it again.
 internal sealed class ModelWorker : IAsyncDisposable
 {
-    private const string VulkanServerHash = "fd2a127789a53b5e45139e0f590cff856a985c2b6abd19c2d6c5df35178309b3";
+    // llama-server.exe of b12973 only starts the libraries beside it, and it is the same file for every backend.
+    private const string StarterHash = "fd2a127789a53b5e45139e0f590cff856a985c2b6abd19c2d6c5df35178309b3";
     private readonly Settings cfg;
     private readonly HostLog log;
     private readonly ModelProfile model;
@@ -102,20 +103,34 @@ internal sealed class ModelWorker : IAsyncDisposable
         await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 128 * 1024, true);
         return Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, token));
     }
+    // Setup wrote down every file it installed. A server somewhere else is one that a developer named.
+    internal static async Task VerifyServerAsync(Settings cfg, CancellationToken token)
+    {
+        if (!string.Equals(cfg.Server, Path.Combine(cfg.Assets, "runtime", "llama-server.exe"), StringComparison.OrdinalIgnoreCase))
+        {
+            if (await Hash(cfg.Server, token) != StarterHash) throw new InvalidDataException("Unrecognized llama-server executable hash.");
+            return;
+        }
+        using var receipt = JsonDocument.Parse(await File.ReadAllBytesAsync(Path.Combine(cfg.Assets, "receipt.json"), token));
+        bool server = false;
+        foreach (var file in receipt.RootElement.GetProperty("Files").EnumerateArray())
+        {
+            string name = file.GetProperty("Name").GetString()!;
+            if (!name.StartsWith(@"runtime\", StringComparison.OrdinalIgnoreCase)) continue;
+            var path = Path.Combine(cfg.Assets, name);
+            if (!string.Equals(await Hash(path, token), file.GetProperty("Sha256").GetString(), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("A file of the model runtime is damaged. Run Start.cmd to repair it.");
+            server |= string.Equals(path, cfg.Server, StringComparison.OrdinalIgnoreCase);
+        }
+        if (!server) throw new InvalidDataException("The receipt does not name llama-server.exe. Run Start.cmd to repair the installation.");
+    }
     private async Task VerifyFilesAsync(CancellationToken token)
     {
-        var binaryHash = await Hash(cfg.Server, token);
-        if (binaryHash != VulkanServerHash)
-        {
-            var receipt = Path.Combine(cfg.Assets, "runtime.sha256");
-            var installed = Path.Combine(cfg.Assets, "runtime", "llama-server.exe");
-            if (!string.Equals(cfg.Server, installed, StringComparison.OrdinalIgnoreCase) ||
-                !File.Exists(receipt) || new FileInfo(receipt).Length > 100 ||
-                !string.Equals((await File.ReadAllTextAsync(receipt, token)).Trim(), binaryHash, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Unrecognized llama-server executable hash.");
-        }
-        if (await Hash(Path.Combine(cfg.Weights, model.File), token) != model.Sha256)
-            throw new InvalidDataException("Model weight hash mismatch.");
+        // Side by side, because the weights alone take longer than the runtime.
+        var server = VerifyServerAsync(cfg, token);
+        var weights = Hash(Path.Combine(cfg.Weights, model.File), token);
+        await Task.WhenAll(server, weights);
+        if (await weights != model.Sha256) throw new InvalidDataException("Model weight hash mismatch.");
     }
     private async Task SuperviseAsync(CancellationToken token)
     {

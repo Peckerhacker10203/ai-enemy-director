@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using EnemyDirector.Host;
@@ -105,6 +106,8 @@ internal static class BridgeChecks
             Console.Error.WriteLine("Bridge checks did not finish within 2 minutes");
             Environment.Exit(1);
         }, null, TimeSpan.FromMinutes(2), Timeout.InfiniteTimeSpan);
+        await Server();
+        Console.WriteLine("Server files passed: every library setup installed is checked, a server elsewhere needs the known starter.");
         await Timing();
         Console.WriteLine("Bridge timing passed: every reply carries its role's median, one stage line per question, a duplicate replays its reply.");
         await Lanes();
@@ -114,6 +117,45 @@ internal static class BridgeChecks
         await Window();
         Console.WriteLine("Bridge window passed: host.log keeps as many decisions as it kept before a decision wrote its stage line.");
         return 0;
+    }
+
+    // llama-server.exe is a starter of 10 KB. The libraries beside it do the work, so a damaged one must not start.
+    private static async Task Server()
+    {
+        string root = Directory.CreateTempSubdirectory("server-checks-").FullName;
+        try
+        {
+            string[] names = [@"runtime\llama-server.exe", @"runtime\llama-server-impl.dll", @"weights\other.gguf"];
+            foreach (string name in names)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(root, name))!);
+                File.WriteAllText(Path.Combine(root, name), name);
+            }
+            string receipt = Path.Combine(root, "receipt.json");
+            void Record(params string[] files) => File.WriteAllText(receipt, JsonSerializer.Serialize(new { Key = "k", Files = files.Select(name => new
+                { Name = name, Sha256 = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(Path.Combine(root, name)))), Bytes = 1L }) }));
+            async Task<bool> Starts(string folder)
+            {
+                try { await ModelWorker.VerifyServerAsync(new Settings(root, Path.Combine(root, folder, "llama-server.exe"), root, "cpu", root, 1, 1), default); return true; }
+                catch (Exception e) when (e is InvalidDataException or IOException) { return false; }
+            }
+            Record(names);
+            Expect.Equal(await Starts("runtime"), true, "an installed runtime starts");
+            File.WriteAllText(Path.Combine(root, names[2]), "weights have their own check");
+            Expect.Equal(await Starts("runtime"), true, "the server check reads only the runtime");
+            File.WriteAllText(Path.Combine(root, names[1]), "damaged");
+            Expect.Equal(await Starts("runtime"), false, "a damaged library starts");
+            File.Delete(Path.Combine(root, names[1]));
+            Expect.Equal(await Starts("runtime"), false, "a runtime without one of its libraries starts");
+            Record(names[2]);
+            Expect.Equal(await Starts("runtime"), false, "a receipt that does not name the server lets it start");
+            File.Delete(receipt);
+            Expect.Equal(await Starts("runtime"), false, "a runtime without a receipt starts");
+            Directory.CreateDirectory(Path.Combine(root, "elsewhere"));
+            File.WriteAllText(Path.Combine(root, "elsewhere", "llama-server.exe"), "unknown");
+            Expect.Equal(await Starts("elsewhere"), false, "an unknown server starts");
+        }
+        finally { Directory.Delete(root, true); }
     }
 
     private static async Task Timing()
