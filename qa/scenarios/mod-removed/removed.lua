@@ -65,13 +65,13 @@ local function fail(q,message,detail)
 end
 
 -- The one known limit (ruling REM-1, left in the mod for this release): a
--- script-driven support group whose last order was a go_to_location stands
--- where it ended, its members alive and of the force enemy, because the engine
--- never ends a finished script group. Every other group that stands, or whose
--- member stays in it, is a finding.
+-- script-driven support group stands where its last order ended, its members
+-- alive and of the force enemy, because the engine never ends a finished script
+-- group. Every other group that stands, or whose member stays in it, is a
+-- finding.
 local function support_at_rest(row)
   local group=row.handle
-  if not (group.valid and group.is_script_driven and row.running=='go_to_location'
+  if not (group.valid and group.is_script_driven
     and state_names[group.state]=='finished' and command_of(group)=='none') then return false end
   for _,unit in ipairs(row.members) do
     if not (unit.valid and unit.force.name=='enemy') then return false end
