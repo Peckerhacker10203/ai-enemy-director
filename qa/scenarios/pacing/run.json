@@ -1,1 +1,1 @@
-[{"name":"pacing","runtimeGlobalSettings":{"fed-reference-mode":true,"fed-difficulty":"hard"}}]
+[{"name":"pacing","inMod":true,"runtimeGlobalSettings":{"fed-difficulty":"hard"}}]

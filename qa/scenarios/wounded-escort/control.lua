@@ -1,3 +1,5 @@
+-- A nest's defense against an attacker loses a fighter and has a wounded one: asked, the
+-- model sends an escort home with it. Only the injury and the death are the scene's.
 local combat=require("field.engagements")
 local budget=require("campaign.wave_budget")
 local ruleset=require("campaign.map_rules")
@@ -23,7 +25,8 @@ local function arrange(tick)
   game.map_settings.enemy_expansion.enabled=false
   game.forces.enemy.set_ammo_damage_modifier("melee",-.95)
   local nest=assert(surface.create_entity{name="biter-spawner",position=origin,force="enemy",raise_built=true})
-  local radar=assert(surface.create_entity{name="radar",position={382,128},force="player"})
+  -- The attacker: a gun turret without ammunition, 30 tiles from the nest.
+  local turret=assert(surface.create_entity{name="gun-turret",position={382,128},force="player"})
   for i=1,9 do
     assert(surface.create_entity{name="medium-biter",position={364+math.floor(i/3)*1.5,125+(i%3)*2},force="enemy"})
   end
@@ -32,19 +35,18 @@ local function arrange(tick)
   local bank=storage.fed_director
   bank.credits=12
   local rules=budget.rules(ruleset.get())
-  rules.model_missions=true
   rules.recruit_limit=mode=="whole" and 4 or 6
   local s=combat.state()
-  local id,count=combat.launch(s,rules,tick,nest,radar,"objective",true)
+  local id,count=combat.defend(s,rules,tick,nest,turret,true)
   assert(id and count==rules.recruit_limit and budget.book(bank,id,count,tick,rules),"failed to commit the real fighters")
   bank.next_wave=tick+36000
   local op=s.operations[id]
-  assert(#op.group.members==count and op.group.command.target==radar)
+  assert(#op.group.members==count and op.group.command.target==turret)
   -- A controlled injury and death establish the trigger. They go through the
   -- engine while the group's commands, escrow, movement and reports remain live.
   local members=op.group.members
   local injured,casualty=members[2],members[count]
-  return {start=tick,op=op,nest=nest,radar=radar,injured=injured,casualty=casualty,origin=nest.position,spent=bank.spent}
+  return {start=tick,op=op,nest=nest,turret=turret,injured=injured,casualty=casualty,origin=nest.position,spent=bank.spent}
 end
 
 -- Walking home targets the operation's one home tile: a free tile next to the
@@ -68,9 +70,9 @@ script.on_nth_tick(1,function(e)
   local op=q.op
   if not q.hurt and distance(q.injured.position,q.origin)>23 then
     q.hurt=tick
-    q.injured.damage(q.injured.max_health*.75,game.forces.player,"physical",q.radar)
+    q.injured.damage(q.injured.max_health*.75,game.forces.player,"physical",q.turret)
     assert(q.injured.valid and q.injured.health<q.injured.max_health*.45)
-    q.casualty.die(game.forces.player,q.radar)
+    q.casualty.die(game.forces.player,q.turret)
     assert(op.deaths==1,"native death event did not reach the committed roster")
   end
   local pending=link.pending["tactic:"..op.id]
@@ -85,7 +87,7 @@ script.on_nth_tick(1,function(e)
   if rescue and not q.detached then
     local g=rescue.group
     assert(q.choice and #g.members==2 and rescue.members[q.injured.unit_number]=="injured")
-    assert(#op.group.members==3 and op.group.command.target==q.radar)
+    assert(#op.group.members==3 and op.group.command.target==q.turret)
     q.home=home_tile(q)
     assert(g.command.type==defines.command.go_to_location and distance(g.command.destination,q.home)<.1 and
       distance(rescue.command_point,q.home)<.1,"expected home tile at "..serpent.line(q.home)..", got "..serpent.line(g.command))
@@ -99,7 +101,7 @@ script.on_nth_tick(1,function(e)
       g.set_command{type=defines.command.go_to_location,destination=q.foreign_point,distraction=defines.distraction.none}
       g.start_moving()
     end
-    q.radar.destroy()
+    q.turret.destroy()
   elseif rescue and op.primary_end then
     assert(q.escort_group.valid and storage.fed_director.booked[op.id],"objective loss orphaned the rescue")
     q.outlived_target=true

@@ -20,7 +20,7 @@ from zipfile import ZipFile
 
 from compat20_scenarios import (
     ROOT, PRODUCT, client_package, digest, logged, mod_list, native_server, stage, stage_scenario_modules,
-    stage_scenario_prototypes, write_json, install_observer,
+    previous_zip, stage_scenario_prototypes, write_json, install_observer,
 )
 from engine_model_run import runtime_settings
 
@@ -115,8 +115,8 @@ def main():
     scenarios = sorted(path.parent for path in (ROOT/'qa/scenarios').glob('*/control.lua'))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--package', type=Path, default=client_package('2.1'))
-    parser.add_argument('--previous-package', type=Path,
-                        help='The previous 2.1 game ZIP that writes the checkpoints of migration variants')
+    parser.add_argument('--previous-package', type=Path, action='append', default=[],
+                        help='A previous 2.1 game ZIP that writes the checkpoints of migration variants; repeat for each series they name')
     parser.add_argument('--headless-archive', type=Path, default=ROOT/f'out/factorio-headless_linux_{VERSION}.tar.xz')
     parser.add_argument('--output', type=Path, default=ROOT/'out/compat21-gameplay')
     parser.add_argument('--case', choices=[path.name for path in scenarios], action='append', help='Repeat to select scenarios')
@@ -126,11 +126,11 @@ def main():
         parser.error('The Linux headless engine requires Linux or WSL.')
     for directory in scenarios:
         spec = directory / 'run.json'
-        if args.previous_package or (args.case and directory.name not in args.case) or not spec.is_file():
+        if (args.case and directory.name not in args.case) or not spec.is_file():
             continue
         for variant in json.loads(spec.read_bytes()):
-            if variant.get('previousPackage'):
-                parser.error(f"{directory.name}/{variant['name']} requires --previous-package")
+            if variant.get('previousPackage') and not previous_zip(variant, args.previous_package):
+                parser.error(f"{directory.name}/{variant['name']} requires --previous-package: {variant['previousPackage']}")
     package = args.package.resolve()
     if digest(args.headless_archive) != ARCHIVE_SHA256:
         parser.error(f'The supplied archive does not match Wube headless {VERSION}.')
@@ -142,11 +142,10 @@ def main():
         # A concurrent package rebuild must not change the ZIPs partway through the suite.
         snapshot = scratch / package.name
         shutil.copyfile(package, snapshot)
-        previous = None
-        if args.previous_package:
-            previous = scratch / 'previous' / args.previous_package.name
-            previous.parent.mkdir()
-            shutil.copyfile(args.previous_package, previous)
+        previous = [scratch / 'previous' / path.name for path in args.previous_package]
+        (scratch / 'previous').mkdir()
+        for path, copied in zip(args.previous_package, previous):
+            shutil.copyfile(path, copied)
         with ZipFile(snapshot) as archive:
             info = json.loads(archive.read(snapshot.stem+'/info.json'))
         if (info['name'], info['factorio_version']) != (PRODUCT, '2.1'):
@@ -167,7 +166,8 @@ def main():
                 spec = directory / 'run.json'
                 variants = json.loads(spec.read_bytes()) if spec.is_file() else [dict(name=directory.name)]
                 for variant in variants:
-                    job = pool.submit(run_variant, engine, scratch/'maps', evidence, snapshot, directory, variant, previous)
+                    job = pool.submit(run_variant, engine, scratch/'maps', evidence, snapshot, directory, variant,
+                        previous_zip(variant, previous))
                     jobs[job] = (directory.name, variant['name'])
             for job in as_completed(jobs):
                 case, variant = jobs[job]
