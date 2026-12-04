@@ -21,7 +21,7 @@
 --   inside  a wave that breaks a wall line, and the buildings behind it
 --   joined  a Director clutch that joins its base's next wave, over the unit limit
 --   returned  a called clutch that loses its wave and waits at its nest again
---   ends    waves whose group something else destroys, and one that dies
+--   ends    waves whose groups a script takes away, once and twice, and one that dies
 --
 -- Every variant logs its measured values as ENGINE-CALLS <variant> <json> and
 -- passes only when every expectation held.
@@ -1476,17 +1476,19 @@ end
 
 -- ends ----------------------------------------------------------------------
 
--- Two waves of a base lose their group to another script, one whole and one
--- after a death; both end at their end (done). A third dies to the last unit and
--- is a loss. Every death counts once for the sector the wave was sent to.
-local ends={limit=1200}
+-- A script takes the group of a living wave away (ruling T37-14): the living units go on
+-- in a new one to where the wave was sent, whole or after a death, with a support group
+-- too; the second time within 600 ticks they walk home, and all end at their end (done).
+-- A wave that dies to the last unit is a loss. Every death counts once for the sector
+-- the wave was sent to.
+local ends={limit=9000}
 variants.ends=ends
-local ENDS={{'whole',0,'done'},{'after_a_loss',1,'done'},{'died',5,'destroyed'}}
+local ENDS={{'whole',0,'done'},{'after_a_loss',1,'done'},{'chain',0,'done'},{'twice',0,'done'},{'died',5,'destroyed'}}
 local SIZE=5
 
 function ends.setup(q)
   local o={x=4000,y=4000}
-  local s=prepare(o,-64,-64,96,64)
+  local s=prepare(o,-64,-64,128,64)
   q.o,q.s,q.i=o,s,0
   local nest=build(s,'biter-spawner',o,'enemy')
   engagements.on_spawned{entity=nest,tick=game.tick}
@@ -1499,7 +1501,7 @@ local function trace(kind)
     if not wave then return end
     local unit=event.unit or event.entity
     if unit and not q.own[unit.unit_number] then return end
-    if not unit and event.registration_number~=wave.registration then return end
+    if not unit and event.registration_number~=q.registration then return end
     q.trace[#q.trace+1]=kind..(event.group and (event.group.valid and ' from the group' or ' from a group gone') or '')
   end
 end
@@ -1510,44 +1512,63 @@ local function ends_next(q,tick)
   local row=ENDS[q.i]
   if not row then return finish(q) end
   local list={}
-  for i=1,SIZE do list[i]='small-biter' end
+  for i=1,SIZE do list[i]=row[1]=='chain' and i>3 and 'small-spitter' or 'small-biter' end
   local group=group_at(q.s,at(q.o,32,0),list)
   local wave=waves.register(group,q.base,tick)
   wave.phase,wave.dispatch_slots,wave.sent='dispatched',wave.slots,true
   wave.target={kind='sector',sector='loss:'..row[1],goal=at(q.o,90,0)}
   wave.steps={orders.leg(wave,at(q.o,90,0),'none')}
-  q.wave,q.own,q.trace,q.begin=wave,{},{},tick
+  q.wave,q.own,q.trace,q.begin,q.registration,q.far=wave,{},{},tick,wave.registration,0
   q.units=group.members
   for _,u in ipairs(q.units) do q.own[u.unit_number]=true end
+  if row[1]=='chain' then chain.split(storage.fed_waves,wave,tick) end
   waves.advance(wave,tick)
+end
+
+-- The group goes, and the next check forms it anew.
+local function ends_take(q,wave,name,deaths)
+  if not expect(q,wave.group.valid and table_size(wave.members)==SIZE-deaths,name..': the wave is not whole before its group goes') then return end
+  if wave.support then wave.support.group.destroy() end
+  wave.group.destroy()
 end
 
 function ends.update(q,tick)
   if not q.wave then return ends_next(q,tick) end
   local row,wave,age=ENDS[q.i],q.wave,tick-q.begin
   local name,deaths,outcome=row[1],row[2],row[3]
+  for _,u in ipairs(q.units) do
+    if u.valid then q.far=math.max(q.far,u.position.x-q.o.x) end
+  end
   if age==30 then
     for i=1,deaths do q.units[i].die('player') end
-  elseif age==60 and deaths<SIZE then
-    if expect(q,wave.group.valid and table_size(wave.members)==SIZE-deaths,name..': the wave is not whole before its group goes') then
-      wave.group.destroy()
-    end
-  elseif age==120 then
+  elseif (age==60 or age==120 and name=='twice') and deaths<SIZE then ends_take(q,wave,name,deaths)
+  elseif (age==90 or age==150 and name=='twice') and deaths<SIZE then
+    local joined=0
+    for _,u in ipairs(q.units) do joined=joined+(u.valid and u.commandable.parent_group==wave.group and 1 or 0) end
+    expect(q,waves.state().records[wave.id]==wave and wave.group.valid and joined==SIZE-deaths and wave.slots==SIZE-deaths,
+      name..': '..joined..' units stand in the new group')
+    expect(q,wave.group.command and wave.group.state==defines.group_state.moving,name..': the new group does not walk')
+    expect(q,wave.phase==(age==150 and 'home' or 'dispatched'),name..': the wave is '..wave.phase)
+  elseif age>=60 and not waves.state().records[wave.id] or age==1500 then
     local living=0
     for _,u in ipairs(q.units) do living=living+(u.valid and 1 or 0) end
     local outcomes=waves.status().cycle.outcomes
     local loss=losses.count(storage.fed_combat,q.base,'loss:'..name,tick)
-    q.m[name]={events=q.trace,living=living,outcomes=outcomes,loss=round(loss)}
+    q.m[name]={events=q.trace,living=living,outcomes=outcomes,loss=round(loss),far=round(q.far),ended=age}
     expect(q,not waves.state().records[wave.id],name..': the wave kept its record')
     expect(q,living==SIZE-deaths,name..': '..living..' units live')
+    if living>0 then expect(q,(q.far>80)==(name~='twice'),name..': the wave came to '..round(q.far)..' of 90') end
     q.before=q.before or {}
     for _,kind in ipairs{'done','destroyed','regrouped'} do
       local n=(outcomes[kind] or 0)-(q.before[kind] or 0)
       expect(q,n==(kind==outcome and 1 or 0),name..': '..n..' waves ended as '..kind)
     end
     q.before=outcomes
-    -- The memory decays by a few thousandths until here.
+    -- The memory decays by a few hundredths until here.
     expect(q,math.abs(loss-deaths)<0.1,name..': the base counts '..loss..' of '..deaths..' deaths')
+    for _,u in ipairs(q.units) do
+      if u.valid then u.destroy() end
+    end
     q.wave=nil
   end
 end
