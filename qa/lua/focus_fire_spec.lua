@@ -1523,7 +1523,7 @@ do
   assert(not orders.further(s,wave,nil,900),'a wave without a member chose a target')
 
   -- One wave looks in a tick. The others stop, in order of their ids a tick apart, with an
-  -- order each; one whose turn has come goes before those with a higher id, for 60 ticks.
+  -- order each; one whose turn has come goes before those with a higher id, for 5 ticks.
   local pairs_of,cards_of={},{}
   for i=1,4 do
     cards_of[2*i-1],cards_of[2*i]=built(200,40*i,9),built(230,40*i,5)
@@ -1557,16 +1557,17 @@ do
   waits(4,3,1004)
   complete(pairs_of[1].g,1001)
   assert(looked(1) and not looked(2))
-  -- Its stop may end late: the next one's turn is not lost, and it does not wait for ever.
-  complete(pairs_of[4].g,1010)
-  waits(4,2,1012)
-  complete(pairs_of[4].g,1062)
+  -- Its stop may end 4 ticks late: then its turn is not lost. Later it holds up nobody
+  -- (review 7).
+  complete(pairs_of[4].g,1006)
+  waits(4,2,1008)
+  complete(pairs_of[4].g,1007)
   assert(looked(4),'a wave waits for one that does not come')
-  complete(pairs_of[2].g,1062)
-  waits(2,1,1063)
+  complete(pairs_of[2].g,1007)
+  waits(2,1,1008)
   -- What else it is ordered ends its turn; its release comes first.
   pairs_of[2].wave.release_due='bound'
-  complete(pairs_of[2].g,1063)
+  complete(pairs_of[2].g,1008)
   assert(pairs_of[2].wave.phase=='home' and not pairs_of[2].wave.turn)
 
   -- A way that more than 48 turrets can fire on is not weighed: its chance is low.

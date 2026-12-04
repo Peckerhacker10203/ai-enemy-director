@@ -109,8 +109,9 @@ local REPAIR_TICKS,LULL_TICKS=300,200
 -- No headway (wave.siege): over 1,200 ticks of a fight nothing fell to a new lowest
 -- health. At most 64 damaged things are kept.
 local SIEGE_TICKS,SIEGE_LOWS=1200,64
--- A wave whose turn to look around has come holds up the others for at most 60 ticks.
-local TURN_TICKS=60
+-- A wave whose turn to look around has come holds up the others for at most 5 ticks: its
+-- stop ends late while it fights.
+local TURN_TICKS=5
 -- A wave that loses its group twice within 600 ticks goes on no more.
 local REFORM_TICKS=600
 -- Re-plan (5.2.14 point 6) at most once per 120 ticks.
@@ -404,7 +405,7 @@ end
 
 -- The ticks the wave waits until it may look around, nil when it is its turn: no wave
 -- looked in this tick, and none with a lower unique_id waits for it (wave.turn, the tick
--- its stop ends, less than 60 ticks ago). Each wave it waits for takes a tick.
+-- its stop ends, less than 5 ticks ago). Each wave it waits for takes a tick.
 local function queued(wave,tick)
   local s,before=waves.state(),0
   for id,other in pairs(s.records) do
