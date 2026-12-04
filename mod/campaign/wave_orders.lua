@@ -13,9 +13,10 @@
 -- replaces. strike marks the attack_area that goes at targets, not at a place on
 -- the way, and raze the attack on a building it left standing (orders.left_standing).
 --
--- Every walk the Director gives is cut into legs the wave walks in at most
--- 3,000 ticks at its group pace, so each order completes well inside the
--- 3,600 ticks after which a wave counts as stale. A leg's end point is a
+-- A walk is cut into legs the wave walks in at most
+-- 3,000 ticks at its group pace, so each completes well inside the
+-- 3,600 ticks after which a wave counts as stale. An attack or a dispatch with a
+-- longer way gets more time (waves). A leg's end point is a
 -- standable tile in a generated chunk; where there is none, the next leg is
 -- longer.
 local deadlines=require('field.deadlines')

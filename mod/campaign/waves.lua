@@ -212,10 +212,19 @@ local function order_key(step)
   return nil,step.target_id
 end
 
+-- The ticks without a fight after which the order counts as stale: 3,600, and for a way
+-- longer than a leg as long as a party gets for it (deadlines).
+local function patience(wave,step)
+  local way,pace={wave.group.position},deadlines.pace(wave.group.members)
+  for _,c in ipairs(step.commands or {step}) do way[#way+1]=c.destination or c.position end
+  local length=deadlines.length(way)
+  return pace>0 and length/pace>orders.leg_ticks and deadlines.at(length,pace,0) or STALE
+end
+
 -- An attack step makes its turret or building the wave's focus, watched from the
 -- tick.
 local function give(wave,step,tick)
-  wave.waiting=nil
+  wave.waiting,wave.patience=nil,patience(wave,step)
   wave.command_point,wave.target_id=order_key(step)
   wave.focus=step.type=='attack' and {id=step.target_id,name=step.name,position=step.position,surface=step.surface,tick=tick,
     distraction=step.distraction,raze=step.raze} or nil
@@ -1222,8 +1231,8 @@ local function check(wave,tick)
   if #notes.observe(s,wave,tick)>0 and wave.plan then wave.replan=true end
   notes.deliver(s,wave,tick)
   if wave.replan then replan(wave,tick) end
-  -- Stale: finished without a command, or 3,600 ticks with neither a
-  -- completed order nor a slot that saw the group fight (state
+  -- Stale: finished without a command, or 3,600 ticks (more on a long way, patience) with
+  -- neither a completed order nor a slot that saw the group fight (state
   -- attacking_target or attacking_distraction, the engine's state of the wave
   -- itself), counted since the last completion or the last stale verdict.
   -- Inside one attack_area the group passes through moving between targets,
@@ -1232,7 +1241,7 @@ local function check(wave,tick)
   -- the count, so a wave stale twice in a row had none in between. A stale
   -- walk home gets its leg again while it comes nearer; else it ends in place.
   local quiet=math.max(wave.completed,wave.stale_tick or wave.completed)
-  local idle=(g.state==defines.group_state.finished and not g.command) or tick-math.max(quiet,wave.fought or quiet)>=STALE
+  local idle=(g.state==defines.group_state.finished and not g.command) or tick-math.max(quiet,wave.fought or quiet)>=(wave.patience or STALE)
   if idle or tick-quiet>=STALE_CEILING then
     if wave.phase~='home' then return stale(wave,tick,not idle) end
     wave.stale,wave.stale_tick=wave.stale+1,tick

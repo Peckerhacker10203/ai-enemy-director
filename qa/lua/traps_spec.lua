@@ -593,3 +593,58 @@ do
   assert(order.corridors(s,wave,50)~=before,'a trap the base learned of changes no plan')
 end
 print('PASS a way past a trap carries its losses')
+
+-- A trap near the nests, the goal far behind it: the wave goes round the trap, not far
+-- round the goal, and its walk has the time it takes (review 6).
+do
+  local function walks(x,speed)
+    local goal=card(x,0)
+    reset{goal}
+    traps.file(book,{x=60,y=0},8,0)
+    local g=group(5,0,8)
+    local wave=gathered(g,0)
+    for _,u in ipairs(g.members) do u.prototype.speed=speed end
+    local straight=x-wave.staging.x
+    move(g,wave.staging.x,wave.staging.y)
+    complete(g,300)
+    if wave.phase~='dispatched' then complete(g,3600) end
+    local step=wave.steps[wave.step]
+    assert(step.type=='compound' and wave.corridor.kind~='direct' and wave.corridor.trapped==0,x..': the wave goes through the trap')
+    g.state=defines.group_state.moving
+    local walked,tick,pace=0,wave.completed,speed/2*15
+    for _,c in ipairs(step.commands) do
+      while (g.position.x-c.destination.x)^2+(g.position.y-c.destination.y)^2>64 do
+        local p,q=g.position,c.destination
+        local d=math.sqrt((q.x-p.x)^2+(q.y-p.y)^2)
+        move(g,p.x+(q.x-p.x)*pace/d,p.y+(q.y-p.y)*pace/d)
+        walked,tick=walked+pace,tick+15
+        game.tick=tick
+        waves.poll(tick,{})
+        assert(wave.phase=='dispatched' and wave.steps[wave.step]==step,
+          x..' at '..speed..': after '..walked..' tiles the wave is '..wave.phase..' at '..p.x..','..p.y)
+      end
+    end
+    return walked/straight,wave
+  end
+  for _,x in ipairs{250,300,350} do
+    local far,wave=walks(x,.2)
+    assert(far<1.5,x..': the way round is '..far..' times the straight one')
+    -- It is given up once it stands for longer than its walk may take.
+    local step=wave.steps[wave.step]
+    local from=wave.completed+wave.patience
+    assert((wave.patience>3600)==(x>250) and wave.patience<=18000)
+    waves.poll(from-1,{})
+    assert(wave.steps[wave.step]==step)
+    waves.poll(from,{})
+    assert(wave.steps[wave.step]~=step,'a wave that stands still is never stale')
+  end
+  walks(350,.11)
+  -- A short way has the 3,600 ticks.
+  reset{card(100,0)}
+  local g=group(5,0,8)
+  local wave=gathered(g,0)
+  move(g,wave.staging.x,0)
+  complete(g,300)
+  assert(wave.patience==3600)
+end
+print('PASS a trap far before the goal makes no attack that cannot arrive')

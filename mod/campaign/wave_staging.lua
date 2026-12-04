@@ -14,9 +14,13 @@
 -- * Traps (ruling T37-12): the staging point lies before the traps of the base that
 --   the line enters, unless one reaches its anchor. A walk that enters one carries the
 --   slots lost there as exposure.
--- * Flanks: the line's clear point rotated 60 degrees around the goal to the
---   left and to the right of a unit facing the goal from it (map y points
---   south), at the same stand-off distance, made standable the same way. A flank exists only on standable ground and when
+-- * Flanks: the point of the line outside every seen reach + 12 rotated 60 degrees
+--   around the goal to the left and to the right of a unit facing the goal from it (map
+--   y points south), made standable the same way. Where the line enters a trap, the
+--   stand-off grows in 8-tile steps, at most to the direct one, up to the first outside
+--   the traps from which the approach loses the fewest slots in them. So a trap far
+--   before the goal does not make the way round it longer than it must be, and no
+--   approach is longer than twice the straight line. A flank exists only on standable ground and when
 --   its approach (anchor, flank, goal) is less exposed than the direct one: it enters
 --   fewer seen turrets' reach, or as many with fewer tiles in traps; or when there is no
 --   direct staging point.
@@ -70,21 +74,26 @@ local function ahead(base)
   return list
 end
 
--- The direct staging point (or nil) and the line's clear point: the point
--- nearest the goal outside every seen reach + 12 and before every trap, checked a tile
--- apart, then stepped back toward the base until a search finds ground.
+-- The direct staging point (or nil) and the distances from the goal of the line's clear
+-- point, before every trap, and of its point outside every seen reach + 12 alone, both
+-- checked a tile apart. From the clear point it steps back toward the base until a
+-- search finds ground.
 local function direct(base,goal,unit_name,seen)
   local anchor,shut=base.anchor,ahead(base)
   local length,at=line(anchor,goal)
+  local near
   for d=0,math.floor(length) do
-    local first=at(d)
-    if clear(seen,first) and exposure.length(shut,{anchor,first})==0 then
-      for step=0,STEPS do
-        if d+step*STEP_BACK>length then break end
-        local q=standable(unit_name,at(d+step*STEP_BACK),seen)
-        if q then return q,first end
+    local p=at(d)
+    if clear(seen,p) then
+      near=near or d
+      if exposure.length(shut,{anchor,p})==0 then
+        for step=0,STEPS do
+          if d+step*STEP_BACK>length then break end
+          local q=standable(unit_name,at(d+step*STEP_BACK),seen)
+          if q then return q,d,near end
+        end
+        return nil,d,near
       end
-      return nil,first
     end
   end
 end
@@ -93,6 +102,30 @@ local function rotate(goal,p,degrees)
   local r=math.rad(degrees)
   local x,y=p.x-goal.x,p.y-goal.y
   return {x=goal.x+x*math.cos(r)-y*math.sin(r),y=goal.y+x*math.sin(r)+y*math.cos(r)}
+end
+
+local function outside(circles,p)
+  for _,c in ipairs(circles) do
+    if dist2(c.position,p)<=c.reach^2 then return false end
+  end
+  return true
+end
+
+-- The point beside the goal, the degrees round it, for the stand-offs from the nearer to
+-- the farther.
+local function beside(base,goal,degrees,near,far,seen)
+  local _,at=line(base.anchor,goal)
+  local circles=traps.circles(base.book)
+  local best,least
+  for d=near,far,STEP_BACK do
+    local p=rotate(goal,at(d),degrees)
+    if clear(seen,p) and outside(circles,p) then
+      local lost=traps.exposure(base.book,{base.anchor,p,goal})
+      if not best or lost<least then best,least=p,lost end
+      if lost==0 then break end
+    end
+  end
+  return best or rotate(goal,at(far),degrees)
 end
 
 -- The exposure of the walk along the path, and its tiles in traps of the base.
@@ -124,11 +157,11 @@ function staging.corridors(s,base_id,goal,unit_name,seen)
   local base=bases.get(s,base_id)
   local result={}
   if not base then return result end
-  local point,first=direct(base,goal,unit_name,seen)
-  if not first then return result end
+  local point,far,near=direct(base,goal,unit_name,seen)
+  if not far then return result end
   if point then result.direct=corridor(base,point,goal,seen) end
   for _,side in ipairs{{'left',FLANK},{'right',-FLANK}} do
-    local q=standable(unit_name,rotate(goal,first,side[2]),seen)
+    local q=standable(unit_name,beside(base,goal,side[2],near,far,seen),seen)
     if q then
       local c=corridor(base,q,goal,seen)
       if not result.direct or staging.safer(c,result.direct) then result[side[1]]=c end
