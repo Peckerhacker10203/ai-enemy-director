@@ -85,6 +85,7 @@ local contacts=require('field.contact_map')
 local ordered=require('field.ordered')
 local roster=require('campaign.wave_roster')
 local funnel=require('field.funnel')
+local work=require('campaign.work_phases')
 local cycle={}
 
 -- The nests' mix: the base's own spawn by evolution.
@@ -96,6 +97,10 @@ local NESTS='nests'
 -- still gets groups never meets the limit: a wave waits for size at most three hold
 -- windows, 21,600 ticks, and takes the clutch along.
 local ALONE_AFTER=36000
+-- At most 4 bases that owe a clutch look for it in one update, in turns. A look counts
+-- the room of all their nests and the whole stock, and a large map has dozens of them:
+-- 32 bases each have their turn within 480 ticks.
+local ORDERS=4
 
 local services
 -- The wave services: register(group, base, tick), start(wave, tick, rules),
@@ -183,7 +188,7 @@ local function buy(base_id,nests,gap,mix,nursery,by,tick,rules)
 end
 
 -- The clutch of the purchase the base's cycle ordered ({buyer, from, last, tick,
--- chosen, front}), or the purchase stays owed (row.owed) until the next minute: in a
+-- chosen, front}), or the purchase stays owed (row.owed) until its next turn: in a
 -- pause, and the base chooses again after it; while its nests have no room; while the
 -- bank holds too little or another base has waited longer for it. The room and the
 -- fighters that stand at the nests must come to half the target size, or to all the
@@ -389,11 +394,18 @@ end
 function cycle.update(s,tick,rules)
   local root=storage.fed_cycle
   if not root then return end
-  for _,id in ipairs(ordered.keys(root.bases)) do
+  local ids,owing=ordered.keys(root.bases),{}
+  for _,id in ipairs(ids) do
+    if root.bases[id].owed and not cycle.called(id) then owing[#owing+1]=id end
+  end
+  local due,share={},nil
+  share,root.turn=work.share(owing,ORDERS,root.turn or 0)
+  for _,id in ipairs(share) do due[id]=true end
+  for _,id in ipairs(ids) do
     local row=root.bases[id]
     if not bases.get(s,id) then root.bases[id]=nil
     elseif row.owed then
-      if not cycle.called(id) then proceed(s,id,row,row.owed,tick,rules) end
+      if due[id] then proceed(s,id,row,row.owed,tick,rules) end
     elseif ready(row,id,tick) then send(s,id,row,tick,rules) end
   end
 end

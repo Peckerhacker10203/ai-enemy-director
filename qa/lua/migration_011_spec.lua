@@ -34,7 +34,7 @@ local function point(x,y) return {x=x,y=y or 0} end
 local function dist(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 local enemy={name='enemy',index=2,get_friend=function() return false end,get_cease_fire=function() return false end,
   get_evolution_factor=function() return 0 end,technologies={},recipes={}}
-local player_force={name='player',index=1}
+local player_force={name='player',index=1,is_chunk_visible=function() return false end}
 local entities={}
 local surface={name='nauvis',index=1,count_tiles_filtered=function() return 0 end,peaceful_mode=false,no_enemies_mode=false,
   is_chunk_generated=function() return true end,get_random_chunk=function() end,get_pollution=function() return 0 end,
@@ -59,7 +59,7 @@ function surface.find_entities_filtered(q)
   return result
 end
 function surface.count_entities_filtered(q) return #surface.find_entities_filtered(q) end
-game={tick=0,forces={enemy=enemy,player=player_force,neutral={}},surfaces={nauvis=surface},connected_players={},
+game={tick=0,forces={enemy=enemy,player=player_force,neutral={is_chunk_visible=function() return false end}},surfaces={nauvis=surface},connected_players={},
   is_multiplayer=function() return false end}
 
 local function nest(id,x)

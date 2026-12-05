@@ -26,7 +26,7 @@ local surface = {name='nauvis',index=1,count_tiles_filtered=function() return 0 
 prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
 local player = {index=1,valid=true,admin=true,force={index=1},gui={screen=gui(nil,{})}}
 local mp = false
-game={tick=0,forces={enemy=enemy,neutral={}},surfaces={nauvis=surface},map_settings={unit_group={max_unit_group_size=200}},is_multiplayer=function() return mp end,
+game={tick=0,forces={enemy=enemy,neutral={is_chunk_visible=function() return false end}},surfaces={nauvis=surface},map_settings={unit_group={max_unit_group_size=200}},is_multiplayer=function() return mp end,
   connected_players={player},get_player=function(i) return i==1 and player end}
 local wire, packets, received = {}, {}, {}
 helpers={table_to_json=function(m) packets[#packets+1]=m return tostring(#packets) end,

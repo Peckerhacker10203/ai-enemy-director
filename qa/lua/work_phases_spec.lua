@@ -45,7 +45,7 @@ end
 local function boot(reference)
   settings.global['fed-reference-mode']={value=reference or false}
   storage,chunks={},nil
-  game={tick=0,forces={enemy=enemy,neutral={}},surfaces={nauvis=surface},connected_players={},
+  game={tick=0,forces={enemy=enemy,neutral={is_chunk_visible=function() return false end}},surfaces={nauvis=surface},connected_players={},
     map_settings={unit_group={max_unit_group_size=200,min_group_radius=5,max_group_radius=30}},
     get_player=function() end,is_multiplayer=function() return false end}
   load_control()

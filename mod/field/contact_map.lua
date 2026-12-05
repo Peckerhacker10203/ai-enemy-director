@@ -90,82 +90,102 @@ local defenses=weapons.defenses
 local weapon_class={["ammo-turret"]="G",["electric-turret"]="L",["fluid-turret"]="F"}
 local cover_code={G=1,L=2,F=3,W=4}
 
+-- What the front key needs of a building.
+local function row_of(e)
+  local p=weapons.of(e)
+  return {id=e.unit_number or e,type=e.type,position=e.position,profile=p,wall=e.type=='wall' or e.type=='gate',
+    facing=e.direction,quality=e.quality and e.quality.range_multiplier}
+end
+
+-- The hostile buildings of the list within the sight of the observer.
+local function rows_of(observer,visible,sight)
+  local rows,origin={},observer.position
+  for _,e in ipairs(visible) do
+    if observations.hostile(observer,e) and distance2(origin,e.position)<=sight^2 then rows[#rows+1]=row_of(e) end
+  end
+  return rows
+end
+
 -- Estimate nominal coverage from a direct sighting. Magazine contents, power
 -- and targets beyond the observer's view are not queried. Coverage is the
 -- fire a walking unit meets, so vanilla artillery covers nothing.
+-- A given list of visible buildings serves all targets of one look: its buildings are
+-- read from the game once, for the first target, because a dense line takes
+-- milliseconds to read.
 function observations.front_key(observer,target,visible)
   if not (observer and observer.valid and target and target.valid and observer.surface==target.surface) then
     return 'unknown',0
   end
   local sight=observer.type=='unit' and observer.prototype and units.sight(observer) or origin_sight
   if distance2(observer.position,target.position)>sight^2 then return 'unknown',0 end
-  visible=visible or visible_entities(observer,sight,defenses,48)
+  local rows=visible and visible.rows
+  if not rows then
+    local shared=visible
+    visible=visible or visible_entities(observer,sight,defenses,48)
+    rows=rows_of(observer,visible,sight)
+    if shared then shared.rows=rows end
+  end
+  local from,goal=observer.position,row_of(target)
   local counts={G=0,L=0,F=0,W=0}
   local layout,route_layout,extra,guns,approach_guns=0,0,0,0,0
   local approach={}
   for i=1,3 do
-    local a,b=observer.position,target.position
-    approach[i]={x=a.x+(b.x-a.x)*i/4,y=a.y+(b.y-a.y)*i/4}
+    approach[i]={x=from.x+(goal.position.x-from.x)*i/4,y=from.y+(goal.position.y-from.y)*i/4}
   end
   local seen,details={},{}
-  local function record(e)
-    local id=e.unit_number or e
-    if seen[id] then return end
-    seen[id]=true
-    if e==target or (observations.hostile(observer,e) and distance2(observer.position,e.position)<=sight^2) then
-      local p=weapons.of(e)
-      local wall=e.type=='wall' or e.type=='gate'
-      if not p.stationary and not wall then return end
-      local detailed=p.class~='gun' and p.class~='laser' and p.class~='flame' and p.class~='wall' and p.class~='gate'
-      -- A foreign emplacement with an unknown weapon is named only by its
-      -- delivery platform. Never interpret its supply as a firing mechanism.
-      if detailed then
-        local row=details[p.class] or {count=0,mask=0}
-        details[p.class]=row
-        row.count=row.count+1
-        if p.turn_range<1 then
-          local bit=2^(e.direction or 0)
-          if math.floor(row.mask/bit)%2==0 then row.mask=row.mask+bit end
-        end
-      end
-      local source,facing,quality=e.position,e.direction,e.quality and e.quality.range_multiplier
-      local goal_covered=p.offensive and weapons.arc(p,source,facing,target.position,quality)
-      local class
-      if wall and distance2(e.position,target.position)<=8^2 then class='W'
-      elseif goal_covered then
-        guns=guns+1
-        if detailed and (p.known or not weapon_class[e.type]) then extra=extra+1
-        else class=weapon_class[e.type] end
-      end
-      local covers_route=false
-      if p.offensive and not goal_covered then
-        for _,sample in ipairs(approach) do
-          if weapons.arc(p,source,facing,sample,quality) then
-            approach_guns=approach_guns+1
-            covers_route=true
-            break
-          end
-        end
-      end
-      if class then
-        counts[class]=class=='W' and 1 or math.min(3,counts[class]+1)
-      end
-      if e~=target and (class or detailed or covers_route) then
-        -- Coarse relative positions allow a repaired replacement in the same
-        -- layout to be compared. Moving a covering turret can start a new trial.
-        local x=math.floor((e.position.x-target.position.x)/6+.5)+16
-        local y=math.floor((e.position.y-target.position.y)/6+.5)+16
-        local facing=p.turn_range<1 and e.direction or 0
-        local code=cover_code[class] or (not detailed and cover_code[weapon_class[e.type]]) or 5
-        if detailed then for i=1,#p.class do code=(code*31+p.class:byte(i))%251 end end
-        local cell=((code*32+x)*32+y)*16+(facing or 0)
-        if class or detailed then layout=(layout+cell*cell)%16777213 end
-        if covers_route then route_layout=(route_layout+cell*cell)%16777213 end
+  local function record(row)
+    if seen[row.id] then return end
+    seen[row.id]=true
+    local p,wall=row.profile,row.wall
+    if not p.stationary and not wall then return end
+    local detailed=p.class~='gun' and p.class~='laser' and p.class~='flame' and p.class~='wall' and p.class~='gate'
+    -- A foreign emplacement with an unknown weapon is named only by its
+    -- delivery platform. Never interpret its supply as a firing mechanism.
+    if detailed then
+      local detail=details[p.class] or {count=0,mask=0}
+      details[p.class]=detail
+      detail.count=detail.count+1
+      if p.turn_range<1 then
+        local bit=2^(row.facing or 0)
+        if math.floor(detail.mask/bit)%2==0 then detail.mask=detail.mask+bit end
       end
     end
+    local goal_covered=p.offensive and weapons.arc(p,row.position,row.facing,goal.position,row.quality)
+    local class
+    if wall and distance2(row.position,goal.position)<=8^2 then class='W'
+    elseif goal_covered then
+      guns=guns+1
+      if detailed and (p.known or not weapon_class[row.type]) then extra=extra+1
+      else class=weapon_class[row.type] end
+    end
+    local covers_route=false
+    if p.offensive and not goal_covered then
+      for _,sample in ipairs(approach) do
+        if weapons.arc(p,row.position,row.facing,sample,row.quality) then
+          approach_guns=approach_guns+1
+          covers_route=true
+          break
+        end
+      end
+    end
+    if class then
+      counts[class]=class=='W' and 1 or math.min(3,counts[class]+1)
+    end
+    if row~=goal and (class or detailed or covers_route) then
+      -- Coarse relative positions allow a repaired replacement in the same
+      -- layout to be compared. Moving a covering turret can start a new trial.
+      local x=math.floor((row.position.x-goal.position.x)/6+.5)+16
+      local y=math.floor((row.position.y-goal.position.y)/6+.5)+16
+      local facing=p.turn_range<1 and row.facing or 0
+      local code=cover_code[class] or (not detailed and cover_code[weapon_class[row.type]]) or 5
+      if detailed then for i=1,#p.class do code=(code*31+p.class:byte(i))%251 end end
+      local cell=((code*32+x)*32+y)*16+(facing or 0)
+      if class or detailed then layout=(layout+cell*cell)%16777213 end
+      if covers_route then route_layout=(route_layout+cell*cell)%16777213 end
+    end
   end
-  record(target)
-  for _,e in ipairs(visible) do record(e) end
+  record(goal)
+  for _,row in ipairs(rows) do record(row) end
   local partial=visible.saturated or #visible>=48
   local tags={}
   for class,row in pairs(details) do
@@ -175,8 +195,8 @@ function observations.front_key(observer,target,visible)
   local terrain,wet='',0
   if observer.surface.get_tile then
     for i=1,3 do
-      local a,b=observer.position,target.position
-      local tile=observer.surface.get_tile(math.floor(a.x+(b.x-a.x)*i/4),math.floor(a.y+(b.y-a.y)*i/4))
+      local sample=approach[i]
+      local tile=observer.surface.get_tile(math.floor(sample.x),math.floor(sample.y))
       if tile and tile.collides_with and tile.collides_with('water_tile') then wet=wet+1 end
     end
     terrain='T'..wet
