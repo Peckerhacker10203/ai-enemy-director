@@ -526,6 +526,64 @@ def comparison(data):
     image.save(GALLERY / "comparison.png", optimize=True)
 
 
+def performance(data):
+    engines = data["engines"]
+    image, d = panel("What it costs a megabase", f'{data["factory"]}, without the host.')
+    x = 1240
+    for arm in ("alone", "base"):
+        color, name = ARMS[arm]
+        x -= font(19).getlength(name)
+        text(d, x, 124, name, 19, color=SUBTLE)
+        d.rectangle((x - 24, 117, x - 10, 131), fill=color)
+        x -= 48
+    plate(d, (29, 205, 830, 690), RECESS, recessed=True)
+    text(d, 45, 229, "Time of one update", 21, weight="SemiBold", color=AMBER)
+    text(d, 45, 255, f'mean of {len(engines[0]["update_ms"]["base"])} runs of {engines[0]["ticks_per_run"]:,} ticks '
+         "each, taken by turns; the dots are the runs", 17, color=SUBTLE)
+    zero, most = 230, 5 * math.ceil(max(max(e["update_ms"]["mod"] + e["update_ms"]["base"]) for e in engines) / 5)
+    scale, axis = 560 / most, 590
+    budget = zero + 1000 / 60 * scale
+    dashed(d, [(budget, 286), (budget, axis)], SUBTLE, 2, 6, 5)
+    text(d, budget + 8, 292, "60 UPS", 17, color=SUBTLE)
+    for i, engine in enumerate(engines):
+        top = 330 + 130 * i
+        text(d, 45, top, f'Factorio {engine["engine"]}', 21, weight="SemiBold")
+        for j, (arm, key) in enumerate((("base", "base"), ("alone", "mod"))):
+            runs = engine["update_ms"][key]
+            y = top + 36 + 42 * j
+            text(d, zero - 12, y, f"{sum(runs) / len(runs):.1f} ms", 21, weight="SemiBold", anchor="rm")
+            bar(d, zero + 1, y, sum(runs) / len(runs) * scale, ARMS[arm][0])
+            for run in runs:
+                d.ellipse((zero + run * scale - 4, y - 4, zero + run * scale + 4, y + 4), fill=WHITE, outline=EDGE)
+    d.line((zero, 300, zero, axis), fill=LIGHT, width=2)
+    d.line((zero, axis, zero + most * scale, axis), fill=LIGHT, width=2)
+    for value in range(0, most + 1, 10):
+        d.line((zero + value * scale, axis, zero + value * scale, axis + 5), fill=LIGHT, width=2)
+        text(d, zero + value * scale, axis + 18, f"{value} ms", 15, color=SUBTLE, anchor="mm")
+    text(d, 45, 640, "Below 60 UPS even without the mod on our test PC: the factory is that large.", 19, color=SUBTLE)
+    text(d, 45, 666, "The mod with the model was not measured on this factory.", 19, color=SUBTLE)
+    scripts = [engine["script"] for engine in engines]
+    per_tick = [script["per_tick_ms"] for script in scripts]
+    rows = [(f"{sum(per_tick) / len(per_tick):.1f} ms", "a tick on average, " + " and ".join(
+                 f'{value:.2f} on {engine["engine"]}' for value, engine in zip(per_tick, engines))),
+            (f'about {sum(s["slot_ms"]["mean"] for s in scripts) / len(scripts):.0f} ms',
+             f'once every {scripts[0]["slot_ticks"]} ticks, when it works'),
+            (f'{min(s["slot_ms"]["p95"] for s in scripts):.0f} to {max(s["slot_ms"]["p95"] for s in scripts):.0f} ms',
+             "or more, in one of twenty of those"),
+            (f'{max(s["slot_ms"]["max"] for s in scripts):.0f} ms', f'the longest step in {scripts[0]["ticks"]:,} ticks')]
+    plate(d, (846, 205, 1250, 690), PANEL)
+    text(d, 862, 229, "The Director's own script", 21, weight="SemiBold", color=AMBER)
+    text(d, 862, 255, "part of the update on the left", 17, color=SUBTLE)
+    y = 312
+    for value, meaning in rows:
+        text(d, 862, y, value, 34, weight="Bold")
+        lines = wrap(meaning, 19, 370)
+        for k, line in enumerate(lines):
+            text(d, 862, y + 34 + 23 * k, line, 19, color=SUBTLE)
+        y += 74 + 23 * len(lines)
+    image.save(GALLERY / "performance.png", optimize=True)
+
+
 def factory(sides):
     # The plan of the test factory with the given kind of defence on each side: the buildings within its walls.
     plan = lua("qa/scenarios/war-map/plan.lua")
@@ -613,6 +671,7 @@ if __name__ == "__main__":
     parser.add_argument("--results",type=Path,default=Path(__file__).with_name("results.json"))
     parser.add_argument("--breakthrough",type=Path,default=GALLERY/"breakthrough.json")
     parser.add_argument("--way-home-trace",type=Path,default=GALLERY/"scout-way-home.json")
+    parser.add_argument("--performance",type=Path,default=GALLERY/"performance.json")
     parser.add_argument("--gallery",type=Path,default=GALLERY,help="Folder for the images")
     options=parser.parse_args()
     font_directory=options.font_dir
@@ -624,3 +683,4 @@ if __name__ == "__main__":
     way_home(json.loads(options.way_home_trace.read_bytes()))
     comparison(json.loads(options.results.read_bytes()))
     breakthrough(json.loads(options.breakthrough.read_bytes()))
+    performance(json.loads(options.performance.read_bytes()))

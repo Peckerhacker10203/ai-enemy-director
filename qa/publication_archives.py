@@ -152,7 +152,8 @@ if __name__ == "__main__":
     gallery = ROOT/"docs/publication/gallery"
     result["gallery"] = {p.name: png_size(p.read_bytes()) for p in gallery.glob("*.png")}
     # The README shows every panel.
-    panels = {"breakthrough.png", "comparison.png", "decision-roles.png", "roles.png", "scout-way-home.png", "scouting-loop.png"}
+    panels = {"breakthrough.png", "comparison.png", "decision-roles.png", "performance.png", "roles.png", "scout-way-home.png",
+              "scouting-loop.png"}
     assert set(result["gallery"]) == panels, result["gallery"]
     assert all(size == (1280, 720) for size in result["gallery"].values()), result["gallery"]
     readme = (ROOT/"README.md").read_text(encoding="utf-8")

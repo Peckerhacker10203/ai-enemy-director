@@ -14,4 +14,6 @@ The images in the order of the mod portal. `results.json` and `breakthrough.json
 
 **The way home, around a turret.** One scout's way home, recorded on a test map in Factorio 2.1.25. The test places an unarmed gun turret 20.7 tiles from the scout, inside the 26 tiles it keeps from a gun. The scout backs out along its trail. The test then puts it back where it started, as a scout that lags behind its group would stand. It walks on, goes around the gun at least 27.8 tiles away and delivers its report. [Plotted data](scout-way-home.json)
 
+**What it costs a megabase.** The time of one whole update on a community megabase that makes about 3,000 science packs a minute, without the host: four runs of 3,600 ticks each without and with the mod, taken by turns, on Factorio 2.0.77 and 2.1.25. On the right, the time of the Director's own script over 30,000 ticks. The mod with the model was not measured on this factory. [Plotted data](performance.json)
+
 These are original diagrams for AI Enemy Director. To draw them again, install Pillow for Python and run `python docs/publication/draw_figures.py --font-dir "PATH/TO/Factorio/data/core/fonts"`. They use Titillium Web from the game installation. The role table is read with [`lupa`](https://pypi.org/project/lupa/). [Figure source](../draw_figures.py)

@@ -43,6 +43,11 @@ Value is counted in raw resources: the ore, coal, stone and wood in what was des
 
 The figures in brackets are 95% intervals, so they show how much is chance. The table shows the 25 factory layouts that all three played, on Factorio 2.0.77 and 2.1.25, and each run lasts about 17 minutes. It is one kind of factory at one stage of the game, with a player who has just reached chemical science, on Medium difficulty. A script plays the defender: it repairs, rebuilds and adds gun turrets. The test says nothing about other stages, other difficulties, long games or your own defenses. [How we test](docs/publication/Testing.md)
 
+On a community megabase, an update took 20.5 ms without the mod and 20.8 ms with it on Factorio 2.0.77, and 28.2 and 29.3 ms on 2.1.25. The mod with the model was not measured there. [Cost per tick](docs/publication/Testing.md#cost-per-tick)
+
+![Bars for the time of one update on a megabase, without and with the mod on two versions of Factorio, and the time of the Director's own script.](docs/publication/gallery/performance.png)
+*What the mod costs a megabase, without the host.*
+
 ## Scouts come first
 
 - **Scouts find the factory.** On Medium and above, a pale scout can follow your pollution from its nest, up to about 380 tiles. It sees 40 tiles, does no damage and keeps clear of every turret it has seen.
