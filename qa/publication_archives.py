@@ -11,7 +11,19 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 APPS = ("EnemyDirector.Host", "EnemyDirector.Setup")
 PAYLOAD = {f"{app}.{suffix}" for app in APPS for suffix in ("dll","deps.json","runtimeconfig.json")}
-NOTICES = {"Laya-Apache-2.0.txt","Liquid-d1-LFM-Open-License-1.0.txt","llama.cpp-MIT.txt","Third-party-components.txt"}
+NOTICES = {"Liquid-d1-LFM-Open-License-1.0.txt","llama.cpp-MIT.txt","Third-party-components.txt"}
+# The enemy-AI mods both editions declare incompatible, in manifest order.
+# Mods that only add enemy types are not on the list.
+INCOMPATIBLE = (
+    "RampantFixed", "RampantFixedNoDeathLandfillUpdated", "RampantFixedNoDeathLandfill", "Rampant", "enemyracemanager",
+    "Pollution_is_the_Solution", "Pollution_is_the_Solution_21Compat", "intelligent-enemy", "ZombieHorde", "more-enemies",
+    "hardcorio", "smart-enemy-ai", "advanced-evolution", "compressed-biter-squads", "biter-factions-ng", "BREAM", "Zomtorio",
+    "tower-defense-evolution", "tower-defense-evolution-rewrite", "Pheromones", "they-be-biters", "swarmageddon_20",
+    "TheOtherInvaders", "EndlessEnemies", "Hive_Mind_Reworked", "corruption", "Nightfall-Continued", "Hive_Commander",
+    "real-bug-evolution", "night-raids", "Migration-Paths", "landing-party", "Nightfall", "biter_factions", "Swarmageddon",
+    "Hive_Mind", "biter_hunt_group", "sl-biters-rebuild-their-bases", "Hive_Mind_MitchPlay", "Skymageddon", "they-are-biters",
+    "heavy-waves", "extra_biter_control", "sl-biters-attack-radar", "territorial-biters", "Enhanced_Biters", "WildNight",
+    "Nightmare_Creatures", "Big-Monsters")
 
 
 def digest(path):
@@ -38,8 +50,8 @@ def game_archive(game, baseline=None, series="2.0"):
     assert manifest == {**shared, **target}, "Incorrect track metadata"
     assert manifest["version"].split(".")[-1] == series.replace(".", "")
     dependencies = manifest["dependencies"]
-    arsenal = "? RampantArsenalFork" if series == "2.0" else "+ RampantArsenalFork"
-    assert [dep for dep in dependencies if "RampantArsenalFork" in dep] == [arsenal]
+    assert dependencies[0].startswith(f"base >= {series}."), dependencies[0]
+    assert dependencies[1:] == [f"! {name}" for name in INCOMPATIBLE], "Incorrect incompatibilities"
     if series == "2.0":
         unsupported = [dep for dep in manifest["dependencies"] if dep.lstrip().startswith("+")]
         assert not unsupported, f"Mod Portal rejects recommended dependencies before Factorio 2.1: {unsupported}"
@@ -139,17 +151,13 @@ if __name__ == "__main__":
     result.update(windows_archive(host, game))
     gallery = ROOT/"docs/publication/gallery"
     result["gallery"] = {p.name: png_size(p.read_bytes()) for p in gallery.glob("*.png")}
-    # Each panel and the page that shows it.
-    expected_panels = {"decision-roles.png": ROOT/"README.md", "scouting-loop.png": ROOT/"README.md",
-                       "results.png": ROOT/"docs/publication/Testing.md",
-                       "assault.png": ROOT/"docs/How-the-director-works.md",
-                       "scout-way-home.png": ROOT/"docs/How-the-director-works.md",
-                       "megabase-timeline.png": ROOT/"docs/publication/Testing.md"}
-    assert set(result["gallery"]) == set(expected_panels), result["gallery"]
+    # The README shows every panel.
+    panels = {"breakthrough.png", "comparison.png", "decision-roles.png", "roles.png", "scout-way-home.png", "scouting-loop.png"}
+    assert set(result["gallery"]) == panels, result["gallery"]
     assert all(size == (1280, 720) for size in result["gallery"].values()), result["gallery"]
-    for panel, page in expected_panels.items():
-        link = (gallery/panel).relative_to(page.parent).as_posix()
-        assert f"]({link})" in page.read_text(encoding="utf-8"), (panel, page.name)
+    readme = (ROOT/"README.md").read_text(encoding="utf-8")
+    for panel in sorted(panels):
+        assert f"](docs/publication/gallery/{panel})" in readme, panel
     output = json.dumps(result, indent=2)
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)

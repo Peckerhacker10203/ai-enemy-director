@@ -9,13 +9,14 @@ local player_notice = require("interface.player_notice")
 local budget = require("campaign.wave_budget")
 local brood = require("campaign.brood")
 local planner = require("campaign.operation_planner")
-local assault = require("campaign.assault")
+local cycle = require("campaign.wave_cycle")
+local waves = require("campaign.waves")
+local wave_notes = require("campaign.wave_notes")
 local engagements = require("field.engagements")
 local session = require("inference.map_session")
 local intelligence = require("field.intelligence")
 local bases = require("field.bases")
 local missions = require("field.missions")
-local kinds = require("campaign.mission_kinds")
 local funnel = require("field.funnel")
 local colonies = require("campaign.colonies")
 local recovery = require("campaign.local_recovery")
@@ -23,18 +24,13 @@ local watch = require("interface.front_watch")
 local recruitment = require("field.recruitment")
 local battle = require("field.battle")
 local retry = require("field.command_retry")
-local corridor=require('field.breach_corridor')
-local turret_reaction = require("field.turret_reaction")
 local ordered = require("field.ordered")
+local work = require("campaign.work_phases")
+local decisions = require("campaign.wave_decisions")
 
 local function mode(world_options)
   if not world_options.enabled then return "disabled" end
   return world_options.reference and "reference" or (storage.fed_link and storage.fed_link.status or "waiting")
-end
-
-local function refresh_reference_mode()
-  local options = map_rules.get()
-  storage.fed_reference_active = options.enabled and options.reference and options.recruitment == "free-units"
 end
 
 local function sync_players()
@@ -47,22 +43,28 @@ local function initialize()
   local options=map_rules.init()
   native_economy.sync(options)
   session.init()
+  -- 0.20 raids, leads, joint operations and savings retire before the
+  -- escorts are indexed.
+  engagements.retire(storage.fed_combat,storage.fed_director)
+  session.migrate()
+  funnel.migrate()
   battle.reindex_escorts(storage.fed_combat)
   missions.migrate(storage.fed_combat)
   battle.migrate(storage.fed_combat)
   engagements.migrate(storage.fed_combat)
-  if existing then corridor.reconfigure(storage.fed_combat) end
   if not storage.fed_director then storage.fed_director = budget.new(game.tick,budget.rules(options)) end
   budget.migrate(storage.fed_director)
   brood.migrate()
-  assault.migrate()
   if not storage.fed_generation then storage.fed_generation = 1 end
   if technology.invalidate then technology.invalidate() end
   intelligence.migrate(storage.fed_combat)
+  -- The bases stand now, so the old brood joins theirs.
+  cycle.migrate()
+  waves.migrate()
+  storage.fed_reference_active=nil
   local profile=compatibility.describe(script.active_mods,settings.startup)
-  profile.profiles=weapons.summary()
+  profile.profiles,profile.turrets=weapons.summary(),compatibility.turrets()
   if compatibility.install(profile,existing) then session.reset(false) end
-  refresh_reference_mode()
   if not storage.fed_sensor_unlocked then
     for _,force in pairs(game.forces or {}) do
       local tech=force.technologies and force.technologies['circuit-network']
@@ -98,7 +100,7 @@ script.on_event(defines.events.on_tick,function(event)
   local options=map_rules.get()
   if not model_enabled(options) then return end
   local before=storage.fed_link.status
-  session.tick(event.tick,options)
+  session.tick(event.tick)
   if before~=storage.fed_link.status or event.tick%120==0 then sync_players() end
 end)
 
@@ -145,10 +147,8 @@ script.on_event({
 
 local live_settings = {
   ["fed-native-map-pacing"] = true,
-  ["fed-difficulty"] = true, ["fed-dynamic-pauses"] = true, ["fed-feints"] = true,
+  ["fed-difficulty"] = true, ["fed-dynamic-pauses"] = true,
   ["fed-experience"] = true, ["fed-reference-mode"] = true,
-  ["fed-brain-profile"] = true, ["fed-brain-images"] = true,
-  ["fed-siege-trial"] = true,
   ["fed-host-port"]=true,["fed-game-port"]=true
 }
 script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
@@ -159,19 +159,16 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
   end
   storage.fed_generation = storage.fed_generation + 1
   if event.setting == "fed-reference-mode" then
-    turret_reaction.suspend()
+    waves.switch(map_rules.get())
     brood.suspend()
     missions.suspend(storage.fed_combat,game.tick)
     colonies.suspend()
     engagements.suspend()
     budget.release_missing(storage.fed_director, {})
-    refresh_reference_mode()
     session.reset(true)
   elseif event.setting=="fed-host-port" or event.setting=="fed-game-port" then
     session.reset(true)
     session.init()
-  elseif event.setting=="fed-brain-profile" or event.setting=="fed-brain-images" or event.setting=="fed-experience" then
-    session.reset(false)
   else
     if map_rules.economy_setting[event.setting] then
       budget.advance(storage.fed_director,budget.rules(map_rules.get()),game.tick,storage.fed_combat)
@@ -179,15 +176,6 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
     session.rules_changed()
   end
   sync_players()
-end)
-
--- Dedicated/listen server console or server RCON. Public Lua API has no
--- reliable multiplayer "host player" index. Normal player commands always
--- carry a player_index, including commands issued by an admin.
-commands.add_command("enemy-director-profile",{"enemy-director.profile-command"},function(command)
-  if command.player_index~=nil or not storage.fed_link then return end
-  local selected=command.parameter
-  if map_rules.advertised_profile(selected) then settings.global["fed-brain-profile"]={value=selected} end
 end)
 
 local function registration(event)
@@ -215,48 +203,59 @@ for _,kind in ipairs(weapons.other_building_types()) do damage_filters[#damage_f
 script.on_event(defines.events.on_entity_damaged, function(event)
   local o=map_rules.get()
   if not o or not o.enabled or o.recruitment~="free-units" or game.simulation or event.final_damage_amount <= 0 then return end
-  local observed
   local s=storage.fed_combat
   if not o.reference then
     engagements.battle_damage(event)
-    turret_reaction.hit(event)
     colonies.on_damage(event)
   end
   if event.entity.type == "unit-spawner" then
-    observed = engagements.on_damage(event)
-    if observed and not o.reference then intelligence.alarm(engagements.state(),event.entity,event.tick,o) end
+    if engagements.on_damage(event) and not o.reference then
+      intelligence.alarm(engagements.state(),event.entity,event.tick,o)
+    end
   else
-    if event.entity.type=='unit' then missions.wounded(s,event.entity) end
+    if event.entity.type=='unit' then
+      missions.wounded(s,event.entity)
+      wave_notes.hit(event)
+    else waves.hit(event) end
     local trip=missions.attacker(s,event.cause)
     if not trip then
       if not o.reference then engagements.report_contact(event) end
-      observed=engagements.hit(event.cause,event.entity,event.final_damage_amount,event.final_health)
+      engagements.hit(event.cause,event.entity,event.final_damage_amount,event.final_health)
     end
-    if observed and not o.reference and o.dynamic_pauses and event.final_health and event.final_health<=0 then
-      recovery.loss(engagements.state(),event.entity,event.tick,budget.rules(o).recovery_ticks)
+    -- The Director's own attacks bring the rest after a heavy attack.
+    if cycle.strikes(event.cause,event.entity) then
+      budget.pressure(storage.fed_director,event.tick,budget.rules(o),
+        recovery.impact(event.entity,event.final_damage_amount,event.final_health))
     end
-  end
-  if observed then
-    budget.pressure(storage.fed_director,event.tick,budget.rules(o),
-      recovery.impact(event.entity,event.final_damage_amount,event.final_health))
   end
 end, damage_filters)
 
 script.on_event(defines.events.on_entity_died,function(event)
+  missions.defense_died(storage.fed_combat,event)
   if event.entity.type=="unit-spawner" then
     bases.remove(storage.fed_combat,event.entity.unit_number)
     local o=map_rules.get()
     if o and o.enabled and o.recruitment=="free-units" and not game.simulation then
       budget.nest_lost(storage.fed_director,storage.fed_combat,event.entity,event.tick,budget.rules(o))
     end
-  else engagements.death(event.entity,event.cause) end
-end,{{filter="type",type="unit"},{filter="type",type="unit-spawner"}})
+  else
+    -- A unit may be a wave member; a turret, wall or gate may be a breach.
+    waves.entity_died(event)
+    if event.entity.type=="unit" then engagements.death(event.entity) end
+  end
+end,{{filter="type",type="unit"},{filter="type",type="unit-spawner"},{filter="type",type="turret"},
+  {filter="type",type="ammo-turret"},{filter="type",type="electric-turret"},{filter="type",type="fluid-turret"},
+  {filter="type",type="wall"},{filter="type",type="gate"}})
 
 script.on_event(defines.events.on_ai_command_completed,function(event)
+  if waves.on_command_completed(event) then return end
   retry.on_completed(event)
   brood.command_completed(event)
 end)
-script.on_event(defines.events.on_script_path_request_finished,corridor.path_finished)
+script.on_event(defines.events.on_unit_group_finished_gathering,waves.on_gathered)
+script.on_event(defines.events.on_object_destroyed,waves.on_destroyed)
+script.on_event(defines.events.on_unit_added_to_group,waves.unit_added)
+script.on_event(defines.events.on_unit_removed_from_group,waves.unit_removed)
 
 local function paid_party_size(job,roster)
   local count=0
@@ -270,45 +269,75 @@ local function paid_party_size(job,roster)
   return count
 end
 
-script.on_nth_tick(15, function(event)
+-- At most 32 watched fronts are looked at per cycle, as many as quiet nests;
+-- with more the fronts take turns. Up to 320 fronts each have their turn
+-- within the 600 ticks a front stays watched without a confirming look.
+local FRONT_LOOKS = 32
+-- At most 16 commanded waves and their support groups are looked at by the front
+-- watch per cycle, in turns: all 256 within 960 ticks, about half the time a contact
+-- lasts.
+local WAVE_LOOKS = 16
+
+-- One 15-tick slot: the polls of every slot, and the 60-tick work of its
+-- phase (campaign.work_phases).
+local function update(event)
   local options = map_rules.get()
+  local phase = work.phase(event.tick)
   -- Factorio exposes no event for admin edits to peaceful mode or map settings.
-  if options and event.tick % 60 == 0 and (options.native_map_pacing or storage.fed_native_map_pacing) then
+  if options and phase==0 and (options.native_map_pacing or storage.fed_native_map_pacing) then
     native_economy.sync(options)
   end
+  -- Switching the map off, reference mode or peaceful mode dissolves every wave in place.
+  local commanding=waves.switch(options)
   if not options or not options.enabled or options.recruitment~="free-units" or game.simulation then return end
   local state = storage.fed_director
-  if not options.reference then turret_reaction.update(event.tick,options) end
-  if not options.reference and event.tick%60==0 then
+  if phase==1 and not options.reference then
     local all=colonies.active_groups()
     local s=storage.fed_combat
     for _,op in pairs(s and s.operations or {}) do
       if recruitment.owned(op) then all[#all+1]=op.group end
-      local reserve=op.battle and op.battle.reserve
-      if reserve and recruitment.owned(reserve) then all[#all+1]=reserve.group end
       local rescue=op.battle and op.battle.rescue
       if rescue and recruitment.owned(rescue) then all[#all+1]=rescue.group end
     end
     for _,op in pairs(s and s.missions or {}) do all[#all+1]=op.group end
+    local commanded=waves.state()
+    local share
+    share,commanded.watched=work.share(ordered.keys(commanded.records),WAVE_LOOKS,commanded.watched or 0)
+    for _,id in ipairs(share) do
+      local wave=commanded.records[id]
+      all[#all+1]=wave.group
+      if wave.support then all[#all+1]=wave.support.group end
+    end
     watch.tick(event.tick,all,true)
-  elseif options.reference and event.tick%60==0 then watch.tick(event.tick,{},false) end
+  elseif phase==1 then watch.tick(event.tick,{},false) end
   local rules = budget.rules(options)
   rules.model_missions=not options.reference
-  if event.tick%60==0 and (rules.model_missions or storage.fed_brood) then
+  -- The bank earns whether or not a host is there to ask for an offer.
+  if phase==0 then budget.advance(state,rules,event.tick,storage.fed_combat) end
+  -- The wave layer decides under the budget's pause (defense_only).
+  local wave_rules=commanding and budget.wave_rules(state,rules,event.tick)
+  if commanding then
+    local polled,followed=waves.poll(event.tick,wave_rules)
+    work.count('waves_polled',polled)
+    work.count('follow_steps',followed)
+    if phase==2 then waves.decide(event.tick,wave_rules) end
+    if phase==3 then
+      local done=waves.field(event.tick,wave_rules)
+      work.count('breach_entries',done.breach)
+      work.count('follow_steps',done.follow)
+    else waves.call(event.tick,wave_rules) end
+  end
+  if phase==0 and (rules.model_missions or storage.fed_brood) then
     brood.update(event.tick,rules,planner.scout_nursery(event.tick))
   end
-  if not options.reference and not storage.fed_link.roles and next(state.booked)==nil and next(state.recon_booked)==nil then
-    return
-  end
+  -- Ready Director clutches leave their nests after the brood's work.
+  if commanding and phase==0 then cycle.update(engagements.state(),event.tick,wave_rules) end
   local live,live_recon = engagements.update(event.tick, rules),{}
   if rules.model_missions then
     local s=engagements.state()
     for id in pairs(missions.update(s,event.tick,rules)) do
-      -- A returning lead can be adopted under the same paid group ID this tick.
       local trip=s.missions[id]
-      local job=trip or s.operations[id]
-      local parties=trip and kinds.is_recon(trip.spec.kind) and live_recon or live
-      parties[id]=paid_party_size(job,job.recruits)
+      live_recon[id]=paid_party_size(trip,trip.recruits)
     end
     for id in pairs(colonies.update(event.tick,rules)) do
       local job=storage.fed_colonies.missions[id]
@@ -316,46 +345,51 @@ script.on_nth_tick(15, function(event)
     end
     if #s.nests>0 then
       s.watch_nests=s.watch_nests or {}
+      local looks=0
       local function see(nest)
         if nest and nest.valid and nest.active and not nest.surface.peaceful_mode and not nest.surface.no_enemies_mode then
-          intelligence.observe(s,nest,event.tick,rules)
+          looks=looks+1
+          intelligence.observe(s,nest,event.tick)
           colonies.sample(nest,event.tick)
           local slot=s.index[nest.unit_number]
           local own=slot and s.nests[slot].readings
-          if own and (next(own.cars or {}) or (own.last_alarm and event.tick-own.last_alarm<=900)) then
+          if own and own.last_alarm and event.tick-own.last_alarm<=900 then
             s.watch_nests[nest.unit_number]=event.tick
           end
         end
       end
-      -- Prioritize the few currently observed fronts. Even with 96 quiet nests
-      -- the background cursor revisits a nest within 180 simulation ticks.
-      -- Base members share alarms, so the order of the looks decides which
-      -- member claims one: nests are looked at by unit number.
-      if event.tick%60==0 then
+      -- Prioritize the few currently observed fronts. Even with the registry's
+      -- 512 nests the background cursor revisits a nest within 960 ticks.
+      -- Nests are looked at by unit number, in the same order on every peer.
+      if phase==1 then
         for _,id in ipairs(ordered.keys(s.operations)) do see(s.operations[id].nest) end
+        local fronts={}
         for _,id in ipairs(ordered.keys(s.watch_nests)) do
-          local seen=s.watch_nests[id]
-          if event.tick-seen>600 or not s.index[id] then s.watch_nests[id]=nil
-          else see(s.nests[s.index[id]].nest) end
+          if event.tick-s.watch_nests[id]>600 or not s.index[id] then s.watch_nests[id]=nil
+          else fronts[#fronts+1]=id end
         end
+        local share
+        share,s.front_cursor=work.share(fronts,FRONT_LOOKS,s.front_cursor or 0)
+        for _,id in ipairs(share) do see(s.nests[s.index[id]].nest) end
       end
       for _=1,math.min(8,#s.nests) do
         local i=math.min(s.ecology_cursor or 1,#s.nests)
         s.ecology_cursor=i%#s.nests+1
         see(s.nests[i].nest)
       end
+      work.count('nests_observed',looks)
     end
   end
   budget.release_missing(state, live, live_recon)
-  if options.reference and event.tick % 60 ~= 0 then return end
+  if phase~=2 then return end
   local offer, gate = budget.offer(state, rules, event.tick, table_size(live), engagements.has_alarm(event.tick),
     table_size(live_recon), brood.scout_reserve(rules,planner.scout_nursery(event.tick)))
   local id,count,class
   if options.reference then
-    -- Reference play has no reconnaissance. It plans fronts only.
+    -- Reference play has no reconnaissance. It only defends its nests.
     if offer and not offer.front_gate then id,count=planner.try_operation(offer,event.tick) class="front" end
   else
-    id,count,class=planner.model_operation(offer,event.tick,options,gate)
+    id,count,class=planner.launch(offer,event.tick,gate)
   end
   if not id then return end
   local booked
@@ -369,7 +403,8 @@ script.on_nth_tick(15, function(event)
     if not booked then funnel.count("bookings_refused",1,class) end
   end
   if booked and not options.reference then session.booked(id,count,event.tick) end
-end)
+end
+script.on_nth_tick(15, function(event) work.run(update,event) end)
 
 remote.add_interface("factorio-enemy-director", {
   status = function()
@@ -397,26 +432,27 @@ remote.add_interface("factorio-enemy-director", {
     result.scent_origins = #state.scent
     result.pacing = budget.phase(state, budget.rules(result), game.tick)
     result.combat = engagements.status()
-    result.turret_reaction = turret_reaction.status()
     result.colonies=colonies.status()
     result.brood=brood.status(nil,nil,game.tick)
-    result.assaults=assault.status()
+    result.waves=waves.status()
+    result.questions=decisions.status()
+    result.work=work.status()
     local profile=storage.fed_compatibility
     if profile then
-      result.compatibility={signature=profile.signature,integrations=profile.integrations,profiles=profile.profiles}
+      result.compatibility={signature=profile.signature,profiles=profile.profiles}
     end
     result.recent_decisions=storage.fed_recent_decisions
     result.raid_reviews=storage.fed_combat and storage.fed_combat.raid_reviews
     result.recruitment_flow=storage.fed_combat and storage.fed_combat.recruitment_flow
-    local corridors=storage.fed_combat and storage.fed_combat.corridors
-    result.corridor_counts=corridors and corridors.counts
     result.decision_counts=storage.fed_decision_counts
     result.funnel=funnel.status()
     local link=storage.fed_link
     if link and link.roles then
-      result.host={roles=link.roles,brain_status=link.brainStatus,brain_detail=link.brainDetail,last_reply=link.last_reply,
-        pending=table_size(link.pending),episodes=#link.outbox}
+      result.host={roles=link.roles,last_reply=link.last_reply,pending=table_size(link.pending)}
     end
     return result
-  end
+  end,
+  -- For performance runs: the script time of each slot goes to the log while
+  -- enabled. Nothing reads it.
+  profile_phases = function(enabled) work.profile(enabled) end
 })

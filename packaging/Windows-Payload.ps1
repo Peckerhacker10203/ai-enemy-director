@@ -26,7 +26,6 @@ function Get-DirectorHostPins([string] $Directory) {
 }
 
 function Get-DirectorComponentNotices {
-    'Laya-Apache-2.0.txt'
     'Liquid-d1-LFM-Open-License-1.0.txt'
     'llama.cpp-MIT.txt'
     'Third-party-components.txt'

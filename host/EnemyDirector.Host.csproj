@@ -5,15 +5,13 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>EnemyDirector.Host</AssemblyName>
-    <Version>0.20.20</Version>
+    <Version>0.30.20</Version>
     <UseAppHost>false</UseAppHost>
     <Copyright>Copyright (c) 2026 Enemy Director contributors</Copyright>
     <InvariantGlobalization>true</InvariantGlobalization>
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
   <ItemGroup><Compile Include="../shared/HostControl.cs" Link="HostControl.cs" /></ItemGroup>
-  <!-- Setup migrates saved Mother Brain keys only while every kept host declares this prefix. -->
-  <ItemGroup><AssemblyMetadata Include="EnemyDirector.CredentialPrefix" Value="AI Enemy Director" /></ItemGroup>
   <ItemGroup>
     <Compile Include="../shared/ProjectNotice.cs" Link="ProjectNotice.cs" />
     <EmbeddedResource Include="../packaging/Host-notice.txt" LogicalName="EnemyDirector.HostNotice" />

@@ -4,7 +4,9 @@ using System.Net.Sockets;
 using EnemyDirector.Host;
 
 DecisionQuestionChecks.Run();
-Console.WriteLine("Decision questions passed for local industry, strategic orders, alarms, squad tactics and reconnaissance menus.");
+Console.WriteLine("Decision questions passed for wave, mix and battle menus.");
+DecisionTimingChecks.Run();
+Console.WriteLine("Decision timing passed: median of the last 32 inference times per role, the reply's medianMs, one stage line per question.");
 
 var cadence = TimeSpan.FromMilliseconds(20);
 var deadline = TimeSpan.FromMilliseconds(70);
@@ -64,21 +66,5 @@ await transient.WatchAsync(alive.Task, _ => Task.FromResult(++checks > 2), _ => 
 if (!status.SequenceEqual([false, true])) throw new Exception("Expected fault and recovery");
 Console.WriteLine("Watchdog passed: hung loopback HTTP, hung inference, bounded retries, fixed fault text, transient recovery.");
 
-var queue = new DecisionQueue();
-await queue.EnterAsync(false, default);
-var operation = queue.EnterAsync(false, default);
-using var canceled = new CancellationTokenSource();
-var stale = queue.EnterAsync(true, canceled.Token);
-var tactics = Enumerable.Range(0,4).Select(_=>queue.EnterAsync(true, default)).ToArray();
-canceled.Cancel();
-try { await stale; throw new Exception("Canceled tactical work stayed queued"); }
-catch (OperationCanceledException) { }
-foreach(var next in new[]{tactics[0], tactics[1], tactics[2], operation, tactics[3]})
-{
-    queue.Release();
-    await next.WaitAsync(TimeSpan.FromSeconds(1));
-    if (next!=operation && next!=tactics[3] && operation.IsCompleted)
-        throw new Exception("Waiting operation skipped tactical priority");
-}
-queue.Release();
-Console.WriteLine("Shared inference queue passed: bounded tactical priority, FIFO and cancellation.");
+await DecisionQueueChecks.RunAsync();
+Console.WriteLine("Decision queue passed: urgent questions first, FIFO, cancellation, no question past its window, a slow spell that is forgotten.");

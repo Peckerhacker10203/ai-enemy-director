@@ -18,12 +18,12 @@ local function watched(p)
     assert(math.sqrt(dist(p,observer.position))<=40+1e-9,"Scout read pollution beyond its vision")
   end
 end
-local surface={name="nauvis",index=1,is_chunk_generated=function() return true end,
+local surface={name="nauvis",index=1,count_tiles_filtered=function() return 0 end,is_chunk_generated=function() return true end,
   get_tile=function() return {name='grass-1',collides_with=function() return false end} end}
 surface.get_pollution=function(p) watched(p) return air(p) end
 surface.entity_prototype_collides=function(name,p)
   watched(p)
-  assert(name=="fed-scout-biter","Ground was checked for another prototype")
+  assert(name=="fed-scout-biter-1","Ground was checked for another prototype")
   return water~=nil and water(p)
 end
 -- Entities are returned in the order they were built, up to the query's limit.
@@ -70,7 +70,7 @@ local function gun(x,y) return building("ammo-turret","gun-turret",x,y,{is_build
 -- A scout waits three tiles east of the nest; pollution rises toward +x unless a scene says otherwise.
 local function fixture(field)
   game={forces={enemy=enemy,player=player,neutral={}}}
-  prototypes={entity={['small-biter']={collision_mask={layers={player=true}}},['fed-scout-biter']={collision_mask={layers={player=true}}}}}
+  prototypes=dofile('qa/lua/roles_fixture.lua').install{entity={['small-biter']={collision_mask={layers={player=true}}},['fed-scout-biter-1']={collision_mask={layers={player=true}}}}}
   defines={entity_status={working=1},command={attack=1,go_to_location=2}}
   storage={}
   units={}
@@ -78,7 +78,7 @@ local function fixture(field)
   water=nil
   local s={nests={{id=40,nest=n}},index={[40]=1}}
   require("field.bases").migrate(s)
-  local u={type="unit",name="fed-scout-biter",surface=surface,force=enemy,unit_number=60,position=point(3),
+  local u={type="unit",name="fed-scout-biter-1",surface=surface,force=enemy,unit_number=60,position=point(3),
     valid=true,active=true,prototype={vision_distance=40,speed=.3},health=15}
   local spec={source="intel",kind="trail",nest=n,position=point(0),id="trail:40:scent",pursuit="trail:40",limit=1}
   local op={id=1,nest=n,spec=spec,origin=n.position,started=0,cost=1,scout=u,group={valid=true,members={u}},
@@ -186,10 +186,10 @@ do
   local t=op.field_notes.trail
   u.position=point(110)
   op.field_notes.trail.goal=point(131)
-  assert(not step(s,op,u,59,false),"The scout re-planned between checks")
+  assert(not step(s,op,u,89,false),"The scout re-planned between checks")
   local turret=gun(148,0)
-  assert(not step(s,op,u,61,false) and #t.legs==2,"The scout re-planned outside the 60-tick check")
-  local result=step(s,op,u,120,false)
+  assert(not step(s,op,u,121,false) and #t.legs==2,"The scout re-planned outside the 60-tick check")
+  local result=step(s,op,u,150,false)
   assert(#t.turrets==1 and t.turrets[1].id==turret.unit_number and t.turrets[1].reach==18,"The turret was not recorded")
   assert(result and result.position and #t.legs==3 and near(t.legs[3],point(110)),"The leg was not cancelled where the scout stood")
   -- Heading 0 and the 30-degree turns pass within 26 tiles of the turret (19 tiles); 60 degrees left clears it.
@@ -261,7 +261,7 @@ do
   for y=-29,30 do building("wall","stone-wall",60,y) end
   local guns={gun(70,-8),gun(70,8)}
   local t=op.field_notes.trail
-  local result=step(s,op,u,60,false)
+  local result=step(s,op,u,90,false)
   equal(#t.turrets,2,"turrets seen behind the walls")
   assert(result and result.position and op.field_notes.stage=="out","The scout did not re-plan its leg")
   for _,g in ipairs(guns) do
@@ -278,7 +278,7 @@ do
   local t=op.field_notes.trail
   t.turrets={{id=999,position=point(88),reach=18}}
   local factory=building("assembling-machine","assembling-machine-1",73,0)
-  step(s,op,u,60,false)
+  step(s,op,u,90,false)
   assert(op.field_notes.cards[1] and op.field_notes.cards[1].id==factory.unit_number,"The factory was not seen")
   assert(t.ended~="objective","A factory in the reach of a turret seen earlier turned the scout home")
 end
@@ -289,7 +289,7 @@ do
   local s,u,op=fixture()
   reach(s,op,u,1)
   for y=-32,31 do gun(55,y) end
-  step(s,op,u,60,false)
+  step(s,op,u,90,false)
   local t=op.field_notes.trail
   assert(op.field_notes.stage~="out" and t.ended=="blind","A blind turret scan did not turn the scout home")
 end
@@ -314,17 +314,17 @@ do
   for _,e in ipairs(units) do
     if e.type=="assembling-machine" then
       observer=u
-      local front,risk,count,approach=contacts.front_key(u,e,seen)
+      local front,risk,count=contacts.front_key(u,e,seen)
       observer=nil
-      before[e.unit_number]={front=front,risk=risk,guns=count,approach_guns=approach}
+      before[e.unit_number]={front=front,risk=risk,guns=count}
     end
   end
-  step(s,op,u,60,false)
+  step(s,op,u,90,false)
   local cards,guarded=op.field_notes.cards,0
   assert(#cards==24,"The scan did not fill the trip's cards")
   for _,card in ipairs(cards) do
     local old=assert(before[card.id],"A card has no full-scan reading")
-    assert(card.front==old.front and card.risk==old.risk and card.guns==old.guns and card.approach_guns==old.approach_guns,
+    assert(card.front==old.front and card.risk==old.risk and card.guns==old.guns,
       "Card "..card.id.." changed: "..tostring(card.front).." vs "..tostring(old.front))
     if card.guns>0 then guarded=guarded+1 end
   end
@@ -340,12 +340,12 @@ local brood=require('campaign.brood')
 local brood_units=require('campaign.brood_units')
 local missions=require('field.missions')
 local bridge=require('inference.map_session')
-bridge.record=function() end
+bridge.finished=function() end
 
 local function world(difficulty)
   local f=fixture2()
-  prototypes={item={},get_entity_filtered=function() return {} end,
-    entity={['small-biter']={collision_mask={layers={player=true}}},['fed-scout-biter']={collision_mask={layers={player=true}}}}}
+  prototypes=dofile('qa/lua/roles_fixture.lua').install{item={},get_entity_filtered=function() return {} end,
+    entity={['small-biter']={collision_mask={layers={player=true}}},['fed-scout-biter-1']={collision_mask={layers={player=true}}}}}
   storage.fed_compatibility=require('compat.rules').describe(script.active_mods,{})
   f.map.is_chunk_generated=function() return true end
   f.map.get_pollution=function(p) return math.max(0,p.x+50) end
@@ -354,14 +354,14 @@ local function world(difficulty)
   f.map.get_pollution=function(p) if p.x==300 and p.y==0 then return 0 end return math.max(0,p.x+50) end
   combat.on_spawned{spawner=nest}
   combat.on_spawned{spawner=plain}
-  local rules=budget.rules{brain='off',difficulty=difficulty,experience=false,economy={start_credits=40,credit_cap=40,recruit_max=6}}
+  local rules=budget.rules{difficulty=difficulty,experience=false,economy={start_credits=40,credit_cap=40,recruit_max=6}}
   rules.model_missions=true
   storage.fed_director=budget.new(0,rules)
   budget.advance(storage.fed_director,rules,120,combat.state())
   storage.fed_brood={research=4,research_tick=0,unlocked={},jobs={},scout_jobs={},stock={},stock_size=0,local_count={},
     born=0,spent=0,research_spent=0,failed=0}
   local function scout(at,x)
-    local u=f.entity('unit','fed-scout-biter',x,0,f.enemy)
+    local u=f.entity('unit','fed-scout-biter-1',x,0,f.enemy)
     u.prototype={vision_distance=40,speed=.3}
     u.commandable={set_command=function(c) u.commandable.command=c end}
     storage.fed_brood.stock[u.unit_number]={unit=u,origin=at.unit_number,home=at}
@@ -384,7 +384,6 @@ do
   far.position=point(3)
   local v=trails(w,w.nest,200)[1]
   assert(v and v.id=='trail:'..w.nest.unit_number..':scent' and v.limit==1,"the trail lost its identity")
-  equal(v.label,"Send a scout along rising pollution, up to 384 tiles, about 129 s; 1 recon credit","trail label")
   w.scout(w.plain,303)
   equal(#trails(w,w.plain,200),0,"a nest outside the scent list offered a trail")
   local easy=world('easy')
@@ -416,60 +415,59 @@ do
 end
 print("PASS a trail takes a stocked scout, plans its budget and releases the scout")
 
--- A chosen trail whose scout finds no ground to walk out over, as on the
+-- A drafted trail whose scout finds no ground to walk out over, as on the
 -- megabase island, does not launch: the scout stays stocked, the recon
--- credits stay in the bank and the funnel counts the trail as unlaunched.
+-- credits stay in the bank for the scouts the colony then breeds, and the funnel
+-- counts the trail as unlaunched.
 -- Its origin then offers no trail for one credit period (R71).
 do
   local w=world('medium')
   local u=w.scout(w.nest,3)
   local planner=require('campaign.operation_planner')
-  local session=require('inference.map_session')
   local funnel=require('field.funnel')
-  local opts={brain='off',difficulty='medium',experience=false}
+  local top_up=brood.top_up_scouts
+  local bred=0
+  brood.top_up_scouts=function() bred=bred+1 end
+  local opts={difficulty='medium',experience=false}
   local state=storage.fed_director
   state.recon_credits,state.grace_until=3,0
-  -- The trail takes the reconnaissance place once the scent list holds the
-  -- nest; a menu without the trail is withdrawn and drafted again.
-  local id,pending,tick='trail:'..w.nest.unit_number..':scent',nil,180
-  while not (pending and pending.options[id]) do
-    if pending then session.cancel('operation','front') end
-    tick=tick+60
-    assert(tick<=600,"no menu offered the trail")
-    planner.model_operation(assert(budget.offer(state,w.rules,tick,0,false)),tick,opts)
-    pending=storage.fed_link.pending['operation:front']
-  end
-  tick=tick+1
-  session.receive{source_port=10,player_index=1,tick=tick,payload=helpers.table_to_json{v=1,kind='choice',world='w',
-    session='s',role='operation',group='front',request=pending.request,generation=pending.generation,option=id}}
   w.f.map.entity_prototype_collides=function() return true end
-  assert(not planner.model_operation(assert(budget.offer(state,w.rules,tick+1,0,false)),tick+1,opts),"a trail without ground launched")
+  -- The trail takes the reconnaissance place once the scent list holds the nest.
+  local tick=210
+  while #trails(w,w.nest,tick)==0 do
+    tick=tick+60
+    assert(tick<=630,"no trail on offer")
+    budget.advance(state,w.rules,tick,w.s)
+  end
+  assert(not planner.launch(assert(budget.offer(state,w.rules,tick,0,false)),tick),"a trail without ground launched")
+  brood.top_up_scouts=top_up
+  equal(bred,1,"scouts bred while no mission leaves")
   local c=funnel.status()
   assert(c.recon_unlaunched==1 and c.by_kind.recon_unlaunched.trail==1 and c.recon_launched==0,
-    "the chosen trail that did not launch was not counted")
+    "the trail that did not launch was not counted")
   assert(state.recon_credits==3 and brood.take_scout(w.nest)==u and next(w.s.missions)==nil,
     "the unlaunched trail spent its credit or kept its scout")
   w.f.map.entity_prototype_collides=function() return false end
-  local held=tick+1+1800
-  for _,at in ipairs{tick+2,held-1} do
-    equal(#trails(w,w.nest,at),0,"the origin offered a trail "..(at-tick-1).." ticks after an unlaunched one")
+  local held=tick+1800
+  for _,at in ipairs{tick+1,held-1} do
+    equal(#trails(w,w.nest,at),0,"the origin offered a trail "..(at-tick).." ticks after an unlaunched one")
   end
   local entry=w.s.nests[w.s.index[w.nest.unit_number]]
   equal(entry.trail_held_until,held,"the hold on the registry entry")
   equal(#trails(w,w.nest,held),1,"the origin offered no trail once the credit period passed")
   -- A save from before the hold has none: the trail is offered.
   entry.trail_held_until=nil
-  equal(#trails(w,w.nest,tick+2),1,"an origin without a hold offered no trail")
+  equal(#trails(w,w.nest,tick+1),1,"an origin without a hold offered no trail")
 end
-print("PASS a chosen trail that does not launch is counted as unlaunched and holds its origin's trails")
+print("PASS a trail that does not launch is counted as unlaunched and holds its origin's trails")
 
 -- Every other reconnaissance kind takes a stocked scout of its nest first and
 -- an ordinary unit when none is stocked; the scout goes back to stock after.
 do
   local eligible=intel.eligible
   intel.eligible=function() return true end
-  local played={scout={'easy','medium'},relay={'hard'},search={'medium'},probe={'medium'},survey={'medium'}}
-  for _,kind in ipairs{'scout','relay','search','probe','survey'} do
+  local played={scout={'easy','medium'},relay={'hard'},search={'medium'},probe={'medium'}}
+  for _,kind in ipairs{'scout','relay','search','probe'} do
     for _,difficulty in ipairs(played[kind]) do
       for _,stocked in ipairs{true,false} do
         local w=world(difficulty)
@@ -761,18 +759,18 @@ do
   local id=missions.launch(w.s,trails(w,w.nest,200)[1],w.rules,200)
   assert(id,'the trail did not launch')
   local reasons={}
-  bridge.record=function(_,_,_,summary) reasons[#reasons+1]=summary end
+  bridge.finished=function(_,_,_,_,_,summary) reasons[#reasons+1]=summary end
   w.nest.valid=false
   require('field.bases').remove(w.s,w.nest.unit_number)
   assert(not missions.update(w.s,230,w.rules)[id] and not w.s.missions[id],'the trip outlived its base')
   assert(reasons[1]:find('origin unavailable',1,true),'the trip did not end as origin unavailable')
   assert(storage.fed_funnel.by_kind.recon_failed.trail==1 and not storage.fed_funnel.recon_lost,'the ended trip counted as a loss')
   assert(not u.commandable.parent_group,'the scout stayed in a dead party')
-  bridge.record=function() end
+  bridge.finished=function() end
 end
 print("PASS a base dissolving mid-trip ends the trail as origin unavailable")
 
--- The planner offers the trail on a recon slot although the nest has no ordinary
+-- The planner sends the trail on a recon slot although the nest has no ordinary
 -- unit to spare. The stocked scout can also carry the nest's frontier scouting,
 -- but while the trail is available it takes the single reconnaissance place
 -- on every draft (R70); without it the frontier scouting has the place again.
@@ -780,35 +778,30 @@ do
   local planner=require('campaign.operation_planner')
   local colonies=require('campaign.colonies')
   colonies.propose=function() return {} end
-  local menu,labels
-  bridge.request=function(role,_,_,_,_,_,choices)
-    if role=='operation' then
-      menu,labels={},{}
-      for i,v in ipairs(choices) do menu[i]=v.id;labels[v.id]=v.label end
-    end
-    return true
-  end
+  bridge.request=function(role) error('the '..role..' model was asked for a mission') end
   bridge.take=function() end
+  local tried={}
+  local launch=missions.launch
+  missions.launch=function(_,v) tried[#tried+1]=v.id return 90,1 end
   local w=world('medium')
   w.scout(w.nest,3)
   local account=storage.fed_director
-  account.income_tick,account.recon_credits=600,2
-  local offer=assert(budget.offer(account,w.rules,600,0,false,0))
+  account.income_tick,account.recon_credits=630,2
+  local offer=assert(budget.offer(account,w.rules,630,0,false,0))
   assert(offer.recon_open,'the scene has no recon slot')
   local id='trail:'..w.nest.unit_number..':scent'
-  for _,tick in ipairs{600,660,720} do
-    planner.model_operation(offer,tick,{brain='off',difficulty='medium',experience=false})
-    assert(menu and #menu==2 and menu[1]==id and menu[2]=='wait',
-      'the trail did not take the reconnaissance place at tick '..tick..': '..table.concat(menu or {},','))
+  local play={difficulty='medium',experience=false}
+  for i,tick in ipairs{630,690,750} do
+    planner.launch(offer,tick)
+    assert(#tried==i and tried[i]==id,'the trail did not take the reconnaissance place at tick '..tick..': '..table.concat(tried,','))
   end
-  assert(labels[id]:find(trail.label,1,true),'the menu did not offer the trail')
-  dofile('qa/lua/host_contract.lua')(w.s.proposed,'trail draft')
   account.scent={}
-  planner.model_operation(offer,780,{brain='off',difficulty='medium',experience=false})
-  assert(menu and #menu==2 and menu[1]:find('^scout:'..w.nest.unit_number..':') and menu[2]=='wait',
-    'without a trail the draft did not offer the scout-carried frontier scouting')
+  planner.launch(offer,810)
+  assert(#tried==4 and tried[4]:find('^scout:'..w.nest.unit_number..':'),
+    'without a trail the draft did not send the scout-carried frontier scouting')
+  missions.launch=launch
 end
-print("PASS the planner offers a trail from a scent nest without spare recruits")
+print("PASS the planner sends a trail from a scent nest without spare recruits")
 
 -- Ruling R79, all scouts must survive: a search led by a scout toward a goal
 -- its base saw under a gun turret stops reach + 8 tiles from the turret on
@@ -833,6 +826,8 @@ do
   local gap=math.sqrt((stand.x-100)^2+(stand.y-4)^2)
   assert(gap>=26-0.01 and stand.x<110,'the search walks into the seen turret\'s reach + 8: '..stand.x..','..stand.y)
   assert(math.abs(stand.y)<1e-6 and gap<26.6,'the stand-off is not the farthest clear point on the line: '..gap)
+  -- Its time covers the way to the goal: the turret may turn out to be gone.
+  equal(op.deadline,missions.deadline(220,deadlines.pace(op.group.members),4000),'the deadline of a search that stands off')
   -- At the stand-off the scout sees the goal 36 tiles away and turns home with it.
   op.group.position,u.position=point(stand.x,stand.y),point(stand.x,stand.y)
   missions.update(w.s,4600,w.rules)
@@ -877,3 +872,24 @@ do
   intel.eligible=eligible
 end
 print("PASS a search observes a goal under a seen turret from reach + 8 and delivers it, whoever carries it")
+
+-- On its way a scout looks at colonies once per cycle, in phase 2 (spec 5.9.1).
+do
+  local colonies=require('campaign.colonies')
+  local observe,eligible=colonies.observe,intel.eligible
+  intel.eligible=function() return true end
+  local w=world('medium')
+  w.scout(w.nest,3)
+  local looks,now={}
+  colonies.observe=function() looks[#looks+1]=now end
+  local id=assert(missions.launch(w.s,{source='intel',nest=w.nest,kind='scout',position=point(200),
+    id='scout:'..w.nest.unit_number..':t',pursuit='scout:t',label='scout',limit=1},w.rules,0),'the scout did not launch')
+  for tick=15,240,15 do
+    now=tick
+    missions.update(w.s,tick,w.rules)
+    assert(w.s.missions[id] and w.s.missions[id].field_notes.stage=='out','the scout is not on its way at tick '..tick)
+  end
+  equal(table.concat(looks,' '),'30 90 150 210','ticks of the looks at colonies')
+  colonies.observe,intel.eligible=observe,eligible
+end
+print("PASS a scout on its way looks at colonies once per cycle, in phase 2")

@@ -54,8 +54,8 @@ assert(contacts.front_key(observer,target)~=left,'moving a covering turret acros
 print('PASS observed coverage, facing, minimum range and unknown terrain')
 
 -- Three distinct visible railguns remain three contacts even if the same
--- handle is presented twice. A sniper using the same ammo as an MG stays a sniper.
-script={active_mods={['space-age']='2.0.77',bobwarfare='2.1.0',RampantArsenalFork='1.1.1'}}
+-- handle is presented twice. Another mod's turret is read by its entity type.
+script={active_mods={['space-age']='2.0.77'}}
 local function device(id,name,kind,x,y,r,inner,arc)
   local d=entity(kind,x,y,r)
   d.unit_number,d.name=id,name
@@ -67,21 +67,19 @@ end
 local rails={}
 for i=1,3 do rails[i]=device(i,'railgun-turret','ammo-turret',i,0,40,3.5,.2) end
 local sniper=device(4,'bob-sniper-turret-2','ammo-turret',0,1,35)
-local repair=device(5,'medic-ammo-turret-rampant-arsenal','ammo-turret',0,2,22)
 local hidden=device(6,'railgun-turret','ammo-turret',50,0,40)
-turrets={rails[2],sniper,repair,hidden,rails[1],rails[1],rails[3]}
+turrets={rails[2],sniper,hidden,rails[1],rails[1],rails[3]}
 local signature,risk=contacts.front_key(observer,target)
-local brief=contacts.brief(signature)
-assert(brief:find('3 railgun',1,true) and brief:find('1 sniper',1,true) and brief:find('1 repair',1,true),brief)
-assert(risk==4,'unseen and support devices must not count as firing weapons')
+assert(signature:find('|railgun=3',1,true) and signature:find('|ammo-emplacement=1',1,true),signature)
+assert(risk==4,'unseen devices must not count as firing weapons')
 local before=signature
 rails[3].direction=8
 assert(contacts.front_key(observer,target)~=before,'rotating a railgun changes the observed front')
 local weapons=require('compat.weapons')
-assert(weapons.profile(sniper.prototype).class=='sniper')
+local generic=weapons.profile(sniper.prototype)
+assert(generic.class=='ammo-emplacement' and not generic.known and generic.offensive and generic.range==35)
 local nearby=weapons.profile({name='bob-plasma-turret-2',type='electric-turret',attack_parameters={range=59,min_range=30,turn_range=1/3}})
-assert(nearby.class=='plasma' and nearby.range==59 and nearby.min_range==30)
-assert(not weapons.of(repair).offensive)
+assert(nearby.class=='electric-emplacement' and nearby.range==59 and nearby.min_range==30 and nearby.turn_range==1/3)
 -- No detection of buried mines by a bare scan. An actual witnessed impact is
 -- handled through damage events instead.
 local mine=device(7,'land-mine','land-mine',0,-10,5)
@@ -91,33 +89,26 @@ local generic_profile=weapons.of(mod_turret)
 assert(generic_profile.offensive and not generic_profile.known,'generic player-owned turret has a real attack')
 local key,risk,cover=contacts.front_key(observer,gun,{mod_turret})
 assert(risk>=1 and cover>=1 and key:find('emplacement',1,true),'unknown gun contributes measured coverage')
--- CMO's separate spitter flag and the loaded delivery both matter.
-script.active_mods['combat-mechanics-overhaul']='0.7.2'
-settings={startup={['spitter-spit-blockable']={value=true}}}
-local spitter=entity('unit',0,0,18)
-spitter.name,spitter.force='fed-reserve-spitter',own
-spitter.prototype.attack_parameters={range=18,ammo_type={action={{action_delivery={{type='projectile',projectile='acid-stream-spitter-medium-blockable',max_range=15}}}}}}
-local wall=device(8,'stone-wall','wall',0,-6,0)
-wall.bounding_box={left_top={x=-.4,y=-6.4},right_bottom={x=.4,y=-5.6}}
-turrets={wall}
-assert(contacts.blocking_wall(spitter,target)==wall,'visible closed wall intercepts the loaded projectile')
-settings.startup['spitter-spit-blockable'].value=false
-assert(not contacts.blocking_wall(spitter,target),'disabled spitter blocker still blocks')
-settings.startup['spitter-spit-blockable'].value=true
-spitter.prototype.attack_parameters.ammo_type.action[1].action_delivery[1].type='stream'
-assert(not contacts.blocking_wall(spitter,target),'unconverted stream still blocked')
 
--- The end of both detours is outside this short-range gun. Both approach
--- segments still enter its observed range before reaching the wall.
-local narrow=device(9,'gun-turret','ammo-turret',6,0,4)
-local obstacle=device(10,'stone-wall','wall',12,0,0)
-obstacle.bounding_box={left_top={x=11.6,y=-.4},right_bottom={x=12.4,y=.4}}
-surface.find_entities_filtered=function(filter)
-  if filter.type[2]=='cliff' then return {obstacle} end
-  if filter.type[2]=='gate' then return {} end
-  return {narrow,obstacle}
+-- A list of visible buildings is read from the game once for all targets of a look, and
+-- each target is judged as with a list of its own.
+do
+  local reads,line=0,{}
+  for i=1,6 do
+    local gun=device(200+i,'gun-turret','ammo-turret',i,-6,18)
+    line[i]=setmetatable({},{__index=function(_,key) reads=reads+1 return gun[key] end})
+  end
+  local goals,apart={},{}
+  for i=1,3 do
+    goals[i]=entity('radar',2*i,-12)
+    goals[i].unit_number=300+i
+    apart[i]=table.concat({contacts.front_key(observer,goals[i],{table.unpack(line)})},' ')
+  end
+  local look=table.pack(table.unpack(line))
+  reads=0
+  assert(table.concat({contacts.front_key(observer,goals[1],look)},' ')==apart[1],'the first target is judged differently')
+  local first=reads
+  for i=2,3 do assert(table.concat({contacts.front_key(observer,goals[i],look)},' ')==apart[i],'a shared look changes the judgement') end
+  assert(first>0 and reads==first,'the buildings are read again for each target')
 end
-surface.entity_prototype_collides=function() return false end
-assert(not contacts.side_waypoint(spitter,{x=25,y=0}),'a clear destination led the group across a visible firing sector')
-assert(not require('field.local_experience').check_approach(spitter,{shape='',position={x=12,y=4}}),
-  'a past scout report led the group across a newly visible firing sector')
+print('PASS the buildings of a look are read once for all its targets')

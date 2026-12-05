@@ -73,7 +73,7 @@ end
 
 -- Drop production branches which can never lead to any candidate counter.
 local function prune(graph)
-  local producers,needs,kept,queue={},{},{},{'item:piercing-rounds-magazine'}
+  local producers,needs,kept,queue={},{},{},{}
   for name in pairs(graph.counters) do queue[#queue+1]='counter:'..name end
   for i,r in ipairs(graph.rules) do
     for _,o in ipairs(r.yields) do producers[o]=producers[o] or {};table.insert(producers[o],i) end
@@ -96,8 +96,8 @@ local function prune(graph)
   graph.rules=retained
 end
 -- Derive each projectile, turret mask and range from the species that must
--- actually be hittable. A magazine restricted to Siege II proves nothing
--- about a Reserve spitter or a worm standing at the same distance.
+-- actually be hittable. A magazine restricted to one artillery spitter tier
+-- proves nothing about another role or a worm standing at the same distance.
 local function compile_counters(raw,target,prototype,graph,add,building)
   local resist,ground={},{}
   for _,r in ipairs(prototype.resistances or {}) do resist[r.type]=r.percent or 0 end
@@ -176,9 +176,12 @@ function catalog.build(raw)
   for _,k in ipairs(character.mining_categories or {}) do add({},{'mining:'..k}) end
   for _,name in ipairs(keys(raw.recipe)) do
     local r=raw.recipe[name]
-    local ingredients={'craft:'..(r.category or 'crafting')}
-    for _,i in ipairs(r.ingredients or {}) do ingredients[#ingredients+1]=product(i) end
-    add(ingredients,yields(r),{recipe=name,conditions=r.surface_conditions})
+    -- 2.1 lists a recipe's categories; 2.0 names one.
+    for _,category in ipairs(r.categories or {r.category or 'crafting'}) do
+      local ingredients={'craft:'..category}
+      for _,i in ipairs(r.ingredients or {}) do ingredients[#ingredients+1]=product(i) end
+      add(ingredients,yields(r),{recipe=name,conditions=r.surface_conditions})
+    end
   end
   for _,kind in ipairs(keys(raw)) do
     for _,name in ipairs(keys(raw[kind])) do
@@ -227,11 +230,16 @@ function catalog.build(raw)
     end
   end
   add({'wire','generation'},{'power'})
-  local units=require('campaign.brood_units')
-  for _,branch in ipairs{'ranged','runner','armored','siege','siege-ii'} do
-    local node=units.nodes[branch]
-    local target=(raw.unit or {})[node.name]
-    if target then compile_counters(raw,node.name,target,graph,add,building) end
+  -- Every unit that fights in a Director clutch needs a human counter, the normal
+  -- spitter's vanilla tiers too. Scouts deal no damage, and the vanilla biter is in
+  -- no clutch but the nests' mix, which hatches as in the base game.
+  local units,roles=require('campaign.brood_units'),require('campaign.roles')
+  for _,role in ipairs(roles.ROLES) do
+    for tier=1,5 do
+      local name=role~='scout' and role~='biter' and roles.name(role,tier)
+      local target=name and (raw.unit or {})[name]
+      if target then compile_counters(raw,name,target,graph,add,building) end
+    end
   end
   for _,worm in ipairs(units.fortifications) do
     local target=(raw.turret or {})[worm.name]

@@ -1,50 +1,12 @@
-import hashlib
 import sys
-import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from engine_model_run import enable_combat_mods, joint_evidence, fought_on_all_fronts, campaign_links, reserve_evidence
+from engine_model_run import joint_evidence, fought_on_all_fronts
 
 
 class JointEvidenceTests(unittest.TestCase):
-    def test_combat_content_archive_checksum_is_checked_before_install(self):
-        from compat_mods_matrix import SERIES_PINS
-        pins={'partner':('1.0',hashlib.sha1(b'pinned archive').hexdigest())}
-        with tempfile.TemporaryDirectory() as temporary, patch.dict(SERIES_PINS,{'2.1':pins}):
-            folder=Path(temporary)
-            (folder/'world/mods').mkdir(parents=True)
-            archive=folder/'partner_1.0.zip'
-            archive.write_bytes(b'changed archive')
-            with self.assertRaisesRegex(ValueError,'Unexpected archive checksum'):
-                enable_combat_mods(folder,{'game_version':'2.1.25'},folder)
-            self.assertFalse((folder/'world/mods'/archive.name).exists())
-
-    def test_reserve_measurement_uses_only_its_own_live_window(self):
-        event=dict(tick=30,action='raid:7:33',reason='reserve',floor=75,available=6,offered=24)
-        sample=dict(plan='p',tick=31,until_tick=630,floor=75,credits=81,constraint=event)
-        departure=dict(event='departure',plan='p',tick=50,chosen='raid:7:33',recruits=4)
-        scene=dict(strategic_choices=[dict(order='p',chosen='reserve',tick=30)],
-                   chain=[departure,dict(departure,tick=630),dict(departure,plan='other')])
-        [w]=reserve_evidence([sample,dict(sample,tick=51,credits=77),dict(sample,tick=630,credits=1),
-                              dict(sample,plan='other',credits=2)],scene)
-        self.assertEqual((w['samples'],w['minimum_observed_bank'],w['constraints']),(2,77,[event]))
-        self.assertEqual(w['departures'],[dict(choice='raid:7:33',paid=4,tick=50)])
-    def test_strategic_trace_requires_a_paid_matching_order_and_tracks_a_different_target(self):
-        plan=dict(order='p',chosen='focus:22',tick=20)
-        choice=dict(role='operation',order='o',option='raid:7:21',taken=36)
-        departure=dict(event='departure',plan='p',order='o',group='9',tick=36,recruits=12,chosen='raid:7:21')
-        report=dict(event='outcome',group='9',order='o',outcome='partial',tick=82)
-        scene=dict(strategic_choices=[plan],chain=[departure,report],first_hits={'9':60})
-        [row]=campaign_links(scene,[choice])
-        self.assertEqual((row['aligned'],row['first_hit'],row['outcome']),(False,60,'partial'))
-        for mismatch in (dict(plan='unrelated'),dict(order='new'),dict(recruits=0),dict(tick=35)):
-            self.assertEqual(campaign_links(dict(scene,chain=[dict(departure,**mismatch),report]),[choice]),[])
-        survey='scout:7:22'
-        [row]=campaign_links(dict(scene,chain=[dict(departure,chosen=survey)]),[dict(choice,option=survey)])
-        self.assertFalse(row['aligned'])
     def test_fighting_three_fronts_requires_concurrent_animals_departures_and_separate_objectives(self):
         groups=[dict(group=i,area=i,goal=20+i,first_hit=900+i,max_physical=60,
                      committed=60,departure=dict(recruits=60)) for i in range(3)]

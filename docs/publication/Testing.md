@@ -1,150 +1,152 @@
 # Testing AI Enemy Director
 
-Every change goes through four layers, from single Lua modules to live games with the real models. Each layer answers a different question, and the bar is the same throughout: a group the colony actually paid for has to hit the objective it was sent against. A group that only reached a waypoint does not count.
+A change goes through four layers: single Lua modules, small scenes in the real engine, whole wars against a test factory, and the Windows host with the real model. Each layer answers a different question.
 
-Use a separate mod directory and a disposable save for every run. The runners write their reports under `out/`. Private saves, logs and host profiles stay on your machine.
+Use a separate mod folder and a disposable save for every run. The runners write their reports under `out/`. Private saves, logs and host profiles stay on your machine.
+
+## The war map: three ways to play the same game
+
+This is the test behind the figures in the README. It asks what the mod changes for a player, and what the model adds.
+
+![Bars for the base game, the mod alone and the mod with the model: runs in which the factory's line was broken, groups that followed, and the value destroyed inside and in all.](gallery/comparison.png)
+
+**The game.** [`qa/scenarios/war-map`](../../qa/scenarios/war-map) builds a factory of 96 by 96 tiles with 48 drills, 15 boilers, 30 steam engines, 24 furnaces and 24 assemblers. Walls and turrets surround it, with two firm sides, one light and one heavy. It has two outposts, and four enemy bases lie 170 to 200 tiles away. The player has just reached chemical science, evolution starts at 0.7 and the difficulty is Medium. Pollution, evolution and attack groups are the game's own. A script plays the defender: it repairs, rebuilds and adds up to 12 gun turrets a side. A run lasts 60,000 ticks, about 17 minutes.
+
+**The three arms.** For each seed, the base game alone makes the map and saves it. Then the base game, the mod alone and the mod with its model all start from this one save.
+
+**The size.** 25 seeds on Factorio 2.0.77 and 2.1.25, which makes 50 runs of each arm. The base game and the mod alone played 25 more seeds on each engine, and the gains between these two use all 100 pairs. Every seed has its own layout: which side is weak, where the outposts and the enemy bases lie, and the ground.
+
+**What is counted.** First whether an alien fought behind the line of the factory, and how many groups followed the first one. Then the value of the destroyed buildings, in the raw resources they cost: ore, coal, stone and wood.
+
+|  | Base game | Mod alone | Mod with the model |
+| --- | ---: | ---: | ---: |
+| Runs in which the factory's line was broken | 34 of 50 | 30 of 50 | 29 of 50 |
+| Groups that came in after the first one, all runs | 14 | 6 | 9 |
+| Production and power destroyed inside the factory, per run | 78 | 123 | 78 |
+| Destroyed inside the walls, outposts included, per run | 1,071 | 2,501 | 2,506 |
+| Destroyed in all, walls and turrets included, per run | 3,702 | 4,826 | 4,832 |
+
+The next table compares the arms in pairs of the same seed. Each field shows the gain of the second arm over the first, and in brackets the 95% interval of a bootstrap over the seeds. When the interval holds zero, the test cannot tell the two apart.
+
+|  | Base game → mod alone | Base game → mod with the model | Mod alone → mod with the model |
+| --- | --- | --- | --- |
+| Runs with the main line broken | −13% (−28% to +4%) | −15% (−32% to +6%) | −3% (−21% to +14%) |
+| Groups inside the main place after the first | −19% (−53% to +32%) | −36% (−74% to +42%) | +50% (−17% to +200%) |
+| Value inside the main place | +307% (+73% to +1497%) | +35% (−53% to +692%) | −32% (−64% to +10%) |
+| Production inside the main place | +214% (+13% to +1886%) | −43% (−89% to more than nothing) | −68% (−93% to −12%) |
+| Power inside the main place | +161% (+17% to +1204%) | +43% (−28% to +1048%) | +2% (−31% to +57%) |
+| Value inside all places | +140% (+99% to +194%) | +134% (+90% to +198%) | +0% (−12% to +14%) |
+| Whole value | +27% (+17% to +39%) | +31% (+16% to +47%) | +0% (−9% to +10%) |
+
+In one row the model stands out: less production was destroyed inside the factory with it. That row rests on the 8 runs of 50 in which the two arms differ there at all, so it is weak evidence. The value inside all walls and the whole value are equal.
+
+**The model in these runs.** Waves asked it 72 times, and 70 answers came in time. A typical answer took 126 ms on our test PC. An earlier version of the question offered every target the base knew. The model then sent one wave in five to a better defended place, and the mod destroyed 12% less with it than alone (interval -23% to -2%, 25 other seeds on each engine). That is why it now chooses only among targets that are no better defended than the one of the rule.
+
+**What the test does not show.** It is one kind of factory at one stage of the game and one difficulty. It says nothing about the first hours, megabases, Space Age weapons or games of many hours. A script is no human player. The figures are sums over many runs, and single runs differ a lot.
+
+![A factory map from a test run: the line falls, and the buildings behind it fall in the order in which the waves reached them.](gallery/breakthrough.png)
+
+The picture shows the run in which the mod alone destroyed the most inside the factory.
+
+<details>
+<summary>Run it yourself</summary>
+
+Use Python 3.12 or later on Linux or WSL, with the official headless archive of the engine and the built game ZIP:
+
+```sh
+python3 qa/war_runs.py --engine factorio-headless_linux_2.1.25.tar.xz --package factorio-enemy-director_0.30.21.zip --output out/war-map --arm base --arm alone --seeds 25-74
+```
+
+[`qa/war_figures.py`](../../qa/war_figures.py) reads the results of the three arms and writes [results.json](results.json) and the recorded [breakthrough](gallery/breakthrough.json). [`draw_figures.py`](draw_figures.py) draws the images from them.
+
+</details>
+
+## Cost per tick
+
+We measured it on a community megabase that makes about 3,000 science packs a minute, without the host. An update took 28.2 ms without the mod and 29.3 ms with it on Factorio 2.1, and 20.5 ms and 20.8 ms on Factorio 2.0 (means of four runs of 3,600 ticks each, taken by turns; the runs of one kind differ by 2 to 3 ms). The script of the Director takes 0.4 ms a tick on average. It works every 15 ticks, for about 6 ms then, and in one of twenty cases for more than 12 to 17 ms. The longest step in 30,000 ticks took 61 ms. Our test PC runs this factory below 60 UPS even without the mod.
+
+[`qa/megabase_save.py`](../../qa/megabase_save.py) with `--paired` runs a supplied save by turns without and with the mod, and compares the time of a whole update. [`qa/work_phase_times.py`](../../qa/work_phase_times.py) measures the script time of the Director itself, slot by slot. Both run on a quiet machine:
+
+```sh
+python3 qa/megabase_save.py --engine factorio-headless_linux_2.1.25.tar.xz --package factorio-enemy-director_0.30.21.zip --save factory.zip --output out/update-time --paired --ticks 3600 --runs 4
+python3 qa/work_phase_times.py --engine factorio-headless_linux_2.1.25.tar.xz --package factorio-enemy-director_0.30.21.zip --save factory.zip --output out/script-time --ticks 30000
+```
 
 ## 1. Lua specs
 
-The 50 specs in [`qa/lua`](../../qa/lua) load the production modules from `mod/` into a Lua 5.2 runtime and drive them through game fixtures, without starting Factorio. They run in seconds and cover each rule on its own: budgets, menus, missions, sightings and save migration. Install [`lupa`](https://pypi.org/project/lupa/) for Python, then run from the repository root:
+The more than 80 specs in [`qa/lua`](../../qa/lua) load the modules from `mod/` into Lua 5.2 and drive them through game fixtures, without starting Factorio. They cover each rule on its own: waves, holes, traps, targets, role units, scouts, budgets and the saves of earlier releases. Install [`lupa`](https://pypi.org/project/lupa/) for Python, then run from the repository root:
 
 ```powershell
 python qa/lua/check_swarm.py
 python qa/lua/test_replicas.py
 ```
 
-`test_replicas.py` runs a host and a guest in two separate Lua VMs and checks that their game state stays identical, which multiplayer lockstep depends on.
+`test_replicas.py` runs a host and a guest in two separate Lua machines and checks that their game state stays the same. Multiplayer depends on it.
 
 <details>
-<summary>What the scouting-loop specs check</summary>
+<summary>Which spec checks what</summary>
 
 | Spec | Rule |
 | --- | --- |
-| `recon_ledger`, `menu_pools` | Reconnaissance books its own slots and credits and never blocks a raid. |
-| `scout_unit`, `scout_stock` | The scout prototype, the minimum stock and the scouts Liquid can breed. |
-| `scent_origin`, `open_ground`, `trail` | Polluted nests whose ground leads away take turns as origins; legs follow rising pollution and keep reach + 8 from seen turrets. |
-| `perimeter` | A defended line is followed and its weak points are filed. |
-| `sightings`, `bases`, `leads` | Ranking and limits of sightings, the shared base notebook, the 60-second lead window and the muster before seen fire. |
-| `assault` | Assaults gather at the weakest seen approach, as large as the bank allows, and keep coming. |
-| `lost_routes` | Lost headings are avoided and escorts are offered after two losses. |
-| `arrival`, `command_retry`, `deadlines` | Parties arrive, failed orders are re-issued, and deadlines follow the planned route. |
-| `nest_registry`, `funnel`, `migration_011` | Nest memory on large maps, the support-report counts, and saves from 0.11. |
+| `wave_adoption`, `waves_lifecycle`, `wave_cycle` | The Director takes over the game's attack groups, gathers them and fills them up. |
+| `wave_targets`, `outpost`, `target_order` | Where a wave goes and what it attacks first. |
+| `wave_staging`, `attack_chain`, `focus_fire` | The place before the defense, front and support, one turret after another. |
+| `breach`, `line_crossing` | The hole, the call, and the way inside. |
+| `traps`, `probe` | What a base avoids, and how it looks again. |
+| `composition`, `role_table`, `role_fairness`, `role_spawners` | The optional role units, their mixes, their limits and the startup setting. |
+| `wave_questions`, `nest_defense` | What the model is asked, and the rule when no answer comes. |
+| `trail`, `perimeter`, `way_home`, `lost_routes`, `lure` | The scout on the pollution trail, along a line, on its way home, and after losses. |
+| `recon_ledger`, `scout_stock`, `wave_economy` | Budgets for scouting, scouts and waves. |
+| `migration_011`, `migration_020` | Saves from 0.11 and 0.20. |
 
 </details>
 
-## 2. Engine scenarios on both engines
+## 2. Scenes in both engines
 
-The 29 scenarios in [`qa/scenarios`](../../qa/scenarios) build a fixture on a real Nauvis map and run it in Wube's headless engines, 2.0.77 and 2.1.25. The Director drafts its menus in the live update, and a fixture controller answers them through the same bridge the Windows host uses. That keeps the game mechanics reproducible without the models. A variant passes only when every assertion holds.
-
-Use Python 3.12 or later on Linux or WSL with the official headless archive for each engine and the built game ZIP:
+The scenes in [`qa/scenarios`](../../qa/scenarios) build a small situation on a real Nauvis map and run it in Wube's headless engines, 2.0.77 and 2.1.25. A fixture answers in place of the Windows host where a scene needs one. A scene passes only when every assertion holds.
 
 ```sh
-python3 qa/compat21_scenarios.py --headless-archive factorio-headless_linux_2.1.25.tar.xz --package factorio-enemy-director_0.20.21.zip --previous-package factorio-enemy-director_0.11.21.zip --case scout-loop
-python3 qa/compat20_scenarios.py --engine factorio-headless_linux_2.0.77.tar.xz --package factorio-enemy-director_0.20.20.zip --previous-package factorio-enemy-director_0.11.20.zip --case scout-loop
+python3 qa/compat21_scenarios.py --headless-archive factorio-headless_linux_2.1.25.tar.xz --package factorio-enemy-director_0.30.21.zip --previous-package factorio-enemy-director_0.20.21.zip --previous-package factorio-enemy-director_0.11.21.zip
+python3 qa/compat20_scenarios.py --engine factorio-headless_linux_2.0.77.tar.xz --package factorio-enemy-director_0.30.20.zip --previous-package factorio-enemy-director_0.20.20.zip --previous-package factorio-enemy-director_0.11.20.zip
 ```
 
-The scout-loop case and the whole suite require `--previous-package`: its `save-011` variant writes a save with the 0.11 game ZIP of the same edition and loads it with the new one. Omit `--case` to run the whole suite. On 2.0 the whole suite also runs scenarios that need a player save. If the headless archive does not contain `data/base/menu-simulations/menu-simulation-mining-defense.zip`, pass that file from a full Factorio installation with `--player-save` (the file from a 2.1.25 installation works on 2.0.77 too).
+Add `--case scout-loop` to run one scene. The two `--previous-package` files are older releases of the same edition: `migration-030` writes a save with 0.20 and `scout-loop` one with 0.11, and the new version loads it.
 
 <details>
-<summary>The scout-loop scenario</summary>
+<summary>Examples</summary>
 
-| Variant | What must happen |
+| Scene | What it shows |
 | --- | --- |
-| `recon-slot` | A scout uses a recon slot while a raid is still offered and launched. |
-| `spawner-return` | A scout returning into a spawner cluster with worms delivers its report. |
-| `two-sightings` | A turret-covered solar panel and an unguarded assembler are both delivered, the assembler ranked first and offered as a lead. |
-| `trail-250` | A scout follows the trail from a polluted nest to a factory 250 tiles away, sees it and delivers. |
-| `blocked-path` | A failed order is re-issued twice, then the scout returns. |
-| `lost-routes` | After a loss the next offer avoids the heading; after the second, an escorted mission is offered. |
-| `perimeter-gap` | A scout follows a turret line, reports its 30-tile undefended stretch and the target behind it, and sees no deeper behind each turret type than reach + 8 allows. |
-| `trail-home` | On its way home along a defended line, the trail scout never stands inside any seen turret's reach + margin. A gun placed beside its way home makes it back out; put back behind its finished group, it leaves that spot, never comes closer to the gun and delivers before its deadline. |
-| `gap-raid` | A lead through the scouted gap fights on its way to the gap only with an area that stays outside every seen turret's reach, attacks an unscouted turret that fires on it, and scores paid hits on the target behind the gap; no scout is lost. |
-| `end-to-end` | A chosen lead musters, departs, confirms its target and scores paid hits on it. |
-| `stock-starvation` | With no scouts in stock and every reconnaissance taken, the minimum stock still hatches and a trail follows. |
-| `hatch-ground` | A scout clutch hatches in its nest's spawning area, never across a water channel beside the nest. |
-| `assault` | With only a turret-covered target in sight, the base starts an assault at that approach, hatches its nests' own units beside the nests, gathers and gets ready; its lead launches and the assault follows it to the end of the fight. No scout is lost. |
-| `save-011` | A 0.11 save with a scout in flight and booked fronts loads and continues. |
-
-Other scenarios cover breaches, turret reactions, brood and counter-turret fairness, native pacing, recruitment, multi-front raids and settings. `qa/compat_mods_matrix.py` loads and reloads saves with every supported combat-mod combination, including the expected errors for missing dependencies.
+| `engine-calls` | The engine's commands do what the wave rules expect of them. |
+| `takeover-probe` | Taking over a native attack group works as the mod needs it. |
+| `scout-loop` | A scout follows the trail, searches a line, finds a gap of 30 tiles, goes round a new turret on its way home and reports. |
+| `nest`, `wounded-escort` | Groups defend a nest and bring the wounded home. |
+| `target-choice`, `purpose-targets` | Which building a group attacks first. |
+| `tech-progression`, `roles` | Role units hatch only when they are on, and only when your force can build a turret against them. |
+| `migration-030`, `mod-removed` | A 0.20 save goes on in 0.30, and a save goes on without the mod. |
+| `pacing`, `settings`, `live-difficulty` | The settings do what they say, also during play. |
 
 </details>
 
-## 3. Live games with the two local models
+## 3. The Windows host and the real model
 
-On Windows, [`qa/engine_model_run.py`](../../qa/engine_model_run.py) runs the release game ZIP against the packaged host and an installed model cache, with Liquid and Laya on a private headless server. Add `--model-mode compact` to repeat with one Laya worker. The server records every choice the game consumed, the group commands it issued, paid departures and hits on assigned objectives. `--normal-damage` uses ordinary combat damage and destructible targets, and `--combat-mods` adds the verified combat-mod archives.
-
-[`qa/megabase_live.py`](../../qa/megabase_live.py) runs the same host on a private copy of an existing world, where the model chooses freely. Keep those saves and their logs local.
-
-<details>
-<summary>Example command</summary>
+[`qa/engine_model_run.py`](../../qa/engine_model_run.py) runs the game ZIP against the packaged host with Liquid d1-2B on a private headless server. [`qa/megabase_live.py`](../../qa/megabase_live.py) runs the same host on a private copy of an existing world.
 
 ```powershell
 python qa/engine_model_run.py --factorio $factorioExe --zip $gameZip --host-exe $hostDll --installed-host $modelInstall --normal-damage --output $privateOutput
 ```
 
-`qa/HostChecks/check_models.py` checks the host and its llama.cpp workers on their own, without the game.
+`qa/HostChecks/check_models.py` checks the host and its model server without the game. The scripts in [`qa/model-value`](../../qa/model-value) compare the model's answers with the rules on recorded situations.
 
-</details>
-
-## 4. Mother Brain through a mock endpoint
-
-[`qa/engine_brain_check.py`](../../qa/engine_brain_check.py) starts the release game and both local models with a controlled Mother Brain: a small HTTP planner on the loopback interface that answers with a fixed **focus** or **reserve** order. The check passes only when the game consumes the plan and it shows in play: a paid group hits the focus target, or the reserved credits stay protected while raid sizes are capped. No external service or account is involved.
+The host has its own .NET 10 checks for the connection to the game, the watchdog, setup and recovery after a broken installation:
 
 ```powershell
-python qa/engine_brain_check.py --zip $gameZip --factorio $factorioExe --host-exe $hostDll --installed-host $modelInstall --directive reserve
+dotnet run --project qa/HostChecks/Bridge/BridgeChecks.csproj
+dotnet run --project qa/SetupChecks/SetupChecks.csproj
 ```
 
-The host has its own .NET 10 checks for the Mother Brain contract, after-action reviews, profiles, setup and install recovery, one project each under `qa/*Checks`:
+## 4. Texts and release archives
 
-```powershell
-dotnet run --project qa/BrainChecks/BrainChecks.csproj
-dotnet run --project qa/ReflectionChecks/ReflectionChecks.csproj
-```
+`python -B -m unittest discover -s qa -p "test_*.py"` runs the checks of the tools, the incompatible mods, the changelog format and these documents: links, images and the length of the portal summary.
 
-## Release archives
-
-`python -B qa/publication_archives.py --factorio-series 2.1` verifies a staged release: archive names, checksums, the game ZIP embedded in the host download, the host's runtime contract and each gallery panel with its link on the page that shows it. The release workflow runs it for both editions.
-
-## Results: scouting loop
-
-The release campaign measures the funnel on real maps with both engines and both local models: scouting missions launched, returned and lost, sightings per returning scout, leads offered, departed and confirmed, and hits by paid groups on their assigned objectives, along with the game mod's standing simulation cost. The final runs used release builds of 0.20.20 and 0.20.21 whose Lua and host are those of the release, on an otherwise idle machine. The map runs played in Dual mode on the GPU with Mother Brain off; the cost rounds ran without the host.
-
-![Release measurements: paid objective hits on the Default map for 0.20 and 0.11 on Factorio 2.0.77 and 2.1.25, scouts and assaults on a fully defended megabase, and the game mod's standing cost per tick there without the host.](gallery/results.png)
-
-- **Default map.** On Factorio 2.0.77, groups the colony paid for scored 173 hits on their assigned objectives in each of three identical runs. On 2.1.25 they scored 32 and 67; there the engine's own pollution group still gathers and attacks the outpost at tick 18,875 in both Director runs, because this version does not command vanilla groups, which is the next phase. The two 2.1 runs started from the same save, on which vanilla runs are identical; they differ in when model replies arrived. The previous release was not rerun for this comparison: 0.11.20 scored 139 in one earlier reference run on 2.0.77, and 0.11.21 scored 0 in the published 2.1.25 long replay, on the same map and settings. Those runs did not record whether the engine's own group attacked, which moves this count a lot, so they are a rough guide.
-- **Megabase.** No scout was lost on either engine: 14 launched, 13 came home and 1 was still out at the end. Assaults launched at the weakest seen sector: two of 21 and 43 units on 2.1.25 and one of 37 on 2.0.77, still under way when the run ended. Against a fully defended megabase no damage is expected, and no paid hit was recorded; the two 2.1.25 assaults were repelled.
-- **Performance.** In Factorio's benchmark mode on the 2.1.25 megabase, with the game mod alone and no Windows host, Director minus vanilla is −0.11 ± 0.93 ms per tick for 0.20.21 and +0.12 ± 0.18 ms for 0.11.21, whole update: within run-to-run noise. Without the host the models made no decisions, so this is the mod's standing cost, not the cost of a raid or assault in progress. The cost of play with active model decisions was not measured.
-- **Mother Brain.** Off by default: in the mock check the endpoint received no request until the profile was switched on. Switched on, it got one plan request on 2.1.25, the game applied its focus order and a 24-unit raid hit the focus target.
-
-<details>
-<summary>Per-run numbers</summary>
-
-Default map, seed 113811, 108,000 ticks at speed 8:
-
-| Engine | Release | Paid objective hits (objective / lead) | Scouting trips launched / home / lost | Sightings delivered | Raids launched |
-| --- | --- | ---: | ---: | ---: | ---: |
-| 2.0.77 | 0.20.20, runs 1–3 | 173 each (137 / 36) | 51 / 51 / 0 | 13 | 9 |
-| 2.0.77 | 0.11.20, one earlier reference run | 139 | | | |
-| 2.1.25 | 0.20.21, run 1 | 32 (29 / 3) | 55 / 54 / 0, 1 timed out | 4 | 5 |
-| 2.1.25 | 0.20.21, run 2 | 67 (37 / 30) | 55 / 55 / 0 | 1 | 5 |
-| 2.1.25 | 0.11.21, published long replay | 0 | | | |
-
-Fully defended megabase, 30,000 ticks:
-
-| Engine | Scouting trips launched / home / lost | Sightings delivered | Leads offered / chosen | Assaults | Paid objective hits |
-| --- | ---: | ---: | ---: | --- | ---: |
-| 2.0.77 | 14 / 13 / 0, 1 still out | 59 | 19 / 1 | 37 units, under way at the end | 0 |
-| 2.1.25 | 14 / 13 / 0, 1 still out | 84 | 22 / 2 | 21 and 43 units, both repelled | 0 |
-
-![The final live 2.1.25 megabase run over time: scouting trips and delivered sightings growing through the run, two assaults gathering, getting ready and launching, and the engine's own attacks with and without the Director.](gallery/megabase-timeline.png)
-
-Cost per tick on the 2.1.25 megabase in Factorio's benchmark mode, whole update with the game mod only and no host, four rounds of 1,200 ticks in one session per release:
-
-| Release | Vanilla mean | Director mean | Director − vanilla per round | Mean ± sd |
-| --- | ---: | ---: | --- | ---: |
-| 0.20.21 | 22.51 ms | 22.41 ms | +0.75, +0.28, −0.03, −1.42 ms | −0.11 ± 0.93 ms |
-| 0.11.21 | 22.06 ms | 22.18 ms | +0.20, +0.30, +0.11, −0.12 ms | +0.12 ± 0.18 ms |
-
-Vanilla's own mean varies by up to 1.5 ms between rounds of one session. [Plotted data](gallery/results.json)
-
-</details>
+`python -B qa/publication_archives.py --factorio-series 2.1` checks a staged release: archive names, checksums, the game ZIP inside the host download, the host's files and the gallery. The release workflow runs it for both editions.

@@ -59,17 +59,8 @@ do
   s.missions=nil
 end
 
--- Stagger reserves are indexed nowhere and escorts by their parent; both are
--- Director parties as well.
+-- Escorts are indexed by their parent; they are Director parties as well.
 do
-  local _,g=walker(10)
-  local r={id=g.unique_id,group=g,command_point={x=10,y=0},started=0}
-  s.operations[900]={id=900,kind='objective',battle={reserve=r},group={valid=false}}
-  complete(r,'success',50)
-  assert(r.walk_completed,'a reserve that completed its walk widens its arrival radius')
-  complete(r,'fail',60)
-  assert(not r.walk_completed and r.retry.failed_at==60 and r.retry.kind=='objective')
-  s.operations[900]=nil
   local _,eg=walker(12)
   local escort={id=eg.unique_id,group=eg,command_point={x=12,y=0},members={},deadline=900}
   s.operations[901]={id=901,kind='defend',battle={rescue=escort},group={valid=false}}
@@ -83,9 +74,9 @@ end
 -- scout stands. The normal step observes there, then continues or turns home.
 do
   local quiet={experience=false}
-  local function trip(final)
+  local function trip()
     local u=walker(20)
-    local v={kind='scout',id='stop',nest=nest,position={x=60,y=0},final_position=final}
+    local v={kind='scout',id='stop',nest=nest,position={x=60,y=0}}
     local op={id=1,nest=nest,spec=v,origin=nest.position,started=0,cost=1,scout=u,group={valid=true},destination=v.position}
     intel.begin(s,op,0)
     return op,u
@@ -96,11 +87,6 @@ do
   local turn=assert(intel.step(s,op,u,120,true,quiet))
   assert(turn.position and op.field_notes.stage=='home' and op.field_notes.visits[1].position.x==20,
     'the scout observes at the stop and turns home')
-  op,u=trip({x=80,y=0})
-  op.field_notes.stop={x=20,y=0}
-  turn=assert(intel.step(s,op,u,120,true,quiet))
-  assert(turn.position.x==80 and op.field_notes.stage=='out' and op.field_notes.bearer==u.unit_number,
-    'the scout observes at the stop and continues to its next waypoint')
 end
 
 -- Missions: an outbound walk that exhausts its re-issues observes in place;
@@ -185,44 +171,34 @@ do
   missions.update(s,1975,rules)
   assert(op.field_notes.stage=='home' and party_group.command.destination.x==0,'an exhausted relay turns home')
   local outcomes={}
-  local record=bridge.record
-  bridge.record=function(_,outcome,_,note) outcomes[#outcomes+1]={outcome,note} end
+  local finished=bridge.finished
+  bridge.finished=function(_,_,_,outcome,_,note) outcomes[#outcomes+1]={outcome,note} end
   courier.position={x=2,y=0}
   assert(not missions.update(s,1990,rules)[id] and not s.missions[id],'the relay ends at home')
-  bridge.record=record
+  bridge.finished=finished
   assert(outcomes[1][1]=='failure' and outcomes[1][2]:find('relay route failed',1,true),
     'a relay that never reached its receiver reports a failure')
   local function cards(n) return #require('field.bases').book(s,n).cards end
   assert(cards(receiver)==0 and cards(nest)==0,'the relayed report is filed nowhere')
 end
 
--- Operations: an attack that exhausts its re-issues ends with path_failed.
+-- Operations: a defense that exhausts its re-issues ends with path_failed.
 do
-  local rules={reserve=false,alternate_route=false,chase_ticks=180,difficulty='medium',front_limit=1}
-  local factory=f.entity('assembling-machine','assembling-machine-2',30,0,f.player)
+  local rules={reserve=true,alternate_route=false,difficulty='medium',front_limit=1}
+  local factory=f.entity('assembling-machine','assembling-machine-2',10,0,f.player)
   local member=f.guard(nest,'medium-biter')
   local g=f.map.create_unit_group{position=member.position,force=f.enemy}
   g.add_member(member)
   local op={id=g.unique_id,group=g,scout=member,nest=nest,origin=nest.position,model=true,
-    recruits={[member.unit_number]='melee'},cost=1,started=2000,hits=0,damage=0,deaths=0,kind='objective',
-    generation=0,objective=factory,objective_id=factory.unit_number,destination=factory.position,
-    samples={},retry_intercept=0}
+    recruits={[member.unit_number]='melee'},cost=1,started=2000,hits=0,damage=0,deaths=0,kind='defend',
+    generation=0,objective=factory,objective_id=factory.unit_number,destination=factory.position}
   s.operations[op.id]=op
   local opts=orders.candidates(op,member,2000,rules)
   assert(orders.apply_order(op,1,opts,opts[#opts].id,2000) and g.command.target==factory)
   local notes={}
-  local record=bridge.record
-  bridge.record=function(_,_,_,note) notes[#notes+1]=note end
+  local finished=bridge.finished
+  bridge.finished=function(_,_,_,_,_,note) notes[#notes+1]=note end
   local failures=counts().command_failures
-  -- A paid reserve held outside repeats its own walk.
-  local _,rg=walker(6)
-  local reserve={id=rg.unique_id,group=rg,command_point={x=6,y=0},started=2000}
-  op.battle.reserve=reserve
-  complete(reserve,'fail',2000)
-  combat.update(2060,rules)
-  assert(rg.command.destination.x==6 and rg.command.radius==2 and reserve.retry.reissues==1,
-    'a stagger reserve repeats its failed walk')
-  failures=failures+1
   for _,tick in ipairs{2010,2085} do
     g.command=nil
     complete(op,'fail',tick)
@@ -234,7 +210,7 @@ do
   g.command=nil
   complete(op,'fail',2160)
   combat.update(2175,rules)
-  bridge.record=record
+  bridge.finished=finished
   assert(counts().command_failures==failures+3)
   assert(not s.operations[op.id] and not g.valid,'an operation that exhausts its re-issues ends')
   assert(notes[#notes]:find('End: path_failed.',1,true),'the operation ends with reason path_failed')
@@ -248,19 +224,17 @@ do
   local g=f.map.create_unit_group{position=member.position,force=f.enemy}
   g.add_member(member)
   local op={id=g.unique_id,group=g,scout=member,nest=nest,origin=nest.position,model=true,
-    recruits={[member.unit_number]='melee'},cost=1,started=3000,hits=0,damage=0,deaths=0,kind='objective',
-    generation=0,objective=factory,objective_id=factory.unit_number,destination=factory.position,
-    samples={},retry_intercept=0}
+    recruits={[member.unit_number]='melee'},cost=1,started=3000,hits=0,damage=0,deaths=0,kind='defend',
+    generation=0,objective=factory,objective_id=factory.unit_number,destination=factory.position}
   s.operations[op.id]=op
-  local base={phase='objective',entity=factory,id='objective/'..factory.unit_number}
-  local side={phase='detour',entity=factory,id='detour/'..factory.unit_number,point={x=5,y=5}}
+  local base={phase='defend',entity=factory,id='defend/'..factory.unit_number}
+  local side={phase='fire_wait',entity=factory,id='fire_wait/'..factory.unit_number,point={x=5,y=5}}
   assert(orders.apply_order(op,1,{base},base.id,3000))
   for _,tick in ipairs{3010,3080} do
     g.command=nil
     complete(op,'fail',tick)
     assert(retry.update(op,tick+60,orders.reissue)=='reissued')
   end
-  op.waypoint=side.point
   assert(orders.apply_order(op,op.generation+1,{side,base},side.id,3150) and g.command.destination.x==5)
   assert(orders.apply_order(op,op.generation+1,{side,base},base.id,3160) and g.command.target==factory)
   g.command=nil
@@ -278,7 +252,7 @@ do
   local home={x=0,y=0}
   local escort={id=eg.unique_id,group=eg,command_point=home,deadline=5000,members={[u.unit_number]='injured'},
     sent=1,injured=1,deaths=0}
-  local parent={id=950,kind='objective',nest=nest,origin=nest.position,group={valid=false},recruits={[u.unit_number]=true},
+  local parent={id=950,kind='defend',nest=nest,origin=nest.position,group={valid=false},recruits={[u.unit_number]=true},
     primary_end='deadline reached',home_tile=home,battle={rescue=escort},cost=1,deaths=0}
   s.operations[parent.id]=parent
   s.escort_parents={[escort.id]=parent.id}

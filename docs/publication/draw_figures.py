@@ -4,8 +4,10 @@ from functools import lru_cache
 import json
 import math
 from pathlib import Path
+import sys
 from PIL import Image, ImageColor, ImageDraw, ImageFont
 
+ROOT = Path(__file__).resolve().parents[2]
 GALLERY = Path(__file__).with_name("gallery")
 BACKGROUND, FRAME, PANEL = "#242323", "#403e3d", "#484645"
 LIGHT, EDGE, RECESS = "#686564", "#272626", "#312f2e"
@@ -14,8 +16,11 @@ WHITE, AMBER, SUBTLE = "#f5f2ed", "#ffdfae", "#cfcac2"
 REACH = {"gun-turret": ("#c98500", "Gun turrets"), "flamethrower-turret": ("#d55181", "Flamethrowers"),
          "laser-turret": ("#3987e5", "Lasers")}
 NEST, SMOG, GRID = "#b5403a", "#6e5641", "#3a3837"
-# Release hues for the results panel, validated for color-vision separation on the recess.
-CURRENT, PREVIOUS = "#c98500", "#3987e5"
+# The arms of the comparison in their fixed order: the base game in neutral grey, the two arms with the mod in hues
+# validated for color-vision separation on the recess.
+ARMS = {"base": ("#a39d96", "Base game"), "alone": ("#c98500", "Mod alone"), "model": ("#3987e5", "Mod with the model")}
+LINE = ("#d55181", "#8c4461")  # The defence that fell before the line was broken, and after.
+FALLEN = ("#ffdfae", "#f2a65a", "#d9662f", "#a8321f")  # What fell inside, from early to late.
 SUPER = 4  # Maps are drawn at four times the panel resolution, then reduced.
 font_directory = None
 
@@ -55,37 +60,6 @@ def panel(view, caption):
     text(draw,38,124,view,42,weight="Bold",color=AMBER)
     text(draw,40,174,caption,26)
     return image,draw
-
-
-def decisions():
-    image, d = panel("Who decides on Nauvis?",
-                     "Both roles run on the Windows host. Compact mode shares one Laya worker.")
-    plate(d, (29, 209, 1250, 433), RECESS, recessed=True)
-    for x, heading in ((50, "Decision"), (345, "Dual (default)"),
-                       (558, "Compact"), (807, "Example choices")):
-        text(d, x, 237, heading, 25, weight="SemiBold", color=AMBER)
-    rows = [
-        ("Colony operations", "When the nest can act", "Liquid d1-2B",
-         "Send a scout, fund a raid", "or save for a larger wave."),
-        ("Group tactics", "Under fire or at a breach", "Laya 421M",
-         "Attack through a breach,", "take a detour or retreat."),
-    ]
-    for i, (role, trigger, dual_model, first, second) in enumerate(rows):
-        y = 261 + i * 83
-        plate(d, (34, y, 1245, y + 81), PANEL)
-        text(d, 50, y + 25, role, 30, weight="Bold")
-        text(d, 50, y + 59, trigger, 22, color=SUBTLE)
-        text(d, 345, y + 40, dual_model, 27, weight="SemiBold")
-        text(d, 558, y + 40, "Laya 421M", 27, weight="SemiBold")
-        text(d, 807, y + 25, first, 25)
-        text(d, 807, y + 56, second, 25)
-    plate(d, (29, 448, 1250, 551), PANEL)
-    text(d, 50, 477, "Mother Brain (optional)", 29, weight="Bold", color=AMBER)
-    text(d, 50, 519, "It can focus several groups on one observed target or reserve credits for a later wave.", 26)
-    plate(d, (29, 567, 1250, 684), RECESS, recessed=True)
-    text(d, 50, 601, "When can an order go ahead?", 29, weight="SemiBold", color=AMBER)
-    text(d, 50, 649, "Factorio checks the deadline and whether the colony or group can still carry out the chosen action.", 26)
-    image.save(GALLERY / "decision-roles.png", optimize=True)
 
 
 def blend(start, end, share):
@@ -270,7 +244,7 @@ def scouting_loop(trace):
     y = 452
     for point in (f'It stayed out of turret reach, about {min(trip["closest_clearance"].values()):.0f} tiles '
                   "clear at its closest, and still found the gap.",
-                  "The objective was reported with the gap: a raid on it goes through there.",
+                  "The report ties the objective to the gap: a wave on it goes through there.",
                   "Counter: close every gap of 24 tiles or more and keep buildings out of the scout's "
                   f'{trace["scout_vision"]}-tile sight.'):
         for line in wrap(point, 19, 302):
@@ -290,105 +264,6 @@ def bar(draw, x, y, length, color):
 def swatch(draw, x, y, color, label):
     draw.rectangle((x, y - 7, x + 14, y + 7), fill=color)
     text(draw, x + 24, y, label, 19, color=SUBTLE)
-
-
-def signed(value):
-    return f'{"−" if value < 0 else "+"}{abs(value):.2f}'
-
-
-def results(data):
-    image, d = panel("Release measurements",
-                     "Final 0.20 runs beside earlier 0.11 runs: maps with both local models, cost without the host.")
-    plate(d, (29, 205, 693, 690), RECESS, recessed=True)
-    text(d, 50, 233, "Default map · paid objective hits", 25, weight="SemiBold", color=AMBER)
-    swatch(d, 50, 268, CURRENT, "0.20, this release")
-    swatch(d, 270, 268, PREVIOUS, "0.11, one earlier run")
-    engines = data["default"]["engines"]
-    top = max(run for e in engines for side in ("director", "baseline") for run in e[side]["runs"])
-    left, scale, y = 214, 280 / top, 312
-    rows = []
-    for e in engines:
-        text(d, 50, y, f'Factorio {e["engine"]}', 22, weight="SemiBold")
-        y += 38
-        director, baseline = e["director"], e["baseline"]
-        if len(set(director["runs"])) == 1:
-            runs = director["runs"]
-            rows.append((y, director["release"], runs[0], CURRENT,
-                         f'{runs[0]} in all {len(runs)} runs' if len(runs) > 1 else str(runs[0])))
-            y += 38
-        else:
-            for number, run in enumerate(director["runs"], 1):
-                rows.append((y, f'{director["release"]} · run {number}', run, CURRENT, str(run)))
-                y += 38
-        rows.append((y, baseline["release"], baseline["runs"][0], PREVIOUS, str(baseline["runs"][0])))
-        y += 50
-    d.line((left, rows[0][0] - 19, left, rows[-1][0] + 19), fill=LIGHT, width=2)
-    for row_y, label, value, color, value_label in rows:
-        text(d, 66, row_y, label, 20, color=SUBTLE)
-        bar(d, left + 1, row_y, value * scale, color)
-        text(d, left + value * scale + 10, row_y, value_label, 20)
-    native = next(e for e in engines if "native_group_attack_tick" in e)
-    note = ("The 0.11 bars are single earlier runs, not repeated, that did not record whether the engine's own "
-            f'pollution group attacked. On {native["engine"]} that group attacks the outpost at tick '
-            f'{native["native_group_attack_tick"]:,} in both {native["director"]["release"]} runs. '
-            "Runs there differ with model reply timing.")
-    y = rows[-1][0] + 48
-    for line in wrap(note, 19, 610):
-        text(d, 50, y, line, 19, color=SUBTLE)
-        y += 24
-
-    plate(d, (709, 205, 1250, 478), RECESS, recessed=True)
-    megabase = data["megabase"]["engines"]
-    text(d, 730, 233, "Megabase · fully defended", 25, weight="SemiBold", color=AMBER)
-    scouts = {tuple(sorted(e["scouts"].items())) for e in megabase}
-    assert len(scouts) == 1, scouts
-    scouts = megabase[0]["scouts"]
-    text(d, 730, 272, f'{scouts["lost"]} scouts lost', 30, weight="Bold")
-    text(d, 730, 304, f'Each engine: {scouts["launched"]} out, {scouts["home"]} home, '
-         f'{scouts["still_out"]} still out at the end.', 19, color=SUBTLE)
-    text(d, 730, 338, "Assaults at the weakest seen sector, in units", 20, weight="SemiBold")
-    top = max(a["units"] for e in megabase for a in e["assaults"])
-    left, scale, y = 820, 200 / top, 370
-    for e in megabase:
-        text(d, 746, y, e["engine"], 20, color=SUBTLE)
-        for a in e["assaults"]:
-            bar(d, left + 1, y, a["units"] * scale, CURRENT)
-            text(d, left + a["units"] * scale + 10, y, f'{a["units"]} · {a["outcome"]}', 20)
-            y += 30
-    d.line((left, 370 - 15, left, y - 15), fill=LIGHT, width=2)
-    hits = sum(e["paid_objective_hits"] for e in megabase)
-    text(d, 730, y + 4, f'Full defenses, so no damage expected: {hits} paid hits.', 19, color=SUBTLE)
-
-    plate(d, (709, 494, 1250, 690), RECESS, recessed=True)
-    cost = data["performance"]
-    text(d, 730, 520, f'Cost per tick · megabase on {cost["engine"]}', 25, weight="SemiBold", color=AMBER)
-    left, right, span = 970, 1226, 1.5
-    centre = (left + right) / 2
-
-    def at(ms):
-        return centre + ms / span * (right - left) / 2
-
-    d.line((centre, 536, centre, 598), fill=LIGHT, width=2)
-    for ms, label in ((-1, "−1 ms"), (0, "vanilla"), (1, "+1 ms")):
-        d.line((at(ms), 592, at(ms), 598), fill=LIGHT, width=2)
-        text(d, at(ms), 611, label, 17, color=SUBTLE, anchor="mm")
-    y = 552
-    for row, color in zip(cost["releases"], (CURRENT, PREVIOUS)):
-        rounds = row["director_minus_vanilla_ms"]
-        mean = sum(rounds) / len(rounds)
-        sd = math.sqrt(sum((r - mean) ** 2 for r in rounds) / (len(rounds) - 1))
-        text(d, 730, y, f'{row["release"]}   {signed(mean)} ± {sd:.2f} ms', 20)
-        d.line((at(mean - sd), y, at(mean + sd), y), fill=color, width=2)
-        for end in (mean - sd, mean + sd):
-            d.line((at(end), y - 7, at(end), y + 7), fill=color, width=2)
-        d.ellipse((at(mean) - 6, y - 6, at(mean) + 6, y + 6), fill=color, outline=RECESS, width=2)
-        y += 28
-    vanilla = min(row["vanilla_mean_ms"] for row in cost["releases"])
-    for i, line in enumerate(wrap("Director minus vanilla, whole update, game mod only without the host: mean ± sd "
-                                  f"of four 1,200-tick rounds. Vanilla itself takes about {vanilla:.0f} ms per tick.",
-                                  17, 500)):
-        text(d, 730, 634 + 20 * i, line, 17, color=SUBTLE)
-    image.save(GALLERY / "results.png", optimize=True)
 
 
 # A supersampled test-map view of the given tile bounds, centred in a box.
@@ -448,98 +323,6 @@ def steps(d, box, title, rows, below=False):
         else:
             text(d, box[2] - 14, y, when, 19, color=SUBTLE, anchor="rm")
             y += 30
-
-
-def assault_panel(trace):
-    s, guns, nests, target = trace["steps"], trace["guns"], trace["nests"], trace["target"]
-    assert s["outcome"] == "attacked" and target["destroyed_tick"] <= s["ended"]
-    image, d = panel("An assault, from sighting to strike",
-                     "A recorded engine test on a test map in Factorio 2.1.25: the colony gathers at its nests, then strikes.")
-    plate(d, (29, 205, 700, 468), RECESS, recessed=True)
-    view = TileView((31, 207, 698, 466), -24, -27, 110, 27)
-    color = REACH["gun-turret"][0]
-    view.shade([(g["at"], g["reach"]) for g in guns], color)
-    for n in nests:
-        view.disc(n["at"], n["radius"] + max(1, n["spawning_radius"]), outline=SUBTLE, width=1)
-        view.disc(n["at"], n["radius"], fill=NEST, outline=EDGE)
-    march = [view.at(x, y) for _, x, y, _ in trace["march"]]
-    view.draw.line(march, fill=WHITE, width=3 * SUPER, joint="curve")
-    for h in trace["hatched"]:
-        for x, y in h["units"]:
-            view.disc((x, y), 0.7, fill=AMBER)
-    for g in guns:
-        view.square(g["at"], 1 * view.scale, color)
-    view.square(target["at"], 1.2 * view.scale, AMBER)
-    view.paste(image)
-    first = min((n["at"] for n in nests), key=lambda p: (p[1], p[0]))
-    x, y = view.px(first[0], first[1] - 8)
-    text(d, x, y, "Nests", 19, weight="SemiBold", anchor="mm")
-    hatched = sum(len(h["units"]) for h in trace["hatched"])
-    east = max(n["at"] for n in nests)
-    x, y = view.px(east[0] + 7, east[1] + 6)
-    text(d, x, y, f"{hatched} hatchlings", 19, weight="SemiBold")
-    start = trace["march"][0]
-    x, y = view.px((start[1] + guns[0]["at"][0] - guns[0]["reach"]) / 2, start[2] - 5)
-    text(d, x, y, f'{s["launched_units"]} units march', 19, weight="SemiBold", anchor="mm")
-    top = min(g["at"][1] for g in guns) - guns[0]["reach"]
-    x, y = view.px(min(g["at"][0] for g in guns) - guns[0]["reach"] - 1, top + 5)
-    text(d, x, y, f'Gun turrets · reach {guns[0]["reach"]}', 19, weight="SemiBold", anchor="rm")
-    x, y = view.px(*target["at"])
-    text(d, x + 14, y, "Solar panel", 19, weight="SemiBold")
-    x0, y0 = view.px(-24, 27)
-    text(d, x0 + 6, y0 - 14, "Test map · 1 dot = 1 hatchling", 17, color=SUBTLE, anchor="lm")
-
-    first_hatch, last_hatch = trace["hatched"][0]["tick"], trace["hatched"][-1]["tick"]
-    counted = [c for _, state, c, _ in trace["series"] if state == "gathering" and c is not None]
-    steps(d, (716, 205, 1250, 468), "What happened, by tick", [
-        (f'Scout delivers a sighting under {s["guns_on_sighting"]} guns', f'{s["sighting_delivered"]:,}'),
-        ("Assault starts at the weakest seen approach", f'{s["assault_started"]:,}'),
-        (f'{hatched} units hatch in {len(trace["hatched"])} clutches', f"{first_hatch:,}–{last_hatch:,}"),
-        (f"Gathers from {counted[0]} to {s['ready_units']} units", f'{s["gathered_ticks"]:,} ticks'),
-        (f'Ready with {s["ready_units"]} units', f'{s["ready"]:,}'),
-        (f'Launched: {s["launched_units"]} units march', f'{s["launched"]:,}'),
-        (f'Panel destroyed, {s["paid_objective_hits"]} paid hits', f'{target["destroyed_tick"]:,}'),
-    ])
-
-    plate(d, (29, 484, 1250, 690), RECESS, recessed=True)
-    text(d, 50, 510, "Units the assault counts, and eggs in its clutches", 21, weight="SemiBold", color=AMBER)
-    swatch(d, 720, 510, WHITE, "units counted")
-    swatch(d, 920, 510, PREVIOUS, "eggs queued")
-    left, right, base, height = 110, 1225, 655, 100
-    end = s["ended"] + 200
-    peak = max(max(c or 0, e) for _, _, c, e in trace["series"])
-
-    def tx(tick):
-        return left + (right - left) * tick / end
-
-    def ty(value):
-        return base - height * value / peak
-
-    # The state strip: gathering, ready and launched, labelled in place.
-    for a, b, label in ((s["assault_started"], s["ready"], "gathering"), (s["ready"], s["launched"], ""),
-                        (s["launched"], s["ended"], "launched")):
-        plate(d, (tx(a), 530, tx(b), 548), PANEL)
-        if label:
-            text(d, (tx(a) + tx(b)) / 2, 539, label, 15, color=SUBTLE, anchor="mm")
-    text(d, tx(s["ready"]) - 4, 539, "ready", 15, color=SUBTLE, anchor="rm")
-    eggs = [(tx(t), ty(e)) for t, _, _, e in trace["series"] if t >= s["assault_started"]]
-    d.polygon([(eggs[0][0], base)] + eggs + [(eggs[-1][0], base)], fill=blend(RECESS, PREVIOUS, 0.55))
-    d.line(eggs, fill=PREVIOUS, width=2)
-    units = []
-    for t, _, c, _ in trace["series"]:
-        if c is not None:
-            if units:
-                units.append((tx(t), units[-1][1]))
-            units.append((tx(t), ty(c)))
-    d.line(units, fill=WHITE, width=2)
-    d.line((left, base, right, base), fill=LIGHT, width=2)
-    for tick in range(0, end, 1000):
-        d.line((tx(tick), base, tx(tick), base + 5), fill=LIGHT, width=2)
-        text(d, tx(tick), base + 17, f"{tick:,}", 15, color=SUBTLE, anchor="mm")
-    text(d, right, base + 17, "tick", 15, color=SUBTLE, anchor="rm")
-    text(d, left - 10, ty(peak), str(peak), 15, color=SUBTLE, anchor="rm")
-    text(d, left - 10, base, "0", 15, color=SUBTLE, anchor="rm")
-    image.save(GALLERY / "assault.png", optimize=True)
 
 
 def way_home(trace):
@@ -614,138 +397,230 @@ def way_home(trace):
     image.save(GALLERY / "scout-way-home.png", optimize=True)
 
 
-def megabase_timeline(data):
-    columns = data["columns"]
-    rows = [dict(zip(columns, sample)) for sample in data["samples"]]
-    window, assaults = data["window_ticks"], data["assaults"]
-    assert data["director_paid_objective_hits"] == 0 and all(a["hits"] == 0 for a in assaults)
-    image, d = panel("A megabase run over time",
-                     "The final live megabase run on 2.1.25: steady scouting and two assaults beside the engine's own attacks.")
+def lua(module):
+    # A Lua module of the repository that needs no game, read as the specs read it.
+    sys.path.insert(0, str(ROOT / "out/lua-python"))
+    from lupa.lua52 import LuaRuntime
+    return LuaRuntime(unpack_returned_tuples=True).execute((ROOT / module).read_text(encoding="utf-8"))
+
+
+def decisions():
+    image, d = panel("Who decides?", "The mod decides everything by its own rules. With the host, a small local model "
+                     "may answer two questions.")
+    plate(d, (29, 205, 1250, 560), RECESS, recessed=True)
+    for x, heading in ((50, "Question"), (560, "Mod alone"), (850, "Mod with the model")):
+        text(d, x, 230, heading, 24, weight="SemiBold", color=AMBER)
+    rules = ("Rules of the mod", "Rules of the mod")
+    rows = [
+        ("Where a wave strikes, or if it waits", "Asked once, when it stands before the defense", ("Rules of the mod", "d1-2B, or the rules")),
+        ("What a group that defends a nest does", "Go on, wait outside or bring the wounded home",
+         ("It defends the nest", "d1-2B, or it defends")),
+        ("How a wave attacks, and what it does at a hole", "Which turrets fall first, widen the hole or go in", rules),
+        ("What the colony hatches, scouts and builds", "Within its credits", rules),
+    ]
+    for i, (question, note, answers) in enumerate(rows):
+        y = 254 + i * 76
+        plate(d, (34, y, 1245, y + 74), PANEL)
+        text(d, 50, y + 24, question, 23, weight="SemiBold")
+        text(d, 50, y + 54, note, 19, color=SUBTLE)
+        for x, answer in zip((560, 850), answers):
+            asked = "d1-2B" in answer
+            d.rectangle((x, y + 30, x + 12, y + 42), fill=ARMS["model" if asked else "alone"][0])
+            text(d, x + 22, y + 36, answer, 23, weight="SemiBold" if asked else "Regular")
+    plate(d, (29, 576, 1250, 690), PANEL)
+    text(d, 50, 602, "When the model is off, late or wrong", 24, weight="SemiBold", color=AMBER)
+    for i, line in enumerate(wrap("A wave waits at most five seconds for an answer, then the rule decides. Factorio checks every "
+                                  "answer again before a group moves. Without the host nothing is missing.", 21, 1170)):
+        text(d, 50, 634 + 28 * i, line, 21)
+    image.save(GALLERY / "decision-roles.png", optimize=True)
+
+
+def role_roster():
+    roles = lua("mod/campaign/roles.lua")
+    names = {"physical": "bullets", "laser": "lasers", "fire": "fire", "explosion": "explosions", "electric": "Tesla"}
+    image, d = panel("Optional role units",
+                     "Off by default: only the scout is always there. Color tells the role, a darker shade the tier.")
     plate(d, (29, 205, 1250, 690), RECESS, recessed=True)
-    left, right = 300, 1225
+    columns = (50, 300, 560, 880, 1065)
+    for x, heading in zip(columns, ("Role", "Small to Nightmare", "What it does", "Strong to", "Weak to")):
+        text(d, x, 230, heading, 21, weight="SemiBold", color=AMBER)
+    reach = [roles.row("artillery", tier).range for tier in (1, 4)]
+    rows = (("scout", "Scout biter", "Sees 40 tiles, never attacks"),
+            ("tank", "Tank biter", "Slow and tough, draws the fire"),
+            ("runner", "Runner biter", "Fast and fragile"),
+            ("swarm", "Swarm biter", "Cheap mass"),
+            ("artillery", "Artillery spitter", f"Reach {reach[0]} to {reach[1]} tiles, low health"),
+            ("mirror", "Laser-resistant biter", "Goes where lasers stand"),
+            ("ceramic", "Fire-resistant biter", "Goes where flames burn"))
+    for i, (role, name, does) in enumerate(rows):
+        y = 252 + i * 58
+        plate(d, (34, y, 1245, y + 56), PANEL)
+        text(d, columns[0], y + 28, name, 22, weight="SemiBold")
+        for tier in range(1, 6):
+            row, x = roles.row(role, tier), columns[1] + 42 * (tier - 1)
+            d.rounded_rectangle((x, y + 12, x + 32, y + 44), radius=4, fill=row.tint1,
+                                outline=row.tint2 if tier == 5 else EDGE, width=3 if tier == 5 else 1)
+        text(d, columns[2], y + 28, does, 20)
+        for x, listed, none in ((columns[3], roles.strong, "nothing"), (columns[4], roles.weak, "any turret")):
+            text(d, x, y + 28, ", ".join(names[kind] for kind in listed(role, 3).values()) or none, 20)
+    text(d, 50, 674, "Strong and weak at the Big tier. No unit is immune to a turret, and none outranges a laser turret.", 18,
+         color=SUBTLE)
+    image.save(GALLERY / "roles.png", optimize=True)
 
-    def tx(tick):
-        return left + (right - left) * tick / window
 
-    def label(y, title, note):
-        text(d, 50, y, title, 20, weight="SemiBold")
-        text(d, 50, y + 24, note, 17, color=SUBTLE)
+def comparison(data):
+    measures = {"broken": ("Factory line broken", f'runs of {data["runs"]}'),
+                "later": ("Groups that came in after the first", "all runs together"),
+                "work": ("Production and power, in the factory", "destroyed value per run"),
+                "inside": ("All inside the walls, with outposts", "destroyed value per run"),
+                "value": ("Everything, with walls and turrets", "destroyed value per run")}
+    minutes = data["ticks"] / 3600
+    image, d = panel("Breakthroughs and damage, measured",
+                     f'{data["runs"]} runs of each on Factorio {" and ".join(data["engines"])}, {minutes:.0f} minutes long, '
+                     "all from the same start saves.")
+    x = 1240
+    for color, name in reversed(ARMS.values()):
+        x -= font(19).getlength(name)
+        text(d, x, 124, name, 19, color=SUBTLE)
+        d.rectangle((x - 24, 117, x - 10, 131), fill=color)
+        x -= 48
+    cells = [(29 + 411 * (i % 3), 205 + 224 * (i // 3)) for i in range(6)]
+    for (left, top), (name, (title, unit)) in zip(cells, measures.items()):
+        plate(d, (left, top, left + 399, top + 212), RECESS, recessed=True)
+        text(d, left + 16, top + 24, title, 21, weight="SemiBold", color=AMBER)
+        text(d, left + 16, top + 50, unit, 17, color=SUBTLE)
+        rows = {arm: data["arms"][arm][name] for arm in ARMS}
+        # The axis starts at zero and ends at the widest interval, or at all runs.
+        most = data["runs"] if name == "broken" else max(row["between"][1] for row in rows.values()) or 1
+        zero, scale = left + 88, 292 / most
+        d.line((zero, top + 72, zero, top + 196), fill=LIGHT, width=2)
+        for i, (arm, row) in enumerate(rows.items()):
+            y = top + 92 + 42 * i
+            text(d, zero - 12, y, f'{row["value"]:,.0f}', 21, weight="SemiBold", anchor="rm")
+            bar(d, zero + 1, y, row["value"] * scale, ARMS[arm][0])
+            low, high = (zero + bound * scale for bound in row["between"])
+            d.line((low, y + 17, high, y + 17), fill=SUBTLE, width=2)
+            for end in (low, high):
+                d.line((end, y + 13, end, y + 21), fill=SUBTLE, width=2)
+    left, top = cells[5]
+    plate(d, (left, top, left + 399, top + 212), RECESS, recessed=True)
+    text(d, left + 16, top + 24, "Inside the walls, over time", 21, weight="SemiBold", color=AMBER)
+    text(d, left + 16, top + 50, "destroyed value per run", 17, color=SUBTLE)
+    zero, base, width, height = left + 62, top + 176, 316, 100
+    peak = max(max(rows) for rows in data["course"].values()) or 1
+    d.line((zero, base, zero + width, base), fill=LIGHT, width=2)
+    text(d, zero - 8, base, "0", 15, color=SUBTLE, anchor="rm")
+    text(d, zero - 8, base - height, f"{peak:,.0f}", 15, color=SUBTLE, anchor="rm")
+    for minute in range(0, int(minutes) + 1, 5):
+        x = zero + width * minute / minutes
+        d.line((x, base, x, base + 5), fill=LIGHT, width=2)
+        text(d, x, base + 18, f"{minute} min", 15, color=SUBTLE, anchor="mm")
+    for arm, (color, _) in ARMS.items():
+        rows = data["course"][arm]
+        d.line([(zero + width * i / (len(rows) - 1), base - height * value / peak) for i, value in enumerate(rows)],
+               fill=color, width=3, joint="curve")
+    text(d, 40, 662, "Value is in raw resources: ore, coal, stone and wood. The thin lines are 95% intervals: how far the figure "
+         "moves by chance alone.", 17, color=SUBTLE)
+    text(d, 40, 684, f'{data["seeds"]} layouts of one kind of factory, one stage of the game, Medium difficulty, a scripted player who repairs and adds turrets.',
+         17, color=SUBTLE)
+    image.save(GALLERY / "comparison.png", optimize=True)
 
-    def axis(base, top, peak):
-        d.line((left, base, right, base), fill=LIGHT, width=1)
-        text(d, left - 8, base - top, f"{peak:,}", 15, color=SUBTLE, anchor="rm")
-        text(d, left - 8, base, "0", 15, color=SUBTLE, anchor="rm")
 
-    def steps_line(base, height, peak, key):
-        points = []
-        for r in rows:
-            y = base - height * r[key] / peak
-            if points:
-                points.append((tx(r["elapsed"]), points[-1][1]))
-            points.append((tx(r["elapsed"]), y))
-        return points
+def factory(sides):
+    # The plan of the test factory with the given kind of defence on each side: the buildings within its walls.
+    plan = lua("qa/scenarios/war-map/plan.lua")
+    size = {"gun-turret": 2, "laser-turret": 2, "substation": 2, "accumulator": 2, "electric-mining-drill": 3,
+            "electric-furnace": 3, "assembling-machine-2": 3, "solar-panel": 3, "radar": 3, "roboport": 4,
+            "boiler": (3, 2), "steam-engine": (3, 5)}
+    for first in range(1, 5):
+        for second in range(1, 4):
+            for third in (1, 2):
+                # The plan shuffles the kinds with its first three numbers; the rest moves only what lies outside.
+                draws = iter((first, second, third))
+                drawn = plan.draw(lambda low, high=None: next(draws, low if high is not None else 1))
+                if dict(drawn.places[1].kinds) == sides:
+                    rows = []
+                    for row in drawn.buildings.values():
+                        w, h = (lambda s: s if isinstance(s, tuple) else (s, s))(size.get(row.name, 1))
+                        if max(abs(row.x), abs(row.y)) < plan.MAIN + 3:
+                            rows.append((row.name, row.x - w / 2, row.y - h / 2, row.x + w / 2, row.y + h / 2))
+                    return rows
+    raise ValueError(f"The plan has no such sides: {sides}")
 
-    home_fill = blend(RECESS, CURRENT, 0.5)
-    # Scouting trips, cumulative: sent out (line) and home (area).
-    base, height = 292, 62
-    peak = max(r["scouting_trips_sent"] for r in rows)
-    label(244, "Scouting trips", "cumulative")
-    home = steps_line(base, height, peak, "scouting_trips_home")
-    d.polygon([(left, base)] + home + [(home[-1][0], base)], fill=home_fill)
-    d.line(steps_line(base, height, peak, "scouting_trips_sent"), fill=CURRENT, width=2)
-    axis(base, height, peak)
-    swatch(d, 130, 292, home_fill, "home")
-    d.line((50, 292, 64, 292), fill=CURRENT, width=3)
-    text(d, 74, 292, "sent", 19, color=SUBTLE)
-    # Sightings delivered, cumulative.
-    base, height = 384, 62
-    peak = max(r["sightings_delivered"] for r in rows)
-    label(336, "Sightings delivered", "cumulative")
-    d.line(steps_line(base, height, peak, "sightings_delivered"), fill=CURRENT, width=2)
-    axis(base, height, peak)
-    # Assaults: one lane each, its state by sample and the units it counted.
-    shades = {"gathering": blend(RECESS, CURRENT, 0.5), "ready": blend(RECESS, CURRENT, 0.75), "launched": CURRENT}
-    label(424, "Assaults", "state and units gathered")
-    units_peak = max(r["assault_units"] or 0 for r in rows)
-    for lane, a in enumerate(assaults):
-        top = 404 + lane * 44
-        mine = [r for r in rows if a["started"] <= r["elapsed"] <= a["ended"] + data["sample_ticks"] and r["assault_state"]]
-        edges = [a["started"]] + [r["elapsed"] for r in mine[1:]] + [a["ended"]]
-        for (r, x0), x1 in zip(zip(mine, edges), edges[1:]):
-            d.rectangle((tx(x0), top, tx(min(x1, a["ended"])), top + 34), fill=shades[r["assault_state"]])
-        spans, start = [], 0
-        for i in range(1, len(mine) + 1):
-            if i == len(mine) or mine[i]["assault_state"] != mine[start]["assault_state"]:
-                spans.append((mine[start]["assault_state"], edges[start], min(edges[i], a["ended"])))
-                start = i
-        for state, x0, x1 in spans:
-            if tx(x1) - tx(x0) > font(15).getlength(state) + 10:
-                text(d, (tx(x0) + tx(x1)) / 2, top + 9, state, 15, color=BACKGROUND if state == "launched" else WHITE,
-                     anchor="mm")
-        line = []
-        for r, x0 in zip(mine, edges):
-            y = top + 33 - 18 * (r["assault_units"] or 0) / units_peak
-            if line:
-                line.append((tx(x0), line[-1][1]))
-            line.append((tx(x0), y))
-        line.append((tx(a["ended"]), line[-1][1]))
-        d.line(line, fill=WHITE, width=2)
-        text(d, tx(a["ended"]) + 8, top + 17, a["outcome"], 15, color=SUBTLE, anchor="lm")
-    for event in data["retargets"]:
-        x = tx(event["elapsed"])
-        lane = next(i for i, a in enumerate(assaults) if a["started"] <= event["elapsed"] <= a["ended"])
-        y = 404 + lane * 44 - 4
-        d.polygon([(x, y - 5), (x + 5, y), (x, y + 5), (x - 5, y)], fill=WHITE, outline=EDGE)
-    x = left
-    for state in ("gathering", "ready", "launched"):
-        swatch(d, x, 506, shades[state], state)
-        x += 40 + font(19).getlength(state)
-    d.line((x, 506, x + 16, 506), fill=WHITE, width=2)
-    text(d, x + 24, 506, "units gathered", 19, color=SUBTLE)
-    x += 48 + font(19).getlength("units gathered")
-    d.polygon([(x + 5, 501), (x + 10, 506), (x + 5, 511), (x, 506)], fill=WHITE, outline=EDGE)
-    text(d, x + 18, 506, "retarget to another sighting of its sector", 19, color=SUBTLE)
-    # The engine's own attacks: hits on player buildings in both arms.
-    base, height = 600, 62
-    peak = max(max(r["enemy_hits_on_player_buildings_director_run"], r["enemy_hits_on_player_buildings_vanilla_run"])
-               for r in rows)
-    label(540, "Engine's own attacks", "hits on player buildings")
-    d.line([(tx(r["elapsed"]), base - height * r["enemy_hits_on_player_buildings_vanilla_run"] / peak) for r in rows],
-           fill=PREVIOUS, width=2)
-    d.line([(tx(r["elapsed"]), base - height * r["enemy_hits_on_player_buildings_director_run"] / peak) for r in rows],
-           fill=CURRENT, width=2)
-    axis(base, height, peak)
-    d.line((50, 588, 64, 588), fill=CURRENT, width=3)
-    text(d, 74, 588, "with the Director", 17, color=SUBTLE)
-    d.line((50, 608, 64, 608), fill=PREVIOUS, width=3)
-    text(d, 74, 608, "vanilla, same save", 17, color=SUBTLE)
-    for minute in range(0, window // 3600 + 1):
-        x = tx(minute * 3600)
-        d.line((x, 600, x, 606), fill=LIGHT, width=1)
-        text(d, x, 618, f"{minute} min" if minute == 0 else str(minute), 15, color=SUBTLE, anchor="mm")
-    note = ("Sampled every 600 ticks. Against a fully defended megabase no assault damage is expected: both assaults were "
-            "repelled, and every hit on player buildings in both runs came from the engine's own attacks.")
-    y = 648
-    for line in wrap(note, 17, 1160):
-        text(d, 50, y, line, 17, color=SUBTLE)
-        y += 21
-    image.save(GALLERY / "megabase-timeline.png", optimize=True)
+
+def duration(ticks):
+    return f"{ticks / 60:.0f} seconds" if ticks < 2 * 3600 else f"{ticks / 3600:.0f} minutes"
+
+
+def breakthrough(trace):
+    image, d = panel("A breakthrough", f'The strongest of {trace["runs"]} test runs of the mod alone, on Factorio {trace["engine"]}.')
+    plate(d, (29, 205, 700, 690), RECESS, recessed=True)
+    half = trace["half"]
+    view = TileView((31, 207, 698, 688), -half - 4, -half - 4, half + 4, half + 4)
+    defence, broken = ("stone-wall", "gun-turret", "laser-turret"), trace["broken"]
+    span = max(1, trace["last"] - broken + 1)
+    fallen, line, before = {}, set(), set()
+    for tick, name, x, y in trace["losses"]:
+        if name in defence:
+            (before if tick <= broken else line).add((x, y))
+        else:
+            # Robots may build a thing again: the figure shows when it fell first.
+            fallen.setdefault((x, y), min(len(FALLEN) - 1, max(0, (tick - broken) * len(FALLEN) // span)))
+    for name, left, top, right, bottom in factory(trace["sides"]):
+        tiles = {(x, y) for x in range(math.floor(left), math.ceil(right)) for y in range(math.floor(top), math.ceil(bottom))}
+        if name in defence:
+            fill = LINE[0] if tiles & before else LINE[1] if tiles & line else SUBTLE
+        else:
+            early = [fallen[tile] for tile in tiles if tile in fallen]
+            fill = FALLEN[min(early)] if early else "#5d5a58"
+        view.draw.rectangle((*view.at(left, top), *(c - SUPER for c in view.at(right, bottom))), fill=fill)
+    view.paste(image)
+    side = trace["hit"]["at"].partition("-")
+    entered = trace["entered"]
+    more = len(entered) - 1
+    rows = [(f'A wave of {trace["units"]} sets out', f'tick {trace["sent"]:,}'),
+            (f"It hits the {side[2]} side" if side[0] == "main" else "It hits an outpost first", f'tick {trace["hit"]["tick"]:,}'),
+            ("The line of the factory is broken", f"tick {broken:,}")]
+    if more:
+        rows.append((f'{more} more {"group comes" if more == 1 else "groups come"} in',
+                     f"ticks {entered[1]:,}–{entered[-1]:,}" if more > 1 else f"tick {entered[1]:,}"))
+    rows.append((f'{trace["buildings"]} buildings inside are lost', f'the last at tick {trace["last"]:,}'))
+    steps(d, (716, 205, 1250, 410), "What happened", rows)
+    plate(d, (716, 426, 1250, 528), PANEL)
+    for x, y, color, label in ((734, 448, LINE[0], "line, before the break"), (984, 448, LINE[1], "line, after it"),
+                               (734, 476, SUBTLE, "line, still standing"), (984, 476, "#5d5a58", "building, still standing")):
+        swatch(d, x, y, color, label)
+    for i, color in enumerate(FALLEN):
+        d.rectangle((734 + 22 * i, 497, 754 + 22 * i, 511), fill=color)
+    text(d, 832, 504, f"fell inside, early to late over {duration(span)}", 19, color=SUBTLE)
+    plate(d, (716, 544, 1250, 690), PANEL)
+    y = 566
+    for point in (f'Value lost inside the factory: {trace["value"]:,.0f} raw resources. The base game, from the same save: '
+                  f'{trace["base_value"]:,.0f}.',
+                  f'The strongest of {trace["runs"]} runs, not a typical one: in half of them the factory lost '
+                  + (f'{trace["median_value"]:,.0f} or less in there.' if trace["median_value"] else "nothing in there.")):
+        for row in wrap(point, 19, 500):
+            text(d, 732, y, row, 19)
+            y += 24
+        y += 10
+    image.save(GALLERY / "breakthrough.png", optimize=True)
 
 
 if __name__ == "__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--font-dir",type=Path,help="Factorio data/core/fonts directory")
     parser.add_argument("--scout-trace",type=Path,default=GALLERY/"scouting-loop.json")
-    parser.add_argument("--results",type=Path,default=GALLERY/"results.json")
-    parser.add_argument("--assault-trace",type=Path,default=GALLERY/"assault.json")
+    parser.add_argument("--results",type=Path,default=Path(__file__).with_name("results.json"))
+    parser.add_argument("--breakthrough",type=Path,default=GALLERY/"breakthrough.json")
     parser.add_argument("--way-home-trace",type=Path,default=GALLERY/"scout-way-home.json")
-    parser.add_argument("--megabase-timeline",type=Path,default=GALLERY/"megabase-timeline.json")
+    parser.add_argument("--gallery",type=Path,default=GALLERY,help="Folder for the images")
     options=parser.parse_args()
     font_directory=options.font_dir
+    GALLERY=options.gallery
     GALLERY.mkdir(parents=True,exist_ok=True)
     decisions()
+    role_roster()
     scouting_loop(json.loads(options.scout_trace.read_bytes()))
-    results(json.loads(options.results.read_bytes()))
-    assault_panel(json.loads(options.assault_trace.read_bytes()))
     way_home(json.loads(options.way_home_trace.read_bytes()))
-    megabase_timeline(json.loads(options.megabase_timeline.read_bytes()))
+    comparison(json.loads(options.results.read_bytes()))
+    breakthrough(json.loads(options.breakthrough.read_bytes()))

@@ -1,79 +1,89 @@
-local contacts = require('field.contact_map')
-local combat = require('field.engagements')
-local planner = require('campaign.operation_planner')
-local budget = require('campaign.wave_budget')
-local bridge = require('inference.map_session')
+-- A container no rule of the mod names, from another mod, becomes a card by its prototype
+-- alone: what it holds says nothing about it. What is out of sight, cannot be destroyed or
+-- belongs to no enemy of the nest is no card. The base's next wave goes for it and hits it.
+local combat=require('field.engagements')
+local intelligence=require('field.intelligence')
+local bases=require('field.bases')
+local waves=require('campaign.waves')
+local adoption=require('campaign.wave_adoption')
+local NAME='unfamiliar-depot-qa'
 
-local function launch(tick)
+local function setup(tick)
   assert(script.active_mods['factorio-enemy-director-qa'], 'warehouse content mod did not load')
-  local map = game.surfaces.nauvis
-  map.request_to_generate_chunks({320,0}, 3)
+  local map=game.surfaces.nauvis
+  map.request_to_generate_chunks({352,0},4)
   map.force_generate_chunk_requests()
-  for _, entity in pairs(map.find_entities_filtered{area={{266,-45},{374,45}}}) do
-    if entity.type ~= 'character' then entity.destroy() end
+  for _,entity in ipairs(map.find_entities_filtered{force='enemy'}) do entity.destroy() end
+  for _,entity in ipairs(map.find_entities_filtered{area={{266,-45},{450,45}}}) do
+    if entity.type~='character' then entity.destroy() end
   end
-  local tiles = {}
-  for x=266,374 do
-    for y=-20,20 do tiles[#tiles+1] = {name='grass-1',position={x,y}} end
+  local tiles={}
+  for x=266,449 do
+    for y=-44,44 do tiles[#tiles+1]={name='grass-1',position={x,y}} end
   end
   map.set_tiles(tiles)
-  local function place(name, x, y, force)
-    return assert(map.create_entity{name=name,position={320+x,y},force=force})
+  map.peaceful_mode=false
+  game.map_settings.enemy_expansion.enabled=false
+  storage.fed_combat=nil
+  local function place(name,x,y,force)
+    return assert(map.create_entity{name=name,position={320+x,y},force=force,raise_built=name=='biter-spawner'})
   end
-  local nest = place('biter-spawner',0,0,'enemy')
-  local name = 'unfamiliar-depot-qa'
-  local warehouse = place(name,22,0,'player')
-  local hidden = place(name,46,0,'player')
-  local protected = place(name,-15,8,'player')
-  protected.destructible = false
-  local neutral = place(name,-15,-8,'neutral')
-  local allied = game.create_force('warehouse-qa-friendly')
+  local nest=place('biter-spawner',0,0,'enemy')
+  local warehouse=place(NAME,60,0,'player')
+  local others={hidden=place(NAME,110,0,'player'),protected=place(NAME,56,8,'player'),neutral=place(NAME,56,-8,'neutral')}
+  others.protected.destructible=false
+  local allied=game.create_force('warehouse-qa-friendly')
   game.forces.enemy.set_friend(allied,true)
-  local friendly = place(name,-18,0,allied)
+  others.friendly=place(NAME,52,4,allied)
   assert(warehouse.prototype.is_building and warehouse.type=='container')
   assert(warehouse.insert{name='firearm-magazine',count=100}==100)
 
-  local rows = contacts.model_targets(nest,tick)
-  assert(#rows==1 and rows[1].entity==warehouse, 'hidden, protected or nonhostile target admitted')
-  assert(rows[1].purpose=='infrastructure' and rows[1].purpose_rank==0, 'warehouse contents influenced its purpose')
-  storage.fed_combat = nil
-  combat.on_spawned{spawner=nest}
-  for i=1,12 do place('small-biter',i%4-2,4+math.floor(i/4),'enemy') end
-  local options = {brain='off',difficulty='nightmare',experience=true,economy={start_credits=90,credit_cap=90,recruit_max=6}}
-  local rules = budget.rules(options)
-  rules.model_missions = true
-  storage.fed_director = budget.new(0,rules)
-  storage.fed_director.maturity = 100
-  local link = storage.fed_link
-  link.roles,link.world,link.session,link.pending = {operation='ready',tactic='ready',brain='off'},'qa','warehouse',{}
-  local offer = assert(budget.offer(storage.fed_director,rules,tick,0,false))
-  planner.model_operation(offer,tick,options)
-  local pending = assert(link.pending['operation:front'])
-  local function raid(e) return 'raid:'..nest.unit_number..':'..e.unit_number end
-  assert(pending.options[raid(warehouse)], 'unknown warehouse missing from funded choices')
-  for _,e in ipairs{hidden,protected,neutral,friendly} do assert(not pending.options[raid(e)]) end
-  local console = bridge.console_input()
-  local index
-  if not console then index=game.is_multiplayer() and 0 or (game.connected_players[1] and game.connected_players[1].index) end
-  bridge.receive({tick=tick,player_index=index,source_port=link.host_port,payload=helpers.table_to_json{
-    v=1,kind='choice',world=link.world,session=link.session,role='operation',group='front',request=pending.request,
-    generation=pending.generation,option=raid(warehouse)}},console)
-  local id = assert(planner.model_operation(offer,tick,options), 'warehouse raid failed to depart')
-  local op = assert(combat.state().operations[id])
-  assert(op.objective==warehouse and op.group.valid and #op.group.members>0)
-  return {op=op,warehouse=warehouse,paid=op.cost,launched=tick}
+  -- What a unit of the base sees twelve tiles before the depot.
+  local s=combat.state()
+  local observer=place('small-biter',48,0,'enemy')
+  local notes={cards={},defenses={}}
+  local defenses,cards=intelligence.wave_scan(notes,observer,tick,nest.position,nil,bases.lures(bases.book(s,nest),tick))
+  observer.destroy()
+  for name,e in pairs(others) do
+    for _,card in ipairs(cards) do assert(card.id~=e.unit_number,'the '..name..' depot became a card') end
+  end
+  assert(#cards==1 and cards[1].id==warehouse.unit_number,'the unknown depot is no card: '..serpent.line(cards))
+  assert(cards[1].purpose=='infrastructure' and cards[1].purpose_rank==0,'what the depot holds influenced its purpose')
+  intelligence.file_sightings(s,nest,notes.cards,defenses,tick)
+  assert(#bases.book(s,nest).cards==1,'the base did not take the card')
+
+  local group=map.create_unit_group{position={320,16},force='enemy'}
+  for i=1,12 do
+    local unit=place('small-biter',i%4-2,14+math.floor(i/4),'enemy')
+    group.add_member(unit)
+  end
+  local eligible=adoption.eligible
+  adoption.eligible=function() return true end
+  waves.on_gathered{group=group,tick=tick}
+  adoption.eligible=eligible
+  local wave=assert(waves.state().records[group.unique_id],'the product did not adopt the group')
+  return {wave=wave,warehouse=warehouse,others=others,start=tick}
 end
 
-script.on_nth_tick(15,function(event)
-  if not script.test_arg or event.tick<600 then return end
-  local scene = storage.qa_warehouse
-  if not scene then storage.qa_warehouse=launch(event.tick);return end
-  assert(event.tick-scene.launched<1800,'paid group did not hit the unknown warehouse')
-  if scene.op.hits>0 and scene.op.damage>0 then
-    assert((combat.state().paid_objective_hits or 0)>0 and scene.warehouse.health<scene.warehouse.max_health)
-    log('ED-WAREHOUSE '..helpers.table_to_json{prototype=scene.warehouse.name,purpose='infrastructure',paid=scene.paid,
-      hits=scene.op.hits,damage=scene.op.damage,tick=event.tick})
+-- The mod itself has the handler of every 15 ticks.
+script.on_nth_tick(1,function(event)
+  local tick=event.tick
+  if not script.test_arg or tick<600 or tick%15~=1 then return end
+  local q=storage.qa_warehouse
+  if not q then storage.qa_warehouse=setup(tick) return end
+  for name,e in pairs(q.others) do assert(e.valid and e.health==e.max_health,'the '..name..' depot was hit') end
+  local target=q.wave.target
+  if target then
+    assert(target.card and target.card.id==q.warehouse.unit_number,'the wave does not go for the depot: '..serpent.line(target))
+    q.left=q.left or tick-q.start
+  end
+  assert(q.warehouse.valid,'the depot fell within 15 ticks')
+  if q.warehouse.health<q.warehouse.max_health then
+    assert(q.left and q.wave.group.valid,'the depot was hit without the wave')
+    log('ED-WAREHOUSE '..helpers.table_to_json{prototype=q.warehouse.name,left=q.left,hit=tick-q.start,members=#q.wave.group.members})
     log('ENEMY-DIRECTOR-PASS unknown-warehouse')
     script.finish_test(true)
+    return
   end
+  assert(tick-q.start<12000,'the wave did not hit the depot: '..serpent.line{left=q.left,phase=q.wave.phase})
 end)

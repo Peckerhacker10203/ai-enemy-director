@@ -3,91 +3,21 @@
 -- disclose destruction or a status change before the next actual visit.
 local contacts=require('field.contact_map')
 local units=require('campaign.brood_units')
-local bases=require('field.bases')
+-- book.industry = {sites={}, shifts=list|nil}: ore sites seen from their poles,
+-- and the power outages of machines by the time of day.
 local survey={}
-local producers={'mining-drill','assembling-machine','furnace','lab'}
 local function point(p) return {x=p.x,y=p.y} end
 local function distance(a,b) return (a.x-b.x)^2+(a.y-b.y)^2 end
 local function fresh(time,tick,age) return time and time<=tick and tick-time<=age end
 local function store(book)
-  book.industry=book.industry or {checks={},effects={},sites={}}
+  book.industry=book.industry or {sites={}}
   return book.industry
 end
 -- Each list keeps its newest rows within its limit.
-local kept={checks=4,effects=8,sites=10,shifts=8}
+local kept={sites=10,shifts=8}
 local function prepend(list,row,limit)
   table.insert(list,1,row)
   if #list>limit then table.remove(list) end
-end
-
-function survey.before(nest,pole,tick)
-  if not (pole and pole.valid and pole.type=='electric-pole' and contacts.at_nest(nest,pole)) then return end
-  local best,nearest
-  for _,machine in ipairs(nest.surface.find_entities_filtered{position=pole.position,radius=12,type=producers,force=pole.force,limit=12}) do
-    local d=distance(machine.position,pole.position)
-    if contacts.at_nest(nest,machine) and machine.status==defines.entity_status.working and machine.unit_number and
-      (not nearest or d<nearest or d==nearest and machine.unit_number<best.unit_number) then best,nearest=machine,d end
-  end
-  if best then
-    return {pole=pole.unit_number,id=best.unit_number,name=best.name,position=point(best.position),
-      force_index=best.force.index,seen=tick}
-  end
-end
-
-function survey.strike(book,observation,tick)
-  if not observation or not fresh(observation.seen,tick,1800) then return end
-  local checks=store(book).checks
-  for _,check in ipairs(checks) do if check.pole==observation.pole then return end end
-  observation.struck=tick
-  prepend(checks,observation,kept.checks)
-end
-
-function survey.pending(book,tick)
-  for _,row in ipairs(book.industry and book.industry.checks or {}) do
-    if fresh(row.struck,tick,1800) then return row end
-  end
-end
-
-function survey.verdict(subject,machine)
-  if not (machine and machine.valid and machine.unit_number==subject.id and machine.name==subject.name
-      and machine.force.index==subject.force_index and distance(subject.position,machine.position)<1) then return 'unknown' end
-  if machine.status==defines.entity_status.working then return 'working' end
-  local states=defines.entity_status
-  if machine.status and (machine.status==states.no_power or machine.status==states.not_plugged_in_electric_network) then
-    return 'interrupted'
-  end
-  return 'unknown'
-end
-
-function survey.returned(book,subject,verdict,tick)
-  local state=store(book)
-  for i,row in ipairs(state.checks) do
-    if row.pole==subject.pole and row.struck==subject.struck and row.id==subject.id then
-      table.remove(state.checks,i)
-      if not fresh(row.struck,tick,1800) then return end
-      prepend(state.effects,{position=point(row.position),force_index=row.force_index,
-        machine=row.name,result=verdict,seen=tick},kept.effects)
-      return true
-    end
-  end
-end
-
-local descriptions={interrupted='had no power',working='was still working',unknown='could not be verified'}
-function survey.brief(book,tick)
-  local row=book and book.industry and book.industry.effects[1]
-  if row and fresh(row.seen,tick,9600) then
-    return string.format('Scout report at %d: %s %s after the pole raid.',row.seen,row.machine,descriptions[row.result])
-  end
-end
-function survey.history(book,pole,tick)
-  if pole.type~='electric-pole' or not book or not book.industry then return end
-  local interrupted,working=0,0
-  for _,row in ipairs(book.industry.effects) do
-    if row.force_index==pole.force.index and fresh(row.seen,tick,9600) and distance(row.position,pole.position)<=64^2 then
-      if row.result=='interrupted' then interrupted=interrupted+1 elseif row.result=='working' then working=working+1 end
-    end
-  end
-  if interrupted+working>0 then return string.format('Nearby post-raid checks: %d unpowered, %d working.',interrupted,working) end
 end
 
 -- A pole at an ore site can justify a future scout only after two distinct
@@ -151,7 +81,6 @@ function survey.prediction(book,tick)
 end
 
 local shift_producers={['mining-drill']=true,['assembling-machine']=true,furnace=true,lab=true}
-local phase_names={'midday','dusk','midnight','dawn'}
 function survey.phase(surface)
   if surface.daytime and surface.ticks_per_day and not surface.freeze_daytime and not surface.always_day then
     return math.floor(surface.daytime*4+.5)%4+1
@@ -220,7 +149,7 @@ function survey.shift_prediction(book,surface,tick)
     local row=site.phases[phase]
     if site.day==surface.ticks_per_day and row and fresh(row.confirmed,tick,3*site.day)
         and tick-row.seen>=site.day*.75 and not fresh(site.attempt,tick,site.day*.75) then
-      return site,phase_names[phase]
+      return site
     end
   end
 end
@@ -228,18 +157,6 @@ end
 function survey.depart_shift(book,id,tick)
   for _,site in ipairs(book.industry and book.industry.shifts or {}) do
     if site.id==id then site.attempt=tick;return end
-  end
-end
--- A base's notebook takes over a member's survey notes, newest first.
-local merged={{'checks','struck','pole'},{'effects','seen'},{'sites','seen','pole'},{'shifts','seen','id'}}
-function survey.merge(book,old)
-  if not old.industry then return end
-  local industry=store(book)
-  for _,list in ipairs(merged) do
-    local name,date,key=list[1],list[2],list[3]
-    if industry[name] or old.industry[name] then
-      industry[name]=bases.merge(industry[name],old.industry[name],kept[name],date,key and function(row) return row[key] end)
-    end
   end
 end
 

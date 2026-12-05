@@ -1,0 +1,137 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Peckerhacker10203 <81530124+Peckerhacker10203@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 07:28:46 +0100
+Subject: [PATCH 3/3] tests : add Dory to test-llama-archs
+
+A small model with 3 loops runs through the checks that every architecture has, with each device against the CPU. 1 to 4 loops must
+load, 13 files with bad metadata must not.
+
+Origin: AI Enemy Director, https://github.com/Peckerhacker10203/ai-enemy-director-WIP-
+License: MIT, as llama.cpp
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ tests/test-llama-archs.cpp | 82 ++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 82 insertions(+)
+
+diff --git a/tests/test-llama-archs.cpp b/tests/test-llama-archs.cpp
+index 479b5d2842dddd4ea8930033996548c6c0960da8..5c7c85cf6f590dc5ce67fe03161b4660ec16cda2 100644
+--- a/tests/test-llama-archs.cpp
++++ b/tests/test-llama-archs.cpp
+@@ -16,6 +16,7 @@
+ #include <cstring>
+ #include <cstdint>
+ #include <filesystem>
++#include <functional>
+ #include <memory>
+ #include <random>
+ #include <regex>
+@@ -286,6 +287,9 @@ static gguf_context_ptr get_gguf_ctx(const llm_arch arch, const bool moe, const
+         n_layer = 22; // hparams.n_layer_kv_from_start = 20 is hardcoded
+     } else if (arch == LLM_ARCH_LFM3) {
+         n_layer = 3;
++    } else if (arch == LLM_ARCH_DORY) {
++        n_head = 4;
++        n_layer = 6; // 2 input, 2 recurrent and 2 output layers, each pair is attention and FFN
+     } else if (arch == LLM_ARCH_DEEPSEEK4) {
+         // head size 64 so that GPU flash attention kernels support the model
+         n_embd  = 512;
+@@ -941,6 +945,27 @@ static gguf_context_ptr get_gguf_ctx(const llm_arch arch, const bool moe, const
+     ms.add_kv(LLM_KV_ACTIVATION_SITU_LINEAR_BETA, 25.0f);
+     ms.add_kv(LLM_KV_KDA_GATE_LOWER_BOUND,        -5.0f);
+ 
++    if (arch == LLM_ARCH_DORY) {
++        ms.add_kv(LLM_KV_INPUT_LAYER_COUNT,           uint32_t(2));
++        ms.add_kv(LLM_KV_RECURRENT_LAYER_COUNT,       uint32_t(2));
++        ms.add_kv(LLM_KV_OUTPUT_LAYER_COUNT,          uint32_t(2));
++        ms.add_kv(LLM_KV_NUM_LOOPS,                   uint32_t(3));
++        ms.add_kv(LLM_KV_RECURRENT_KV_CACHE_MODE,     "per_loop");
++        ms.add_kv(LLM_KV_LAYER_PATTERN,               "S-*-S-");
++        ms.add_kv(LLM_KV_ROPE_PROFILE,                std::vector<uint32_t>({2, 1, 1, 1, 1, 1}));
++        ms.add_kv(LLM_KV_ROPE_FREQ_BASE,              10000000.0f);
++        ms.add_kv(LLM_KV_ROPE_FREQ_BASE_2,            10000.0f);
++        ms.add_kv(LLM_KV_INIT_STD,                    0.1f);
++        ms.add_kv(LLM_KV_ALPHA_INIT,                  0.05f);
++        ms.add_kv(LLM_KV_GATE_INIT,                   sqrtf(n_embd));
++        ms.add_kv(LLM_KV_ATTENTION_KEY_LENGTH,        n_embd / n_head);
++        ms.add_kv(LLM_KV_ATTENTION_VALUE_LENGTH,      n_embd / n_head);
++        ms.add_kv(LLM_KV_ROPE_DIMENSION_COUNT,        n_embd / n_head);
++        ms.add_kv(LLM_KV_ATTENTION_KEY_LENGTH_SWA,    n_embd / n_head);
++        ms.add_kv(LLM_KV_ATTENTION_VALUE_LENGTH_SWA,  n_embd / n_head);
++        ms.add_kv(LLM_KV_ROPE_DIMENSION_COUNT_SWA,    n_embd / n_head);
++    }
++
+     for (uint32_t il = 0; il < n_layer; il++) {
+         ggml_tensor t;
+         memset(&t, 0, sizeof(ggml_tensor));
+@@ -990,6 +1015,53 @@ static llama_model_ptr get_model(
+     return model;
+ }
+ 
++// the loop count and the layer layout come from the file or from --override-kv, a value that does not fit must fail the load
++static bool check_dory_metadata(const size_t seed, const float stdev) {
++    const auto load = [&](const std::function<void(gguf_context *)> & edit) -> int32_t {
++        gguf_context_ptr gguf_ctx = get_gguf_ctx(LLM_ARCH_DORY, false);
++        edit(gguf_ctx.get());
++        try {
++            return llama_model_n_layer(get_model(gguf_ctx.get(), nullptr, seed, stdev, {}).get());
++        } catch (const std::exception &) {
++            return -1;
++        }
++    };
++    const auto key = [](llm_kv kv) { return llama_arch_kv_name(LLM_ARCH_DORY, kv); };
++
++    const auto n_loops = [&](uint32_t n) {
++        return load([&](gguf_context * ctx) { gguf_set_val_u32(ctx, key(LLM_KV_NUM_LOOPS).c_str(), n); });
++    };
++    for (uint32_t n = 1; n <= 4; n++) {
++        if (n_loops(n) != int32_t(4 + 2*n)) {
++            LOG_ERR("%s: %u loops do not load\n", __func__, n);
++            return false;
++        }
++    }
++
++    const std::vector<std::pair<const char *, std::function<void(gguf_context *)>>> bad = {
++        { "no loops",           [&](gguf_context * ctx) { gguf_set_val_u32(ctx, key(LLM_KV_NUM_LOOPS).c_str(), 0); } },
++        { "5 loops",            [&](gguf_context * ctx) { gguf_set_val_u32(ctx, key(LLM_KV_NUM_LOOPS).c_str(), 5); } },
++        { "missing loop count", [&](gguf_context * ctx) { gguf_remove_key (ctx, key(LLM_KV_NUM_LOOPS).c_str()); } },
++        { "shared KV cache",    [&](gguf_context * ctx) { gguf_set_val_str(ctx, key(LLM_KV_RECURRENT_KV_CACHE_MODE).c_str(), "last_loop"); } },
++        { "layer sum",          [&](gguf_context * ctx) { gguf_set_val_u32(ctx, key(LLM_KV_RECURRENT_LAYER_COUNT).c_str(), 3); } },
++        { "layer sum overflow", [&](gguf_context * ctx) { gguf_set_val_u32(ctx, key(LLM_KV_RECURRENT_LAYER_COUNT).c_str(), UINT32_MAX); } },
++        { "short pattern",      [&](gguf_context * ctx) { gguf_set_val_str(ctx, key(LLM_KV_LAYER_PATTERN).c_str(), "S-*-S"); } },
++        { "unknown pattern",    [&](gguf_context * ctx) { gguf_set_val_str(ctx, key(LLM_KV_LAYER_PATTERN).c_str(), "S-*-Sx"); } },
++        { "NextN layers",       [&](gguf_context * ctx) { gguf_set_val_u32(ctx, key(LLM_KV_NEXTN_PREDICT_LAYERS).c_str(), 1); } },
++        { "SWA head size",      [&](gguf_context * ctx) { gguf_set_val_u32(ctx, key(LLM_KV_ATTENTION_VALUE_LENGTH_SWA).c_str(), 32); } },
++        { "SWA RoPE size",      [&](gguf_context * ctx) { gguf_set_val_u32(ctx, key(LLM_KV_ROPE_DIMENSION_COUNT_SWA).c_str(), 32); } },
++        { "long RoPE profile",  [&](gguf_context * ctx) { const std::vector<uint32_t> v(7, 1); gguf_set_arr_data(ctx, key(LLM_KV_ROPE_PROFILE).c_str(), GGUF_TYPE_UINT32, v.data(), v.size()); } },
++        { "bad RoPE profile",   [&](gguf_context * ctx) { const std::vector<int32_t> v(6, -1); gguf_set_arr_data(ctx, key(LLM_KV_ROPE_PROFILE).c_str(), GGUF_TYPE_INT32, v.data(), v.size()); } },
++    };
++    for (const auto & [name, edit] : bad) {
++        if (load(edit) != -1) {
++            LOG_ERR("%s: a model with bad metadata loads: %s\n", __func__, name);
++            return false;
++        }
++    }
++    return true;
++}
++
+ static std::pair<llama_model_ptr, llama_context_ptr> get_model_and_ctx(
+         struct gguf_context * gguf_ctx, FILE * file, const size_t seed, const float stdev,
+         const std::vector<ggml_backend_dev_t> & devs,
+@@ -1531,6 +1603,16 @@ static int test_backends(const std::string & arch_filter, const size_t seed, con
+             continue;
+         }
+ 
++        if (arch == LLM_ARCH_DORY) {
++            // mute the expected error logs
++            ud.verbosity = LOG_LEVEL_OUTPUT;
++            const bool ok = check_dory_metadata(seed, stdev);
++            ud.verbosity = verbosity;
++            n_tests++;
++            n_failed += !ok;
++            all_ok = all_ok && ok;
++        }
++
+         const bool encode = arch == LLM_ARCH_T5 || arch == LLM_ARCH_DREAM || arch == LLM_ARCH_LLADA || arch == LLM_ARCH_LLADA_MOE || arch == LLM_ARCH_RND1;
+         for (bool moe : {false, true}) {
+             if (moe && !moe_implemented(arch)) {

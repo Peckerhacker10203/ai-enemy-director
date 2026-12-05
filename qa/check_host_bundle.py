@@ -21,6 +21,8 @@ PREVIOUS_MANAGED = {
               "86f0488dba592beb5c5e29daf48ea15c8898d366c3769f8d591edc5acd2fdbc7"),
     "0.8.2": ("51a2aeb9fa0804b5dfe0f4fc8745832e6231d150e48d2892099eb9fe29d3090f",
               "4232432a1e844ef24fd05aa77d801b803369a921762c3c7c45f32a8f8aab099e"),
+    "0.20.21": ("46765518007cb94c47045e72b192d0ae9c9e2b875cf8870144184a959d1d32c7",
+                "a2143b1672fcfdcbf74c41d44928534660720270f67a70bf8a80b44591f408ef"),
 }
 
 
@@ -81,9 +83,10 @@ def check_contents(bundle):
     return client
 
 
-def wait_models(port, model_mode=None):
-    hello = dict(v=1, kind="hello", world="handoff-qa", boot="b:1:1", checkpoint="root",
-                 brain="off", tick=1, experience=False, open=True)
+def wait_models(port):
+    # A 0.20 host answers only a hello with the last three fields, a later one ignores them.
+    hello = dict(v=1, kind="hello", world="handoff-qa", boot="b:1:1", tick=1, open=True,
+                 checkpoint="root", brain="default", experience=True)
     deadline = time.monotonic() + 120
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as peer:
         peer.bind(("127.0.0.1", 0))
@@ -105,8 +108,6 @@ def wait_models(port, model_mode=None):
                 hello.update(open=False, session=packet["session"])
                 roles = packet["roles"]
                 if roles["tactic"] == roles["operation"] == "ready":
-                    if model_mode:
-                        assert packet.get("modelMode","dual") == model_mode
                     return {"tactic": roles["tactic"], "operation": roles["operation"]}
             time.sleep(.2)
     raise TimeoutError("Model roles did not become ready on the test installation")
@@ -130,12 +131,13 @@ def engine_load(exe, root, mods, client, output):
     return expected
 
 
-def installed(bundle, client, cache, report, download_laya, factorio, other=None, migrate_from=None, model_mode="dual", backend=None):
+def installed(bundle, client, cache, report, download_d1, factorio, other=None, migrate_from=None, backend=None):
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
         probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
-    with tempfile.TemporaryDirectory(prefix="Isolierter Spieltest ", dir=report) as temp:
+    # Windows allows llama.cpp paths of 259 characters, and a bundle takes about 100 of them, so this name is short. It needs a space.
+    with tempfile.TemporaryDirectory(prefix="Spieltest ", dir=report) as temp:
         root = Path(temp)
         files = root / "Ausgepackt"
         host = root / "Modelle"
@@ -157,7 +159,8 @@ def installed(bundle, client, cache, report, download_laya, factorio, other=None
         def invoke(*args, kit=files, version=None):
             options = ["-ModVerzeichnis", mods, "-HostVerzeichnis", host, *args]
             if "-OhneSpiel" in args:
-                if backend:
+                # The previous release may not know the backend; it picks its own.
+                if backend and kit == files:
                     options.extend(["-Backend", backend])
                 options.extend(["-HostPort", str(port)])
                 series = json.loads(manifest_for(kit).read_bytes())["factorioSeries"]
@@ -194,7 +197,7 @@ def installed(bundle, client, cache, report, download_laya, factorio, other=None
             if managed:
                 setup = [dotnet, files / "EnemyDirector.Setup.dll"]
                 experimental_host = [dotnet, files / "EnemyDirector.Host.dll"]
-                receipt = host / "data/acknowledged-host-notice.sha256"
+                receipt = host / "data/acknowledged-host-notices.txt"
                 def notice(*args):
                     return subprocess.run([*setup, "--check-project-notice", "--root", host, *args],
                                           capture_output=True, timeout=20)
@@ -202,6 +205,9 @@ def installed(bundle, client, cache, report, download_laya, factorio, other=None
                 assert notice("--decline-project-notice").returncode == 2 and not host.exists()
                 assert subprocess.run([*experimental_host, "--data", host/"data"], capture_output=True,
                                       timeout=10).returncode == 2 and not host.exists()
+                retired = subprocess.run([*experimental_host, "--data", host/"data", "--model-mode", "compact"],
+                                         capture_output=True, timeout=10)
+                assert retired.returncode == 1 and b"--model-mode is gone" in retired.stderr and not host.exists()
                 for entrypoint in (setup, experimental_host):
                     shown = subprocess.check_output([*entrypoint, "--show-project-notice"], timeout=20)
                     assert shown.decode("utf-8-sig").split() == (files/"Host-notice.txt").read_text(encoding="utf-8").split()
@@ -239,7 +245,7 @@ def installed(bundle, client, cache, report, download_laya, factorio, other=None
                                            "model":"fixture","contextTokens":8192,"timeoutSeconds":8,"vision":False}]).encode()
                     profile_path.write_bytes(profile)
                 assert notice("--accept-project-notice").returncode == 0
-                assert receipt.read_text() == digest(files/"Host-notice.txt")
+                assert digest(files/"Host-notice.txt") in receipt.read_text().splitlines()
                 stamp = receipt.stat().st_mtime_ns
                 assert notice().returncode == 0 and receipt.stat().st_mtime_ns == stamp
                 receipt.write_text("0"*64)
@@ -274,7 +280,7 @@ def installed(bundle, client, cache, report, download_laya, factorio, other=None
                 receipt.write_text("0" * 64)
                 assert terms().returncode == 2
                 assert terms("--accept-dotnet-terms").returncode == 0
-            if download_laya:
+            if download_d1:
                 command = [dotnet, files / "EnemyDirector.Setup.dll"] if managed else [files / "EnemyDirector.Setup.exe"]
                 probe = subprocess.run([*command, "--probe"],
                                        capture_output=True, check=True, timeout=30)
@@ -282,7 +288,7 @@ def installed(bundle, client, cache, report, download_laya, factorio, other=None
                 inputs = root / "Teilimport"
                 inputs.mkdir()
                 for asset in assets:
-                    if asset["Name"] != "Laya-Q8_0.gguf":
+                    if asset["Name"] != "d1-2B-Q4_K_M.gguf":
                         path = inputs / asset["Name"]
                         try:
                             path.hardlink_to(cache / asset["Name"])
@@ -290,31 +296,29 @@ def installed(bundle, client, cache, report, download_laya, factorio, other=None
                             shutil.copyfile(cache / asset["Name"], path)
                 invoke("-ImportVerzeichnis", inputs, "-OhneSpiel")
             else:
-                mode_flags = ["-ModelMode","compact"] if model_mode=="compact" else []
-                invoke("-Offline", "-ImportVerzeichnis", cache, "-OhneSpiel", *mode_flags)
+                # An old call with a model mode gets a message and goes on.
+                invoke("-Offline", "-ImportVerzeichnis", cache, "-OhneSpiel", "-ModelMode", "compact")
+                assert b"ignores -ModelMode" in log.read_bytes()
             first = slot()
             stamps = cache_stamps()
             if managed and migrate_from:
                 state = json.loads((host/"active.json").read_bytes())
                 assert state["Previous"] == old_slot and old_slot != first
-                assert stamps == old_stamps and profile_path.read_bytes() == profile
-            expected_weights = {"Laya-Q8_0.gguf"}
-            if model_mode=="dual":
-                expected_weights.add("d1-2B-Q4_K_M.gguf")
-            assert first.get("ModelMode","dual")==model_mode
-            assert expected_weights == {
+                assert old_stamps.items() <= stamps.items() and profile_path.read_bytes() == profile
+            assert "ModelMode" not in first
+            assert {"d1-2B-Q4_K_M.gguf"} == {
                 p.name for p in (host / first["Directory"] / "weights").iterdir()}
             assert (mods / client.name).read_bytes() == client.read_bytes()
             installed_at = (mods / client.name).stat().st_mtime_ns
             # StartHost launches the process asynchronously. Check its idle marker
-            # before sending the first map handshake that starts both workers.
+            # before sending the first map handshake that starts the model.
             host_log = host / "data/host.log"
             deadline = time.monotonic() + 30
-            while not (host_log.is_file() and "model processes idle" in host_log.read_text()):
+            while not (host_log.is_file() and "model idle" in host_log.read_text()):
                 if time.monotonic() >= deadline:
                     raise TimeoutError("Installed host did not reach idle before map handshake")
                 time.sleep(.1)
-            roles = wait_models(port, model_mode)
+            roles = wait_models(port)
             if managed and migrate_from:
                 def rollback():
                     subprocess.run([*setup,"--rollback","--root",host], check=True,
@@ -341,13 +345,11 @@ def installed(bundle, client, cache, report, download_laya, factorio, other=None
             assert cache_stamps() == stamps and (mods / client.name).stat().st_mtime_ns == installed_at
             current_version = client.stem.rsplit("_",1)[1]
             assert json.loads(marker.read_text())["mods"] == [base, foreign, dict(selected, enabled=True, version=current_version)]
-            assert wait_models(port, model_mode) == roles
-            if model_mode=="compact":
-                text = host_log.read_text()
-                assert "tactic ready model=Laya-Q8_0.gguf" in text and "operation ready model=" not in text
+            assert wait_models(port) == roles
+            assert "d1 ready model=d1-2B-Q4_K_M.gguf" in host_log.read_text()
             invoke("-Aktion", "Diagnose")
             support = json.loads(next(host.glob("Diagnos*-*.json")).read_text())
-            assert support["backend"] == first["Backend"] and support["runtime"] == "b11960"
+            assert support["backend"] == first["Backend"] and support["runtime"] == "b12973"
             if other:
                 second_client = check_contents(other)
                 second = root / "Anderer Spielzweig"
@@ -372,7 +374,8 @@ def installed(bundle, client, cache, report, download_laya, factorio, other=None
                     series = version.rsplit(".",1)[0]
                     kit, target = kits[series]
                     invoke("-Aktion", "Spielen", "-OhneSpiel", "-Offline", kit=kit, version=version)
-                    assert cache_stamps() == stamps
+                    # A launch can remove the downloads of the host before the previous one.
+                    assert cache_stamps().items() <= stamps.items()
                     current = host / slot()["Directory"]
                     for name in ("EnemyDirector.Host.dll", "EnemyDirector.Host.deps.json", "EnemyDirector.Host.runtimeconfig.json"):
                         assert digest(current / name) == digest(kit / name)
@@ -395,9 +398,18 @@ def installed(bundle, client, cache, report, download_laya, factorio, other=None
         finally:
             if (host / "active.json").exists():
                 invoke("-Aktion", "Stoppen")
-        mode = "fresh isolated install with Laya HTTPS download" if download_laya else "fresh isolated install from pinned offline imports"
+        # Windows can hold the libraries of a stopped model for a moment.
+        deadline = time.monotonic() + 15
+        while host.exists():
+            try:
+                shutil.rmtree(host)
+            except PermissionError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(.2)
+        mode = "fresh isolated install with d1 HTTPS download" if download_d1 else "fresh isolated install from pinned offline imports"
         game = engine_load(factorio, root, mods, client, report / "factorio-load.log") if factorio else None
-        return dict(mode=mode, backend=first["Backend"], model_mode=model_mode, factorio_mod=game,
+        return dict(mode=mode, backend=first["Backend"], factorio_mod=game,
                     device=first["Device"], roles=roles, verified_cache_assets=len(stamps), reused_slot=True,
                     repaired_from_same_cache=True, shared_mod_bytes=True, support_export=True, stopped=True,
                     tested_component_terms=(files / "Package.json").is_file() and not managed,
@@ -412,24 +424,21 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("zip", type=Path)
     parser.add_argument("--install-from", type=Path, help="run installation and local GPU warm-up with pinned source files")
-    parser.add_argument("--download-laya", action="store_true", help="leave Laya out of the imports and exercise its actual pinned HTTPS download")
-    parser.add_argument("--model-mode", choices=("dual","compact"), default="dual")
-    parser.add_argument("--backend", choices=("vulkan","cpu"), help="pin the same backend for installation and repair")
+    parser.add_argument("--download-d1", action="store_true", help="leave d1 out of the imports and exercise its actual pinned HTTPS download")
+    parser.add_argument("--backend", choices=("cpu","vulkan","cuda-13.5","cuda-12.4"), help="pin the same backend for installation and repair")
     parser.add_argument("--factorio", type=Path, help="verify activation and upgrade in a private map made by the installed Factorio")
     parser.add_argument("--other-series-zip", type=Path, help="switch the installed host to the other release and back with both mod ZIPs present")
     parser.add_argument("--migrate-from", type=Path, help="install the previous published host in an isolated profile before upgrading")
     args = parser.parse_args()
-    if args.model_mode=="compact" and (args.download_laya or args.migrate_from or args.other_series_zip):
-        parser.error("The compact installation fixture uses a fresh host with offline pinned imports.")
     archive = args.zip.resolve()
     client = check_contents(archive)
     result = dict(host_sha256=digest(archive), mod_sha256=digest(client), verified_contents=True)
     report = ROOT / "out" / "handoff-checks" / uuid.uuid4().hex[:12]
     report.mkdir(parents=True)
     if args.install_from:
-        result.update(installed(archive, client, args.install_from.resolve(), report, args.download_laya, args.factorio,
+        result.update(installed(archive, client, args.install_from.resolve(), report, args.download_d1, args.factorio,
                                 args.other_series_zip, args.migrate_from.resolve() if args.migrate_from else None,
-                                args.model_mode, args.backend))
+                                args.backend))
     evidence = report / "report.json"
     evidence.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     print(evidence, json.dumps(result, ensure_ascii=False))

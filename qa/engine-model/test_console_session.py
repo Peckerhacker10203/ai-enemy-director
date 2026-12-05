@@ -15,9 +15,9 @@ class Stop(Exception):
 
 
 class ConsoleSessionTests(unittest.TestCase):
-    """The private engine console opens whenever the run needs it, on every engine series."""
+    """The private engine console opens only for the series whose replies go through it."""
 
-    def opened_console(self, version, brain_profile=None, defer_profile=False):
+    def opened_console(self, version):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             data = root / 'game/data'
@@ -34,8 +34,7 @@ class ConsoleSessionTests(unittest.TestCase):
             host.write_bytes(b'host')
             folder = root / 'run'
             folder.mkdir()
-            cfg = engine_model_run.stage(folder, archive, exe, brain_profile=brain_profile,
-                                         defer_profile=defer_profile, ports=[40001, 40002])
+            cfg = engine_model_run.stage(folder, archive, exe, ports=[40001, 40002])
             seen = {}
 
             @contextlib.contextmanager
@@ -51,13 +50,7 @@ class ConsoleSessionTests(unittest.TestCase):
             seen['host_cmd'] = popen.call_args.args[0]
             return seen
 
-    def test_a_deferred_profile_on_2_1_opens_the_console_without_legacy_replies(self):
-        seen = self.opened_console('2.1.25', brain_profile='qa-planner', defer_profile=True)
-        self.assertIsInstance(seen['rcon_port'], int)
-        self.assertTrue(seen['password'])
-        self.assertNotIn('--legacy-rcon-port', seen['host_cmd'])
-
-    def test_2_1_without_a_console_need_opens_no_console(self):
+    def test_2_1_opens_no_console(self):
         seen = self.opened_console('2.1.25')
         self.assertIsNone(seen['rcon_port'])
         self.assertIsNone(seen['password'])

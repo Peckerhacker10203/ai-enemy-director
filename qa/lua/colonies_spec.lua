@@ -1,13 +1,13 @@
 -- Run with the project's Lua 5.2 VM and mod/?.lua in package.path.
 package.path="mod/?.lua;"..package.path
 local requests,reports={},{}
-local answer
+-- Colony trips and their planner ask no model: the session records their orders and
+-- their outcome.
 package.loaded["inference.map_session"]={
   request=function(...) requests[#requests+1]={...}; return true end,
-  take=function() if answer then local choice=answer;answer=nil;return choice,1 end end,
-  cancel=function() end,
-  applied=function() end,
-  record=function(...) reports[#reports+1]={...} end
+  take=function() end,
+  assign=function() end,
+  finished=function(...) reports[#reports+1]={...} end
 }
 local fair_worms={["small-worm-turret"]=true}
 package.loaded["campaign.brood_technology"]={allowed=function() return fair_worms end}
@@ -66,6 +66,7 @@ local function world()
     for i=1,k do
       local u=w.entity("small-biter","unit",n.position.x,n.position.y+i/10)
       u.commandable={spawner=n};u.ai_settings={join_attacks=true};u.prototype={vision_distance=30}
+      u.get_health_ratio=function() return 1 end
       list[i]=u
     end
     return list
@@ -261,18 +262,56 @@ do
   move(gs[2],second.position);colonies.update(160,rules);colonies.update(800,rules)
   assert(#w.find_entities_filtered{type="unit-spawner"}==4,"distinct paid occupied sites may complete concurrently")
 end
-do
+-- A convoy decides on its way by its own count, with a host or without: it
+-- turns home when no fit carrier is left and goes on otherwise (spec 5.9.3).
+for _,link in ipairs{false,{roles={tactic="ready"}}} do
   local w=world();local n=w.nest(0,0);w.units(n,12);local child=w.native(n,62,0,10)
-  storage.fed_link={roles={tactic="ready"},pending={}}
+  storage.fed_link=link or {}
   assert(colonies.launch(assert(job(n,100,"supply")),rules,100))
-  local g=colonies.active_groups()[1];move(g,{x=20,y=0});g.members[2].destroy()
+  local g=colonies.active_groups()[1];move(g,{x=20,y=0})
+  local wounds={}
+  for i,u in ipairs(g.members) do u.get_health_ratio=function() return wounds[i] or 1 end end
+  local way=g.command.destination
+  wounds[1]=.2
   colonies.update(115,rules)
-  assert(#requests==1 and requests[1][1]=="tactic" and #requests[1][7]==2,"loss en route offers Laya a real choice")
-  answer="return-home";colonies.update(130,rules)
-  assert(g.command.destination.x==n.position.x+3,'the return does not walk to the free tile next to the spawner')
-  move(g,n.position);colonies.update(145,rules)
-  assert(not colonies.raid_allowed(child,145))
-  assert(#reports>0 and reports[#reports][2]=="failure","returned but failed delivery supplies Mother Brain evidence")
+  assert(#g.members==2 and g.command.destination==way,"a convoy with a fit carrier turned back")
+  g.members[1].destroy();wounds[2]=.5
+  colonies.update(130,rules)
+  assert(g.command.destination==way,"a carrier at half health does not count as fit")
+  wounds[2]=.49
+  colonies.update(145,rules)
+  assert(g.command.destination.x==n.position.x+3,'a spent convoy does not walk to the free tile next to its spawner')
+  local home=g.command
+  colonies.update(160,rules)
+  assert(g.command==home,'a convoy on its way home was sent home again')
+  move(g,n.position);colonies.update(175,rules)
+  assert(not colonies.raid_allowed(child,175))
+  assert(#requests==0,'a convoy asked a model')
+  assert(#reports>0 and reports[#reports][4]=="failure","a convoy that came home without delivering did not end as a failure")
+end
+-- Carriers that reached their daughter deliver, however badly they are wounded, and a
+-- party that withdraws to its parent does not turn back.
+do
+  local w=world();local n=w.nest(0,0);w.units(n,12);local child=w.native(n,55,0,10)
+  local function launch(nest,name,tick)
+    assert(colonies.launch(assert(job(nest,tick,name)),rules,tick))
+    local g=colonies.active_groups()[1]
+    for _,u in ipairs(g.members) do u.get_health_ratio=function() return .2 end end
+    return g
+  end
+  local g=launch(n,"supply",100)
+  move(g,child.position);colonies.update(115,rules)
+  assert(colonies.raid_allowed(child,115),"wounded carriers at their daughter did not deliver")
+  w=world();n=w.nest(0,0);w.units(n,12);child=w.native(n,55,0,10)
+  for _,tick in ipairs{300,900} do
+    for _,u in ipairs(launch(n,"supply",tick).members) do u.destroy() end
+    colonies.update(tick+15,rules)
+  end
+  w.units(child,6)
+  g=launch(child,"evacuate",1200)
+  local way=g.command
+  move(g,{x=30,y=0});colonies.update(1215,rules)
+  assert(g.command==way,"a wounded party that withdraws turned back")
 end
 do
   local w=world();local a=w.nest(0,0);w.units(a,12);local u=w.entity("car","car",12,0,player)
@@ -314,14 +353,14 @@ do
   assert(not s.index[mother.unit_number] and not s.index[child.unit_number],"fixture did not evict both combat observers")
   assert(not colonies.raid_allowed(child,120,rules))
   local supply=assert(job(mother,120,"supply"))
-  storage.fed_link={roles={operation="ready"},session="test",outbox={},pending={}}
+  storage.fed_link={roles={operation="ready"},session="test",pending={}}
   storage.fed_director=require("campaign.wave_budget").new(0)
-  requests={}
-  local offer={difficulty="hard",model_missions=true,recruit_limit=4,reserve=true}
-  planner.model_operation(offer,180,{difficulty="hard",brain="off"})
-  local offered=false
-  for _,r in ipairs(requests) do for _,c in ipairs(r[7]) do if c.id==supply.id then offered=true end end end
-  assert(offered,"parent outside the 512 combat observers never reaches the real Liquid planner")
+  local offer={difficulty="hard",model_missions=true,recruit_limit=4,reserve=true,building_open=true}
+  local launch,started=colonies.launch,nil
+  colonies.launch=function(v) started=v.id return 90,1 end
+  planner.launch(offer,210)
+  colonies.launch=launch
+  assert(started==supply.id,"parent outside the 512 combat observers never reaches the planner")
   storage.fed_link,storage.fed_director=nil,nil
   assert(colonies.launch(supply,rules,240));local convoy=colonies.active_groups()[1]
   for i=1,530 do notice(w.nest(4000+i,0)) end
@@ -396,20 +435,6 @@ do
   assert(colonies.status().delivered==1)
 end
 do
-  local w=world();local home=w.nest(0,0);w.units(home,6);w.native(home,55,0,0)
-  assert(colonies.launch(assert(job(home,300,'supply')),rules,300))
-  local party=colonies.active_groups()[1]
-  local injured=true
-  party.members[1].get_health_ratio=function() return injured and .2 or 1 end
-  storage.fed_link={roles={tactic='ready'}}
-  requests={}
-  colonies.update(315,rules);assert(#requests==1)
-  answer='continue';colonies.update(330,rules)
-  injured=false;colonies.update(345,rules)
-  injured=true;colonies.update(360,rules)
-  assert(#requests==2,'a new wound after recovery needs a fresh tactical choice')
-end
-do
   -- A front-gated offer funds no colony job: propose, validate and launch all refuse it.
   local w=world();local n=w.nest(0,0);w.units(n,9);w.native(n,45,0,100)
   local gated={}
@@ -421,5 +446,5 @@ do
   assert(not colonies.launch(spec,gated,300) and #colonies.active_groups()==0,'a gated offer recruited a colony party')
   assert(colonies.launch(spec,rules,300),'the open offer still launches the job')
 end
-print("PASS colony settlement, live supplies, alternate supplier, map rules, warnings, guards, rail crossings, competition, roles, model-directed retreat and large maps")
+print("PASS colony settlement, live supplies, alternate supplier, map rules, warnings, guards, rail crossings, competition, roles, a spent convoy that turns home and large maps")
 return true

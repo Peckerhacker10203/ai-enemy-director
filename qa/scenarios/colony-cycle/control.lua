@@ -4,6 +4,7 @@ local colonies=require("campaign.colonies")
 local recruitment=require("field.recruitment")
 local budget=require("campaign.wave_budget")
 local policy=require("campaign.map_rules")
+local planner=require("campaign.operation_planner")
 
 local function distance(a,b)
   return ((a.x-b.x)^2+(a.y-b.y)^2)^.5
@@ -33,6 +34,9 @@ local function setup(tick)
   travel(scout,clearing)
   storage.qa_colony={nest=nest,scout=scout,drill=drill,point=drill.position,started=tick,stage="see-mine"}
   storage.fed_director.credits=30
+  -- Code now decides the colony jobs of the running game. The fixture orders
+  -- them here, so that no job of the planner takes a front or an offer from it.
+  planner.launch=function() end
 end
 
 -- The director's offer while a front is open. Colony jobs are fronts: a

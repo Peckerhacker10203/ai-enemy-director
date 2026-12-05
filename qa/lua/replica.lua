@@ -18,7 +18,8 @@ dofile(module_dir..'/settings.lua')
 game={tick=0,map_settings={unit_group={min_group_radius=5,max_group_radius=30}},connected_players={player},get_player=function(i) return i==1 and player or guest end,
   is_multiplayer=function() return multiplayer==true end,surfaces={}}
 prototypes={entity={['small-biter']={collision_mask={layers={player=true}}}}}
-remote={add_interface=function() end}
+local interface
+remote={add_interface=function(_,functions) interface=functions end}
 local function routes(i)
   if i==nil then return true end
   return is_server and ((multiplayer and i==0) or (not multiplayer and i==1)) or
@@ -26,7 +27,11 @@ local function routes(i)
 end
 helpers={table_to_json=to_json,json_to_table=from_json,
   send_udp=function(port,body,index) if routes(index) then physical_send(port,body) end end,
-  recv_udp=function(index) if routes(index) then physical_recv(index) end end}
+  recv_udp=function(index) if routes(index) then physical_recv(index) end end,
+  create_profiler=function() return {stop=function() end} end}
+-- The log is the machine's own; its times differ between machines.
+phase_lines=0
+log=function() phase_lines=phase_lines+1 end
 dofile(module_dir..'/control.lua')
 function advance(t)
   for i=game.tick+1,t do game.tick=i callbacks.on_tick{tick=i}
@@ -47,19 +52,9 @@ function convert_to_multiplayer() multiplayer=true callbacks.on_multiplayer_init
 function observe()
   require('inference.map_session').request('tactic','7',3,game.tick,75,'Contact',{{id='hold',label='Hold'}},'nauvis/0,0')
 end
+function profile_phases(enabled) interface.profile_phases(enabled) end
 function take() return require('inference.map_session').take('tactic','7',game.tick) end
 function foreign_edit()
-  for k,v in pairs{['fed-brain-profile']='permitted',['fed-host-port']=65300} do
-    settings.global[k]={value=v}
-    callbacks.on_runtime_mod_setting_changed{setting=k,player_index=2,tick=game.tick}
-  end
-end
-function edit_profile(admin,name)
-  guest.admin=admin
-  settings.global['fed-brain-profile']={value=name}
-  callbacks.on_runtime_mod_setting_changed{setting='fed-brain-profile',player_index=2,tick=game.tick}
-end
-function server_profile()
-  command_handlers['enemy-director-profile']{name='enemy-director-profile',parameter='permitted',tick=game.tick}
-  callbacks.on_runtime_mod_setting_changed{setting='fed-brain-profile',tick=game.tick}
+  settings.global['fed-host-port']={value=65300}
+  callbacks.on_runtime_mod_setting_changed{setting='fed-host-port',player_index=2,tick=game.tick}
 end

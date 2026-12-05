@@ -1,0 +1,4 @@
+# The official release of the commit in source.env. package.py takes one library from each, SHA-256 from the GitHub API.
+773341304d3cec928b746586ecc2d7d08a8a03e12dbaef13bc01b5353b1de87e https://github.com/ggml-org/llama.cpp/releases/download/b12973/llama-b12973-bin-win-vulkan-x64.zip
+a66111df88e53aef4cfb17309be34b5f368b8a072168efbf8764b49a7dff7aa2 https://github.com/ggml-org/llama.cpp/releases/download/b12973/llama-b12973-bin-win-cuda-12.4-x64.zip
+dc5f735d0804ce17ceae5bca3cf6becb22f165df28620ed6f343432ea2f67226 https://github.com/ggml-org/llama.cpp/releases/download/b12973/llama-b12973-bin-win-cuda-13.5-x64.zip

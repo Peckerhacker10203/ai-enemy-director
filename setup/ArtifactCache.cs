@@ -15,13 +15,22 @@ public sealed class ArtifactCache(string directory, HttpClient client, TimeSpan?
     public static async Task<bool> ValidAsync(string path, Asset asset, CancellationToken token) =>
         File.Exists(path) && new FileInfo(path).Length == asset.Size && await HashAsync(path, token) == asset.Sha256;
 
-    public async Task<string> EnsureAsync(Asset asset, string? import, bool offline, IProgress<string>? progress, CancellationToken token)
+    // installed are places where the installation itself may still have the file. It is linked from there.
+    public async Task<string> EnsureAsync(Asset asset, string? import, bool offline, IProgress<string>? progress, CancellationToken token,
+        IEnumerable<string>? installed = null)
     {
         Directory.CreateDirectory(directory);
         var final = Path.Combine(directory, asset.Sha256);
         var part = final + ".part";
         var tagPath = part + ".etag";
         if (await ValidAsync(final, asset, token)) return final;
+        foreach (var kept in installed ?? [])
+        {
+            if (!await ValidAsync(kept, asset, token)) continue;
+            File.Delete(final);
+            if (!NativeFiles.TryLink(final, kept)) File.Copy(kept, final);
+            return final;
+        }
         if (import != null)
         {
             var provided = Path.Combine(import, asset.Name);

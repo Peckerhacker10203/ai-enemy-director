@@ -3,7 +3,7 @@
 package.path='mod/?.lua;'..package.path
 local open_ground=require('field.open_ground')
 
-prototypes={entity={['fed-scout-biter']={collision_mask={layers={player=true,is_object=true}}}}}
+prototypes=dofile('qa/lua/roles_fixture.lua').install{entity={['fed-scout-biter-1']={collision_mask={layers={player=true,is_object=true}}}}}
 
 -- Water collides with the scout's player layer; ground collides with nothing it has.
 local water_tile={name='deepwater',collides_with=function(layer) return layer=='player' or layer=='water_tile' end}

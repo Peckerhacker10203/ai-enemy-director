@@ -1,7 +1,5 @@
 -- Private observer for a supplied world. No entities are added in natural mode.
 local cfg=require('qa-config')
-local mass=cfg.mass and require('megabase-mass')
-if mass then script.on_nth_tick(1,function(e) mass.tick(cfg,e.tick) end) end
 local function inventory(s)
   local result={peaceful=s.peaceful_mode,no_enemies=s.no_enemies_mode}
   for _,kind in ipairs{'unit-spawner','ammo-turret','fluid-turret','electric-turret','assembling-machine','radar'} do
@@ -74,35 +72,6 @@ local function encounter(s)
   end
   error('Could not place the encounter near an existing production building')
 end
-local function field_contact(s)
-  local best
-  local species=cfg.ranged and 'behemoth-spitter' or 'behemoth-biter'
-  for _,gun in ipairs(s.find_entities_filtered{force='player',type='electric-turret',limit=256}) do
-    if gun.active and gun.energy>0 then
-      for _,dx in ipairs{13,-13} do
-        local p=s.find_non_colliding_position(species,{gun.position.x+dx,gun.position.y},4,1)
-        if p then
-          local nearby=s.count_entities_filtered{position=p,radius=28,force='player',
-            type={'ammo-turret','electric-turret','fluid-turret'},limit=32}
-          if not best or nearby<best.nearby then best={gun=gun,position=p,nearby=nearby} end
-        end
-      end
-      if best and best.nearby==1 then break end
-    end
-  end
-  assert(best,'No existing powered turret with accessible ground')
-  local group=assert(s.create_unit_group{position=best.position,force='enemy'})
-  local count=0
-  for _=1,8 do
-    local p=s.find_non_colliding_position(species,best.position,5,.5)
-    local u=p and s.create_entity{name=species,position=p,force='enemy'}
-    if u then group.add_member(u);count=count+1 end
-  end
-  assert(count>0)
-  group.set_autonomous()
-  return {group='fire:g'..group.unique_id,animals_added=count,species=species,turret=best.gun.name,nearby_defenses=best.nearby}
-end
-
 local function source(entity)
   if entity and entity.valid then return {name=entity.name,type=entity.type,force=entity.force.name} end
 end
@@ -122,7 +91,7 @@ local function witnessed(event,death)
   end
 end
 script.on_event(defines.events.on_entity_died,function(e)
-  if mass then mass.event(e,true) else witnessed(e,true) end
+  witnessed(e,true)
 end)
 
 -- Track just the 48 seeded vanilla animals. The host does not expose private
@@ -184,7 +153,6 @@ local function encounter_sample(report,state,tick)
 end
 
 script.on_event(defines.events.on_entity_damaged,function(e)
-  if mass then mass.event(e,false) return end
   witnessed(e,false)
   local unit=e.cause
   if not (unit and unit.valid and unit.type=='unit' and unit.force==game.forces.enemy and
@@ -211,14 +179,6 @@ script.on_nth_tick(120,function(e)
   local state=remote.call('factorio-enemy-director','status')
   if cfg.encounter and not storage.encounter then storage.encounter=encounter(s) end
   if storage.encounter and storage.encounter.nest_id then encounter_sample(storage.encounter,state,e.tick) end
-  if cfg.contact and state.status=='ready' and not storage.contact then storage.contact=field_contact(s) end
-  if storage.contact and not storage.tactical_choice then
-    for _,row in ipairs(state.recent_decisions or {}) do
-      if row.event=='choice' and row.role=='tactic' and row.group==storage.contact.group then
-        storage.tactical_choice={id=row.chosen,tick=row.tick,options=row.options}
-      end
-    end
-  end
   local seen=storage.maximum or {fronts=0,physical=0,observed=0}
   seen.fronts=math.max(seen.fronts,state.active_fronts or 0)
   seen.observed=math.max(seen.observed,state.combat and state.combat.observed_structures or 0)
@@ -228,7 +188,5 @@ script.on_nth_tick(120,function(e)
     map=storage.map,hit_events=storage.hits or {},difficulty=state.difficulty,encounter=storage.encounter,maximum=seen,paid=state.units_committed,operations=state.operation_count,
     roles=state.host and state.host.roles,decisions=state.decision_counts,
     raid_reviews=state.raid_reviews,corridor_counts=state.corridor_counts,paid_objective_hits=state.combat.paid_objective_hits,
-    trace=state.recent_decisions,contact=storage.contact,tactical_choice=storage.tactical_choice,
-    mass=storage.mass_state and storage.mass_state.report,
-    turret_reaction=state.turret_reaction,added_nest_alive=storage.added_nest and storage.added_nest.valid,credits=state.credits},false,0)
+    trace=state.recent_decisions,added_nest_alive=storage.added_nest and storage.added_nest.valid,credits=state.credits},false,0)
 end)

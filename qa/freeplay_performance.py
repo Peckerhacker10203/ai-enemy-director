@@ -2,7 +2,7 @@
 
 Run separately from live servers or model benchmarks. Supply the matching
 Windows game executable and release ZIP, and a new private output directory.
-Only the game mod runs in the Director arm. Live Dual timings are a separate test.
+Only the game mod runs in the Director arm. Live model timings are a separate test.
 """
 import argparse
 import json

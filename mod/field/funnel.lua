@@ -1,20 +1,25 @@
 local funnel={}
 
--- Support counts of the scouting and raid funnel. They never steer a decision.
--- Every launched party ends in one outcome: reconnaissance returned, lost,
--- timed out or failed; a lead (counted as mustered) confirmed or failed; an
--- operation ended. A chosen lead or reconnaissance option that never
--- launches is unlaunched.
+-- Support counts of the scouting, defense and wave funnel. They never steer
+-- a decision. Every launched party ends in one outcome: reconnaissance
+-- returned, lost, timed out or failed; a defense ended.
+-- Reconnaissance that was chosen and never left is unlaunched. Every attack is a
+-- commanded wave: waves adopted, dispatched, merged and released, and the
+-- Director clutches bought, and those that left their nests as a group of their
+-- own (called to a wave, or alone). Every trail ends once, for one reason
+-- (trail.finish); lure_continue counts trails that a possible decoy would have
+-- ended.
 local KEYS={"recon_launched","recon_returned","recon_lost","recon_timeout","recon_failed","recon_unlaunched","cards_delivered",
-  "leads_offered","leads_chosen","leads_unlaunched","leads_mustered","leads_departed","leads_confirmed","leads_failed",
+  "waves_adopted","waves_dispatched","waves_merged","waves_released","clutches_bought","clutch_waves",
   "raids_launched","raids_ended","paid_objective_hits",
   "command_failures","command_reissues","lost_routes","escorts_offered","escorts_launched",
-  "scouts_hatched_auto","scouts_hatched_model","bookings_refused","look_extensions",
-  "assaults_started","assaults_ready","assaults_launched","assaults_ended","assaults_cancelled"}
--- Operations count by their kind; their paid hits by the kind that found the
--- goal: an adopted lead or search keeps its own, a joint leg counts as joint.
--- A front the ledger refuses to book after its launch counts by its class.
-local KINDS={"scout","trail","escort","relay","search","probe","survey","lead","objective","defend","joint","front"}
+  "scouts_hatched_auto","bookings_refused","look_extensions",
+  "trail_end_budget","trail_end_no_gain","trail_end_blocked","trail_end_perimeter_done","trail_end_unguarded_target","trail_end_hit",
+  "trail_end_water","trail_end_lure_continue","trail_end_lost","trail_end_timeout"}
+-- Defenses and their paid hits count by their kind. A front the ledger
+-- refuses to book after its launch counts by its class. A commanded wave's
+-- failed and re-issued orders count as wave.
+local KINDS={"scout","trail","escort","relay","search","probe","defend","front","wave"}
 local allowed,known={},{}
 for _,key in ipairs(KEYS) do allowed[key]=true end
 for _,kind in ipairs(KINDS) do known[kind]=true end
@@ -33,6 +38,24 @@ function funnel.count(key,amount,kind)
     local row=by_kind[key] or {}
     by_kind[key]=row
     row[kind]=(row[kind] or 0)+amount
+  end
+end
+
+-- 0.20 saves: the counts of the retired leads, joint operations and assaults
+-- leave the funnel with their keys and kinds.
+function funnel.migrate()
+  local counts=storage.fed_funnel
+  if not counts then return end
+  for key in pairs(counts) do
+    if key~="by_kind" and not allowed[key] then counts[key]=nil end
+  end
+  for key,row in pairs(counts.by_kind or {}) do
+    if not allowed[key] then counts.by_kind[key]=nil
+    else
+      for kind in pairs(row) do
+        if not known[kind] then row[kind]=nil end
+      end
+    end
   end
 end
 

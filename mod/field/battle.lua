@@ -1,17 +1,10 @@
 local observations = require("field.contact_map")
 local weapons=require('compat.weapons')
-local trials=require('campaign.brood_trials')
-local losses=require('field.loss_observations')
-local foot_search=require('field.foot_search')
 local groups = require("field.recruitment")
 local flow=require('field.recruitment_flow')
-local bridge = require("inference.map_session")
 local arrival=require('field.arrival')
 local deadlines=require('field.deadlines')
 local battle = {}
-local corridor=require('field.breach_corridor')
-local tactics=require("campaign.brood_manoeuvres")
-local units=require("campaign.brood_units")
 
 local function distance(a,b)
   return (a.x-b.x)^2+(a.y-b.y)^2
@@ -41,94 +34,6 @@ local function home(op,phase,label)
   if observations.is_nest(op.nest) and op.nest.active then return option(phase,label,nil,arrival.home(op)) end
 end
 
--- A reserve is split from the paid members of this operation. Other mods'
--- commands take precedence, including a takeover of the reserve itself.
-local function split(op,scout,tick,ranged_only)
-  local members=op.group.members
-  if #members<3 then return false end
-  local chosen={}
-  for i=#members,1,-1 do
-    local u=members[i]
-    if ranged_only then
-      if not op.recruits or not op.recruits[u.unit_number] then return false end
-      if units.role(u.name)=="ranged" then chosen[#chosen+1]=u end
-    elseif u~=scout and #chosen<math.floor(#members/2) then chosen[#chosen+1]=u end
-  end
-  if #chosen==0 or #chosen>=#members then return false end
-  local reserve=scout.surface.create_unit_group{position=scout.position,force=scout.force}
-  if not reserve then return false end
-  for _,u in ipairs(chosen) do reserve.add_member(u) end
-  if not reserve.valid then return false end
-  if #reserve.members~=#chosen then
-    local partial=reserve.members
-    for i=#partial,1,-1 do op.group.add_member(partial[i]) end
-    if reserve.valid then reserve.destroy() end
-    return false
-  end
-  groups.scout(op)
-  local p={x=scout.position.x,y=scout.position.y}
-  reserve.set_command{type=defines.command.go_to_location,destination=p,radius=2,distraction=defines.distraction.none}
-  reserve.start_moving()
-  op.battle.reserve={id=reserve.unique_id,group=reserve,command_point=p,started=tick}
-  return true
-end
-
-function battle.release(op,rejoin)
-  local b=op.battle
-  local reserve=b and b.reserve
-  if not reserve then return end
-  b.reserve=nil
-  if not groups.owned(reserve) then
-    flow.command_lost(storage.fed_combat,game.tick,reserve.group,op.recruits)
-    return
-  end
-  if rejoin and groups.owned(op) then
-    local members=reserve.group.members
-    for i=#members,1,-1 do
-      local unit=members[i]
-      if unit.valid and unit.commandable.parent_group==reserve.group then op.group.add_member(unit) end
-    end
-  end
-  if reserve.group.valid then reserve.group.destroy() end
-end
-
--- Knowledge on a distant front stays with the witnesses. A nearby nest can
--- receive its own direct observation. Otherwise only a surviving bearer
--- arriving home delivers it. Keys are limited to the known kinds of evidence.
-local function evidence(op,kind,tick,witness,position)
-  local b=state(op)
-  b.last_effect={kind=kind,seen=tick}
-  if op.legacy_profile then return end
-  local trial=op.trial
-  if not trial or not trial.front or trial.front=='unknown' or trial.front:find('+',1,true) then return end
-  b.field_effects=b.field_effects or {}
-  local old=b.field_effects[kind]
-  if old and tick-old.seen<60 then return end
-  local nest=op.nest
-  local direct=observations.is_nest(nest) and nest.surface==witness.surface and
-    distance(nest.position,witness.position)<=36^2 and distance(nest.position,position)<=36^2
-  b.field_effects[kind]={seen=tick,bearer=witness,direct=direct}
-  if direct then
-    trial.effects=trial.effects or {}
-    trial.effects[kind]=true
-    if trials.note then trials.note(trial.sector,trial.front,kind,tick) end
-  end
-end
-
-function battle.deliver_effects(op,tick)
-  local b,trial,nest=op.battle,op.trial,op.nest
-  if op.legacy_profile or not b or not trial or not b.field_effects or not observations.is_nest(nest) then return end
-  for kind,row in pairs(b.field_effects) do
-    local u=row.bearer
-    if not row.direct and tick>=row.seen and tick-row.seen<=1800 and u and u.valid and (u.health or 0)>0 and
-        u.force==nest.force and u.surface==nest.surface and distance(u.position,nest.position)<=8^2 then
-      trial.effects=trial.effects or {}
-      trial.effects[kind]=true
-      if trials.note then trials.note(trial.sector,trial.front,kind,tick) end
-    end
-  end
-end
-
 function battle.damage(op,event)
   if not op.model then return end
   local b=state(op)
@@ -144,28 +49,6 @@ function battle.damage(op,event)
     end
     if not witness then return end
   end
-  local damage_type=event.damage_type and event.damage_type.name
-  local source=event.force or (event.cause and event.cause.valid and event.cause.force)
-  if op.trial and op.recruits and op.recruits[unit.unit_number] and damage_type and source and
-      source~=unit.force and source~=game.forces.neutral and not unit.force.get_friend(source) and
-      not unit.force.get_cease_fire(source) and (event.final_damage_amount or 0)>0 and trials.learning() then
-    local scout=op.scout
-    local reporter=witness
-    if scout and scout.valid and (scout.health or 0)>0 and scout.force==unit.force and
-        op.recruits[scout.unit_number] and scout.commandable and scout.commandable.parent_group==group and
-        visible(scout,unit) and (scout~=unit or not dead) then reporter=scout end
-    local mixed,clustered=losses.observe(b,reporter.unit_number,unit.unit_number,unit.position,event.tick,
-      damage_type,event.final_damage_amount,unit.max_health,dead)
-    -- A loss on the way to a distant objective, or after visible rebuilding,
-    -- cannot teach a lesson about the original destination's layout.
-    if (mixed or clustered) and visible(reporter,op.objective) then
-      local current=observations.front_key(reporter,op.objective)
-      if observations.same_destination(current,op.trial.front) then
-        if mixed then evidence(op,'mixed_finish',event.tick,reporter,unit.position) end
-        if clustered then evidence(op,'clustered_losses',event.tick,reporter,unit.position) end
-      end
-    end
-  end
   b.last_hurt=event.tick
   b.danger_at={x=unit.position.x,y=unit.position.y}
   b.turret_seen=false
@@ -174,17 +57,14 @@ function battle.damage(op,event)
     b.fire_at={x=unit.position.x,y=unit.position.y}
   end
   local cause=event.cause
-  if (event.final_damage_amount or 0)>0 then foot_search.observe(op,witness,event) end
   b.source_class,b.source_name=nil,nil
   b.damage_kind=event.damage_type and event.damage_type.name
   if cause and cause.valid and visible(witness,cause) and observations.hostile(witness,cause) then
     local p=weapons.of(cause)
-    if not p.offensive and not (weapons.mobile_enabled() and (p.mobile or p.class=='mine')) then return end
+    if not p.offensive then return end
     b.shot_tick=event.tick
     b.turret_seen=p.stationary
     b.source_class,b.source_name=p.class,cause.name
-    if p.effect=='line' or p.effect=='area' then evidence(op,p.effect,event.tick,witness,cause.position)
-    elseif p.class=='flame' and b.damage_kind=='fire' then evidence(op,'area',event.tick,witness,cause.position) end
   end
 end
 
@@ -206,42 +86,25 @@ function battle.worm_hit(op,event)
   end
 end
 
-local function stats(op,scout,tick)
+local function stats(op,scout)
   local b=state(op)
   if visible(scout,op.objective) then
     local health=op.objective.health
     if b.last_health and health and health>b.last_health and op.hits>0 then
       b.repairs=b.repairs+1
       b.repaired=(b.repaired or 0)+health-b.last_health
-      if op.objective.type=='wall' or op.objective.type=='gate' then evidence(op,'repair',tick,scout,op.objective.position) end
     end
-    b.last_health,b.observed_tick=health,tick
+    b.last_health=health
   else
     b.last_health=nil
   end
-  local block=b.blocked_hit
-  if block and tick>block.tick then
-    if (op.hits or 0)==block.goal_hits and tick-block.tick<=90 and block.witness.valid then
-      evidence(op,'blocked',block.tick,block.witness,block.position)
-    end
-    b.blocked_hit=nil
-  end
   return b
-end
-
-function battle.wall_hit(op,shooter,wall,tick)
-  if op.model and visible(shooter,op.objective) and observations.blocking_wall(shooter,op.objective)==wall then
-    local b=state(op)
-    if not b.blocked_hit and b.last_progress~=tick then
-      b.blocked_hit={tick=tick,witness=shooter,position={x=wall.position.x,y=wall.position.y},goal_hits=op.hits or 0}
-    end
-  end
 end
 
 function battle.note_hit(op,tick,remaining)
   local b=state(op)
   b.last_progress=tick
-  if remaining then b.last_health,b.observed_tick=remaining,tick end
+  if remaining then b.last_health=remaining end
 end
 
 local function severely_hurt(member)
@@ -297,7 +160,7 @@ function battle.migrate(s)
       (b and (b.recall or b.finished or b.rescue or b.rescue_all))
     if recall and not op.home_tile then op.home_tile=op.origin end
     -- A 0.11 raid already on an attack order keeps its window from its start.
-    if not op.command_point and not (b and b.muster) then op.attack_started=op.attack_started or op.started end
+    if not op.command_point then op.attack_started=op.attack_started or op.started end
     for _,party in ipairs{op,b and b.rescue} do
       if party.home_completed then party.walk_completed=true end
       party.home_completed=nil
@@ -411,7 +274,11 @@ function battle.finish_whole_escort(op,reason)
   b.rescue_all=nil
 end
 
-function battle.condition(op,tick)
+-- What the battle question tells the model (spec 5.9.3). Its rule of thumb asks how much of
+-- the group is fit to fight and whether fire burns before it, so both come first; what else
+-- the units saw follows, then what survivors reported of this place. The order it has now is
+-- not told: the model kept to it whatever the state of the group.
+function battle.report(op,offered,tick)
   local alive,injured=0,0
   local function count(group)
     if not group or not group.valid then return end
@@ -424,22 +291,27 @@ function battle.condition(op,tick)
   end
   count(op.group)
   local b=op.battle or {}
-  if b.reserve and groups.owned(b.reserve) then count(b.reserve.group) end
-  local text=string.format('%d of %d recruits present, %d severely hurt, %d observed goal hits.',alive,op.cost or alive,injured,op.hits or 0)
   local paid=op.cost or alive
-  if paid>0 and (alive-injured)*4>=paid*3 then
-    text=text..' Most of the attacking group is fit for combat.'
-  elseif paid>0 and (alive-injured)*2<=paid then
-    text=text..' Most of the attacking group is missing or badly wounded.'
+  local fit=alive-injured
+  local text=string.format('%s: %d of %d units are here, %d of them badly hurt.',
+    4*fit>=3*paid and 'Most of the group is fit to fight' or 2*fit>=paid and 'Half of the group is fit to fight'
+      or 'Most of the group is dead or badly hurt',alive,paid,injured)
+  for _,v in ipairs(offered) do
+    if v.phase=='fire_wait' then text=text..' Fire burns where the group was hurt.' end
   end
   if b.last_hurt then
     local age=tick-b.last_hurt
     if age>=120 then text=text..' No recent incoming damage.'
     else text=text..string.format(' Recent incoming damage %.1f seconds ago.',age/60) end
-    if age<120 and (weapons.mobile_enabled() or weapons.active('combat-mechanics-overhaul') or b.source_class=='railgun') then
+    if age<120 and b.source_class=='railgun' then
       text=text..' Impact: '..(b.damage_kind or 'unknown damage')..'; '..(b.source_name and
         ('witness saw '..b.source_name..' ('..b.source_class..')') or 'source unknown')..'.'
     end
+  end
+  local danger=op.known_danger
+  if danger and tick-danger.seen<=1800 and op.scout.valid and distance(op.scout.position,danger.position)<=24^2 then
+    text=text..(danger.source_class and (' A survivor reported '..danger.source_class..' fire here.')
+      or danger.turret_seen and ' A survivor saw turret fire here.' or ' A survivor reported damage here; source unknown.')
   end
   return text
 end
@@ -455,135 +327,6 @@ local function arrived(op,point,near_nest)
   return true
 end
 battle.arrived=arrived
-
--- A large group occupies a formation. Count the paid animals at the point,
--- independently of the virtual group position and of detached reserves. The
--- radius is at least 7 tiles, as for every muster before R82, and the map's
--- min_group_radius; for a large group it grows with the square root of its
--- size, as the members of a gathered group spread on both engines
--- (measured: 30 within 8.5, 41 and 43 within 9), up to the map's
--- max_group_radius (R82, R91).
-function battle.at_muster(op,point)
-  local limits=game.map_settings.unit_group
-  local radius=math.min(limits.max_group_radius,math.max(7,limits.min_group_radius,math.ceil(math.sqrt(op.cost or 1)*1.5)))
-  local present,alive,injured=0,0,0
-  for _,u in ipairs(op.group.members) do
-    if u.valid and u.commandable.parent_group==op.group and
-      (not op.recruits or op.recruits[u.unit_number]) then
-      alive=alive+1
-      if distance(u.position,point)<=radius^2 then
-        present=present+1
-        if severely_hurt(u) then injured=injured+1 end
-      end
-    end
-  end
-  return present,alive,injured
-end
-
--- A muster lasts 1,200 ticks, or as long as its farthest recruit needs to
--- walk to the point at the group pace (R82).
-function battle.begin_muster(op,tick)
-  local p=op.group.position
-  state(op).muster={point={x=p.x,y=p.y},deadline=tick+deadlines.muster(op.group.members,p)}
-end
-
--- The engine gathers a muster group around its own centre, which can settle
--- several tiles from where the group was formed (2.1 megabase: 9 tiles, so
--- fewer than a third of 19 counted and the assault was recalled). Presence
--- is counted around the group.
-function battle.muster_decision(op,tick,goal_available)
-  local b=op.battle
-  local m=b.muster
-  local count=battle.at_muster(op,op.group.valid and op.group.position or m.point)
-  local key='muster:'..op.id
-  local advance=count>=math.ceil(op.cost*.75) and tick>=(m.release_after or op.started+90)
-  local recall=false
-  if not observations.is_nest(op.nest) or not goal_available then recall=true
-  elseif not advance and tick>=m.deadline then
-    -- An unanswered question, or one the host cannot take, resolves as an
-    -- advance would: on with a third of the paid animals present, else home.
-    -- Only an explicit recall brings a group home that could advance.
-    local quorum=count>=math.ceil(op.cost/3)
-    if m.asked then
-      local choice=bridge.take("operation",key,tick)
-      local go=choice=='advance' or (not choice and tick>=m.asked+150)
-      advance=go and quorum
-      if advance and choice=='advance' or choice=='recall' then bridge.applied("operation") end
-      recall=choice=='recall' or (go and not quorum)
-    elseif not quorum then recall=true
-    elseif not bridge.request("operation",key,storage.fed_generation,tick,150,
-      string.format("Muster deadline. %d/%d paid animals physically present. Advance with this strength or recall?",count,op.cost),
-      {{id="advance",label="Advance with the present group"},{id="recall",label="Return to the origin"}},op.sector) then
-      advance=true
-    else m.asked=tick end
-  end
-  if not advance and not recall then return "gather" end
-  bridge.cancel("operation",key)
-  b.muster,b.muster_arrived,b.recall=nil,count,recall
-  if recall then battle.recall_window(op,tick) end
-  return recall and "recall" or "advance"
-end
-
-local function muster_orders(op,b,tick)
-  if battle.muster_decision(op,tick,op.objective.valid)=="gather" then
-    return {option("muster","Assemble the paid front",nil,b.muster.point)},true
-  end
-end
-
-local function clear_gap(op,scout)
-  local b=op.battle
-  if not b.gap or distance(scout.position,b.gap)>math.min(36,scout.prototype.vision_distance or 30)^2 then return false end
-  local q,delta=b.gap,b.forward
-  local checked={}
-  local crossing=b.reserve and b.reserve.group.members or op.group.members
-  for _,member in ipairs(crossing) do
-    if not checked[member.name] then
-      checked[member.name]=true
-      for i=-2,4 do
-        local p={x=q.x+i*delta.x,y=q.y+i*delta.y}
-        if distance(scout.position,p)>math.min(36,scout.prototype.vision_distance or 30)^2 or
-          scout.surface.entity_prototype_collides(member.name,p,false) then return false end
-      end
-    end
-  end
-  return true
-end
-
-local function breach_options(op,scout,tick)
-  local b=op.battle
-  if not b.reserve or not groups.owned(b.reserve) or tick>=b.breach_deadline then
-    battle.release(op,true)
-    return {home(op,"retreat","Return after the unsuccessful breach")},true
-  end
-  if visible(scout,b.wall) then return {option("breach","Break the observed wall while the reserve waits",b.wall)},true end
-  if clear_gap(op,scout) then
-    if scout.surface.request_path and (b.saw_factory or weapons.facility_roles[op.objective.type]) then
-      return {option("gap_watch","Keep the reserve outside while checking the factory route",nil,b.gap_watch)},true
-    end
-    local exit={x=b.gap.x+b.forward.x*4,y=b.gap.y+b.forward.y*4}
-      return {option("exploit_gap","Reinforce a fit attacking group through the open breach",nil,exit),
-        option("gap_watch","Keep the reserve outside when the attackers are depleted or badly wounded",nil,b.gap_watch)},true
-  end
-  return {option("gap_watch","Wait and inspect the opening",nil,b.gap_watch)},true
-end
-
-local function wall_ahead(op,scout)
-  if not visible(scout,op.objective) or op.objective.type=="wall" then return end
-  local p,q=scout.position,op.destination
-  local dx,dy=q.x-p.x,q.y-p.y
-  local span=math.sqrt(dx*dx+dy*dy)
-  if span<6 then return end
-  local best,nearest
-  for _,wall in ipairs(local_entities(scout,"wall",24)) do
-    if observations.hostile(scout,wall) then
-      local x,y=wall.position.x-p.x,wall.position.y-p.y
-      local along=(x*dx+y*dy)/span
-      if along>1 and along<span-1 and math.abs(x*dy-y*dx)/span<1.4 and
-        (not nearest or along<nearest or (along==nearest and wall.unit_number<best.unit_number)) then best,nearest=wall,along end
-    end
-  end
-  return best
-end
 
 local function local_fire(op,scout)
   local q=op.battle.fire_at
@@ -606,14 +349,8 @@ end
 -- their own safe fallback, even if the old attack target has disappeared.
 function battle.candidates(op,scout,tick,rules)
   if not op.model or not op.group then return {},false end
-  local b=stats(op,scout,tick)
-  local maneuver=tactics.current(op,scout,tick,rules)
+  local b=stats(op,scout)
   if b.finished then return {},true end
-  if b.muster then
-    local opts,exclusive=muster_orders(op,b,tick)
-    if opts then return opts,exclusive end
-  end
-  if b.rally_point then return {option("rally","Meet the other paid squad",nil,b.rally_point)},true end
   if b.recall or op.phase=="evacuate" or op.phase=="retreat" or op.phase=="probe_retreat" then
     local has_nest=observations.is_nest(op.nest)
     local homeward=has_nest and arrived(op,arrival.home(op),true)
@@ -626,70 +363,6 @@ function battle.candidates(op,scout,tick,rules)
       return {},true
     end
     return {home(op,b.recall and "retreat" or op.phase,"Bring the surviving group home")},true
-  end
-  local crossing,exclusive=corridor.option(op,scout,tick,rules)
-  if exclusive then return crossing and {crossing} or {},true end
-  if not op.objective.valid and op.lethal_hit and ((b.corridor and not b.corridor.committed) or b.wall_loss) then
-    -- The attacking group may have just opened the wall itself. Keep its
-    -- original slot while the witness checks the route and the field role
-    -- chooses whether to enter or finish the old mission.
-    local loss=b.wall_loss
-    if (not loss or (tick<=loss.expires and loss.witness.valid and
-        (not b.corridor or distance(loss.position,b.corridor.gap)<=4^2))) then
-      b.inspection_point=b.inspection_point or scout.position
-      local wait=option('gap_check','Hold at the old objective while observing the opening',nil,b.inspection_point)
-      return crossing and {crossing,wait} or {wait},true
-    end
-  end
-  if op.phase=="breach" or op.phase=="gap_watch" or op.phase=="exploit_gap" then
-    if not observations.hostile(scout,op.objective) then
-      battle.release(op,true)
-      return {home(op,"retreat","Return with the reserve after the breach objective is gone")},true
-    end
-    if op.phase~="exploit_gap" then
-      local choices=breach_options(op,scout,tick)
-      if crossing then table.insert(choices,1,crossing) end
-      return choices,true
-    end
-  end
-  if b.stagger then
-    local stage,reserve=b.stagger,b.reserve
-    if not reserve or not groups.owned(reserve) or tick>=stage.deadline or not rules.reserve then
-      b.stagger=nil
-      battle.release(op,true)
-      return {home(op,"retreat","Recall the staggered front after losing its approach")},true
-    end
-    if not stage.sent and tick>=stage.release_tick then
-      local rear=reserve.group.members[1]
-      if not rear or not observations.safe_leg(rear,stage.right) then
-        b.stagger=nil
-        battle.release(op,true)
-        return {home(op,"retreat","The second approach is now blocked")},true
-      end
-      reserve.group.set_command{type=defines.command.go_to_location,destination=stage.right,radius=2,
-        distraction=defines.distraction.none}
-      reserve.group.start_moving()
-      -- A new walk for the reserve: no completion and no failures yet.
-      reserve.command_point,stage.sent,reserve.walk_completed,reserve.retry=stage.right,true,nil,nil
-    end
-    if stage.sent and arrived(op,stage.left,false) and arrived(reserve,stage.right,false) then
-      b.stagger=nil
-      battle.release(op,true)
-    else
-      return {option("stagger","Advance in two timed groups along the observed flanks",nil,stage.left)},true
-    end
-  end
-  if op.phase=="exploit_gap" then
-    if tick-op.since>=180 then return {home(op,"retreat","The crossing took too long; return")},true end
-    local all=true
-    for _,member in ipairs(op.group.members) do
-      local p=member.position
-      if (p.x-b.gap.x)*b.forward.x+(p.y-b.gap.y)*b.forward.y<1.5 then all=false break end
-    end
-    if not all then
-      if not clear_gap(op,scout) then return {home(op,"retreat","The gap closed; return")},true end
-      return {option("exploit_gap","Cross the observed opening",nil,op.command_point)},true
-    end
   end
   if op.phase=="fire_wait" then
     local fire=local_fire(op,scout)
@@ -716,16 +389,10 @@ function battle.candidates(op,scout,tick,rules)
     end
     return {home(op,"retreat","Return to the nest")},true
   end
-  if op.phase=="supply_arm" or op.phase=="other_wall" then
-    if visible(scout,op.target) and tick-op.since<180 and (op.deaths or 0)<(b.switch_losses or 0)+2 then
-      return {option(op.phase,"Finish the observed local target",op.target)},true
-    end
-    return {home(op,"retreat","Finish the short raid and return")},true
-  end
   if op.kind=="defend" and op.nest_hit and observations.is_nest(op.nest) and
     distance(scout.position,op.origin)<=20^2 and not observations.at_nest(op.nest,op.objective) then b.threat_cleared=true end
   if not (rules.alternate_route or rules.reserve) then return {},false end
-  local opts=crossing and {crossing} or {}
+  local opts={}
   if not b.rescue and not b.rescue_result and (op.deaths or 0)>0 and wounded(op) then
     opts[#opts+1]=home(op,"evacuate","Escort the wounded home")
   end
@@ -748,89 +415,16 @@ function battle.candidates(op,scout,tick,rules)
       end
     end
   end
-  if op.kind~="objective" or not visible(scout,op.objective) then return opts,false end
-  if maneuver=="stagger" and not b.stagger_used and not b.reserve and op.recruits and #op.group.members>=3 then
-    local left,right=tactics.routes(scout,op.objective)
-    if left then
-      local plan=option("stagger","Lead on one clear flank; send the paid reserve later on the second",nil,left)
-      plan.right=right
-      table.insert(opts,1,plan)
-    end
-  end
-  if op.objective.type=="wall" and b.repairs>=2 and not b.switched then
-    local spitter=false
-    for _,u in ipairs(op.group.members) do if u.name:find("spitter",1,true) then spitter=true break end end
-    if spitter then
-      for _,w in ipairs(local_entities(scout,"wall",24)) do
-        if w~=op.objective and distance(w.position,op.destination)<=4 and observations.hostile(scout,w) and
-          w.max_health and w.health<w.max_health then
-          opts[#opts+1]=option("other_wall","Switch to the damaged adjacent wall",w)
-          break
-        end
-      end
-    end
-  end
-  local hands={}
-  for _,arm in ipairs(local_entities(scout,"inserter",20)) do
-    if observations.hostile(scout,arm) then
-      local stack,turret=arm.held_stack,arm.drop_target
-      if stack and stack.valid_for_read and stack.type=="ammo" and visible(scout,turret) and
-        turret.type=="ammo-turret" and observations.hostile(scout,turret) and arm.held_stack_position then
-        local old=b.hands and b.hands[arm.unit_number]
-        local reach=distance(arm.held_stack_position,turret.position)
-        if old and old.target==turret.unit_number and tick-old.tick<=45 and tick>old.tick and reach<old.reach-.01 then
-          b.delivery,b.delivered_tick=arm,tick
-        end
-        hands[arm.unit_number]={reach=reach,target=turret.unit_number,tick=tick}
-      end
-    end
-  end
-  b.hands=hands
-  if b.delivery and tick-b.delivered_tick<=90 and visible(scout,b.delivery) then
-    opts[#opts+1]=option("supply_arm","Attack the inserter seen carrying a magazine to its turret",b.delivery)
-  end
-  if rules.reserve and not b.breached and #op.group.members>=3 then
-    local wall=wall_ahead(op,scout)
-    if wall then
-      local breach=option("breach","Break the wall and keep a reserve outside",wall)
-      if maneuver=="breach-reserve" then
-        local melee,ranged=0,0
-        for _,u in ipairs(op.group.members) do
-          if units.role(u.name)=="ranged" then ranged=ranged+1 else melee=melee+1 end
-        end
-        breach.typed_reserve=melee>0 and ranged>0
-        if breach.typed_reserve then breach.label="Send melee to breach the wall; hold spitters for a confirmed gap" end
-      end
-      table.insert(opts,breach.typed_reserve and 1 or #opts+1,breach)
-    end
-  end
   return opts,false
 end
 
 function battle.selected(op,choice,tick)
   local b=state(op)
-  if choice.phase=="cross_opening" then
-    if not corridor.select(op,choice,tick) then return false end
-    battle.release(op,true)
-  elseif choice.phase=="breach" and not b.breached then
-    if not split(op,op.scout,tick,choice.typed_reserve) then return false end
-    b.breached,b.wall,b.gap,b.gap_watch,b.breach_deadline=true,choice.entity,choice.entity.position,op.scout.position,tick+240
-    local dx,dy=op.destination.x-b.gap.x,op.destination.y-b.gap.y
-    local n=math.max(.001,math.sqrt(dx*dx+dy*dy))
-    b.forward={x=dx/n,y=dy/n}
-  elseif choice.phase=="stagger" and not b.stagger_used then
-    if not choice.right or b.reserve or not split(op,op.scout,tick) then return false end
-    b.stagger_used=true
-    b.stagger={left=choice.point,right=choice.right,release_tick=tick+90,deadline=tick+480}
-  elseif choice.phase=="exploit_gap" then battle.release(op,true)
-  elseif choice.phase=="worm_guard" then
+  if choice.phase=="worm_guard" then
     b.worm,b.worm_point,b.worm_deadline=choice.worm,choice.point,tick+180
   elseif choice.phase=="fire_wait" then
     b.fire_wait,b.fire_deadline,b.clear_samples=choice.point,tick+300,0
-  elseif choice.phase=="supply_arm" or choice.phase=="other_wall" then
-    b.switched,b.switch_losses=true,op.deaths or 0
   elseif choice.phase=="retreat" or choice.phase=="evacuate" or choice.phase=="probe_retreat" then
-    battle.release(op,true)
     if choice.phase=="evacuate" and op.recruits then
       local result=detach_wounded(op,tick)
       if result~="together" then return result end

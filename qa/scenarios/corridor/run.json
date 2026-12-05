@@ -1,4 +1,0 @@
-[
-  {"name":"medium","runtimeGlobalSettings":{"fed-reference-mode":true,"fed-difficulty":"medium"}},
-  {"name":"easy","runtimeGlobalSettings":{"fed-reference-mode":true,"fed-difficulty":"easy"}}
-]

@@ -2,7 +2,8 @@ package.path='mod/?.lua;'..package.path
 local watch=require('interface.front_watch')
 local handlers={}
 local surface={name='nauvis',index=1}
-local force={index=1,is_chunk_visible=function() return true end}
+local seen=true
+local force={index=1,is_chunk_visible=function() return seen end}
 local enemy={get_friend=function() return false end,get_cease_fire=function() return false end}
 local radar={valid=true,name='radar',type='radar',position={x=32,y=0},force=force,active=true,energy=20,
   surface=surface,status=1,prototype={get_max_distance_of_nearby_sector_revealed=function() return 2 end}}
@@ -18,7 +19,10 @@ surface.find_entities_filtered=function(q)
 end
 storage={}
 defines={entity_status={working=1}}
-game={forces={enemy=enemy},tick=0}
+game={forces={enemy=enemy,player=force},tick=0}
+prototypes={quality={normal={},legendary={}},get_entity_filtered=function()
+  return {radar={get_max_distance_of_nearby_sector_revealed=function(quality) return quality=='legendary' and 3 or 2 end}}
+end}
 watch.built(sensor)
 watch.tick(60,{group},true)
 assert(handlers.parameters.first_constant>0)
@@ -70,10 +74,37 @@ surface.find_entities_filtered=function(q)
 end
 for tick=60,1800,60 do watch.tick(tick,{group},true) end
 assert(#watch.echoes(force,1800)==1,'powered radar hidden behind 64 offline candidates')
+-- The search goes on where it was when the group is looked at in turns with others,
+-- 256 waves in shares of 16.
+storage={}
+for tick=960,9600,960 do watch.tick(tick,{group},true) end
+assert(#watch.echoes(force,9600)==1,'a group looked at in turns never finds the powered radar')
+
+-- An animal that no hostile force sees costs no search, and one that is seen only a search
+-- of the chunks from which the best radar can see its own.
+storage={}
+crowded={radar}
+local find,searched=surface.find_entities_filtered,nil
+surface.find_entities_filtered=function(q)
+  if q.type=='radar' then searched=q end
+  return find(q)
+end
+seen=false
+watch.tick(60,{group},true)
+assert(not searched and #watch.echoes(force,60)==0,'a radar search for an animal nobody sees')
+seen,enemy.get_cease_fire=true,function() return true end
+watch.tick(120,{group},true)
+assert(not searched and #watch.echoes(force,120)==0,'a force in cease-fire is warned')
+enemy.get_cease_fire=function() return false end
+watch.tick(180,{group},true)
+assert(#watch.echoes(force,180)==1 and #searched.force==1 and searched.force[1]==force,'a seen animal warns nobody')
+local area=searched.area
+assert(area[1][1]==-32 and area[1][2]==-96 and area[2][1]==192 and area[2][2]==128,'the search is not the reach of the best radar')
+print('PASS no radar search for an unseen animal, a bounded one for a seen one')
 
 local exported
 remote={call=function() return {
-  host={roles={tactic='ready'},brain_status='ready',private_field='private'},
+  host={roles={tactic='ready'},private_field='private'},
   status='ready',credits=170,brood={queued=3},active_units=60,colonies={sites=6},
   recent_decisions={{chosen='secret-rally'}},decision_counts={operation={requested=4,applied=3}},
   compatibility={signature='safe'}
@@ -84,8 +115,8 @@ helpers={table_to_json=function(value) exported=value;return '{}' end,write_file
 local report=require('interface.support_report')
 local viewer={index=2,admin=false,print=function() end}
 report.export(viewer)
-assert(exported.decision_counts.operation.applied==3 and exported.host.brain_status=='ready')
-for _,field in ipairs{'counts','economy','brood','campaign_orders','colonies','recent_decisions','turret_reaction'} do
+assert(exported.decision_counts.operation.applied==3 and exported.host.roles.tactic=='ready')
+for _,field in ipairs{'counts','economy','brood','campaign_orders','colonies','recent_decisions'} do
   assert(not exported[field],field..' disclosed to ordinary player')
 end
 assert(not exported.host.private_field)

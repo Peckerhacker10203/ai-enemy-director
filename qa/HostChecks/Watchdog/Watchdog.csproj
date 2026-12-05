@@ -11,6 +11,8 @@
     <Compile Include="../../../host/WorkerWatchdog.cs" Link="WorkerWatchdog.cs" />
     <Compile Include="../../../host/DecisionQueue.cs" Link="DecisionQueue.cs" />
     <Compile Include="../../../host/DecisionQuestion.cs" Link="DecisionQuestion.cs" />
+    <Compile Include="../../../host/DecisionReply.cs" Link="DecisionReply.cs" />
+    <Compile Include="../../../host/DecisionTiming.cs" Link="DecisionTiming.cs" />
     <Compile Include="../../../host/PacketId.cs" Link="PacketId.cs" />
   </ItemGroup>
 </Project>

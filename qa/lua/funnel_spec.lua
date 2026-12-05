@@ -1,13 +1,16 @@
--- Support counts of the scouting and raid funnel, and their admin-only export.
+-- Support counts of the scouting, defense and wave funnel, and their admin-only export.
 storage={}
 local funnel=require("field.funnel")
+-- Every attack is a commanded wave (spec 5.2.12): the lead counts became wave
+-- counts and the assault counts left with the assaults.
 local keys={"recon_launched","recon_returned","recon_lost","recon_timeout","recon_failed","recon_unlaunched","cards_delivered",
-  "leads_offered","leads_chosen","leads_unlaunched","leads_mustered","leads_departed","leads_confirmed","leads_failed",
+  "waves_adopted","waves_dispatched","waves_merged","waves_released","clutches_bought","clutch_waves",
   "raids_launched","raids_ended","paid_objective_hits",
   "command_failures","command_reissues","lost_routes","escorts_offered","escorts_launched",
-  "scouts_hatched_auto","scouts_hatched_model","bookings_refused","look_extensions",
-  "assaults_started","assaults_ready","assaults_launched","assaults_ended","assaults_cancelled"}
-local kinds={"scout","trail","escort","relay","search","probe","survey","lead","objective","defend","joint","front"}
+  "scouts_hatched_auto","bookings_refused","look_extensions",
+  "trail_end_budget","trail_end_no_gain","trail_end_blocked","trail_end_perimeter_done","trail_end_unguarded_target","trail_end_hit",
+  "trail_end_water","trail_end_lure_continue","trail_end_lost","trail_end_timeout"}
+local kinds={"scout","trail","escort","relay","search","probe","defend","front","wave"}
 
 local fresh=funnel.status()
 local listed=0
@@ -49,9 +52,9 @@ assert(storage.fed_funnel.recon_launched==6 and storage.fed_funnel.by_kind.recon
 -- Per-kind counts follow the fixed key and kind lists, whatever the counting history.
 local function fill(order)
   storage={}
-  for _,kind in ipairs(order) do funnel.count("leads_offered",1,kind) end
-  funnel.count("leads_chosen",0,"lead")
-  storage.fed_funnel.by_kind.leads_offered.unlisted=5
+  for _,kind in ipairs(order) do funnel.count("escorts_offered",1,kind) end
+  funnel.count("escorts_launched",0,"escort")
+  storage.fed_funnel.by_kind.escorts_offered.unlisted=5
   return funnel.status().by_kind
 end
 local reversed={}
@@ -59,13 +62,13 @@ for i=#kinds,1,-1 do reversed[#reversed+1]=kinds[i] end
 local forward=fill(kinds)
 local backward=fill(reversed)
 for _,kind in ipairs(kinds) do
-  assert(forward.leads_offered[kind]==1 and backward.leads_offered[kind]==1,kind.." sub-count missing")
+  assert(forward.escorts_offered[kind]==1 and backward.escorts_offered[kind]==1,kind.." sub-count missing")
 end
-assert(forward.leads_offered.unlisted==nil and forward.leads_chosen==nil,"An unlisted or zero sub-count was reported")
+assert(forward.escorts_offered.unlisted==nil and forward.escorts_launched==nil,"An unlisted or zero sub-count was reported")
 local view=funnel.status()
-view.by_kind.leads_offered.scout=99
+view.by_kind.escorts_offered.scout=99
 view.by_kind.cards_delivered={scout=1}
-assert(storage.fed_funnel.by_kind.leads_offered.scout==1 and funnel.status().by_kind.leads_offered.scout==1 and
+assert(storage.fed_funnel.by_kind.escorts_offered.scout==1 and funnel.status().by_kind.escorts_offered.scout==1 and
   funnel.status().by_kind.cards_delivered==nil,"Mutating the per-kind status changed storage")
 
 -- A save from before the funnel existed gains it on its first count.
@@ -89,24 +92,18 @@ assert(exported.funnel and exported.funnel.paid_objective_hits==1 and exported.f
   "The admin support report lost the funnel")
 print("PASS funnel counts, mission kinds, unknown keys and kinds, status copies, legacy saves and admin-only export")
 
--- The released host reviews scouting episodes by the mission name scout. A
--- trail or an escort episode goes out as scout; the game's own record keeps
--- the trip's kind.
-storage={fed_generation=1,fed_link={world="w",checkpoint="root",seq=0,outbox={},pending={},episode_namespace="ns"}}
+-- The action history names how each trip ended, by its kind.
+storage={fed_generation=1,fed_link={world="w",seq=0,pending={}}}
 local bridge=require("inference.map_session")
-bridge.record("nauvis/1,0","failure",100,"trail. 1 committed. carrier lost",nil,nil,7,"trail")
-bridge.record("nauvis/1,0","success",110,"escort. 3 committed.",nil,nil,8,"escort")
-bridge.record("nauvis/1,0","success",120,"relay. 1 committed.",nil,nil,9,"relay")
-local sent={}
-for i,episode in ipairs(storage.fed_link.outbox) do sent[i]=episode.mission end
-assert(table.concat(sent,",")=="scout,scout,relay","trail and escort episodes did not go out as scout: "..table.concat(sent,","))
+bridge.finished(7,"trail","nauvis/1,0","failure",100,"1 committed. carrier lost")
+bridge.finished(8,"escort","nauvis/1,0","success",110,"3 committed.")
+bridge.finished(9,"relay","nauvis/1,0","success",120,"1 committed.")
 local kept={}
-for _,event in ipairs(storage.fed_recent_decisions or {}) do
+for _,event in ipairs(storage.fed_recent_decisions) do
   if event.event=="outcome" then kept[#kept+1]=event.mission end
 end
 assert(table.concat(kept,",")=="trail,escort,relay","the game's record lost the trip kinds: "..table.concat(kept,","))
-assert(storage.fed_link.outbox[1].summary:find("^trail%."),"the summary lost the trip kind")
-print("PASS trail and escort episodes go out to the host as scout")
+print("PASS the action history keeps how each trip ended")
 
 -- The host drops a question with more than eight options unanswered, so the
 -- game never sends one: it counts the refusal, and the support report lists it.

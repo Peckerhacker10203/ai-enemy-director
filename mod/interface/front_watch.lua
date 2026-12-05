@@ -46,14 +46,37 @@ local function measure(s,tick,enabled)
   end
 end
 
+-- How many chunks the best radar of this game sees around its own. The same on
+-- every peer, because it comes from the prototypes alone.
+local farthest
+local function reach()
+  if not farthest then
+    farthest=0
+    for _,radar in pairs(prototypes.get_entity_filtered{{filter='type',type='radar'}}) do
+      for quality in pairs(prototypes.quality) do
+        farthest=math.max(farthest,radar.get_max_distance_of_nearby_sector_revealed(quality) or 0)
+      end
+    end
+  end
+  return farthest
+end
+
+-- The hostile forces that see the chunk of the animal, with a radar or otherwise.
+local function observers(member,chunk)
+  local found={}
+  for _,force in pairs(game.forces) do
+    if force~=member.force and not member.force.get_friend(force) and not member.force.get_cease_fire(force)
+      and force.is_chunk_visible(member.surface,chunk) then found[#found+1]=force end
+  end
+  return found
+end
+
 local function echo(s,id,member,radar,tick)
   if not (radar.valid and radar.active and radar.energy>0 and radar.status==defines.entity_status.working) then return end
-  if member.force==radar.force or member.force.get_friend(radar.force) or member.force.get_cease_fire(radar.force) then return end
   local p=member.position
   local cx,cy=math.floor(p.x/32),math.floor(p.y/32)
   local range=radar.prototype.get_max_distance_of_nearby_sector_revealed(radar.quality)
-  if math.abs(cx-math.floor(radar.position.x/32))>range or math.abs(cy-math.floor(radar.position.y/32))>range
-    or not radar.force.is_chunk_visible(radar.surface,{x=cx,y=cy}) then return end
+  if math.abs(cx-math.floor(radar.position.x/32))>range or math.abs(cy-math.floor(radar.position.y/32))>range then return end
   local index=radar.force.index
   local feed=s.feeds[index] or {}
   s.feeds[index]=feed
@@ -76,27 +99,24 @@ end
 
 -- A saturated query can return only unpowered radars. Visit the remaining
 -- area in bounded subdivisions across updates, also for pre-existing saves.
-local function dense_radars(s,group,member,tick)
+local function dense_radars(s,group,member,forces,around,tick)
   s.radar_search=s.radar_search or {}
   local search=s.radar_search[group.unique_id]
   if not search or search.first>#search.cells then
-    search={first=1,cells={{-512,-512,1024}}}
+    search={first=1,cells={{0,0,around[2][1]-around[1][1]}}}
     s.radar_search[group.unique_id]=search
   end
   search.seen=tick
-  local p=member.position
+  local left,top=around[1][1],around[1][2]
   for _=1,8 do
     local cell=search.cells[search.first]
     if not cell then break end
     search.first=search.first+1
     local x,y,size=cell[1],cell[2],cell[3]
-    local area={{p.x+x,p.y+y},{p.x+x+size,p.y+y+size}}
+    local area={{left+x,top+y},{left+x+size,top+y+size}}
     local limit=size>32 and 64 or nil
-    local radars=member.surface.find_entities_filtered{area=area,type='radar',limit=limit}
-    for _,radar in ipairs(radars) do
-      local dx,dy=radar.position.x-p.x,radar.position.y-p.y
-      if dx*dx+dy*dy<=512^2 then echo(s,group.unique_id,member,radar,tick) end
-    end
+    local radars=member.surface.find_entities_filtered{area=area,type='radar',force=forces,limit=limit}
+    for _,radar in ipairs(radars) do echo(s,group.unique_id,member,radar,tick) end
     if limit and #radars>=limit then
       local half=size/2
       for _,dx in ipairs{0,half} do for _,dy in ipairs{0,half} do
@@ -114,17 +134,26 @@ function watch.tick(tick,groups,enabled)
     if not next(feed) then s.feeds[force]=nil end
   end
   for id,search in pairs(s.radar_search or {}) do
-    if not enabled or tick-search.seen>120 then s.radar_search[id]=nil end
+    if not enabled or tick-search.seen>ttl then s.radar_search[id]=nil end
   end
   if not enabled then return end
   for _,g in ipairs(groups) do
     local member=g.valid and g.members[1]
     if member and member.valid then
-      -- Query around the observed animal, including radars from existing saves.
-      -- A radar must independently prove coverage for this particular chunk.
-      local radars=member.surface.find_entities_filtered{position=member.position,radius=512,type='radar',limit=64}
-      for _,radar in ipairs(radars) do echo(s,g.unique_id,member,radar,tick) end
-      if #radars>=64 then dense_radars(s,g,member,tick) end
+      -- Most animals walk where nobody sees them, and then no radar is searched. A
+      -- search of the map for each animal costs a large factory tens of milliseconds.
+      local p=member.position
+      local x,y=math.floor(p.x/32),math.floor(p.y/32)
+      local forces=observers(member,{x=x,y=y})
+      if #forces>0 then
+        -- The chunks from which a radar can see this one, including radars from
+        -- existing saves. A radar must prove its own coverage of this chunk.
+        local range=reach()
+        local around={{(x-range)*32,(y-range)*32},{(x+range+1)*32,(y+range+1)*32}}
+        local radars=member.surface.find_entities_filtered{area=around,type='radar',force=forces,limit=64}
+        for _,radar in ipairs(radars) do echo(s,g.unique_id,member,radar,tick) end
+        if #radars>=64 then dense_radars(s,g,member,forces,around,tick) end
+      end
     end
   end
 end

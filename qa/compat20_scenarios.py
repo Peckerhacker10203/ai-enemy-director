@@ -21,9 +21,10 @@ from engine_model_run import runtime_settings
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = '2.0.77'
+ARCHIVE_SHA256 = 'c4efc11529f74d37c96933e291e0db73fd9f5aa4738913d9301b24680b3e947f'
 PRODUCT = 'factorio-enemy-director'
-PLAYER_CASES = {'tech-progression', 'front-instruments', 'radar-car', 'settings', 'diagnostics', 'foot-search'}
-MAX_TICKS = {'front-instruments': 3500, 'radar-car': 5000, 'tech-progression': 11000, 'foot-search': 1500}
+PLAYER_CASES = {'tech-progression', 'front-instruments', 'settings', 'diagnostics'}
+MAX_TICKS = {'front-instruments': 3500, 'tech-progression': 1500}
 
 # Factorio 2.0 has no test_arg or finish_test. Keep every scenario assertion,
 # record a second native completion marker, and stop dispatch after the PASS.
@@ -93,13 +94,13 @@ def logged(command, log, timeout=180):
     return log.read_text(errors='replace')
 
 
-def native_server(command, save, server_settings, log, wanted, checkpoint=None, console_on_start=None):
+def native_server(command, save, server_settings, log, wanted, checkpoint=None, console_on_start=None, seconds=180):
     with log.open('w') as out:
         process = subprocess.Popen([*command, '--start-server', save, '--server-settings', server_settings,
             '--bind', '127.0.0.1', '--port', '0'], stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT,
             text=True)
         try:
-            until = time.monotonic() + 180
+            until = time.monotonic() + seconds
             while time.monotonic() < until:
                 if process.poll() is not None:
                     raise RuntimeError(f'Server exited {process.returncode} in {log.name}')
@@ -109,7 +110,8 @@ def native_server(command, save, server_settings, log, wanted, checkpoint=None, 
                     process.stdin.flush()
                     console_on_start = None
                 if (not checkpoint or checkpoint.is_file()) and wanted in current_log:
-                    process.communicate('/quit\n', timeout=20)
+                    # The server saves before it ends, which takes its time on a megabase.
+                    process.communicate('/quit\n', timeout=300)
                     if process.returncode:
                         raise RuntimeError(f'Server shutdown {process.returncode} in {log.name}')
                     return log.read_text(errors='replace')
@@ -129,6 +131,13 @@ def mod_list(folder, *, qa=None, active=True, dlc=False, pin=None):
     if pin:
         next(row for row in entries if row['name']==PRODUCT)['version']=pin
     write_json(folder/'mod-list.json', {'mods':entries})
+
+
+# The modules a scenario keeps beside its control.lua.
+def stage_scenario_modules(scenario, mod):
+    for path in scenario.glob('*.lua'):
+        if path.name not in ('control.lua', 'data.lua'):
+            shutil.copyfile(path, mod/path.name)
 
 
 def stage_scenario_prototypes(scenario, mods, qa_name, series):
@@ -171,6 +180,15 @@ def completion(log, case):
     return int(completed[0])
 
 
+# The mod a scenario leaves behind when it removes the game ZIP: only the scenario's removed.lua, which the caller writes to the control.lua returned.
+def install_observer(mods, series):
+    observer = mods/(PRODUCT+'-qa_1.0.0')
+    observer.mkdir()
+    write_json(observer/'info.json', dict(name=PRODUCT+'-qa', version='1.0.0', title='Removal observer',
+        author='QA', factorio_version=series, dependencies=['base']))
+    return observer/'control.lua'
+
+
 # Unpacks the game ZIP into mods and makes its control require enemy-director-qa; returns the mod folder and the path the caller writes the scenario source to.
 def install_in_mod(mods, package):
     with zipfile.ZipFile(package) as archive:
@@ -179,6 +197,15 @@ def install_in_mod(mods, package):
     with (mod/'control.lua').open('a') as product_control:
         product_control.write('\nrequire("enemy-director-qa")\n')
     return mod, mod/'enemy-director-qa.lua'
+
+
+# The previous game ZIP a migration variant starts with: previousPackage names its series, such as "0.11", and true takes the first ZIP given.
+def previous_zip(variant, packages):
+    wanted = variant.get('previousPackage')
+    if not wanted:
+        return None
+    prefix = PRODUCT+'_'+('' if wanted is True else wanted+'.')
+    return next((package for package in packages or [] if package.name.startswith(prefix)), None)
 
 
 def scenario(root, scratch, evidence, package, player_save, case, config, previous=None):
@@ -212,6 +239,8 @@ def run_phases(root, work, retained, package, player_save, case, config, previou
     else:
         mod, control = install_in_mod(mods, previous if migrating else package)
     directory = ROOT/'qa/scenarios'/case
+    if external:
+        stage_scenario_modules(directory, mod)
     qa_name = stage_scenario_prototypes(directory, mods, qa_name, '2.0')
     source = (directory/'control.lua').read_text()
     if case not in PLAYER_CASES:
@@ -234,8 +263,9 @@ def run_phases(root, work, retained, package, player_save, case, config, previou
                 +'  '+variable+'.receive(event,true)\nend')
     check_module = mod/'enemy-director-qa-phase.lua'
     check_module.write_text('return false\n')
-    (mods/'mod-settings.dat').write_bytes(runtime_settings(VERSION, config.get('runtimeGlobalSettings', {})))
-    mod_list(mods, qa=qa_name, active=not config.get('createWithoutMod'))
+    (mods/'mod-settings.dat').write_bytes(runtime_settings(VERSION, config.get('runtimeGlobalSettings', {}), config.get('startupSettings')))
+    space_age = bool(config.get('spaceAge'))
+    mod_list(mods, qa=qa_name, active=not config.get('createWithoutMod'), dlc=space_age)
     initial = world/'saves'/'initial.zip'
     player_case = case in PLAYER_CASES
     if player_case:
@@ -244,7 +274,7 @@ def run_phases(root, work, retained, package, player_save, case, config, previou
         control.write_text(PRELUDE.replace('PHASE', json.dumps(variant))+source)
         logged([*command,'--create',initial,'--map-gen-seed','104729'], retained/'create.log')
     if config.get('createWithoutMod'):
-        mod_list(mods, qa=qa_name)
+        mod_list(mods, qa=qa_name, dlc=space_age)
     phases = config.get('phases',[variant])
     result = []
     for index, phase in enumerate(phases):
@@ -254,14 +284,15 @@ def run_phases(root, work, retained, package, player_save, case, config, previou
             content = logged([*command,'--benchmark',initial,'--benchmark-ticks',str(MAX_TICKS.get(case, 200)),
                 '--benchmark-runs','1'], log_file)
         else:
-            content = native_server(command, initial, server, log_file, 'COMPAT-2.0.77-FINISHED ')
+            content = native_server(command, initial, server, log_file, 'COMPAT-2.0.77-FINISHED ',
+                seconds=config.get('seconds', 180))
         result.append({'phase':phase, 'tick':completion(content,case)})
         if index+1<len(phases):
             next_save = world/'saves'/('qa-'+phase+'.zip')
             initial = world/'saves'/'initial-checkpoint.zip'
-            mod_list(mods, qa=qa_name, active=not config.get('createWithoutMod'))
+            mod_list(mods, qa=qa_name, active=not config.get('createWithoutMod'), dlc=space_age)
             logged([*command,'--create',initial,'--map-gen-seed','104729'], retained/'create-checkpoint.log')
-            mod_list(mods, qa=qa_name)
+            mod_list(mods, qa=qa_name, dlc=space_age)
             check_module.write_text('return '+json.dumps(phase)+'\n')
             native_server(command, initial, server, retained/('checkpoint-'+phase+'.log'), 'Saving finished', next_save)
             # This checkpoint has no player, so use the scenario's own headless
@@ -270,6 +301,12 @@ def run_phases(root, work, retained, package, player_save, case, config, previou
                 shutil.rmtree(mod)
                 mod, control = install_in_mod(mods, package)
                 check_module = mod/'enemy-director-qa-phase.lua'
+            if config.get('removesProduct') and index+2 == len(phases):
+                shutil.rmtree(mod)
+                control = install_observer(mods, '2.0')
+                source = (directory/'removed.lua').read_text()
+                check_module = control.with_name('enemy-director-qa-phase.lua')
+                mod_list(mods, qa=PRODUCT+'-qa', dlc=space_age)
             check_module.write_text('return '+json.dumps(phases[index+1])+'\n')
             initial = next_save
     for exported in (world/'script-output').glob('*.json'):
@@ -302,8 +339,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--engine',type=Path,default=ROOT/'out/factorio-headless_linux_2.0.77.tar.xz')
     parser.add_argument('--package',type=Path,default=client_package('2.0'))
-    parser.add_argument('--previous-package',type=Path,
-                        help='The previous 2.0 game ZIP that writes the checkpoints of migration variants')
+    parser.add_argument('--previous-package',type=Path,action='append',default=[],
+                        help='A previous 2.0 game ZIP that writes the checkpoints of migration variants; repeat for each series they name')
     archived = client_package('2.1')
     parser.add_argument('--next-package',type=Path,default=archived if archived.is_file() else None,
                         help='Optional archived 2.1 game ZIP for cross-edition resolution checks')
@@ -319,16 +356,16 @@ def main():
         parser.error('--case unpinned requires --next-package')
     for directory in sorted((ROOT/'qa/scenarios').iterdir()):
         config=directory/'run.json'
-        if args.previous_package or (args.case and directory.name not in args.case) or not config.is_file():
+        if (args.case and directory.name not in args.case) or not config.is_file():
             continue
         for variant in json.loads(config.read_bytes()):
-            if variant.get('previousPackage'):
-                parser.error(f"{directory.name}/{variant['name']} requires --previous-package")
+            if variant.get('previousPackage') and not previous_zip(variant, args.previous_package):
+                parser.error(f"{directory.name}/{variant['name']} requires --previous-package: {variant['previousPackage']}")
     evidence = args.output.resolve()/uuid4().hex
     evidence.mkdir(parents=True)
     print(evidence,flush=True)
     snapshot = dict(engine_version=VERSION, archive_sha256=digest(args.engine), results=[], failures=[])
-    if snapshot['archive_sha256']!='c4efc11529f74d37c96933e291e0db73fd9f5aa4738913d9301b24680b3e947f':
+    if snapshot['archive_sha256']!=ARCHIVE_SHA256:
         raise ValueError('Unexpected official 2.0.77 archive hash')
     with tempfile.TemporaryDirectory(prefix='fed-gameplay20-') as temp:
         scratch = Path(temp)
@@ -337,11 +374,10 @@ def main():
         package = scratch/args.package.name
         shutil.copyfile(args.package, package)
         snapshot['package_sha256'] = digest(package)
-        previous = None
-        if args.previous_package:
-            previous = scratch/'previous'/args.previous_package.name
-            previous.parent.mkdir()
-            shutil.copyfile(args.previous_package, previous)
+        previous = [scratch/'previous'/path.name for path in args.previous_package]
+        (scratch/'previous').mkdir()
+        for path, copied in zip(args.previous_package, previous):
+            shutil.copyfile(path, copied)
         next_package = None
         if args.next_package:
             next_package = scratch/'next'/args.next_package.name
@@ -370,7 +406,7 @@ def main():
                 variants=json.loads(config.read_bytes()) if config.exists() else [dict(name=directory.name)]
                 for variant in variants:
                     future=pool.submit(scenario,root,scratch,evidence,package,player_save,directory.name,variant,
-                        previous)
+                        previous_zip(variant,previous))
                     pending[future]=directory.name+'/'+variant['name']
             for future in concurrent.futures.as_completed(pending):
                 try:

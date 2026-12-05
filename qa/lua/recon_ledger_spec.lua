@@ -4,10 +4,10 @@ storage={}
 local budget=require('campaign.wave_budget')
 local kinds=require('campaign.mission_kinds')
 
-for _,kind in ipairs{'scout','trail','escort','relay','search','probe','survey'} do
+for _,kind in ipairs{'scout','trail','escort','relay','search','probe'} do
   assert(kinds.is_recon(kind),kind..' is not reconnaissance')
 end
-for _,kind in ipairs{'lead','objective','defend','joint','colony'} do
+for _,kind in ipairs{'defend','colony'} do
   assert(not kinds.is_recon(kind),kind..' is not a front')
 end
 assert(not kinds.is_recon(nil),'a party without a kind counted as reconnaissance')
@@ -45,11 +45,11 @@ end
 do
   local s=budget.new(0,medium)
   local first=assert(budget.offer(s,medium,1800,0,false,0))
-  assert(first.front_gate==nil and first.free_fronts==1 and first.free_recon==2 and first.recon_open,'open offer')
+  assert(first.front_gate==nil and first.free_recon==2 and first.recon_open,'open offer')
   assert(budget.book(s,1,6,1800,first))
   local offer,gate=budget.offer(s,medium,1800,1,false,0)
   assert(offer,'a committed front closed reconnaissance')
-  assert(offer.free_fronts==0 and offer.free_recon==2 and offer.recon_open,'wrong slot room')
+  assert(offer.free_recon==2 and offer.recon_open,'wrong slot room')
   assert(offer.front_gate=='all_fronts_committed' and gate=='all_fronts_committed','the front gate was lost')
   assert(not budget.book(s,2,1,1800,offer),'a gated front offer booked a front')
   assert(budget.offer(s,medium,1800,1,false).free_recon==2,'an omitted recon count was not read as none')
@@ -76,7 +76,7 @@ do
   assert(s.recon_credits==0 and s.credits==12 and s.recon_booked[20]==1 and next(s.booked)==nil)
   assert(budget.active_units(s)==0,'a scout counted toward the unit limit')
   local raid=assert(budget.offer(s,hard,1800,0,false,1))
-  assert(raid.front_gate==nil and raid.free_fronts==2,'reconnaissance delayed the raid')
+  assert(raid.front_gate==nil,'reconnaissance delayed the front')
   assert(budget.book(s,21,6,1800,raid))
   local paced,cooldown=budget.offer(s,hard,1800,1,false,1)
   assert(paced==nil and cooldown=='wave_cooldown','a raid no longer paced the next raid')
@@ -85,7 +85,7 @@ do
   budget.advance(broke,medium,1800)
   broke.credits=0
   local open,gate=budget.offer(broke,medium,1800,0,false,0)
-  assert(open and gate=='no_credits' and open.front_gate=='no_credits' and open.free_fronts==0,'an empty bank closed reconnaissance')
+  assert(open and gate=='no_credits' and open.front_gate=='no_credits','an empty bank closed reconnaissance')
   assert(open.recon_open and open.recruit_limit==0)
 
   -- A lowered unit limit leaves more animals committed than it admits.
@@ -95,7 +95,7 @@ do
   assert(budget.book(full,1,6,1800,assert(budget.offer(full,hard,1800,0,false,0))))
   local crowded=assert(budget.offer(full,tight,2100,1,false,0),'the unit limit closed reconnaissance')
   assert(crowded.front_gate=='animal_limit' and crowded.recon_open,'the unit limit gated reconnaissance')
-  assert(crowded.bank_room==0 and crowded.recruit_limit==0,'a crowded offer carried negative room')
+  assert(crowded.recruit_limit==0,'a crowded offer carried negative room')
 end
 
 -- An escorted mission pays its scout in recon credits and its escort from the bank.
@@ -178,8 +178,8 @@ do
   assert(legacy.recon_credits==2 and legacy.recon_booked[9]==1,'migration reset a current ledger')
 end
 
--- The game update splits live parties by kind, keeps running while only
--- reconnaissance is booked, and plans reference fronts only when they are open.
+-- The game update runs without a host, splits live parties by kind, decides once per
+-- cycle (phase 2), and plans reference fronts only when they are open.
 do
   local nth,initialize,configure={},nil,nil
   script={active_mods={base='2.1.25'},on_event=function() end,on_init=function(f) initialize=f end,
@@ -202,7 +202,7 @@ do
   game.forces.enemy.get_evolution_factor=function() return 0 end
   local nursery={valid=true,active=true,unit_number=9,name='biter-spawner',surface={name='nauvis'},force=game.forces.enemy}
   package.loaded['campaign.operation_planner']={try_operation=function() fronts_planned=fronts_planned+1 end,
-    model_operation=function(offer) offered=offer end,scout_nursery=function() return nursery end}
+    launch=function(offer) offered=offer end,scout_nursery=function() return nursery end}
   dofile('mod/control.lua')
   initialize()
   local state=storage.fed_director
@@ -212,10 +212,10 @@ do
   assert(state.recon_credits==0 and next(state.recon_booked)==nil,'an old save did not gain the recon ledger')
 
   nth[15]{tick=15}
-  assert(updates==0,'an idle director without a host kept updating')
+  assert(updates==1 and offered==nil,'a director without a host did not update, or decided outside its phase')
   state.recon_booked[5]=1
   nth[15]{tick=30}
-  assert(updates==1,'booked reconnaissance stopped updating without a host')
+  assert(updates==2,'booked reconnaissance stopped updating without a host')
   assert(next(state.recon_booked)==nil,'reconnaissance outlived its party')
 
   local function party(id,kind)
@@ -225,27 +225,36 @@ do
     return {spec={kind=kind},group=group,recruits={[id]=true}}
   end
   local trips=require('field.engagements').state()
-  trips.missions={[5]=party(5,'scout'),[6]=party(6,'lead')}
-  returning={[5]=true,[6]=true}
+  -- Every mission is reconnaissance (spec 5.2.12); a colony job is a front.
+  trips.missions={[5]=party(5,'scout')}
+  returning={[5]=true}
+  local colonies=require('campaign.colonies')
+  local colony_update=colonies.update
+  local job=party(6,'colony')
+  job.members=job.recruits
+  storage.fed_colonies={missions={[6]=job}}
+  colonies.update=function() return {[6]=true} end
   -- A scout booked as a front before the ledger split moves to the recon ledger.
   state.booked[5],state.booked[6]=1,1
   -- The empty scout stock reserves the clutch price (ruling R64); one credit lies above it.
   state.recon_credits=2
-  nth[15]{tick=1815}
+  nth[15]{tick=1830}
   assert(state.booked[6]==1 and state.booked[5]==nil and state.recon_booked[5]==1,'live parties were not split by kind')
   assert(offered and offered.front_gate=='all_fronts_committed' and offered.free_recon==1,'the live recon count missed the offer')
   assert(offered.recon_reserve==2,'control did not pass the clutch reserve to the offer')
   trips.missions[7],returning[7]=party(7,'trail'),true
-  nth[15]{tick=1830}
+  nth[15]{tick=1890}
   assert(offered==nil,'an unbooked live scout left a recon slot open')
 
   returning={}
+  colonies.update=colony_update
+  storage.fed_colonies=nil
   settings.global['fed-reference-mode'].value=true
   state.next_wave=1000000
-  nth[15]{tick=1860}
+  nth[15]{tick=1890}
   assert(fronts_planned==0,'reference play planned a front through a recon slot')
   state.next_wave=0
-  nth[15]{tick=1920}
+  nth[15]{tick=1950}
   assert(fronts_planned==1,'reference play stopped planning open fronts')
 end
 print('PASS recon slots and credits, ungated reconnaissance, escort charges, lower limits, ledger reconciliation and the live split')

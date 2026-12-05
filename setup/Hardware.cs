@@ -79,6 +79,25 @@ public static class Hardware
         { return null; }
     }
 
+    // The llama.cpp files import these libraries of Windows' optional Visual C++ runtime, and no package has them.
+    private static readonly string[] CppRuntime = ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"];
+    private const string CppRuntimeHelp = "Install the x64 package from https://aka.ms/vc14/vc_redist.x64.exe and run setup again. The mod alone works without it.";
+    public static IOException? CppRuntimeFault(string system)
+    {
+        var missing = CppRuntime.Where(name => !File.Exists(Path.Combine(system, name))).ToArray();
+        return missing.Length == 0 ? null : new IOException("The model runtime needs Microsoft's Visual C++ runtime for x64, and Windows does not have " +
+            string.Join(", ", missing) + ". " + CppRuntimeHelp);
+    }
+
+    // Every backend needs the Visual C++ runtime, so with an old or damaged one no other backend starts either.
+    public static IOException? StartFault(string backend, int code) => (uint)code switch
+    {
+        0 => null,
+        0xC0000135 or 0xC0000139 => new IOException("The model runtime does not start with the Microsoft Visual C++ runtime of this Windows. " + CppRuntimeHelp),
+        0xC0000106 => new IOException("The path of the installation is too long for the model runtime. Choose a shorter one with -HostDirectory."),
+        _ => new BackendUnavailable("Runtime check failed for " + backend + " (exit code " + code + ").")
+    };
+
     public static async Task<string> VerifyRuntimeAsync(string exe, string backend, IReadOnlyList<Adapter> adapters, CancellationToken token)
     {
         (int code, string output) probe;
@@ -87,9 +106,9 @@ public static class Hardware
                                   e is OperationCanceledException && !token.IsCancellationRequested)
         { throw new BackendUnavailable("Could not start the runtime for " + backend); }
         var (code, output) = probe;
-        if (code != 0) throw new BackendUnavailable("Runtime check failed for " + backend + " (exit code " + code + ").");
+        if (StartFault(backend,code) is { } fault) throw fault;
         if (backend == "cpu") return "cpu";
-        var prefix = backend.StartsWith("cuda") ? "CUDA" : backend.StartsWith("rocm") ? "(?:ROCm|HIP)" : "Vulkan";
+        var prefix = backend.StartsWith("cuda") ? "CUDA" : "Vulkan";
         var matches = Regex.Matches(output, @"(?mi)^\s*(" + prefix + @"\d+):\s*(.+)$").Cast<Match>().ToList();
         if (matches.Count == 0) throw new BackendUnavailable("No compatible model device found for " + backend);
         foreach (var adapter in adapters.OrderByDescending(a=>a.DedicatedMiB))
@@ -107,4 +126,9 @@ internal static class NativeFiles
     [DllImport("kernel32.dll", EntryPoint="CreateHardLinkW", CharSet=CharSet.Unicode, SetLastError=true)]
     private static extern bool CreateHardLink(string name, string existing, IntPtr reserved);
     internal static bool TryLink(string name, string existing) => CreateHardLink(name, existing, IntPtr.Zero);
+
+    [DllImport("kernel32.dll", EntryPoint="GetDiskFreeSpaceExW", CharSet=CharSet.Unicode, SetLastError=true)]
+    private static extern bool GetDiskFreeSpace(string directory, out ulong available, out ulong total, out ulong free);
+    internal static long FreeBytes(string directory) => GetDiskFreeSpace(directory, out ulong available, out _, out _)
+        ? (long)Math.Min(available, long.MaxValue) : throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
 }

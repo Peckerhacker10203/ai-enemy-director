@@ -2,32 +2,63 @@
 
 <img align="right" width="112" height="112" src="mod/thumbnail.png" alt="AI Enemy Director emblem showing a rust-red armored alien with an amber eye">
 
-**The biters on Nauvis start scouting.** Pale, harmless scouts follow your pollution back to the factory, walk along your turret line looking for a hole and carry what they saw home. The colony turns their reports into raids, and into mass assaults where it saw you weakest. Two local AI models decide what is worth attacking and how a group reacts under fire, and Factorio checks every choice before it is carried out.
+**The aliens on Nauvis attack together.** They scout your factory, gather at home, strike one point with everything they have, and when a wall falls, the others come through the same hole.
 
-Factorio 2.0 and 2.1 · Nauvis, with or without Space Age · models run locally on a Windows host · Mother Brain optional
+Factorio 2.0 and 2.1 · Nauvis, with or without Space Age · works on its own, no AI model needed
 
-## Why the game gets harder
+> **0.30 is a major update, and the mod is still in development.** One of the two local models, the optional planner Mother Brain and part of the old logic are gone, and most of the attack logic is new. The reason is our own tests: the models made the enemy no more dangerous. Today's models are not yet good enough to replace very well written scripts. One decision model, Liquid d1-2B, stays so that it can be tested further with the mod. You do not need it: the mod is complete without it.
 
-- **Scouts find the factory.** On Medium and above, a nest that measures your pollution can send a scout up the rising trail, up to about 380 tiles out. It sees 40 tiles, keeps clear of every turret it has seen and walks home along its own trail.
-- **Walls get searched.** A scout that reaches a defended line follows it outside turret reach and reports weak points: a stretch of at least 24 tiles between two seen turrets that lies at least 8 tiles outside every seen turret's reach, or a building no seen turret protects.
-- **Sightings become raids.** A delivered sighting can draw a full-size raid if the group can reach the target within 60 seconds of the delivery. The group marches through the reported gap, if there is one, and confirms the target as soon as it sees it. If a turret covers the gap by then, it turns back. A raid that would walk into turrets the base has seen gathers first, at least seven strong and one for every seen turret on its way, or waits for the base's assault; it marches once three quarters of its units are present, or at the deadline that gives its farthest recruit time to arrive. Raids on scouted targets fight their way in like vanilla attack groups at their target; on the way through a scouted gap they fight only outside the turrets' reach.
-- **Assaults keep coming.** When its scouts see only defended targets, a base breeds a mass assault from its bank, as large as it can fund, and sends it at the approach where they saw the fewest turrets. It gathers near its nests like a vanilla attack group and fights its way in. A sighting stays current for 160 seconds after the scout saw it: a smaller assault goes with the units it has when its sighting is about to run out, or after the longest gathering time; another sighting of the same area that still holds keeps it gathering, and if its target is gone it turns to another sighting of that area. Once the scouts deliver a fresh defended sighting the next one can start half a minute after the last, whether it broke through or not.
-- **Losses teach the colony.** A base that loses a scout avoids that heading for five minutes. After two losses on similar headings, the next scout can come with up to four escorts that absorb fire.
-- **Nests work as a base.** Nests close together share one notebook of sightings, turrets and weak points, and raid together.
-- **Scouting never blocks a raid.** Reconnaissance has its own slots and its own recon credits, so the colony can look and attack at the same time.
+## A breakthrough
 
-<details>
-<summary>Specialist brood</summary>
+1. **They gather at home.** Your pollution raises attack groups, as in the base game. The Director takes them over and lets a small group wait at its base, up to three minutes on Medium, until it has the size of a real wave.
+2. **They come with mass and strike one point.** A wave goes where its base saw the fewest turrets. It walks round the turrets it knows, stops out of their reach and then takes down, one by one, the turrets that cover its way. It does not turn back.
+3. **They recognize the hole.** When a turret or a wall falls in sight of a wave, the colony knows that spot as a way in.
+4. **Reinforcements come.** Waves nearby, also those that still wait at home, are called to the hole. They widen it or go through.
+5. **Inside, they go for what keeps you running.** Buildings without turret cover come first, and among them power and running production before the rest.
+6. **They remember.** The hole stays a target for ten minutes, or until an alien sees it closed, so a later attack can use it again. A hole that only killed them is a trap, and their base avoids it for good.
 
-A nest short of ranged attackers can hatch green **reserve spitters** with a medium spitter's reach. Amber **runner biters** are faster and more fragile than big biters, blue **armored biters** slower and tougher. Violet **siege spitters** come late and attack from farther away. A variant unlocks only when every hostile player force can field a stationary turret that outranges it by at least two tiles, and a warning gives you the siege range before the first eggs hatch.
+![A factory map from a test run: the line falls, and the buildings behind it fall in the order in which the waves reached them.](docs/publication/gallery/breakthrough.png)
+*One recorded breakthrough. It is the strongest run of the mod in the test, not a typical one.*
 
-</details>
+## What it changes, measured
 
-![A scout trip recorded on a test map: the scout follows the rising pollution to a turret line, walks along it outside the reach of every gun, flamethrower and laser turret, looks through a 30-tile gap at a solar panel and walks home. Its report ties the panel to the gap, so a raid on the panel goes through the gap.](docs/publication/gallery/scouting-loop.png)
+We played the same start saves three times: with the base game, with the mod alone, and with the mod and its model.
 
-## How to stop the scouts
+![Bars for the base game, the mod alone and the mod with the model: runs in which the factory's line was broken, groups that followed, and the value destroyed inside and in all.](docs/publication/gallery/comparison.png)
+*Base game, mod alone and mod with the model, on the same maps.*
 
-Deny them information. A scout on the pollution trail plans every walk at least 8 tiles beyond the reach of every turret it has seen, so a complete line hides what lies behind it:
+|  | Base game | Mod alone | Mod with the model |
+| --- | ---: | ---: | ---: |
+| Runs in which the factory's line was broken | 34 of 50 | 30 of 50 | 29 of 50 |
+| Groups that came in after the first one, all runs | 14 | 6 | 9 |
+| Production and power destroyed inside the factory, per run | 78 | 123 | 78 |
+| Destroyed inside the walls, outposts included, per run | 1,071 | 2,501 | 2,506 |
+| Destroyed in all, walls and turrets included, per run | 3,702 | 4,826 | 4,832 |
+
+Value is counted in raw resources: the ore, coal, stone and wood in what was destroyed.
+
+- **The mod breaks the main line about as often as the base game.** The difference to look at is what happens after the wall is open.
+- **Inside the walls**, outposts included, the change from the base game to the mod alone is +140% (+99% to +194%). For everything that was destroyed it is +27% (+17% to +39%). Most of what falls inside falls in the outposts. The base game and the mod alone played 50 layouts on each version, so these two figures rest on 100 pairs of runs.
+- The model made no difference that stands out from the spread of the runs.
+
+The figures in brackets are 95% intervals, so they show how much is chance. The table shows the 25 factory layouts that all three played, on Factorio 2.0.77 and 2.1.25, and each run lasts about 17 minutes. It is one kind of factory at one stage of the game, with a player who has just reached chemical science, on Medium difficulty. A script plays the defender: it repairs, rebuilds and adds gun turrets. The test says nothing about other stages, other difficulties, long games or your own defenses. [How we test](docs/publication/Testing.md)
+
+## Scouts come first
+
+- **Scouts find the factory.** On Medium and above, a pale scout can follow your pollution from its nest, up to about 380 tiles. It sees 40 tiles, does no damage and keeps clear of every turret it has seen.
+- **They search your walls.** A scout that meets a turret line walks along it, out of reach, and looks for a gap of at least 24 tiles or a building that no turret covers.
+- **What they bring home counts.** A base attacks what its own units have seen. What no alien saw, no wave is sent to. Without any sighting, a wave follows the pollution.
+- **Losses teach them.** A base avoids the direction in which it lost a scout for five minutes. After two losses, the next scout can come with up to four escorts.
+
+![A scout's recorded trip on a test map: it follows the pollution to a turret line, walks along it out of reach, looks through a 30-tile gap at a solar panel and walks home.](docs/publication/gallery/scouting-loop.png)
+*A scout finds a gap in a turret line and carries it home.*
+
+![A scout's recorded way home: a gun turret appears beside its path, the scout backs out, goes around it and reaches its base.](docs/publication/gallery/scout-way-home.png)
+*A turret placed on its way home does not stop a scout. It goes around.*
+
+## How to defend yourself
+
+**Keep them blind.** A scout on the pollution trail stays at least 8 tiles outside the reach of every turret it has seen. A complete line therefore hides what lies behind it:
 
 | Turret line | What a scout sees behind it |
 | --- | --- |
@@ -36,53 +67,67 @@ Deny them information. A scout on the pollution trail plans every walk at least 
 | Flamethrower turret | about 2 tiles |
 | Rocket turret (Space Age) | nothing |
 
-Close every stretch of 24 tiles or more that lies at least 8 tiles outside turret reach, and keep outposts inside coverage. Combat robots, vehicles, spidertrons and you can still catch a scout, and a killed scout reports nothing. A powered **Swarm sensor** puts enemies within 12 tiles on your circuit network.
-
-Assaults need a sighting too. A base sends its assault at the approach where its scouts saw the fewest turrets, after gathering near its nests, so strengthen your weakest side first and catch scouts before they get home.
+- **Close the gaps** of 24 tiles or more, and cover your outposts.
+- **Hunt the scouts** with robots, vehicles, spidertrons or your own gun. A dead scout reports nothing.
+- **Strengthen your weakest side first.** That is where the waves go.
+- **Repair a hole at once.** Every wave nearby is on its way to it. Once an alien sees it closed, it is no target any more.
+- **Put turrets behind the wall too.** Waves that get in go for uncovered buildings first.
+- A powered **Swarm sensor** puts enemies within 12 tiles on your circuit network.
 
 <details>
 <summary>Where these numbers come from</summary>
 
-A scout sees 40 tiles. Base-game turret reach is 18 tiles for the gun turret, 24 for the laser, 30 for the flamethrower and 36 for the rocket turret, and 40 − (reach + 8) is how far a trail scout sees past the line. Modded turrets count with their own reach. When every heading a base could take has a recent loss, its trail scouts plan their walks 16 tiles beyond reach instead of 8. Shorter scouting trips, such as Easy's, keep the same margin from the turrets their base has seen and, with a pale scout, from the turrets they see on the way; they look at a target inside that margin from outside it. The scout has 15 health, deals no damage and never joins native attacks. A trail scout turns home the first time it is hit.
+A scout sees 40 tiles. The base game's turrets reach 18 tiles (gun), 24 (laser), 30 (flamethrower) and 36 (rocket), and 40 − (reach + 8) is how far a scout sees past the line. When a base has lost a scout in every direction lately, its scouts keep 16 tiles away instead of 8. A small scout has 15 health, and later tiers have more.
 
 </details>
+
+## Role units, if you want them
+
+The attackers are the biters and spitters of the base game. Only the scout is a unit of this mod. Six more role units are ready, each with a job and a weakness: tanks go in front, artillery spitters stay behind. **They are off**, because in our tests they made the attacks no more dangerous. They bring variety.
+
+![The seven role units with their colors in five tiers, what each one does, and which damage each is strong or weak to.](docs/publication/gallery/roles.png)
+*The optional role units, their colors and what stops them. The scout is always there.*
+
+To try them, set **Role units** to **On** under Settings > Mod settings > Startup. No role unit is immune to a turret, and none outranges a laser turret.
+
+## Who decides
+
+![A table of four questions: the mod's rules answer all of them, and with the host the model d1-2B may answer two.](docs/publication/gallery/decision-roles.png)
+*The mod's rules decide. The model may answer two questions.*
+
+Without the host program the rules answer everything. With it, Liquid d1-2B runs on your own PC and may choose where a wave strikes and what a group that defends a nest does. The game checks every answer. If one is late or wrong, the rule applies. No game data goes to the Internet.
 
 ## Editions and requirements
 
 | Your Factorio | Mod release |
 | --- | --- |
-| 2.0.77 | [AI Enemy Director 0.20.20](https://github.com/Peckerhacker10203/ai-enemy-director-WIP-/releases/tag/v0.20.20) |
-| 2.1.25 and later 2.1 patches | [AI Enemy Director 0.20.21](https://github.com/Peckerhacker10203/ai-enemy-director-WIP-/releases/tag/v0.20.21) |
+| 2.0.77 | [AI Enemy Director 0.30.20](https://github.com/Peckerhacker10203/ai-enemy-director-WIP-/releases/tag/v0.30.20) |
+| 2.1.25 and later 2.1 patches | [AI Enemy Director 0.30.21](https://github.com/Peckerhacker10203/ai-enemy-director-WIP-/releases/tag/v0.30.21) |
 
-- **Every player** needs the game mod, on Windows or Linux. Multiplayer guests get it by syncing with the server.
-- **The host** (a solo player or the multiplayer host) runs the models on **Windows x64** with the **.NET 10 Desktop Runtime x64**. Setup downloads about 1.55 GB of model weights for the default **Dual** mode or 449 MB for **Compact**, plus the inference runtime. The models run on a supported GPU or on the CPU.
-- **The map** needs hostile nests on Nauvis and peaceful mode off. Base Factorio and Space Age both work. Run the Director as the only enemy AI controller; **Rampant**, **Rampant, fixed** and **Enhanced Enemy AI** are unsupported alongside it.
-- **Mother Brain** is optional and off by default. A host can connect an OpenAI-compatible endpoint that plans across fronts. That endpoint receives a compact game report and, only if enabled, a sketch of observed positions.
+- **Every player** needs the game mod, on Windows or Linux. Guests get it by syncing with the server.
+- **The map** needs hostile nests on Nauvis and peaceful mode off. Base Factorio and Space Age both work.
+- **The model is optional.** It needs **Windows x64**, the **.NET 10 Desktop Runtime x64** and about 1.5 GB of graphics memory beside the game. Setup downloads 1.1 GB for the model and 26 to 770 MB for the program that runs it, depending on your hardware. Only the host of a multiplayer game needs it.
+- **Other mods.** Built for clean vanilla Factorio. There is no support for other mods for now; other enemy-AI mods are incompatible. Both editions declare 49 of them incompatible, among them **Rampant, fixed**, **Enemy Race Manager** and **Enemy AI Enhancement**. Mods that only add enemy types are not blocked.
 
 ## Quick start
 
-1. Back up your save.
-2. Close Factorio, extract the whole matching `-host_` ZIP from the release and run `Start.cmd`. It installs the game mod, downloads the models and launches Factorio through Steam.
-3. Load the map, open **AI Enemy Director** and wait for **Decision models ready**.
+**Without the model:** back up your save, install **AI Enemy Director** from Factorio's Mods menu and play. The panel then says **Waiting for host**. That is fine: the rules do the work.
 
-Joining someone else's game? Install **AI Enemy Director** from Factorio's Mods menu and sync with the host. The host runs the models for everyone.
+**With the model, on Windows:**
 
-[Mod Portal](https://mods.factorio.com/mod/factorio-enemy-director) · [Windows host guide](packaging/Windows-Host-Guide.txt) · [FAQ: setup, difficulty, privacy](docs/publication/Portal-FAQ.md)
+1. Back up your save and close Factorio.
+2. Extract the whole matching `-host_` ZIP from the release and run `Start.cmd`. It installs the game mod, downloads the model and starts Factorio through Steam.
+3. Load the map, open **AI Enemy Director** and wait for **Decision model ready**.
 
-<details>
-<summary>Who decides: the models and the game</summary>
+**Updating from 0.20?** If you use the host, you need the new host ZIP: the old one does not work with this version. Your save goes on, but it cannot go back to 0.20, so keep a backup.
 
-![Liquid d1-2B chooses colony operations and Laya 421M handles group tactics; in Compact mode one Laya worker takes both roles. Mother Brain is optional, and Factorio checks every order before it goes ahead.](docs/publication/gallery/decision-roles.png)
-
-In **Dual** mode, Liquid d1-2B chooses colony operations (scout, raid, defend, breed scouts or wait) and Laya 421M reacts for groups in the field. **Compact** runs Laya for both. Factorio builds every menu from what living units have actually seen, checks each choice again before applying it and handles movement and combat itself. The model weights stay fixed during play.
-
-</details>
+[Mod Portal](https://mods.factorio.com/mod/factorio-enemy-director) · [Windows host guide](packaging/Windows-Host-Guide.txt) · [FAQ](docs/publication/Portal-FAQ.md)
 
 ## Learn more
 
-- [How the Director works](docs/How-the-director-works.md): the scouting loop, the budget, the models and what the colony remembers.
-- [FAQ](docs/publication/Portal-FAQ.md): downloads, difficulty, combat mods, Mother Brain, data and troubleshooting.
-- [Testing](docs/publication/Testing.md): how every change is checked, from Lua specs to live games with the local models.
+- [How the Director works](docs/How-the-director-works.md): waves, holes, traps, scouts, role units and the model.
+- [FAQ](docs/publication/Portal-FAQ.md): setup, difficulty, other mods, data and troubleshooting.
+- [Testing](docs/publication/Testing.md): how every change is checked, and all measured figures.
 - [Changelog](mod/changelog.txt)
 
 ## Feedback and development

@@ -9,7 +9,7 @@ local budget=require('campaign.wave_budget')
 local missions=require('field.missions')
 local bases=require('field.bases')
 local bridge=require('inference.map_session')
-bridge.record=function() end
+bridge.finished=function() end
 local function point(x,y) return {x=x,y=y or 0} end
 local function equal(v,w,label) assert(v==w,(label or '')..' expected '..tostring(w)..' got '..tostring(v)) end
 local function gap(a,b) return math.abs((a-b+180)%360-180) end
@@ -22,14 +22,14 @@ end
 -- has six ordinary units at its side and the bank holds 40 credits.
 local function world(guards)
   local f=fixture()
-  prototypes={item={},get_entity_filtered=function() return {} end,
-    entity={['small-biter']={collision_mask={layers={player=true}}},['fed-scout-biter']={collision_mask={layers={player=true}}}}}
+  prototypes=dofile('qa/lua/roles_fixture.lua').install{item={},get_entity_filtered=function() return {} end,
+    entity={['small-biter']={collision_mask={layers={player=true}}},['fed-scout-biter-1']={collision_mask={layers={player=true}}}}}
   storage.fed_compatibility=require('compat.rules').describe(script.active_mods,{})
   f.map.is_chunk_generated=function() return true end
   f.map.get_pollution=function(p) return math.max(0,p.x+50) end
   local nest=f.entity('unit-spawner','biter-spawner',0,0,f.enemy)
   combat.on_spawned{spawner=nest}
-  local rules=budget.rules{brain='off',difficulty='medium',experience=false,economy={start_credits=40,credit_cap=40,recruit_max=6}}
+  local rules=budget.rules{difficulty='medium',experience=false,economy={start_credits=40,credit_cap=40,recruit_max=6}}
   rules.model_missions=true
   storage.fed_director=budget.new(0,rules)
   budget.advance(storage.fed_director,rules,120,combat.state())
@@ -43,7 +43,7 @@ local function world(guards)
   end
   local w={f=f,nest=nest,rules=rules,s=combat.state(),escorts=escorts}
   function w.scout()
-    local u=f.entity('unit','fed-scout-biter',3,0,f.enemy)
+    local u=f.entity('unit','fed-scout-biter-1',3,0,f.enemy)
     u.prototype={vision_distance=40,speed=.3}
     u.commandable={set_command=function(c) u.commandable.command=c end}
     storage.fed_brood.stock[u.unit_number]={unit=u,origin=nest.unit_number,home=nest}
@@ -174,7 +174,6 @@ do
   local escort=w.offered('escort',18000)
   assert(escort and not w.offered('trail',18000),'the base did not offer an escort instead of a trail')
   equal(escort.id,'escort:'..w.nest.unit_number..':lost:500','escort identity')
-  equal(escort.label,'Send a scout with up to 4 escorts along the lost route; 1 recon credit and escort units','escort label')
   equal(escort.heading,30,'escort heading')
   assert(not w.offered('escort',18001) and w.offered('trail',18001),'the loss at tick 0 had not decayed at 18,001')
   book.lost_routes={{heading=60,sector='nauvis/1,0',seen=18050},{heading=0,sector='nauvis/1,0',seen=18040}}
@@ -221,17 +220,17 @@ do
     if u~=scout then fallen=u table.remove(op.group.members,i) break end
   end
   fallen.valid=false
-  assert(missions.update(w.s,630,offer)[id] and w.s.missions[id]==op and op.scout==scout,'an escort death ended the trip')
+  assert(missions.update(w.s,645,offer)[id] and w.s.missions[id]==op and op.scout==scout,'an escort death ended the trip')
   -- A factory comes into view beyond the nest's own surroundings: the scout
   -- carries it, no escort does.
   local factory=w.f.entity('assembling-machine','assembling-machine-1',40,0,w.f.player)
   factory.status,factory.prototype=defines.entity_status.working,{is_building=true}
-  assert(missions.update(w.s,660,offer)[id],'the escort ended on its first look')
+  assert(missions.update(w.s,690,offer)[id],'the escort ended on its first look')
   local notes=op.field_notes
   assert(notes.cards[1] and notes.cards[1].id==factory.unit_number and notes.bearer==scout.unit_number,
     'the scout did not carry what it saw')
   scout.valid=false
-  assert(not missions.update(w.s,670,offer)[id] and not w.s.missions[id],'an escort took over the report')
+  assert(not missions.update(w.s,700,offer)[id] and not w.s.missions[id],'an escort took over the report')
   equal(#book.cards,0,'the escort delivered a card')
   equal(counted('recon_lost','escort'),1,'recon_lost of the escort')
   equal(book.lost_routes[1].heading,30,'the lost escort route')
@@ -248,11 +247,11 @@ do
   assert(budget.book_recon(storage.fed_director,id,1,offer,count-1) and storage.fed_director.credits==0,
     'the booking refused a group that formed')
   -- The escort's budget counts the walk home at the group pace of its
-  -- slowest member: 140 tiles out at tick 9,600 leave time at the scout's
+  -- slowest member: 140 tiles out at tick 9,630 leave time at the scout's
   -- own pace, not at the escorts'.
   op=small.s.missions[id]
   op.scout.position=point(140)
-  assert(missions.update(small.s,9600,offer)[id],'the escort ended on its budget check')
+  assert(missions.update(small.s,9630,offer)[id],'the escort ended on its budget check')
   equal(op.field_notes.trail.ended,'budget','the escort did not turn home on its slowest member')
 end
 print('PASS the escort is one group of scout and ordinary units; only the scout carries notes')
@@ -325,14 +324,64 @@ do
   scout.position=point(20)
   -- R83: out of time it walks home first; the deadline of that walk ends it away.
   assert(missions.update(w.s,op.deadline,offer)[id] and op.overtime,'a trail out of time did not walk home')
+  equal(op.field_notes.trail.ended,'timeout','end of a trail out of time')
   assert(not missions.update(w.s,op.deadline,offer)[id] and not w.s.missions[id],'the trip outlived its deadline')
   equal(counted('recon_timeout','trail'),1,'recon_timeout')
   equal(counted('recon_lost','trail'),0,'recon_lost')
+  equal(counted('trail_end_timeout','trail'),1,'trail_end_timeout')
+  equal(counted('trail_end_lost','trail'),0,'trail_end_lost')
   local book=w.book()
   assert(#book.lost_routes==1 and book.lost_routes[1].heading==0,'the timed-out route was not recorded')
   assert(not book.overdue_scouts,'a living scout marked its cell overdue')
 end
+-- A trail already on its way home has ended: it keeps its reason.
+do
+  local w=world()
+  local scout=w.scout()
+  local offer=w.offer(200)
+  local id=missions.launch(w.s,assert(w.offered('trail',200,offer)),offer,200)
+  local op=w.s.missions[id]
+  scout.position=point(60)
+  op.field_notes.trail.legs={point(30)}
+  op.field_notes.hit=true
+  missions.update(w.s,225,offer)
+  equal(op.field_notes.stage,'back','stage after the first damage')
+  assert(missions.update(w.s,op.deadline,offer)[id] and op.overtime,'a trail out of time did not walk home')
+  equal(op.field_notes.trail.ended,'hit','end of a trail out of time on its way home')
+  equal(counted('trail_end_hit','trail'),1,'trail_end_hit')
+  equal(counted('trail_end_timeout','trail'),0,'trail_end_timeout of a trail that had ended')
+end
 print('PASS a living scout timed out away from home counts as recon_timeout')
+
+-- The member a trip chose stays its goal through every order home, also when
+-- another member is nearer.
+do
+  local w=world()
+  local other=w.f.entity('unit-spawner','biter-spawner',0,30,w.f.enemy)
+  combat.on_spawned{spawner=other}
+  equal(bases.of(w.s,other).id,bases.of(w.s,w.nest).id,'base of the second nest')
+  local scout=w.scout()
+  local offer=w.offer(200)
+  local id=missions.launch(w.s,assert(w.offered('trail',200,offer)),offer,200)
+  local op=w.s.missions[id]
+  -- A turret the trip knows stands before the near nest.
+  scout.position=point(40,-10)
+  op.field_notes.trail.turrets={{id=7,position=point(20,-5),reach=1}}
+  op.field_notes.trail.homing={nest=w.nest.unit_number,best=41,walks=2,changes=2}
+  op.field_notes.trail.ended,op.field_notes.stage,op.field_notes.trail.back='hit','back',1
+  op.field_notes.trail.home=point(40,-10)
+  op.destination=point(40,-10)
+  missions.update(w.s,225,offer)
+  equal(op.nest,other,'nest after the nearest failed')
+  equal(op.field_notes.stage,'home','stage with a clear way to the next member')
+  local function goal() return op.group.command.destination end
+  assert((goal().x)^2+(goal().y-30)^2<=12^2,'the scout is not sent to the next member')
+  scout.position=point(12,2)
+  op.field_notes.trail.turrets={}
+  missions.update(w.s,240,offer)
+  equal(op.nest,other,'nest while another is nearer')
+end
+print('PASS the next member stays the goal of the way home')
 
 -- Losses of other reconnaissance kinds within 45 degrees of an escorted route
 -- inherit its mark: two of them never call for a second escort on that route.
@@ -355,43 +404,31 @@ do
 end
 print('PASS losses near an escorted route inherit its mark')
 
--- The planner offers the escort on the recon place, which it holds on every
--- draft while it is available (R70), and counts each draft that offers it.
+-- The planner sends the escort on the recon place, which it holds on every draft while
+-- it is available (R70), and counts each time it tries to.
 do
   local planner=require('campaign.operation_planner')
   local colonies=require('campaign.colonies')
   colonies.propose=function() return {} end
-  local labels
-  bridge.request=function(role,_,_,_,_,_,choices)
-    if role=='operation' then
-      labels={}
-      for _,v in ipairs(choices) do labels[v.id]=v.label end
-    end
-    return true
-  end
+  bridge.request=function(role) error('the '..role..' model was asked for a mission') end
   bridge.take=function() end
+  local tried={}
+  local launch=missions.launch
+  missions.launch=function(_,v) tried[#tried+1]=v.id return 90,v.limit end
   local w=world(6)
   w.scout()
   w.book().lost_routes={{heading=30,sector='nauvis/1,0',seen=500},{heading=0,sector='nauvis/1,0',seen=400}}
   local account=storage.fed_director
-  local escort,lone='escort:'..w.nest.unit_number..':lost:500','trail:'..w.nest.unit_number..':scent'
-  local drafts=0
-  for _,tick in ipairs{600,720} do
+  local escort='escort:'..w.nest.unit_number..':lost:500'
+  for i,tick in ipairs{630,750} do
     account.income_tick,account.recon_credits=tick,2
-    w.s.proposed,labels=nil,nil
-    planner.model_operation(assert(budget.offer(account,w.rules,tick,0,false,0)),tick,
-      {brain='off',difficulty='medium',experience=false})
-    assert(labels and not labels[lone],'the menu offered a lone trail beside the escort')
-    dofile('qa/lua/host_contract.lua')(w.s.proposed,'escort draft')
-    if labels[escort] then
-      drafts=drafts+1
-      assert(labels[escort]:find(trail.escort_label,1,true),'the escort label')
-    end
+    local id,_,class=planner.launch(assert(budget.offer(account,w.rules,tick,0,false,0)),tick)
+    assert(id and class=='recon' and #tried==i and tried[i]==escort,'the escort did not take the place: '..table.concat(tried,','))
   end
-  equal(drafts,2,'drafts with the escort')
   equal(counted('escorts_offered','escort'),2,'escorts_offered')
+  missions.launch=launch
 end
-print('PASS the planner offers the escort and counts it')
+print('PASS the planner sends the escort and counts it')
 
 -- Reconnaissance other than a trail takes the stocked scout. When the scout
 -- cannot join the party, the mission goes with an ordinary unit, as from a
@@ -460,25 +497,15 @@ do
   for _,u in ipairs(op.group.members) do
     assert(holds(u,op.group),(u==scout and 'the escorted scout' or 'an escort')..' may be drawn off by what it sees')
   end
-  -- Every other reconnaissance party holds the same command. Handed over to
-  -- an operation, its members follow the group's distraction again.
+  -- Every other reconnaissance party holds the same command; no party is
+  -- handed over to an attack (spec 5.2.12).
   w=world(3)
   scout=w.scout()
   id=missions.launch(w.s,assert(w.offered('scout',200),'no scout on offer'),w.offer(200),200)
   op=w.s.missions[id]
   assert(op.scout==scout and holds(scout,op.group),'a scout mission may be drawn off by what it sees')
-  local target=w.f.entity('assembling-machine','assembling-machine-1',10,0,w.f.player)
-  local step,adopt=intel.step,combat.adopt
-  intel.step=function() return {attack=target} end
-  combat.adopt=function() return op.id end
-  missions.update(w.s,215,w.offer(215))
-  intel.step,combat.adopt=step,adopt
-  local c=scout.commandable.command
-  assert(not w.s.missions[id] and c.type==defines.command.group and c.group==op.group
-    and c.distraction==defines.distraction.by_enemy and c.use_group_distraction==true,
-    'the handed-over party kept its reconnaissance distraction')
 end
-print('PASS reconnaissance members follow their group undistracted, from launch and after re-forming, until a handover')
+print('PASS reconnaissance members follow their group undistracted, from launch and after re-forming')
 
 -- A stocked scout the engine will not admit to a trail's group leaves the
 -- trip to the next stocked scout by unit number, for a trail and an escort.
