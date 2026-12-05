@@ -2430,3 +2430,29 @@ do
   assert(not crossing,'wave_cycle requires campaign.waves: '..tostring(crossing))
 end
 print('PASS the cycle requires the wave layer one way')
+
+-- Bases that owe a clutch look for it in turns, four in an update, and none is passed
+-- over. One whose clutch is called owes on and takes no turn, and a save goes on with
+-- the next ones.
+do
+  reset{}
+  local looked={}
+  local get,members,places=bases.get,bases.members,brood.places
+  bases.get=function(_,id) return id<=6 and {id=id,anchor={x=0,y=0}} or nil end
+  bases.members=function(_,known) looked[#looked+1]=known.id return {} end
+  brood.places=function() return {},0 end
+  local rows={}
+  for id=1,7 do rows[id]={owed={buyer=1,from={x=0,y=0},last=0,tick=0}} end
+  storage.fed_cycle={bases=rows,bought=0,alone=0,ended={},outcomes={}}
+  local function update() looked={} cycle.update(s,60,rules()) return table.concat(looked,' ') end
+  assert(update()=='1 2 3 4','not four bases in an update')
+  assert(not rows[7],'a base that left the registry goes on')
+  assert(update()=='1 2 5 6','a base in the line is passed over')
+  assert(update()=='3 4 5 6','the turns stop')
+  rows[3].wave=90
+  waves.state().records[90]={clutch={}}
+  for _=1,3 do assert(not (' '..update()..' '):find(' 3 '),'a base looks for a clutch while its own is called') end
+  waves.state().records[90]=nil
+  bases.get,bases.members,brood.places=get,members,places
+end
+print('PASS bases that owe a clutch take turns')
