@@ -89,3 +89,26 @@ local generic_profile=weapons.of(mod_turret)
 assert(generic_profile.offensive and not generic_profile.known,'generic player-owned turret has a real attack')
 local key,risk,cover=contacts.front_key(observer,gun,{mod_turret})
 assert(risk>=1 and cover>=1 and key:find('emplacement',1,true),'unknown gun contributes measured coverage')
+
+-- A list of visible buildings is read from the game once for all targets of a look, and
+-- each target is judged as with a list of its own.
+do
+  local reads,line=0,{}
+  for i=1,6 do
+    local gun=device(200+i,'gun-turret','ammo-turret',i,-6,18)
+    line[i]=setmetatable({},{__index=function(_,key) reads=reads+1 return gun[key] end})
+  end
+  local goals,apart={},{}
+  for i=1,3 do
+    goals[i]=entity('radar',2*i,-12)
+    goals[i].unit_number=300+i
+    apart[i]=table.concat({contacts.front_key(observer,goals[i],{table.unpack(line)})},' ')
+  end
+  local look=table.pack(table.unpack(line))
+  reads=0
+  assert(table.concat({contacts.front_key(observer,goals[1],look)},' ')==apart[1],'the first target is judged differently')
+  local first=reads
+  for i=2,3 do assert(table.concat({contacts.front_key(observer,goals[i],look)},' ')==apart[i],'a shared look changes the judgement') end
+  assert(first>0 and reads==first,'the buildings are read again for each target')
+end
+print('PASS the buildings of a look are read once for all its targets')
