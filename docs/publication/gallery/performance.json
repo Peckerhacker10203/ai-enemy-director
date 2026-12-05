@@ -1,0 +1,62 @@
+{
+  "factory": "A community megabase that makes about 3,000 science packs a minute",
+  "host": false,
+  "engines": [
+    {
+      "engine": "2.0.77",
+      "ticks_per_run": 3600,
+      "update_ms": {
+        "base": [
+          19.464,
+          20.514,
+          20.512,
+          21.315
+        ],
+        "mod": [
+          20.14,
+          21.205,
+          20.287,
+          21.516
+        ]
+      },
+      "script": {
+        "ticks": 30000,
+        "per_tick_ms": 0.3794,
+        "slot_ticks": 15,
+        "slot_ms": {
+          "mean": 5.688,
+          "p95": 11.817,
+          "max": 41.609
+        }
+      }
+    },
+    {
+      "engine": "2.1.25",
+      "ticks_per_run": 3600,
+      "update_ms": {
+        "base": [
+          29.564,
+          27.661,
+          27.101,
+          28.394
+        ],
+        "mod": [
+          32.674,
+          29.028,
+          27.733,
+          27.637
+        ]
+      },
+      "script": {
+        "ticks": 30000,
+        "per_tick_ms": 0.4206,
+        "slot_ticks": 15,
+        "slot_ms": {
+          "mean": 6.306,
+          "p95": 16.507,
+          "max": 61.441
+        }
+      }
+    }
+  ]
+}
