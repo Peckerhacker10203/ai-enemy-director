@@ -31,6 +31,9 @@ Date: 2026-12-05
     - Scouts follow shores at water. A lone cheap building no longer sends them home early.
   Graphics:
     - Each role unit has its own color, and a darker shade for each tier.
+  Optimizations:
+    - The radar warnings cost a large factory far less time. They search for a radar only where
+      your force sees the alien.
   Changes:
     - Removed: the second local model (Laya) with its Dual and Compact modes.
     - Removed: Mother Brain with its profiles and settings. No game data goes to the Internet.
@@ -79,6 +82,9 @@ Date: 2026-12-05
     - Scouts follow shores at water. A lone cheap building no longer sends them home early.
   Graphics:
     - Each role unit has its own color, and a darker shade for each tier.
+  Optimizations:
+    - The radar warnings cost a large factory far less time. They search for a radar only where
+      your force sees the alien.
   Changes:
     - Removed: the second local model (Laya) with its Dual and Compact modes.
     - Removed: Mother Brain with its profiles and settings. No game data goes to the Internet.
