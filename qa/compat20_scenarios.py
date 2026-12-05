@@ -110,7 +110,8 @@ def native_server(command, save, server_settings, log, wanted, checkpoint=None, 
                     process.stdin.flush()
                     console_on_start = None
                 if (not checkpoint or checkpoint.is_file()) and wanted in current_log:
-                    process.communicate('/quit\n', timeout=20)
+                    # The server saves before it ends, which takes its time on a megabase.
+                    process.communicate('/quit\n', timeout=300)
                     if process.returncode:
                         raise RuntimeError(f'Server shutdown {process.returncode} in {log.name}')
                     return log.read_text(errors='replace')
